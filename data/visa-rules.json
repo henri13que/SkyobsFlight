@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "mode": "option_a_conservative_ru",
   "updatedAt": "2026-12-22",
-  "disclaimerRu": "Справочная проверка SkyObs (Вариант А · «лучше перебдеть») не заменяет официальные правила перевозчика и пограничных служб. Перед вылетом перепроверьте весь маршрут, пересадки и тип паспорта в IATA Travel Centre (Timatic).",
+  "disclaimerRu": "Справочная проверка SkyObs не заменяет официальные требования авиаперевозчика и пограничных служб. Перед вылетом рекомендуется уточнить условия по всему маршруту, пересадкам и типу паспорта в системе IATA Travel Centre (Timatic).",
   "iataUrl": "https://www.iatatravelcentre.com/",
   "schengenCountries": ["FR", "DE", "NL", "ES", "IT", "GR", "AT", "CH", "PT", "FI", "NO", "SE", "IS", "PL", "CZ", "HU", "HR", "BG", "RO"],
   "rules": {

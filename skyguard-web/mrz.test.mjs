@@ -42,7 +42,7 @@ test('verifyDocumentAgainstPass checks name match, expiry window, and visa rules
   assert.equal(res.name.status, 'ok')
   assert.equal(res.expiry.status, 'warn')
   assert.equal(res.visa.level, 'ok')
-  assert.match(res.visa.caution, /лучше перебдеть/i)
+  assert.match(res.visa.caution, /исключительно к прямому въезду/i)
   assert.equal(checkVisaRequirement('RU', 'GB').level, 'warn')
   assert.equal(checkVisaRequirement('RU', 'FR').level, 'warn')
   assert.match(checkVisaRequirement('RU', 'FR').text, /паспорта 10\/5 лет/i)

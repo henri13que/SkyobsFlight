@@ -20,7 +20,7 @@ test('evaluateDestination applies RU conservative policy, 5-yr passport warning,
   const ruBio = normalizeDocsProfile({ citizenships: ['RU'], ruPassportType: 'biometric', expiryMonth: '2030-05', visas: [] })
   const tr = evaluateDestination({ profile: ruBio, destCountry: 'TR', flightDateIso: '2026-12-25', rulesData, nowMs: Date.parse('2026-12-22T00:00:00Z') })
   assert.equal(tr.level, 'ok')
-  assert.match(tr.caution, /лучше перебдеть/i)
+  assert.match(tr.caution, /исключительно к прямому въезду/i)
 
   const fr5y = evaluateDestination({
     profile: { citizenships: ['RU'], ruPassportType: 'non_biometric', expiryMonth: '2028-01', visas: ['SCHENGEN'] },

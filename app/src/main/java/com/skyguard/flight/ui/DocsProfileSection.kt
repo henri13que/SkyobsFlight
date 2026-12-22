@@ -230,11 +230,19 @@ internal fun DocsProfileSection() {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MetroFold("Мои документы и визы", open, summary) { open = !open }
             if (open) {
-                Text(
-                    "Сканируйте нижние строки (MRZ) паспорта или визы. Фото, ФИО и номер не сохраняются — берутся только страна, месяц/год окончания и флаг визы.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF132A23),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "🔒 Считывание нужно только для удобства ввода. Сканер просто смотрит цифры в нижней строчке, чтобы подставить страну, месяц/год окончания или тип визы — само фото, ФИО, дата рождения и номер документа не сохраняются и никуда не отправляются.",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFA6E9CA),
+                        lineHeight = 16.sp,
+                    )
+                }
 
                 // PRIMARY: scanner-first entry
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -299,7 +307,7 @@ internal fun DocsProfileSection() {
                         modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(12.dp)),
                     )
                     Text(
-                        "Наведите на 2–3 нижние строки паспорта или визы (2 совпадающих кадра).",
+                        "Наведите на 2–3 нижние строки (2 совпадающих кадра). Кадр обрабатывается в памяти и сразу удаляется — сохраняется только страна / срок.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -322,7 +330,7 @@ internal fun DocsProfileSection() {
                                 Text("• $pt", fontSize = 11.5.sp, color = Color(0xFFDCEBFA), lineHeight = 15.sp)
                             }
                             Text(
-                                "Справочно («лучше перебдеть»): условия зависят от кратности визы, ВНЖ и маршрута — сверьте в IATA Timatic.",
+                                "Сведения носят справочный характер: условия въезда зависят от кратности визы, типа ВНЖ и конкретного маршрута. Рекомендуется уточнить актуальные требования в системе IATA Timatic.",
                                 fontSize = 10.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

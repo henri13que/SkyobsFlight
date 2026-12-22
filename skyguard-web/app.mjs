@@ -594,7 +594,7 @@ function setupDocsProfile(){
     for(const pt of info.points){const li=document.createElement('li');li.textContent=pt;ul.append(li)}
     const note=document.createElement('small')
     note.className='muted'
-    note.textContent='Справочно («лучше перебдеть»): условия зависят от кратности визы, ВНЖ и маршрута — перед покупкой/вылетом перепроверьте в IATA Timatic.'
+    note.textContent='Сведения носят справочный характер: условия въезда зависят от кратности визы, типа ВНЖ и конкретного маршрута. Рекомендуется уточнить актуальные требования в системе IATA Timatic.'
     benefitBox.append(ul,note)
   }
   const renderChips=()=>{

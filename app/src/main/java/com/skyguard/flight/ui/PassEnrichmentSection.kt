@@ -190,11 +190,18 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
         MetroFold("Паспорт / виза (MRZ · офлайн)", docOpen) { docOpen = !docOpen }
         if (docOpen) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    "Сверка по стандарту ICAO 9303 (PassportTap). Фото обрабатывается локально и не сохраняется.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF132A23),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "🔒 Считывание нужно только для удобства ввода: фото и цифры проверяются в памяти, не сохраняются и никуда не отправляются (сверка ICAO 9303).",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFA6E9CA),
+                    )
+                }
                 visaEval?.let {
                     Text(it.detail, style = MaterialTheme.typography.bodySmall)
                     if (it.caution.isNotBlank()) {

@@ -795,7 +795,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (view.ticketLinkType === 'self_transfer') {
         el(docFold, 'p', '⚠️ Указана самостоятельная пересадка (self-transfer): на стыковке почти всегда нужен выход через границу и виза транзитной страны!', 'docLine error')
       }
-      el(docFold, 'small', 'Локальная проверка по стандарту ICAO 9303 (PassportTap). Данные не сохраняются и не отправляются на сервер.', 'muted')
+      el(docFold, 'p', '🔒 Считывание нужно только для удобства ввода: оно просто смотрит цифры в нижней строчке для сверки с талоном. Данные не сохраняются и никуда не отправляются.', 'privacyNote')
       const mrzArea = document.createElement('textarea')
       mrzArea.rows = 3
       mrzArea.placeholder = 'P<RUSIVANOV<<IVAN<<<<<<<<<<<<<<<<<<<<<<<<<<<\n5123456789RUS8501015M3201019<<<<<<<<<<<<<<04'

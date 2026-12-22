@@ -27,7 +27,7 @@ class VisaRulesTest {
         val ruBio = DocsProfile(setOf("RU"), RuPassportType.BIOMETRIC, "2030-05", emptySet())
         val tr = VisaRules.evaluateDestination(ruBio, "TR", "2026-12-25", catalog, today)!!
         assertEquals(VisaCheckLevel.OK, tr.level)
-        assertTrue(tr.caution.contains("лучше перебдеть"))
+        assertTrue(tr.caution.contains("исключительно к прямому въезду"))
 
         val fr5y = VisaRules.evaluateDestination(
             DocsProfile(setOf("RU"), RuPassportType.NON_BIOMETRIC, "2028-01", setOf("SCHENGEN")),
