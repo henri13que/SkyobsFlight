@@ -273,9 +273,20 @@ fun FlightCard(
     val headerBg = brand?.background ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val headerFg = brand?.foreground ?: MaterialTheme.colorScheme.onSurface
     val headerSub = if (brand != null) headerFg.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val now = sourceClock()
+    val depDelay = flight.departure?.delayMinutes ?: 0
+    val isDisrupted = flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED
+    val isDelayed = flight.status == FlightStatus.DELAYED || depDelay >= DELAY_THRESHOLD_MIN
+    val gateChanged = remember(flight.changes) { flight.changes.orEmpty().any { it.field == "gate" } }
+    val statusBorder = when {
+        isDisrupted -> androidx.compose.foundation.BorderStroke(1.5.dp, Red400.copy(alpha = 0.72f))
+        isDelayed || gateChanged -> androidx.compose.foundation.BorderStroke(1.5.dp, Amber400.copy(alpha = 0.65f))
+        else -> null
+    }
     Card(
         modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(0),
+        shape = RoundedCornerShape(10.dp),
+        border = statusBorder,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column {
@@ -337,32 +348,93 @@ fun FlightCard(
             }
 
             if (showRoutePreview) FlightRoutePreview(flight)
-            val now = sourceClock()
             val landed = flight.hasLandedAtDestination(now)
+            val departed = flight.hasDeparted(now)
             val arrivalTime = flight.arrival?.actualInstant?.toEpochMilli()?.takeIf { it <= now }
             val revised = flight.departure?.revisedInstant
             val countdownAnchor = if (landed) arrivalTime else flight.departure?.expectedInstant?.toEpochMilli()
             val countdownEnabled = countdownAnchor != null && flight.archivedByEstimate != true &&
-                (landed || (flight.status?.isFinal != true && !flight.hasDeparted(now) &&
+                (landed || (flight.status?.isFinal != true && !departed &&
                     flight.arrival?.expectedInstant?.toEpochMilli()?.let { it > now } != false))
-            RouteRow(flight, onOpenAirportInfo, now)
+            val atAirport = !departed && !landed && (flight.departure?.expectedInstant?.toEpochMilli()?.let { it - now in -1_800_000L..10_800_000L } == true ||
+                flight.status == FlightStatus.BOARDING || flight.status == FlightStatus.CHECK_IN || flight.status == FlightStatus.GATE_CLOSED)
             val context = LocalContext.current
-            if (onOpenAirportInfo != null && !flight.hasDeparted(now) && !landed) {
-                val departure = flight.departure
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    departure?.displayTerminal?.let { terminal ->
-                        InfoTile(stringResource(R.string.ui_dep_terminal), terminal, modifier = Modifier.weight(1f),
-                            note = context.airportAssignmentQualifier(departure.terminalEvidence, now))
+            RouteRow(flight, onOpenAirportInfo, now)
+
+            // Единая сетка ключевых фактов (контекстно меняется по фазе рейса).
+            val factItems = buildList {
+                if (landed) {
+                    flight.arrival?.displayTerminal?.let {
+                        add(InfoTileData(stringResource(R.string.ui_arr_terminal), it,
+                            note = context.airportAssignmentQualifier(flight.arrival?.terminalEvidence, now)))
                     }
-                    InfoTile(
-                        label = stringResource(R.string.ui_boarding_gate),
-                        value = departure?.displayGate ?: "—",
-                        modifier = Modifier.weight(1f),
-                        note = departure?.displayGate?.let {
-                            context.airportAssignmentQualifier(departure.gateEvidence, now)
-                        },
-                    )
+                    add(InfoTileData(stringResource(R.string.ui_baggage), flight.arrival?.baggageBelt?.takeIf(String::isNotBlank) ?: "—"))
+                } else {
+                    if (onOpenAirportInfo != null && !departed) {
+                        flight.departure?.displayTerminal?.let { terminal ->
+                            add(InfoTileData(stringResource(R.string.ui_dep_terminal), terminal,
+                                note = context.airportAssignmentQualifier(flight.departure?.terminalEvidence, now)))
+                        }
+                        add(InfoTileData(
+                            stringResource(R.string.ui_boarding_gate),
+                            flight.departure?.displayGate ?: "—",
+                            note = flight.departure?.displayGate?.let {
+                                context.airportAssignmentQualifier(flight.departure?.gateEvidence, now)
+                            },
+                        ))
+                        if (flight.showCheckIn(now)) {
+                            flight.departure?.checkInDesk?.takeIf(String::isNotBlank)?.let {
+                                add(InfoTileData(stringResource(R.string.ui_checkin), it))
+                            }
+                        }
+                    } else if (onOpenAirportInfo == null) {
+                        flight.departure?.displayTerminal?.let {
+                            add(InfoTileData(stringResource(R.string.ui_terminal), it,
+                                note = context.airportAssignmentQualifier(flight.departure?.terminalEvidence, now)))
+                        }
+                        if (flight.showCheckIn(now)) {
+                            flight.departure?.checkInDesk?.takeIf(String::isNotBlank)?.let {
+                                add(InfoTileData(stringResource(R.string.ui_checkin), it))
+                            }
+                        }
+                        flight.departure?.displayGate?.let {
+                            add(InfoTileData(stringResource(R.string.ui_gate), it,
+                                note = context.airportAssignmentQualifier(flight.departure?.gateEvidence, now)))
+                        }
+                    }
+                    if (showArrivalDetails && onOpenAirportInfo != null) {
+                        flight.arrival?.displayTerminal?.let {
+                            add(InfoTileData(stringResource(R.string.ui_arr_terminal), it,
+                                note = context.airportAssignmentQualifier(flight.arrival?.terminalEvidence, now)))
+                        }
+                        flight.arrival?.baggageBelt?.takeIf(String::isNotBlank)?.let {
+                            add(InfoTileData(stringResource(R.string.ui_baggage), it))
+                        }
+                    }
                 }
+            }
+            @Composable
+            fun renderFactsGrid(items: List<InfoTileData>) {
+                if (items.isEmpty()) return
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { tile ->
+                                InfoTile(
+                                    label = tile.label,
+                                    value = tile.value,
+                                    modifier = Modifier.weight(1f),
+                                    accent = tile.accent ?: MaterialTheme.colorScheme.onSurface,
+                                    note = tile.note,
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            if (atAirport || landed) {
+                renderFactsGrid(factItems)
             }
             shortcut?.invoke()
             if (countdownEnabled) {
@@ -377,6 +449,9 @@ fun FlightCard(
                     else -> R.string.scheduled_departure_elapsed
                 }
                 Text(stringResource(label, LocalContext.current.countdownDuration(minutes)), style = MaterialTheme.typography.bodySmall)
+            }
+            if (!atAirport && !landed) {
+                renderFactsGrid(factItems)
             }
 
             if (flight.archivedByEstimate != true) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -462,19 +537,6 @@ fun FlightCard(
                         }
                         InfoTileData(stringResource(R.string.ui_flight_time_actual), value, accent)
                     },
-                    flight.departure?.displayTerminal?.takeIf { onOpenAirportInfo == null }?.let {
-                        InfoTileData(stringResource(R.string.ui_terminal), it,
-                            note = context.airportAssignmentQualifier(flight.departure?.terminalEvidence, now))
-                    },
-                    flight.departure?.checkInDesk?.takeIf { flight.showCheckIn(now) }?.let { InfoTileData(stringResource(R.string.ui_checkin), it) },
-                    flight.departure?.displayGate?.takeIf { onOpenAirportInfo == null }?.let {
-                        InfoTileData(stringResource(R.string.ui_gate), it,
-                            note = context.airportAssignmentQualifier(flight.departure?.gateEvidence, now))
-                    },
-                    flight.arrival?.displayTerminal?.takeIf { showArrivalDetails && onOpenAirportInfo != null }
-                        ?.let { InfoTileData(stringResource(R.string.ui_arr_terminal), it,
-                            note = context.airportAssignmentDetails(flight.arrival?.terminalEvidence, flight.arrival?.effectiveTimeZoneId, now)) },
-                    flight.arrival?.baggageBelt?.takeIf { showArrivalDetails }?.let { InfoTileData(stringResource(R.string.ui_baggage), it) },
                     flight.distanceKm?.takeUnless { showRoutePreview }?.let { InfoTileData(stringResource(R.string.ui_distance), stringResource(R.string.text_distance_km, it)) },
                 )
             )
@@ -714,7 +776,14 @@ private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
         else -> null
     }
     val warning = severity == WeatherSeverity.MODERATE || severity == WeatherSeverity.SEVERE
-    val label = listOfNotNull("⚠".takeIf { warning && glyph != "⚠️" }, glyph, temperature).joinToString(" ")
+    val condition = when {
+        metarExpired -> null
+        !weather.phenomenaRu.isNullOrBlank() && (warning || weather.phenomenaRu.contains(Regex("дожд|снег|туман|гроз|град|метел|ливень|дым", RegexOption.IGNORE_CASE))) ->
+            weather.phenomenaRu.split(',', ';').firstOrNull()?.trim()?.take(20)
+        (weather.gustMs ?: 0) >= 15 -> "порывы ${weather.gustMs} м/с"
+        else -> null
+    }
+    val label = listOfNotNull("⚠".takeIf { warning && glyph != "⚠️" }, glyph, temperature, condition).joinToString(" ")
     if (label.isBlank()) return
     val color = if (temperature != null) temperatureInk(weather.tempC) else severity?.tone()?.color() ?: MaterialTheme.colorScheme.primary
     Surface(
@@ -1487,6 +1556,7 @@ private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long) 
     val place = listOfNotNull(c.arrivalAirport,c.departureAirport).distinct().joinToString(" → ")
     val label = when {
         mins <= 0 -> "Риск пропустить пересадку"
+        c.belowMct -> "Ниже MCT"
         c.changesAirport -> "Смена аэропорта"
         mins == c.gateMinutes -> "До закрытия выхода"
         else -> "До вылета с учётом прилёта"
@@ -1494,9 +1564,16 @@ private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long) 
     val amount = kotlin.math.abs(mins)
     Column(Modifier.fillMaxWidth()) {
         MetroFold("$label · $place · " + (if(mins < 0) "−" else "") + (if(amount >= 60) (amount/60).toString()+" ч " else "") + (amount%60)+" мин",expanded) { expanded = !expanded }
+        c.mct?.let { mct ->
+            Text(
+                "MCT ≈ ${mct.minutes} мин · ${mct.reason} (${mct.source})",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (c.belowMct) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(pair.inbound.reference.flightNumber + " → " + pair.outbound.reference.flightNumber,
             style = MaterialTheme.typography.labelMedium,
-            color = if(c.changesAirport || mins <= 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            color = if(c.changesAirport || mins <= 0 || c.belowMct) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         if (expanded) TripConnectionCard(c,pair.inbound,pair.outbound,now,null,null,null)
     }
 }

@@ -1,7 +1,8 @@
 import {dashboard,agentDialog,syncPublication,forClient,showTracking} from './agent.mjs'
 const canPublish=location.origin==='https://skyobs.pages.dev'
 const checksByFlight=new Map()
-import {chains} from './routes.mjs'
+import {chains,estimateMct} from './routes.mjs'
+import {parseIcsFlights} from './ics.mjs'
 import {setupJournal} from './journal.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
@@ -26,7 +27,7 @@ const local=(t,code)=>wall(t,tz(code)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2.$1 '
 const describe='Местное время аэропортов'
 $('#zone').textContent=describe
 $('#formZone').textContent='Для неизвестных аэропортов выберите UTC или время устройства.'
-let rows=[], editing=null, shared=null, expiry
+let rows=[], editing=null, shared=null, expiry, showTarget=null
 try {
   const data=JSON.parse(localStorage.getItem(store)||'[]')
   rows=data.map(row=>({...row,...flight(row)}))
@@ -305,7 +306,8 @@ function show(row){
     const meta=card.querySelector('.meta')
     card.replaceChildren()
     card.className='trackedCard'
-    $('#cards').append(card)
+    const host=showTarget||$('#cards')
+    host.append(card)
     const data=forClient(open?clientRow(row):row,catalog)
     showTracking(card,data,catalog,'',false,{map:enabled.has('map'),logos:enabled.has('logos'),zone:'local'})
     if(open&&!data.originWeather&&!data.destinationWeather){
@@ -314,7 +316,7 @@ function show(row){
     card.append(detail,actions,meta)
     return
   }
-  $('#cards').append(card)
+  (showTarget||$('#cards')).append(card)
 }
 function checkKey(r){return [r.number,r.from,r.to,r.departure].join("/")}
 function render(){
@@ -322,12 +324,16 @@ function render(){
   $('#intro').hidden=!!viewKey||rows.length>0
   if(viewKey){if(shared && shared.expires>Date.now())show(shared);return}
   const now=Date.now()
-  for(const group of chains(rows,now)){
+  const groups=chains(rows,now)
+  const activeGroups=groups.filter(g=>g.some(r=>(r.arr?.time??r.arrival)>now))
+  const archivedGroups=groups.filter(g=>g.every(r=>(r.arr?.time??r.arrival)<=now))
+  const paintGroup=(group,target)=>{
     group.forEach((r,i)=>{
-      const a=group[i-1],msg=connection(a,r)
+      const a=group[i-1],msg=connection(a,r,catalog.airports)
       if(msg){
+        const mct=estimateMct(a,r,catalog.airports)
         const detail=document.createElement('details')
-        detail.className='autoLink'
+        detail.className='autoLink'+(msg.startsWith('Ниже MCT')||msg.startsWith('Риск')?' risky':'')
         const heading=document.createElement('summary')
         heading.textContent=msg
         const arrival=a.arr?.time??a.arrival,departure=r.dep?.time??r.departure
@@ -338,6 +344,7 @@ function render(){
         detail.append(heading)
         const parts=[a.number+' → '+r.number,'Прилёт · '+value(arrival,a.arr,a.to),
           'Вылет · '+value(departure,r.dep,r.from)]
+        if(mct)parts.push('MCT ≈ '+mct.minutes+' мин · '+mct.reason+' ('+mct.source+')')
         if(r.departure>=a.arrival&&r.departure-a.arrival!==departure-arrival)parts.push('По плану · '+duration(r.departure-a.arrival))
         if(departure>now&&departure>arrival)parts.push('С учётом прилёта осталось · '+duration(departure-Math.max(now,arrival)))
         if(r.gate)parts.push('Выход · '+r.gate)
@@ -345,11 +352,40 @@ function render(){
         for(const part of parts){
           const p=document.createElement('p');p.textContent=part;detail.append(p)
         }
-        $('#cards').append(detail)
+        target.append(detail)
       }
+      const prevParent=showTarget
+      showTarget=target
       show(r)
+      showTarget=prevParent
     })
   }
+  for(const group of activeGroups)paintGroup(group,$('#cards'))
+  if(archivedGroups.length){
+    const count=archivedGroups.reduce((n,g)=>n+g.length,0)
+    const fold=document.createElement('details')
+    fold.className='archiveFold'
+    const sum=document.createElement('summary')
+    sum.textContent='Завершённые и архив ('+count+')'
+    fold.append(sum)
+    for(const group of archivedGroups)paintGroup(group,fold)
+    $('#cards').append(fold)
+  }
+}
+const icsInput=$('#icsFile')
+if(icsInput)icsInput.onchange=async()=>{
+  const file=icsInput.files?.[0];icsInput.value=''
+  if(!file)return
+  if(file.size>2*1024*1024){notice('Файл .ics слишком большой (до 2 МБ).');return}
+  try{
+    const {flights,skipped}=parseIcsFlights(await file.text())
+    const fresh=flights.filter(f=>!rows.some(r=>r.number===f.number&&r.departure===f.departure))
+    if(!fresh.length){notice(skipped?'В файле не найдены новые рейсы (пропущено: '+skipped+').':'Все рейсы из .ics уже добавлены.');return}
+    if(confirm('Добавить рейсов из .ics: '+fresh.length+(skipped?' (пропущено: '+skipped+')':'')+'?')){
+      save([...rows,...fresh])
+      notice('Добавлено из .ics: '+fresh.length)
+    }
+  }catch{notice('Не удалось прочитать файл .ics.')}
 }
 async function refresh(){
   if(!viewKey)return render()

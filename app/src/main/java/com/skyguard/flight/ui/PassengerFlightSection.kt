@@ -149,7 +149,7 @@ internal fun PassengerDeadlineRows(
         deadline?.let { kind to it }
     }
     for ((kind, deadline) in deadlines) {
-        KeyValueRow(stringResource(kind.label()), passengerDeadlineText(deadline, zone))
+        KeyValueRow(stringResource(kind.label()), passengerDeadlineText(deadline, zone, flight.departure?.scheduledDate ?: flight.date))
     }
     if (deadlines.any { it.second.basis == PassengerDeadlineBasis.ESTIMATED }) {
         Text(stringResource(R.string.flight_deadline_estimated_hint), style = MaterialTheme.typography.bodySmall)
@@ -230,17 +230,19 @@ private fun EditPassengerDeadlines(
 private fun inputValue(time: Long?, zone: String): String =
     deadlineClockValue(time?.let(Instant::ofEpochMilli), zone)
 
-private val passengerTimeFormat = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
+private val passengerTimeFormat = DateTimeFormatter.ofPattern("dd.MM HH:mm", Locale.ROOT)
+private val passengerClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
 @Composable
-internal fun passengerDeadlineText(deadline: PassengerDeadline, zone: String?): String {
-    val time = deadline.at.atZone(runCatching { ZoneId.of(zone) }.getOrNull() ?: ZoneId.of("UTC"))
-        .format(passengerTimeFormat)
+internal fun passengerDeadlineText(deadline: PassengerDeadline, zone: String?, referenceDate: String? = null): String {
+    val zoned = deadline.at.atZone(runCatching { ZoneId.of(zone) }.getOrNull() ?: ZoneId.of("UTC"))
+    val sameDay = !referenceDate.isNullOrBlank() && zoned.toLocalDate().toString() == referenceDate
+    val time = zoned.format(if (sameDay) passengerClockFormat else passengerTimeFormat)
     val basis = when (deadline.basis) {
         PassengerDeadlineBasis.MANUAL -> stringResource(R.string.flight_manual_source)
         PassengerDeadlineBasis.AIR_MONTENEGRO -> "Air Montenegro"
         PassengerDeadlineBasis.TURKISH_AIRLINES -> "Turkish Airlines"
-        PassengerDeadlineBasis.ESTIMATED -> stringResource(R.string.flight_deadline_estimated)
+        PassengerDeadlineBasis.ESTIMATED -> "расч."
     }
     return "$time · $basis"
 }

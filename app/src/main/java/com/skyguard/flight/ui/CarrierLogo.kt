@@ -1,8 +1,12 @@
 package com.skyguard.flight.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -12,7 +16,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -53,6 +56,8 @@ internal fun shouldTintCarrierMark(width: Int, height: Int, alphaAt: (Int, Int) 
     return total > 0 && opaque.toFloat() / total <= 0.85f
 }
 
+private val tintableMarkCache = ConcurrentHashMap<String, Boolean>()
+
 private fun isTintableMark(drawable: Drawable): Boolean {
     val bmp = (drawable as? BitmapDrawable)?.bitmap ?: return false
     val readable = if (bmp.config == Bitmap.Config.HARDWARE) {
@@ -67,6 +72,20 @@ private fun isTintableMark(drawable: Drawable): Boolean {
         if (shouldRecycle) readable.recycle()
     }
 }
+
+private fun isTintableLocalAsset(context: android.content.Context, iata: String): Boolean? =
+    runCatching {
+        context.assets.open("airline_marks/$iata.png").use { stream ->
+            val bmp = BitmapFactory.decodeStream(stream) ?: return null
+            try {
+                shouldTintCarrierMark(bmp.width, bmp.height) { x, y ->
+                    android.graphics.Color.alpha(bmp.getPixel(x, y))
+                }
+            } finally {
+                bmp.recycle()
+            }
+        }
+    }.getOrNull()
 
 @Composable
 internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Color? = null) {
@@ -83,13 +102,22 @@ internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Colo
         var local by remember { mutableStateOf(true) }
         var missing by remember { mutableStateOf(false) }
         var fetch by remember { mutableStateOf(false) }
-        var tintable by remember(local, fetch) { mutableStateOf<Boolean?>(null) }
+        val cacheKey = "$iata|$local"
+        var tintable by remember(cacheKey) { mutableStateOf(tintableMarkCache[cacheKey]) }
+        LaunchedEffect(cacheKey, onBrand != null) {
+            if (onBrand != null && local && tintable == null) {
+                val detected = withContext(Dispatchers.IO) { isTintableLocalAsset(context, iata) }
+                if (detected != null) {
+                    tintableMarkCache[cacheKey] = detected
+                    tintable = detected
+                }
+            }
+        }
         val tile = when {
             onBrand == null -> Modifier.size(32.dp).background(Color.White, RoundedCornerShape(6.dp)).padding(2.dp)
             tintable == false -> Modifier.size(28.dp).clip(RoundedCornerShape(6.dp))
                 .border(0.75.dp, onBrand.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
             else -> Modifier.height(28.dp).widthIn(max = 52.dp)
-                .alpha(if (tintable == null) 0f else 1f)
         }
         if (missing) {
             IconButton(onClick = { prompt = true }) {
@@ -110,7 +138,11 @@ internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Colo
                 contentScale = ContentScale.Fit,
                 colorFilter = if (onBrand != null && tintable == true) ColorFilter.tint(onBrand) else null,
                 onSuccess = { state ->
-                    if (onBrand != null) tintable = isTintableMark(state.result.drawable)
+                    if (onBrand != null) {
+                        val detected = isTintableMark(state.result.drawable)
+                        tintableMarkCache[cacheKey] = detected
+                        tintable = detected
+                    }
                 },
                 onError = {
                     if (fetch) android.widget.Toast.makeText(context, R.string.sg_logo_error, android.widget.Toast.LENGTH_SHORT).show()

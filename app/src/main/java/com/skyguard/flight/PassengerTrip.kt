@@ -73,6 +73,34 @@ internal data class TripLegView(
     )
 }
 
+internal data class ConnectionMct(val minutes: Int, val reason: String, val source: String)
+
+internal fun estimateConnectionMct(arriving: TripLegView, next: TripLegView): ConnectionMct? {
+    val arrAirport = arriving.to?.trim()?.uppercase()?.takeIf(String::isNotBlank)
+    val depAirport = next.from?.trim()?.uppercase()?.takeIf(String::isNotBlank)
+    if (arrAirport == null || depAirport == null) return null
+    val heuristic = "Оценка SkyObs · эвристика"
+    if (arrAirport != depAirport) {
+        return ConnectionMct(150, "смена аэропорта $arrAirport → $depAirport", heuristic)
+    }
+    val arrTerm = arriving.flight?.arrival?.displayTerminal?.trim()?.uppercase()?.takeIf(String::isNotBlank)
+    val depTerm = next.flight?.departure?.displayTerminal?.trim()?.uppercase()?.takeIf(String::isNotBlank)
+    if (arrTerm != null && depTerm != null && arrTerm != depTerm) {
+        return ConnectionMct(75, "смена терминала $arrTerm → $depTerm", heuristic)
+    }
+    val originCountry = arriving.from?.let { AviationRegistry.findAirport(it, null, null)?.country }
+    val hubCountry = AviationRegistry.findAirport(arrAirport, null, null)?.country
+    val destCountry = next.to?.let { AviationRegistry.findAirport(it, null, null)?.country }
+    val isInternational = (originCountry != null && hubCountry != null && originCountry != hubCountry) ||
+        (destCountry != null && hubCountry != null && destCountry != hubCountry) ||
+        (originCountry != null && destCountry != null && originCountry != destCountry)
+    return if (isInternational) {
+        ConnectionMct(60, "международная стыковка", heuristic)
+    } else {
+        ConnectionMct(45, "внутренняя стыковка", heuristic)
+    }
+}
+
 internal data class TripConnection(
     val minutes: Long?,
     val plannedMinutes: Long?,
@@ -85,9 +113,11 @@ internal data class TripConnection(
     val gateMinutes: Long?,
     val belowBuffer: Boolean,
     val blocked: Boolean,
+    val mct: ConnectionMct? = null,
 ) {
     val changesAirport: Boolean get() = arrivalAirport != null && departureAirport != null && arrivalAirport != departureAirport
     val usesEstimate: Boolean get() = arrival?.basis == TripTimeBasis.ESTIMATE || departure?.basis == TripTimeBasis.ESTIMATE
+    val belowMct: Boolean get() = mct != null && !blocked && (remainingMinutes ?: minutes)?.let { it < mct.minutes } == true
 }
 
 internal fun PassengerTrip.resolveLegs(
@@ -141,6 +171,7 @@ internal fun tripConnection(
         minutes, planned, remaining, arriving.to, next.from, arrival, departure, cutoff, gateMinutes,
         belowBuffer = usableMinutes != null && bufferMinutes != null && usableMinutes < bufferMinutes,
         blocked = blocked,
+        mct = estimateConnectionMct(arriving, next),
     )
 }
 

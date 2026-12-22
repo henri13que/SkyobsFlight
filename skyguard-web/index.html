@@ -6,12 +6,12 @@
 <link rel="stylesheet" href="/style.css"><title>SkyObs · Рейсы</title>
 <script type="module" src="/app.mjs"></script></head>
 <body><main>
-<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.8.13</small><small id="host">WEB</small></header>
+<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.9.0</small><small id="host">WEB</small></header>
 <nav id="mainTabs" aria-label="Разделы"><button id="flightPage" aria-pressed="true">Рейсы</button><button id="stats" aria-pressed="false">Статистика</button></nav>
 <div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
 <p id="zone"></p><p role="status" id="notice"></p>
 <section id="tools">
-<div class="actions"><button id="guideOpen" class="quiet">Источники</button><button id="agentPanel" class="quiet" hidden>Мои ссылки</button><button id="custom">Мой SkyObs</button><button id="search" class="quiet">Поиск и табло</button><button id="settings" class="quiet">Мои API</button></div>
+<div class="actions"><button id="guideOpen" class="quiet">Источники</button><button id="agentPanel" class="quiet" hidden>Мои ссылки</button><button id="custom">Мой SkyObs</button><button id="search" class="quiet">Поиск и табло</button><label class="quiet fileBtn">Импорт .ics<input id="icsFile" type="file" accept=".ics,text/calendar" hidden></label><button id="settings" class="quiet">Мои API</button></div>
 </section>
 <section id="journal" hidden aria-labelledby="statsTitle">
 <div class="bar"><h1 id="statsTitle">Мой профиль</h1><button class="quiet" id="dataToggle" aria-expanded="false">Данные ▾</button></div>

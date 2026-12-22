@@ -41,5 +41,6 @@ internal fun automaticTransfers(flights: List<TrackedFlight>, now: Long, archive
 internal fun automaticAlerts(flights: List<TrackedFlight>, now: Long, archive: List<TrackedFlight> = emptyList()) =
     automaticTransfers(flights,now,archive).mapNotNull { pair ->
         val left = listOfNotNull(pair.info.remainingMinutes,pair.info.gateMinutes).minOrNull()
-        if (left == null || left > 0) null else ConnectionAlert(pair.inbound.flight!!,pair.outbound.flight!!,left)
+        val risky = left != null && (left <= 0 || pair.info.belowMct)
+        if (!risky) null else ConnectionAlert(pair.inbound.flight!!,pair.outbound.flight!!,left)
     }

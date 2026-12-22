@@ -25,13 +25,26 @@ export function duration(ms){
   const m=Math.ceil(Math.abs(ms)/60000)
   return [m>=1440?Math.floor(m/1440)+' д':'',m>=60?Math.floor(m/60)%24+' ч':'',m%60||!m?m%60+' мин':''].filter(Boolean).join(' ')
 }
-export function connection(a,b){
+export function estimateMct(a,b,airports={}){
+  if(!a||!b)return null
+  const source='Оценка SkyObs · эвристика'
+  if(a.to!==b.from)return{minutes:150,reason:'смена аэропорта '+a.to+' → '+b.from,source}
+  const t1=a.arrivalTerminal?.trim()?.toUpperCase(),t2=b.departureTerminal?.trim()?.toUpperCase()
+  if(t1&&t2&&t1!==t2)return{minutes:75,reason:'смена терминала '+t1+' → '+t2,source}
+  const cOrigin=airports[a.from]?.[6],cHub=airports[a.to]?.[6],cDest=airports[b.to]?.[6]
+  const intl=(cOrigin&&cHub&&cOrigin!==cHub)||(cDest&&cHub&&cDest!==cHub)||(cOrigin&&cDest&&cOrigin!==cDest)
+  return intl?{minutes:60,reason:'международная стыковка',source}:{minutes:45,reason:'внутренняя стыковка',source}
+}
+export function connection(a,b,airports={}){
   if(!a||!b||a.demo||b.demo||[a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return ''
   const planned=b.departure-a.arrival
   const delta=(b.dep?.time??b.departure)-(a.arr?.time??a.arrival)
   if(!Number.isFinite(delta)||delta>=86400000)return ''
   if(delta<0)return planned>=0&&planned<86400000?'Риск пропустить пересадку · −'+duration(delta):''
-  return (a.to!==b.from?'Смена аэропорта · '+a.to+' → '+b.from:'Пересадка · '+a.to)+' · '+duration(Math.floor(delta/60000)*60000)
+  const mins=Math.floor(delta/60000)
+  const mct=estimateMct(a,b,airports)
+  if(mct&&mins<mct.minutes)return 'Ниже MCT · '+duration(mins*60000)+' (MCT ≈ '+mct.minutes+' мин)'
+  return (a.to!==b.from?'Смена аэропорта · '+a.to+' → '+b.from:'Пересадка · '+a.to)+' · '+duration(mins*60000)
 }
 export function chains(rows,now){
   const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))

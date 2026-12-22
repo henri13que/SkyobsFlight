@@ -311,3 +311,10 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .statPanel .rankBar i{display:block;height:100%;background:#52c4ff}
 .mapWindow canvas{cursor:pointer}
 @media(min-width:800px){.reader .clientCard{display:grid;grid-template-columns:1fr 1fr;column-gap:25px}.reader .clientCard>*{grid-column:1}.reader .clientCard canvas{grid-column:2;grid-row:3/7;align-self:center}.reader .clientCard canvas+small{grid-column:2;grid-row:7}.reader .clientCard .osmDetails{grid-column:1/-1}.reader .clientCard .clientHead,.reader .clientCard h2{grid-column:1/-1}}
+
+.archiveFold{margin-top:22px;padding:10px 14px;background:#0e192c;border:1px solid #263954;border-radius:10px}
+.archiveFold>summary{color:#9ebbd6;font-weight:600;padding:6px 0;cursor:pointer}
+.autoLink.risky{border-left:4px solid #ff7b6b;background:#2a171c;padding:8px 12px;border-radius:8px;margin:10px 0}
+.autoLink.risky>summary{color:#ffb4aa;font-weight:600}
+.autoLink{margin:10px 0;padding:6px 12px;background:#102238;border-left:4px solid #52c4ff;border-radius:8px}
+.fileBtn{display:inline-flex;align-items:center;min-height:46px;padding:10px 17px;border-radius:24px;margin:0;cursor:pointer;font-size:16px;color:#dceaff;background:#24334b}

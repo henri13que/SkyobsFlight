@@ -1,0 +1,88 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { estimateMct, connection } from './routes.mjs'
+import { calendar } from './model.mjs'
+import { parseIcsFlights } from './ics.mjs'
+import { encodeSkyobs, decodeSkyobs } from './skyobs-backup.mjs'
+import { readJournal } from './journal.mjs'
+
+const catalog = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url), 'utf8'))
+
+test('catalog.json contains synced Pacific and US Russian hub names', () => {
+  assert.equal(catalog.ru.HNL[0], 'Гонолулу')
+  assert.equal(catalog.ru.NAN[0], 'Нади')
+  assert.equal(catalog.ru.CXI[0], 'Киритимати')
+  assert.equal(catalog.ru.OGG[0], 'Мауи')
+  assert.equal(catalog.ru.SFO[0], 'Сан-Франциско')
+  assert.equal(catalog.ru.EWR[0], 'Нью-Йорк')
+  assert.equal(catalog.ru.DCA[0], 'Вашингтон')
+  assert.equal(catalog.ru.LHR[0], 'Лондон')
+})
+
+test('estimateMct and connection flag risky airport, terminal and international transfers', () => {
+  const base = Date.UTC(2026, 11, 22, 10, 0, 0)
+  const airportSwitch = connection(
+    { number: 'DL1', from: 'JFK', to: 'DCA', departure: base - 5400000, arrival: base },
+    { number: 'VS22', from: 'IAD', to: 'LHR', departure: base + 120 * 60000, arrival: base + 9 * 3600000 },
+    catalog.airports,
+  )
+  assert.match(airportSwitch, /Ниже MCT/)
+  assert.match(airportSwitch, /150 мин/)
+
+  const termSwitch = estimateMct(
+    { from: 'LED', to: 'SVO', arrivalTerminal: 'B' },
+    { from: 'SVO', to: 'IST', departureTerminal: 'C' },
+    catalog.airports,
+  )
+  assert.equal(termSwitch.minutes, 75)
+
+  const intl = estimateMct(
+    { from: 'VKO', to: 'IST' },
+    { from: 'IST', to: 'JFK' },
+    catalog.airports,
+  )
+  assert.equal(intl.minutes, 60)
+
+  const domestic = estimateMct(
+    { from: 'LED', to: 'SVO' },
+    { from: 'SVO', to: 'AER' },
+    catalog.airports,
+  )
+  assert.equal(domestic.minutes, 45)
+})
+
+test('parseIcsFlights round-trips SkyObs calendar export and ignores malformed entries', () => {
+  const dep = Date.UTC(2026, 11, 22, 11, 0, 0)
+  const arr = Date.UTC(2026, 11, 22, 15, 0, 0)
+  const ics = calendar([{ number: 'TK414', from: 'VKO', to: 'IST', departure: dep, arrival: arr, terminal: 'A' }], dep - 3600000)
+  const withNoise = ics.replace('END:VCALENDAR', 'BEGIN:VEVENT\r\nSUMMARY:Dentist\r\nEND:VEVENT\r\nEND:VCALENDAR')
+  const { flights, skipped } = parseIcsFlights(withNoise)
+  assert.equal(flights.length, 1)
+  assert.equal(skipped, 1)
+  assert.equal(flights[0].number, 'TK414')
+  assert.equal(flights[0].from, 'VKO')
+  assert.equal(flights[0].to, 'IST')
+  assert.equal(flights[0].terminal, 'A')
+})
+
+test('skyobs WebCrypto backup round-trips with Cyrillic password and rejects bad password or corruption', async () => {
+  const rows = [
+    { day: '2026-12-22', from: 'VKO', to: 'IST', number: 'TK414', clock: '14:00', arrivalClock: '18:00', airline: 'Turkish Airlines' },
+  ]
+  const password = 'ПарольДляSkyObs2026!'
+  const bytes = await encodeSkyobs(rows, password)
+  assert.equal(new TextDecoder().decode(bytes.subarray(0, 8)), 'SkyObs01')
+  const decoded = await decodeSkyobs(bytes, password)
+  assert.deepEqual(decoded, rows)
+  await assert.rejects(() => decodeSkyobs(bytes, 'НеверныйПароль2026!'))
+  await assert.rejects(() => decodeSkyobs(bytes.subarray(0, Math.floor(bytes.length / 2)), password))
+})
+
+test('shared golden CSV fixture parses consistently across platforms', () => {
+  const csv = readFileSync(new URL('../docs/myfr24-exchange.csv', import.meta.url), 'utf8')
+  const parsed = readJournal(csv, catalog.airports, '2026-01-01', Date.UTC(2026, 0, 1))
+  assert.equal(parsed.rows.length + parsed.skipped + parsed.repeats, 5)
+  assert.ok(parsed.rows.some(r => r.number === 'ZZ90' && r.future))
+  assert.ok(parsed.skipped >= 1 || parsed.rows.some(r => r.from === 'ZZZZ'))
+})
