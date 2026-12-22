@@ -106,6 +106,45 @@ export function chains(rows,now){
   const ended=g=>g.every(r=>(r.arr?.time??r.arrival)<=now)
   return groups.sort((a,b)=>Number(ended(a))-Number(ended(b)))
 }
+function drawTu204(ctx,color,stale=false){
+  const outline='#0a1729'
+  const fill=stale?'#ffbd58':color
+  ctx.lineJoin='round';ctx.lineCap='round'
+  // Crisp outer silhouette stroke helper so white plane pops cleanly against dark map
+  const poly=(pts,doFill=true)=>{
+    ctx.beginPath()
+    pts.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py))
+    ctx.closePath?.()
+    ctx.strokeStyle=outline;ctx.lineWidth=4.5;ctx.stroke()
+    if(doFill){ctx.fillStyle=fill;ctx.fill()}
+  }
+  // Swept narrowbody Tu-204 wings with angled winglets
+  poly([
+    [1.8,-6.5],[19.5,3.8],[20.4,5.6],[18.6,6.1],[10.4,3.1],[4.8,2.9],[1.8,4.2],
+    [-1.8,4.2],[-4.8,2.9],[-10.4,3.1],[-18.6,6.1],[-20.4,5.6],[-19.5,3.8],[-1.8,-6.5]
+  ])
+  // Swept horizontal stabilizers
+  poly([
+    [1.2,12.8],[8.2,18.4],[7.6,20.0],[1.0,17.7],
+    [-1.0,17.7],[-7.6,20.0],[-8.2,18.4],[-1.2,12.8]
+  ])
+  // Twin PS-90A engine nacelles slung forward of the leading edge
+  for(const side of [-1,1]){
+    const x=side*6.3
+    poly([
+      [x-1.6,-8.6],[x, -9.6],[x+1.6,-8.6],
+      [x+1.65,-1.5],[x-1.65,-1.5]
+    ])
+  }
+  // Slender Tu-204 fuselage
+  poly([
+    [0,-22.0],[1.5,-19.8],[2.1,-16.0],[2.1,9.5],[1.6,15.5],[0.6,20.5],[0,22.0],
+    [-0.6,20.5],[-1.6,15.5],[-2.1,9.5],[-2.1,-16.0],[-1.5,-19.8]
+  ])
+  // Subtle vertical tail fin spine line
+  ctx.beginPath();ctx.moveTo(0,11.5);ctx.lineTo(0,20.6)
+  ctx.strokeStyle=outline;ctx.lineWidth=1.2;ctx.stroke()
+}
 export function draw(canvas,a,b,lines,point=null,english=false){
   const ctx=canvas.getContext('2d')
   ctx.clearRect(0,0,canvas.width,canvas.height)
@@ -129,15 +168,9 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   }
   ctx.stroke()
   const start=xy([a[4],a[3]]),end=xy([b[4],b[3]])
-  if(point){
-    const [x,y]=xy([point[4],point[3]])
-    if(x>0&&x<660&&y>0&&y<206){
-      ctx.beginPath();ctx.arc(x,y,9,0,2*Math.PI);ctx.fillStyle='#ffffff';ctx.fill()
-      ctx.strokeStyle='#0088cd';ctx.lineWidth=4;ctx.stroke()
-    }
-  }else{
-  ctx.beginPath();ctx.moveTo(...start);ctx.lineTo(...end);ctx.lineWidth=4
-  ctx.setLineDash([12,8]);ctx.strokeStyle='#56c5ff';ctx.stroke()
+  if(!point){
+    ctx.beginPath();ctx.moveTo(...start);ctx.lineTo(...end);ctx.lineWidth=4
+    ctx.setLineDash([12,8]);ctx.strokeStyle='#56c5ff';ctx.stroke()
   }
   for(const pt of [start,end]){
     ctx.beginPath();ctx.arc(...pt,10,0,2*Math.PI);ctx.fillStyle=pt===start?'#56c5ff':'#ffbd58';ctx.fill()
@@ -158,9 +191,9 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   }
   if(point){
     const [x,y]=xy([point[4],point[3]])
-    ctx.save();ctx.translate(x,y);ctx.rotate(((point[5]??90)-90)*Math.PI/180)
-    ctx.font='bold 38px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle'
-    ctx.strokeStyle='#0a1729';ctx.lineWidth=7;const symbol=point[6]?'●':'✈︎';ctx.strokeText(symbol,0,0);ctx.fillStyle=point[6]?'#ffbd58':'#fff';ctx.fillText(symbol,0,0);ctx.restore()
+    ctx.save();ctx.translate(x,y);ctx.rotate((point[5]??90)*Math.PI/180)
+    drawTu204(ctx,'#ffffff',Boolean(point[6]))
+    ctx.restore()
   }
 }
 

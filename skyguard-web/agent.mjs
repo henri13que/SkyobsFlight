@@ -1,4 +1,4 @@
-import {wall,duration,draw,km,interactive,friendlyTimeZone} from './routes.mjs'
+import {wall,duration,draw,km,friendlyTimeZone} from './routes.mjs'
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
@@ -43,8 +43,13 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const a=catalog.airports[r.from],b=catalog.airports[r.to],now=Date.now()
   const src=r.zone||a?.[2]||'UTC',dest=r.destinationZone||b?.[2]||'UTC'
   const zone=opts.zone==='device'?Intl.DateTimeFormat().resolvedOptions().timeZone:src
-  const stamp=(v,z=zone)=>wall(v,z).slice(11)+' · '+new Date(v).toLocaleDateString(en?'en-GB':'ru',{timeZone:z,day:'numeric',month:'short'})
+  const dayOf=(v,z=zone)=>wall(v,z).slice(0,10)
+  const shortDate=(v,z=zone)=>new Date(v).toLocaleDateString(en?'en-GB':'ru',{timeZone:z,day:'numeric',month:'short'})
+  const timeOnly=(v,z=zone)=>wall(v,z).slice(11)
+  const stamp=(v,z=zone)=>timeOnly(v,z)+' · '+shortDate(v,z)
   const dep=r.depActual||r.depEstimate||r.departure,arr=r.arrActual||r.arrEstimate||r.arrival
+  const depDay=dayOf(dep,zone)
+  const timeIfSameDay=(v,z=zone)=>timeOnly(v,z)+(dayOf(v,z)!==depDay?' · '+shortDate(v,z):'')
   const card=element(parent,'section','','clientCard')
   const head=element(card,'div','','clientHead')
   element(head,'small',signature||t('ОТСЛЕЖИВАНИЕ РЕЙСА','FLIGHT TRACKING'))
@@ -64,7 +69,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const opCode=r.operatingCarrier?.trim()?.toUpperCase()
   const flightCode=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
   const opName=opCode&&opCode!==flightCode?(catalog?.airlines?.[opCode]||opCode):null
-  const subParts=[r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
+  const subParts=[shortDate(dep,zone),r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
   if(!preview&&opts.logos!==false&&/^[A-Z0-9]{2}\d/.test(r.number)){
     const markPath=brand?.mark&&catalog?.marks?.[brand.mark]
@@ -89,7 +94,16 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     const ageMin=point?Math.max(0,Math.floor((now-r.signal)/60000)):0
     const ageTxt=ageMin===0?t('<1 мин назад','<1 min ago'):ageMin>=60?Math.floor(ageMin/60)+t(' ч ','h ')+(ageMin%60?ageMin%60+t(' мин назад','m ago'):t('назад','ago')):ageMin+t(' мин назад',' min ago')
     element(card,'small',(point?(now-r.signal>300000?t('Местоположение получено · ','Location received · '):t('Сигнал · ','Signal · '))+ageTxt:t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
-    interactive(card,a,b,point,en)
+  }
+  if(!/отмен|изменён маршрут/i.test(r.status||'')&&arr>dep){
+    const dur=ms=>en?Math.ceil(ms/60000)+' min':duration(ms)
+    const remKm=point&&b&&!r.arrActual?km(point,b):null
+    const etaText=r.arrActual?t('Прибытие подтверждено','Arrival confirmed')
+      :now<dep?t('До вылета ','Departs in ')+dur(dep-now)
+      :now<arr?t('До прилёта по времени ','Estimated arrival in ')+dur(arr-now)+(remKm!=null?' · ~'+remKm+t(' км до ',' km to ')+r.to:'')
+      :t('Ожидаем подтверждения прилёта','Awaiting arrival confirmation')
+    element(card,'small',etaText,'mapEta')
+    const bar=element(card,'progress','','mapProgress');bar.max=1;bar.value=Math.min(1,Math.max(0,(now-dep)/(arr-dep)))
   }
   const route=element(card,'div','','clientRoute')
   const sides=[[a,r.from,dep,r.departure,r.depActual,'origin',true,zone],[b,r.to,arr,r.arrival,r.arrActual,'destination',false,opts.zone==='local'?dest:zone]]
@@ -99,14 +113,14 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     element(route,'b',code,'routeCode')
   for(const [port,code,v,plan,actual,side,first,z] of sides){
     const shift=Math.round((v-plan)/60000)
-    element(route,'strong',stamp(v,z),'routeTime '+(shift>0?'late':shift<0?'early':''))
+    element(route,'strong',timeIfSameDay(v,z),'routeTime '+(shift>0?'late':shift<0?'early':''))
   }
   for(const [port,code,v,plan,actual,side,first,z] of sides){
     const meta=element(route,'div','','routeMeta')
     const shift=Math.round((v-plan)/60000),changed=shift!==0
     element(meta,'small',(actual?t('Факт','Actual'):changed?t('Прогноз','Estimated'):t('План','Scheduled'))+(shift?' · '+(shift>0?'+':'')+shift+t(' мин',' min'):''))
-    if(changed)element(meta,'small',t('По плану ','Scheduled ')+stamp(plan,z))
-    if(!first&&z!==dest)element(meta,'small',t('На месте ','Local ')+stamp(v,dest))
+    if(changed)element(meta,'small',t('По плану ','Scheduled ')+timeIfSameDay(plan,z))
+    if(!first&&z!==dest)element(meta,'small',t('На месте ','Local ')+timeIfSameDay(v,dest))
   }
   for(const [port,code] of sides)
     element(route,'small',airportFor(code,port),'airportName')
@@ -122,14 +136,9 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   if(sides.some(s=>r[s[5]+'WeatherAt'])){
     for(const [port,code,v,plan,actual,side,first,z] of sides){
       const at=r[side+'WeatherAt']
-      if(at)element(route,'small',stamp(at,z)+(now-at>3600000?t(' · архив',' · stale'):''),'wxTime')
+      if(at)element(route,'small',timeIfSameDay(at,z)+(now-at>3600000?t(' · архив',' · stale'):''),'wxTime')
       else element(route,'span','','wxEmpty')
     }
-  }
-  if(!/отмен|изменён маршрут/i.test(r.status||'')&&arr>dep){
-    const bar=element(card,'progress');bar.max=1;bar.value=Math.min(1,Math.max(0,(now-dep)/(arr-dep)))
-    const dur=ms=>en?Math.ceil(ms/60000)+' min':duration(ms)
-    element(card,'div',r.arrActual?t('Прибытие подтверждено','Arrival confirmed'):now<dep?t('До вылета ','Departs in ')+dur(dep-now):now<arr?t('До прилёта по времени ','Estimated arrival in ')+dur(arr-now):t('Ожидаем подтверждения прилёта','Awaiting arrival confirmation'),'eta')
   }
   const change=element(card,'div','','clientFacts')
   for(const [k,title] of [['departureTerminal',t('Терминал вылета','Departure terminal')],['checkIn',t('Стойки регистрации','Check-in')],['gate',t('Выход на посадку','Gate')],['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]){
@@ -341,7 +350,6 @@ export function startViewer(target){
     const data=await catalog
     if(!last||Date.now()>=last.expires)return clear()
     const t=(ru,eng)=>en?eng:ru
-    const openedMaps=[...target.querySelectorAll('.osmDetails')].map(d=>d.open)
     document.documentElement.lang=en?'en':'ru'
     target.replaceChildren()
     if(stale)element(target,'div',t('Нет связи · показаны последние сохранённые данные. Повторим автоматически.','Connection lost · showing last received data. Retrying automatically.'),'clientNote staleNotice')
@@ -369,7 +377,6 @@ export function startViewer(target){
       }
       showTracking(target,leg,data,last.signature,false,{en,zone,history:(last.card.history||[]).filter(e=>e.i===i)})
     })
-    target.querySelectorAll('.osmDetails').forEach((d,i)=>d.open=!!openedMaps[i])
     if(last.telegram){
       const subWrap=element(target,'div','','tgSubscribe')
       button(subWrap,t('Включить уведомления Telegram','Enable Telegram alerts'),async()=>{
@@ -402,7 +409,7 @@ export function startViewer(target){
       if(!last||Date.now()>=last.expires)return clear()
       clearTimeout(expiration)
       expiration=setTimeout(()=>{if(last&&Date.now()>=last.expires)clear()},Math.min(2147483600,last.expires-Date.now()))
-      if(recovered||!reply.same||!target.querySelector('.osmDetails[open]')||[last.card,...(last.card.legs||[])].some(l=>l.signal&&Date.now()-l.signal>120000))await render()
+      if(recovered||!reply.same||[last.card,...(last.card.legs||[])].some(l=>l.signal&&Date.now()-l.signal>120000))await render()
     }catch(e){
       if(e.status===410||!last||Date.now()>=last.expires){
         clear()

@@ -206,7 +206,8 @@ test('client preview uses departure zone across midnight and shows local arrival
   globalThis.document={createElement:node}
   showTracking(node(),flight,catalog,'Demo',true,{en:true,history:[{i:0,field:'gate',from:'B5',to:'B8',at:Date.UTC(2026,0,10,20,0)}]})
   const fields=nodes.map(el=>el.textContent)
-  assert(fields.some(v=>v.startsWith('22:30 · 10')))
+  assert(fields.includes('22:30'))
+  assert(fields.some(v=>v.startsWith('10 Jan')))
   assert(fields.some(v=>v.startsWith('01:15 · 11')))
   assert(fields.some(v=>v.includes('03:15 · 11')))
   assert(fields.includes('B8'))
@@ -225,7 +226,7 @@ test('client preview uses departure zone across midnight and shows local arrival
   assert(ruFields.includes('TK414 · Москва → Стамбул'))
   assert(ruFields.includes('Внуково'))
   assert(ruFields.includes('Стамбул Новый'))
-  assert(ruFields.includes('Turkish Airlines · Факт. перевозчик: Rossiya'))
+  assert(ruFields.some(v=>v.endsWith(' · Turkish Airlines · Факт. перевозчик: Rossiya')))
   assert(ruFields.includes('Стойки регистрации'))
   assert(ruFields.includes('Выход на посадку'))
   assert(ruFields.includes('—'))

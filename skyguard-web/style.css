@@ -262,8 +262,9 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .clientRoute .wxTime{font-size:11px;opacity:.68;margin-top:2px}
 .cardFooter{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;margin-top:16px;padding-top:10px;border-top:1px solid rgba(255,255,255,.09)}
 .cardFooter small{font-size:11px;color:#9ab2ca;opacity:.75;letter-spacing:0}
-.clientCard progress{width:100%;height:10px;accent-color:#54caff}
-.clientCard canvas{margin:18px 0 7px}
+.clientCard progress{width:100%;height:8px;accent-color:#54caff;margin:6px 0 2px}
+.clientCard .mapEta{color:#d8ecff;font-size:12px;margin-top:2px;font-variant-numeric:tabular-nums}
+.clientCard canvas{margin:14px 0 6px}
 .clientCard>small:last-child{margin-top:18px}
 .clientFacts .delayFlag{color:#ffca75}
 .agentControls input:not([type=checkbox]){width:100%;text-transform:none}
@@ -315,7 +316,7 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .statPanel .rankBar{display:block;height:4px;background:#1e3148;margin-top:4px}
 .statPanel .rankBar i{display:block;height:100%;background:#52c4ff}
 .mapWindow canvas{cursor:pointer}
-@media(min-width:800px){.reader .clientCard{display:grid;grid-template-columns:1fr 1fr;column-gap:25px}.reader .clientCard>*{grid-column:1}.reader .clientCard canvas{grid-column:2;grid-row:3/7;align-self:center}.reader .clientCard canvas+small{grid-column:2;grid-row:7}.reader .clientCard .osmDetails{grid-column:1/-1}.reader .clientCard .clientHead,.reader .clientCard h2{grid-column:1/-1}}
+@media(min-width:800px){.reader .clientCard{display:grid;grid-template-columns:1fr 1fr;column-gap:25px}.reader .clientCard>*{grid-column:1}.reader .clientCard canvas{grid-column:2;grid-row:3/7;align-self:center}.reader .clientCard canvas+small{grid-column:2;grid-row:7}.reader .clientCard .mapEta{grid-column:2;grid-row:8}.reader .clientCard .mapProgress{grid-column:2;grid-row:9}.reader .clientCard .clientHead,.reader .clientCard h2{grid-column:1/-1}}
 
 .archiveFold{margin-top:22px;padding:10px 14px;background:#0e192c;border:1px solid #263954;border-radius:10px}
 .archiveFold>summary{color:#9ebbd6;font-weight:600;padding:6px 0;cursor:pointer}

@@ -89,11 +89,11 @@ private object ClientStreams {
             leg.clientFields(now)
         })
     }
-    fun publish(c:Context,f:TrackedFlight,s:Stream,all:Collection<TrackedFlight>) {
-        if(identity(f)!=s.identity)return
+    fun publish(c:Context,f:TrackedFlight,s:Stream,all:Collection<TrackedFlight>):Boolean {
+        if(identity(f)!=s.identity)return false
         val card=route(f,s.following.orEmpty(),all)
         val value=gson.toJson(card)
-        if(value==s.previous)return
+        if(value==s.previous)return false
         val response=try { send("publish",s.owner,card=card,revision=s.revision) }
         catch (e:RevisionChanged) {
             // The server may have committed a previous request before a network interruption.
@@ -101,6 +101,7 @@ private object ClientStreams {
         }
         save(c,f.id,s.copy(revision=response.getInt("revision"),expires=response.getLong("expires"),
             published=response.getLong("published"),previous=value))
+        return true
     }
 }
 
@@ -136,17 +137,8 @@ internal fun ClientLinks(f:TrackedFlight) {
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
     var open by remember(f.id){mutableStateOf(false)}
-    TextButton(onClick={open=true}){Text("Отслеживание для клиента")}
-    if(!open)return
     var choices by remember { mutableStateOf(emptyList<TrackedFlight>()) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
-    LaunchedEffect(f.id) {
-        choices=withContext(Dispatchers.IO){SkyGuardRepository(c).getSavedFlights()}.filter {
-            val start=it.departure?.scheduledInstant
-            val end=f.arrival?.scheduledInstant
-            it.id!=f.id && start!=null && end!=null && start>=end && it.hasCompleteLeg && !it.isTripLegDisrupted
-        }.sortedBy { it.departure?.scheduledInstant }
-    }
     var stream by remember(f.id){mutableStateOf(ClientStreams.get(c,f.id)?.takeIf { it.expires>System.currentTimeMillis() })}
     var code by remember{mutableStateOf("")}
     var name by remember{mutableStateOf(stream?.signature.orEmpty())}
@@ -159,6 +151,7 @@ internal fun ClientLinks(f:TrackedFlight) {
         busy=true
         scope.launch {
             try {
+                var pushed:Boolean?=null
                 stream=withContext(Dispatchers.IO) {
                     ClientStreams.lock.withLock {
                         val s=ClientStreams.get(c,f.id)?.takeIf { it.expires>System.currentTimeMillis() }
@@ -168,7 +161,7 @@ internal fun ClientLinks(f:TrackedFlight) {
                             ClientStreams.save(c,f.id,if(rest.isEmpty())null else s.copy(links=rest))
                         }else if(s!=null&&update){
                             val repo=SkyGuardRepository(c)
-                            ClientStreams.publish(c,f,s,repo.getSavedFlights()+repo.getArchivedFlights())
+                            pushed=ClientStreams.publish(c,f,s,repo.getSavedFlights()+repo.getArchivedFlights())
                         }
                         else if(remove==null && !update){
                             val link=token()
@@ -193,7 +186,13 @@ internal fun ClientLinks(f:TrackedFlight) {
                         ClientStreams.get(c,f.id)
                     }
                 }
-                code="";msg=if(remove!=null)"Доступ отозван" else "Сохранено"
+                code=""
+                msg=when{
+                    remove!=null->"Доступ отозван"
+                    update && pushed==true->"Данные переданы клиенту"
+                    update && pushed==false->"У клиента уже актуальные данные"
+                    else->"Сохранено"
+                }
             }catch(e:CancellationException){throw e}
             catch(e:Exception){msg=when(e.message){
                 "403"->"Проверьте код агента"
@@ -206,6 +205,34 @@ internal fun ClientLinks(f:TrackedFlight) {
             }}
             finally{busy=false}
         }
+    }
+    Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
+        FlowRow(
+            horizontalArrangement=Arrangement.spacedBy(8.dp),
+            verticalArrangement=Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment=androidx.compose.ui.Alignment.CenterVertically,
+        ){
+            TextButton(onClick={open=true}){Text("Отслеживание для клиента")}
+            val active=stream?.takeIf { it.expires>System.currentTimeMillis() }
+            if(active!=null && identity(f)==active.identity){
+                FilledTonalButton(
+                    enabled=!busy,
+                    contentPadding=PaddingValues(horizontal=14.dp,vertical=6.dp),
+                    onClick={act(update=true)},
+                ){Text(if(busy)"Передача…" else "Передать изменения")}
+            }
+        }
+        if(!open && msg.isNotBlank()){
+            Text(msg,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(start=12.dp))
+        }
+    }
+    if(!open)return
+    LaunchedEffect(f.id) {
+        choices=withContext(Dispatchers.IO){SkyGuardRepository(c).getSavedFlights()}.filter {
+            val start=it.departure?.scheduledInstant
+            val end=f.arrival?.scheduledInstant
+            it.id!=f.id && start!=null && end!=null && start>=end && it.hasCompleteLeg && !it.isTripLegDisrupted
+        }.sortedBy { it.departure?.scheduledInstant }
     }
     AlertDialog(onDismissRequest={if(!busy)open=false},title={Text("Доступ к рейсу")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
