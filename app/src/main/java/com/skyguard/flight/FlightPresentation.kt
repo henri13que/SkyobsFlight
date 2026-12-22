@@ -147,7 +147,8 @@ internal fun carrierPrefix(number: String?) =
 
 internal fun carrierLabel(code: String?, supplied: String?): String? {
     val carrier = AviationRegistry.findAirline(code)
-    return internationalName(carrier?.nameEn, supplied, carrier?.nameRu, code)
+    // Prefer the live airline name supplied by the flight provider over static CSV fallbacks.
+    return internationalName(supplied, carrier?.nameEn, carrier?.nameRu, code)
 }
 
 @Suppress("UNUSED_PARAMETER")

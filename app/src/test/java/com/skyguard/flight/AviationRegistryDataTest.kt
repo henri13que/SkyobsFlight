@@ -12,14 +12,21 @@ class AviationRegistryDataTest {
         val primary = asset("optd_airline_best_known_so_far.csv").bufferedReader().useLines {
             AirlineSnapshot.parseOptdAirlinesCsv(it, LocalDate.parse("2026-12-08"))
         }
+        val defunct = asset("optd_airline_best_known_so_far.csv").bufferedReader().useLines {
+            AirlineSnapshot.parseDefunctIataCodes(it, LocalDate.parse("2026-12-08"))
+        }
         val supplemental = asset("airline-registry-optd.csv").bufferedReader().useLines(AirlineSnapshot::parse)
-        val entries = AirlineSnapshot.mergeSupplementalMappings(primary, supplemental)
+        val entries = AirlineSnapshot.mergeSupplementalMappings(primary, supplemental, defunct)
         val pairedCodes = entries.count { it.iata.isNotBlank() && it.icao.isNotBlank() }
 
-        assertTrue("Only ${entries.size} airline code records were parsed", entries.size >= 1_000)
+        // Defunct airlines (212 closed IATA codes incl. Air Carnival 2S) are now filtered out.
+        assertTrue("Only ${entries.size} active airline code records were parsed", entries.size >= 900)
         assertTrue("Only $pairedCodes IATA/ICAO mappings were parsed", pairedCodes >= 800)
         assertEquals(entries.size, entries.map { "${it.iata}|${it.icao}" }.toSet().size)
         assertTrue(entries.any { it.iata == "W6" && it.icao == "WZZ" })
+        assertTrue("Defunct 2S Air Carnival must be excluded", entries.none { it.iata == "2S" && it.nameEn == "Air Carnival" })
+        assertTrue("2S must resolve to Southwind Airlines", AviationRegistry.findAirline("2S")?.nameEn == "Southwind Airlines")
+        assertEquals("Southwind Airlines", carrierLabel("2S", "Southwind Airlines"))
         assertTrue(entries.all { it.iata.isNotBlank() || it.icao.isNotBlank() })
     }
 

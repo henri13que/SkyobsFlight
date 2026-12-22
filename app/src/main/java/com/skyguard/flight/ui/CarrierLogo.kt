@@ -88,7 +88,7 @@ private fun isTintableLocalAsset(context: android.content.Context, iata: String)
     }.getOrNull()
 
 @Composable
-internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Color? = null) {
+internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Color? = null, transparentLightStrip: Boolean = false) {
     if (vector != null) {
         Icon(painterResource(vector), contentDescription = null, modifier = Modifier.size(28.dp), tint = tint)
         return
@@ -114,6 +114,7 @@ internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Colo
             }
         }
         val tile = when {
+            transparentLightStrip -> Modifier.height(28.dp).widthIn(max = 56.dp)
             onBrand == null -> Modifier.size(32.dp).background(Color.White, RoundedCornerShape(6.dp)).padding(2.dp)
             tintable == false -> Modifier.size(28.dp).clip(RoundedCornerShape(6.dp))
                 .border(0.75.dp, onBrand.copy(alpha = 0.25f), RoundedCornerShape(6.dp))

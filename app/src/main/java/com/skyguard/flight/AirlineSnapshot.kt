@@ -28,15 +28,43 @@ internal object AirlineSnapshot {
     fun load(context: Context): List<AirlineEntry> {
         val asOf = LocalDate.now()
         val optd = context.assets.open(ASSET).bufferedReader().useLines { parseOptdAirlinesCsv(it, asOf) }
+        val defunct = context.assets.open(ASSET).bufferedReader().useLines { parseDefunctIataCodes(it, asOf) }
         val generated = context.assets.open("airline-registry-optd.csv").bufferedReader().useLines(::parse)
-        return mergeSupplementalMappings(optd, generated)
+        return mergeSupplementalMappings(optd, generated, defunct)
     }
 
-    fun mergeSupplementalMappings(primary: List<AirlineEntry>, supplemental: List<AirlineEntry>): List<AirlineEntry> {
+    fun parseDefunctIataCodes(lines: Sequence<String>, asOf: LocalDate): Set<String> {
+        val iterator = lines.iterator()
+        if (!iterator.hasNext()) return emptySet()
+        val columns = iterator.next().split('^').mapIndexed { index, name -> name.trim() to index }.toMap()
+        fun field(values: List<String>, name: String): String =
+            columns[name]?.let(values::getOrNull).orEmpty().trim()
+        val active = mutableSetOf<String>()
+        val expired = mutableSetOf<String>()
+        while (iterator.hasNext()) {
+            val values = iterator.next().split('^')
+            if (!field(values, "pk").startsWith("air-")) continue
+            val iata = field(values, "2char_code").uppercase()
+                .takeIf { it.matches(Regex("[A-Z0-9]{2,3}")) } ?: continue
+            val validityFrom = field(values, "validity_from").toLocalDateOrNull()
+            val validityTo = field(values, "validity_to").toLocalDateOrNull()
+            if (validityFrom?.isAfter(asOf) == true) continue
+            if (validityTo?.isBefore(asOf) == true) expired += iata else active += iata
+        }
+        return expired - active
+    }
+
+    fun mergeSupplementalMappings(
+        primary: List<AirlineEntry>,
+        supplemental: List<AirlineEntry>,
+        defunctIataCodes: Set<String> = emptySet(),
+    ): List<AirlineEntry> {
         val knownIataCodes = primary.map(AirlineEntry::iata).filter(String::isNotBlank).toSet()
         val knownIcaoCodes = primary.map(AirlineEntry::icao).filter(String::isNotBlank).toSet()
         val fallback = supplemental.filter { entry ->
-            entry.iata !in knownIataCodes && (entry.icao.isBlank() || entry.icao !in knownIcaoCodes)
+            entry.iata !in knownIataCodes &&
+                entry.iata !in defunctIataCodes &&
+                (entry.icao.isBlank() || entry.icao !in knownIcaoCodes)
         }
         return (primary + fallback).distinctBy { "${it.iata}|${it.icao}" }
     }

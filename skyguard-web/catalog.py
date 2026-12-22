@@ -15,14 +15,25 @@ for line in read('airport-registry-2026-12.txt').splitlines():
     if re.fullmatch('[A-Z]{3}',code):
         airports[code]=[city,name,zone,float(lat),float(lon),icao,country,regions.get(code)]
 airlines={}
+defunct_iata=set()
+active_iata=set()
 for row in csv.DictReader(read('optd_airline_best_known_so_far.csv').splitlines(),delimiter='^'):
     if not row['pk'].startswith('air-') or not row['name']:continue
-    if not row['validity_from']<='2026-12-19'<=(row['validity_to'] or '9999'):continue
-    for key in [row['2char_code'],row['3char_code']]:
-        if re.fullmatch('[A-Z0-9]{2,3}',key):airlines[key]=row['name']
+    code=row['2char_code']
+    if row['validity_from']<='2026-12-19'<=(row['validity_to'] or '9999'):
+        if code: active_iata.add(code)
+        for key in [row['2char_code'],row['3char_code']]:
+            if re.fullmatch('[A-Z0-9]{2,3}',key):airlines[key]=row['name']
+    elif code and row['validity_to'] and row['validity_to']<'2026-12-19':
+        defunct_iata.add(code)
+defunct_only=defunct_iata-active_iata
 for row in csv.DictReader(read('airline-registry-optd.csv').splitlines(),delimiter='^'):
+    if row['iata_code'] in defunct_only: continue
     for key in [row['iata_code'],row['icao_code']]:
         if key and row['name']:airlines.setdefault(key,row['name'])
+# Modern reused IATA codes missing from older OPTD snapshot.
+for k,v in [('2S','Southwind Airlines'),('STW','Southwind Airlines')]:
+    airlines[k]=v
 lines=[list(map(lambda pt:[int(n)/10 for n in pt.split(',')],line.split()[1:]))
        for line in read('route-preview-borders.txt').splitlines() if line.startswith(('C ','B '))]
 brands={}

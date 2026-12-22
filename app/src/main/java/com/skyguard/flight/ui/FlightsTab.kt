@@ -11,6 +11,8 @@ import com.skyguard.flight.R
 import com.skyguard.flight.observedDistanceKm
 
 import com.skyguard.flight.InboundAircraftUi
+import androidx.compose.ui.graphics.Color
+import com.skyguard.flight.carrierPrefix
 import com.skyguard.flight.hasCompleteLeg
 import com.skyguard.flight.airportDisplayTime
 import com.skyguard.flight.legKey
@@ -272,9 +274,15 @@ fun FlightCard(
 ) {
     val brandAccents by AviationRegistry.airlineBrandAccents.collectAsState()
     val brand = remember(flight.flightNumber, flight.airlineName, brandAccents) { flight.brandStyle(brandAccents) }
-    val headerBg = brand?.background ?: MaterialTheme.colorScheme.surfaceContainerHigh
-    val headerFg = brand?.foreground ?: MaterialTheme.colorScheme.onSurface
-    val headerSub = if (brand != null) headerFg.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val neutralLightBg = remember {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color(0xFFCDDBEB), Color(0xFFE7EFF7), Color(0xFFD5E2F0)),
+        )
+    }
+    val headerBg = brand?.background ?: Color(0xFFE7EFF7)
+    val headerFg = brand?.foreground ?: Color(0xFF0C2138)
+    val headerSub = headerFg.copy(alpha = if (brand != null) 0.82f else 0.78f)
+    val headerPrefix = remember(flight.flightNumber) { carrierPrefix(flight.flightNumber) }
     val now = sourceClock()
     val depDelay = flight.departure?.delayMinutes ?: 0
     val isDisrupted = flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED
@@ -292,49 +300,56 @@ fun FlightCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column {
-            // Узкая фирменная шапка в цветах авиакомпании (как на посадочном талоне).
+            // Узкая фирменная шапка в цветах авиакомпании (или светлая посадочная плашка, как в карточке клиента).
             CompositionLocalProvider(LocalContentColor provides headerFg) {
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .background(headerBg)
+                        .then(if (brand != null) Modifier.background(headerBg) else Modifier.background(neutralLightBg))
                         .drawBehind {
                             val stripe = brand?.accent
                             if (stripe != null && stripe != headerFg) {
                                 drawRect(stripe, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
                             }
+                            if (brand == null) {
+                                drawRect(
+                                    Color(0xFF52C4FF).copy(alpha = 0.35f),
+                                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 1.dp.toPx()),
+                                    size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()),
+                                )
+                            }
                         }
-                        .padding(start = if (brand?.accent != null && brand.accent != headerFg) 18.dp else 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                        .padding(start = if (brand?.accent != null && brand.accent != headerFg) 18.dp else 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (brand != null) {
-                        CarrierLogo(brand.brandCode, brand.mark, headerFg, onBrand = headerFg)
-                    }
+                    CarrierLogo(
+                        code = brand?.brandCode ?: headerPrefix,
+                        vector = brand?.mark,
+                        tint = headerFg,
+                        onBrand = if (brand != null) headerFg else null,
+                        transparentLightStrip = brand == null,
+                    )
                     Column(Modifier.weight(1f)) {
                         val number = displayFlightNumber(flight.flightNumber)
                         val route = LocalContext.current.flightHeaderRoute(flight)
-                        if (!detailed || showRoutePreview) Text(
+                        Text(
                             listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),
-                            fontSize = if (route != null) 18.sp else 24.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontSize = if (route != null) 17.sp else 21.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = headerFg,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        else Text(
-                            route.orEmpty(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = headerFg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val sub = listOfNotNull(LocalContext.current.localizedAirline(flight), uiDate(flight.date, withWeekday = true)).joinToString(" · ")
-                        if (sub.isNotBlank() && (!detailed || showRoutePreview)) {
+                        val sub = listOfNotNull(
+                            uiDate(flight.date, withWeekday = true),
+                            LocalContext.current.localizedAirline(flight),
+                        ).joinToString(" · ")
+                        if (sub.isNotBlank()) {
                             Text(sub, fontSize = 12.sp, color = headerSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     LocalContext.current.flightStatus(flight.status, flight.statusRaw)?.let {
-                        StatusPill(it, flight.status?.tone ?: StatusTone.NEUTRAL, onColor = if (brand != null) headerFg else null)
+                        StatusPill(it, flight.status?.tone ?: StatusTone.NEUTRAL, onColor = if (brand != null) headerFg else headerFg)
                     }
                     trailing?.invoke()
                 }

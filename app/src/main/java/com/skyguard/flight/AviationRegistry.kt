@@ -425,6 +425,7 @@ object AviationRegistry {
         AirlineEntry("RYR", "RYR", "Райанэйр", "Ryanair", "RYR"),
         AirlineEntry("VLG", "VLG", "Вьюлинг", "Vueling", "VLG"),
         AirlineEntry("PC", "PGT", "Пегасус Эйрлайнз", "Pegasus", "PGT"),
+        AirlineEntry("2S", "STW", "Southwind Airlines", "Southwind Airlines", "STW"),
 
         // Ближний Восток и Африка
         AirlineEntry("EK", "UAE", "Эмирейтс", "Emirates", "UAE"),

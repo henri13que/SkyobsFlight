@@ -22,7 +22,7 @@ const IATA_TO_ICAO = {
   FR: 'RYR', U2: 'EZY', UA: 'UAL', DL: 'DAL', AA: 'AAL', AS: 'ASA', B6: 'JBU', VS: 'VIR',
   FJ: 'FJI', SQ: 'SIA', CX: 'CPA', NH: 'ANA', JL: 'JAL', KE: 'KAL', OZ: 'AAR', TG: 'THA',
   QF: 'QFA', NZ: 'ANZ', AC: 'ACA', AI: 'AIC', JU: 'ASL', A3: 'AEE', J2: 'AHY', KC: 'KZR',
-  HY: 'UZB', B2: 'BRU',
+  HY: 'UZB', B2: 'BRU', '2S': 'STW',
 }
 
 export function normalizeHex(raw) {
