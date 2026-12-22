@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">SkyObs</string>
+    <string name="flight_archive">Архив рейсов</string>
+    <string name="flight_archive_empty">Здесь появятся завершённые рейсы.</string>
+    <string name="close_dialog">Закрыть</string>
+    <string name="backup_private_data_notice">Файл может содержать посадочные талоны, коды доступа и личные заметки о поездках. Храните его в надёжном месте.</string>
+    <string name="shortcut_add_flight">Добавить рейс</string>
+    <string name="shortcut_add_flight_long">Добавить новый рейс для отслеживания</string>
+
+    <string name="airport_local_time">Местное время %1$s · %2$s</string>
+    <string name="airport_time_same_as_phone">0 ч</string>
+    <string name="airport_time_offset_ahead">+%1$s</string>
+    <string name="airport_time_offset_behind">−%1$s</string>
+    <string name="airport_time_hours">%1$d ч</string>
+    <string name="airport_time_minutes">%1$d мин</string>
+    <string name="airport_country_format">%1$s %2$s</string>
+    <string name="airport_country_label">Страна</string>
+    <string name="airport_elevation_format">высота %1$d м</string>
+    <string name="airport_runways_format">ВПП: %1$d</string>
+    <string name="airport_route_button">Построить маршрут в Google Maps</string>
+    <string name="api_oag_name">Ключ OAG Flight Info</string>
+    <string name="api_oag_description">Личный ключ Flight Info Free для поиска рейсов и обновления статусов.</string>
+    <string name="api_opensky_personal_ready">OpenSky принял личные данные API.</string>
+    <string name="api_opensky_personal_configured">Личный доступ OpenSky настроен</string>
+</resources>

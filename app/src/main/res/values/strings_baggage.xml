@@ -1,0 +1,17 @@
+<resources>
+    <string name="trip_baggage">Багаж в поездке</string>
+    <string name="trip_baggage_allowance">Включённая норма</string>
+    <string name="trip_baggage_cabin">Ручная кладь</string>
+    <string name="trip_baggage_checked">Сдаваемый багаж</string>
+    <string name="trip_baggage_passenger">Пассажир</string>
+    <string name="trip_baggage_from_booking">Из бронирования</string>
+    <string name="trip_baggage_from_note">Личная запись</string>
+    <string name="trip_baggage_recorded">Записано %1$s</string>
+    <string name="trip_baggage_add_photo">Добавить фото бирки</string>
+    <string name="trip_baggage_replace_photo">Заменить фото</string>
+    <string name="trip_baggage_remove_photo">Удалить фото</string>
+    <string name="trip_baggage_show_photo">Открыть фото бирки</string>
+    <string name="trip_baggage_photo_error">Не удалось прочитать фотографию бирки.</string>
+    <string name="trip_baggage_rules">Багаж у перевозчика · %1$s</string>
+    <string name="trip_baggage_unknown">Добавьте норму из бронирования или сохраните фото бирки.</string>
+</resources>

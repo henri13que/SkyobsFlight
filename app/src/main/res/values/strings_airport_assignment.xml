@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="assignment_last_known">Последнее известное</string>
+    <string name="assignment_scheduled">По расписанию</string>
+    <string name="assignment_no_source">Источник не сохранён</string>
+    <string name="assignment_source_yandex">Яндекс Расписания</string>
+    <string name="assignment_last_known_value">%1$s · последнее известное</string>
+    <string name="assignment_checked_at">Получено %1$s</string>
+</resources>

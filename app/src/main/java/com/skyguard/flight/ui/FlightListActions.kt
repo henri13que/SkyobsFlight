@@ -1,0 +1,125 @@
+package com.skyguard.flight.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.skyguard.flight.*
+import com.skyguard.flight.R
+
+internal fun List<TrackedFlight>.focusFlight(now: Long): TrackedFlight? {
+    val pending = filter { it.status?.isFinal != true && !it.hasLandedAtDestination(now) }
+    return pending.filter { it.liveWindow(now) != null }
+        .minByOrNull { it.departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE }
+        ?: pending.filter { (it.departure?.expectedInstant?.toEpochMilli() ?: 0L) >= now }
+            .minByOrNull { it.departure!!.expectedInstant!! }
+        ?: pending.firstOrNull { it.departure?.expectedInstant == null }
+}
+
+internal fun TrackedFlight.passOptions(passes: List<BoardingPass>): List<FlightPassShortcut> =
+    passes.filter { it.archivedAt == null }.flatMap { pass ->
+        (0 until (pass.segments?.size?.coerceAtLeast(1) ?: 1)).mapNotNull { index ->
+            if (matchesBoardingPass(pass.forSegment(index))) FlightPassShortcut(pass.id, index) else null
+        }
+    }
+
+@Composable
+internal fun FlightOptions(flight: TrackedFlight, onDelete: () -> Unit) {
+    var expanded by remember(flight.id) { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Default.MoreVert, stringResource(R.string.sg_actions, flight.flightNumber))
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.text_delete_flight, flight.flightNumber)) },
+                onClick = { expanded = false; onDelete() })
+        }
+    }
+}
+
+@Composable
+internal fun PassengerShortcuts(flight: TrackedFlight, passes: List<BoardingPass>, open: (String, Int) -> Unit) {
+    val options = remember(flight, passes) { flight.passOptions(passes) }
+    if (options.isEmpty()) return
+    var choose by remember(flight.id) { mutableStateOf(false) }
+    Button(onClick = {
+        val only = options.singleOrNull()
+        if (only == null) choose = true else open(only.passId, only.segment)
+    }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(if (options.size == 1) R.string.sg_show_pass else R.string.sg_pick_pass))
+    }
+    DropdownMenu(choose, onDismissRequest = { choose = false }) {
+        options.forEachIndexed { index, option ->
+            val pass = passes.first { it.id == option.passId }.forSegment(option.segment)
+            DropdownMenuItem(
+                text = { Text(listOfNotNull(pass.passengerName, pass.seat).joinToString(" · ")
+                    .ifBlank { stringResource(R.string.ui_boarding_pass) + " " + (index + 1) }) },
+                onClick = { choose = false; open(option.passId, option.segment) },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: (() -> Unit)? = null) {
+    val now = sourceClock()
+    val accents by AviationRegistry.airlineBrandAccents.collectAsState()
+    val brand = remember(flight.flightNumber, flight.airlineName, accents) { flight.brandStyle(accents) }
+    val headerBg = brand?.background ?: MaterialTheme.colorScheme.surfaceContainerHigh
+    val headerFg = brand?.foreground ?: MaterialTheme.colorScheme.onSurface
+    val route = listOfNotNull(flight.departure.airportKey(), flight.arrival.airportKey())
+        .filter(String::isNotBlank).joinToString(" → ")
+    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+        Column {
+            CompositionLocalProvider(LocalContentColor provides headerFg) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(headerBg)
+                        .drawBehind {
+                            val stripe = brand?.accent
+                            if (stripe != null && stripe != headerFg) {
+                                drawRect(stripe, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
+                            }
+                        }
+                        .padding(start = if (brand?.accent != null && brand.accent != headerFg) 15.dp else 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (brand != null) {
+                        CarrierLogo(brand.brandCode, brand.mark, headerFg, onBrand = headerFg)
+                    }
+                    Text(
+                        listOf(flight.flightNumber, route).filter(String::isNotBlank).joinToString("   "),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = headerFg,
+                    )
+                    if (onDelete != null) FlightOptions(flight, onDelete)
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(listOfNotNull(uiDate(flight.date), flight.departure?.departureClock(),
+                    LocalContext.current.flightStatus(flight.status, flight.statusRaw)
+                        ?: stringResource(R.string.plan321),
+                    stringResource(R.string.source_saved).takeIf { flight.isSavedStatus(now) }
+                ).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                if (flight.hasLandedAtDestination(now)) {
+                    val arrived = flight.arrival?.actualInstant?.toEpochMilli() ?: flight.statusUpdatedAt ?: flight.lastUpdated
+                    if (arrived != null) Text(stringResource(R.string.archive321,
+                        flightSourceTimestamp(arrived + 3_600_000L, flight.arrival?.effectiveTimeZoneId)),
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}

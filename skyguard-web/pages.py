@@ -1,0 +1,54 @@
+"""Package the site and same-origin, per-request Pages gateway. No environment files."""
+import json, re
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+
+web = Path(__file__).resolve().parent
+output = web.parent / "build" / "skyobs-pages.zip"
+output.parent.mkdir(exist_ok=True)
+assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","api-client.mjs","routes.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
+assert (web / 'normalize.mjs').read_bytes() == (web.parent / 'backend/flight/normalize.mjs').read_bytes()
+assert 'TEST 0.8.12' in (web / 'index.html').read_text('utf8')
+# Pages Direct Upload accepts a single Worker module. Bundle only local pure source files.
+def bundle(name):
+    text = (web / name).read_text(encoding="utf8")
+    text = re.sub(r"^import \{[^\n]+\} from '\./(?:normalize|personal-api|agent-api)\.mjs'\s*$", "", text, flags=re.M)
+    assert not re.search(r"^import ", text, re.M)
+    return text.replace('export const ', 'const ').replace('export function ', 'function ').replace('export async function ', 'async function ')
+
+worker = "\n".join(bundle(n) for n in ("normalize.mjs","personal-api.mjs","agent-api.mjs","gateway.mjs"))
+assert worker.count('export default') == 1
+assert "siteVersion='0.8.12'" in worker
+assert "personalVersion='0.7.5'" in worker
+with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+    archive.writestr("_worker.js",worker)
+    archive.writestr("_routes.json",json.dumps({"version":1,"include":["/api/v1/*"],"exclude":[]}))
+    for name in assets:
+        data = (web / name).read_text(encoding="utf8")
+        if name == "index.html":
+            data = data.replace('<html lang="ru">', '<html lang="ru" data-mode="local">')
+            assert 'data-mode="local"' in data
+            data = data.replace("<footer>", "<footer>Рейсы хранятся только в этом браузере. ")
+            assert "Рейсы хранятся" in data
+        archive.writestr(name, data)
+    archive.writestr("_headers", """/*
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' https://tile.openstreetmap.org https://airport-data.com https://cdn.planespotters.net https://t.planespotters.net https://thumb.wikimedia.org https://upload.wikimedia.org https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://api.oag.com https://api.rasp.yandex-net.ru https://opensky-network.org https://aerodatabox.p.rapidapi.com https://api.adsb.lol; frame-src https://yandex.st https://yastatic.net https://rasp.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'self'
+  Cache-Control: no-cache
+""")
+print(output)
+
+# Portable BYOK site for users preferring a gateway on the same computer.
+# Keep the file list explicit. Neither provider secrets nor bot configuration are included.
+portable = output.with_name("SkyObs-Web-0.8.12-local.zip")
+with ZipFile(output) as site, ZipFile(portable, "w", ZIP_DEFLATED) as archive:
+    for name in assets:
+        archive.writestr(name, site.read(name))
+    for name in ("server.mjs", "gateway.mjs", "agent-api.mjs", "Start-SkyGuard.cmd", "Node.cmd", "setup.mjs"):
+        archive.write(web / name, name)
+    manual = (web / 'README.md').read_text('utf8').split('## Для разработки')[0]
+    archive.writestr("README.md", manual.replace('../docs/WEB_PLAN.md','API.md'))
+    info = (web.parent / 'docs/WEB_PLAN.md').read_text('utf8')
+    archive.writestr("API.md", "## Как подключить источник" + info.split("## Как подключить источник")[1].split("## Что проверено")[0].replace('../skyguard-web/README.md','README.md'))
+print(portable)

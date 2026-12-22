@@ -1,0 +1,85 @@
+// Shared contract. No network, credentials or UI dependencies.
+export const canonical=n=>String(n||'').replace(/\s/g,'').toUpperCase().replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
+const utc=v=>{
+  if(typeof v!=='string')return
+  const s=v.trim().replace(/^(\d{4}-\d\d-\d\d) /,'$1T')
+  if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?$/.test(s))return
+  const ms=Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(s)?s:s+'Z')
+  if(Number.isFinite(ms))return ms
+}
+const planned=e=>utc(e.scheduledTime?.utc??(e.date?.utc&&e.time?.utc?e.date.utc+'T'+e.time.utc:undefined))
+const clean=(v,length=12)=>String(v??'').trim().toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,length)
+function event(e,arr){
+  for(const actual of [true,false]){
+    const stamps=e?.[actual?'actualTime':'estimatedTime']
+    for(const name of arr?['onGround','inGate']:actual?['offGround']:['outGate','offGround']){
+      const time=utc(stamps?.[name]?.utc)
+      if(time)return {time,actual}
+    }
+    const time=utc(stamps?.utc??(!actual?e?.revisedTime?.utc:undefined))
+    if(time)return {time,actual}
+  }
+}
+const states={inair:'В полёте',enroute:'В полёте',departed:'В полёте',outgate:'Отход от гейта',landed:'Приземлился',arrived:'Приземлился',ingate:'У гейта',canceled:'Отменён',cancelled:'Отменён',scheduled:'По расписанию',expected:'Ожидается',delayed:'Задержан',diverted:'Изменён маршрут',boarding:'Посадка'}
+export function parseFlights(raw,filter={},updated=Date.now()){
+  const data=Array.isArray(raw)?raw:raw?.data
+  if(!Array.isArray(data))return []
+  const result=new Map()
+  for(const x of data.slice(0,100)){
+    const d=x?.departure,a=x?.arrival
+    if(!d||!a)continue
+    const aero=x.sourceProvider==='AeroDataBox'||(!x.carrier&&!!x.number)
+    const number=canonical(aero?x.number:(x.carrier?.iata??'')+(x.flightNumber??'')+(x.serviceSuffix??''))
+    const from=d.airport?.iata,to=a.airport?.iata
+    if(!/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(number)||![from,to].every(c=>/^[A-Z]{3}$/.test(c))||from===to)continue
+    if(filter.number&&canonical(filter.number)!==number||filter.from&&from!==filter.from||filter.to&&to!==filter.to)continue
+    const date=d.date?.local||d.scheduledTime?.local?.slice(0,10)
+    if(date&&filter.date&&date!==filter.date)continue
+    const departure=planned(d),arrival=planned(a)
+    if(!departure||!arrival||departure>=arrival||arrival-departure>86400000||arrival>=4102444800000)continue
+    const details=Array.isArray(x.statusDetails)?x.statusDetails.filter(t=>t&&String(t.irregularOperationType).toLowerCase()!=='recovery'):[]
+    const s=details.length===1?details[0]:undefined
+    const state=String(s?.state??x.status??'').toLowerCase()
+    const status=String(s?.irregularOperationType).toLowerCase()==='diversion'?'Изменён маршрут':
+      state==='scheduled'&&String(s?.departure?.estimatedTime?.outGateTimeliness).toLowerCase()==='delayed'?'Задержан':states[state]||'Статус не получен'
+    const diverted=status==='Изменён маршрут'
+    const type=x.aircraft?.model??x.aircraft?.type??s?.equipment?.aircraftType??x.aircraftType
+    const model=typeof type==='string'?type.trim().slice(0,48):''
+    const row={model,registration:clean(s?.equipment?.aircraftRegistrationNumber??x.aircraft?.reg??x.aircraft?.registration??s?.aircraft?.registration),number,from,to,departure,arrival,updated,status,source:aero?'AeroDataBox':'OAG',
+      checkIn:clean(s?.departure?.checkInCounter),baggage:diverted?'':clean(s?.arrival?.baggage),
+      departureTerminal:clean(s?.departure?.actualTerminal??d.terminal,6),gate:clean(s?.departure?.gate??d.gate),terminal:diverted?'':clean(s?.arrival?.actualTerminal??a.terminal,6),
+      dep:event(s?.departure??d,false),arr:diverted?undefined:event(s?.arrival??a,true)}
+    const key=[number,from,to,departure].join('/')
+    result.set(key,mergeFacts(result.get(key),row))
+  }
+  return [...result.values()].slice(0,15)
+}
+export function mergeFacts(old,row){
+  if(!old||old.from!==row.from||old.to!==row.to||old.departure!==row.departure||canonical(old.number)!==canonical(row.number))return row
+  const next={...old,...row}
+  for(const k of ['arr','dep']){
+    if(k==='arr'&&row.status==='Изменён маршрут'){delete next.arr;continue}
+    if(!row[k]||old[k]?.actual&&!row[k]?.actual)next[k]=old[k]
+    const owner=next[k]===old[k]?old:row
+    if(next[k])next[k+'Source']=owner[k+'Source']||owner.source
+  }
+  if(!row.terminal&&row.status!=='Изменён маршрут')next.terminal=old.terminal||''
+  if(!row.model&&(!row.registration||row.registration===old.registration))next.model=old.model||''
+  if(row.model&&old.model&&row.model!==old.model&&!row.registration)next.registration=''
+  for(const k of ['gate','departureTerminal','checkIn','registration','baggage']){
+    if(!row[k]&&!(k==='registration'&&row.model&&old.model&&row.model!==old.model)&&!(k==='baggage'&&row.status==='Изменён маршрут'))next[k]=old[k]||''
+  }
+  if(row.status==='Статус не получен'&&old.status)next.status=old.status
+  if(next.arr?.actual&&!['У гейта','Приземлился'].includes(next.status))next.status='Прибыл'
+  return next
+}
+export function oagQuery(input){
+  const m=/^([A-Z0-9]{2})(\d{1,4})([A-Z]?)$/.exec(canonical(input.number))
+  if(input.number&&!m||!m&&!input.from&&!input.to||![input.from,input.to].every(c=>!c||/^[A-Z]{3}$/.test(c))||
+    !/^\d{4}-\d\d-\d\d$/.test(input.date)||!Number.isFinite(Date.parse(input.date))||new Date(input.date).toISOString().slice(0,10)!==input.date)return
+  const q=new URLSearchParams({version:'v2',Content:'Status',CodeType:'IATA',Limit:'15',DepartureDateTime:input.date})
+  if(m){q.set('CarrierCode',m[1]);q.set('FlightNumber',String(Number(m[2])))}
+  if(input.from)q.set('DepartureAirport',input.from)
+  if(input.to)q.set('ArrivalAirport',input.to)
+  return q
+}

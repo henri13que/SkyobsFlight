@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="source_not_configured">Подключите источник статуса в настройках</string>
+    <string name="source_unavailable">Источник недоступен</string>
+    <string name="source_no_data">Данных пока нет</string>
+    <string name="source_saved">Сохранённые данные</string>
+    <string name="source_time_unknown">время получения неизвестно</string>
+    <string name="source_received">Получено %1$s</string>
+    <string name="source_metar">METAR · AviationWeather</string>
+    <string name="source_open_meteo">Open-Meteo</string>
+    <string name="open_meteo_attribution">Погода от Open-Meteo.com</string>
+    <string name="yandex_attribution_text">Данные предоставлены сервисом Яндекс Расписания</string>
+    <string name="osm_attribution">©OpenStreetMap contributors</string>
+    <string name="source_weather_departure">Погода вылета · %1$s</string>
+    <string name="source_weather_arrival">Погода прилёта · %1$s</string>
+    <string name="board_source_missing">Подключите Яндекс Расписания в настройках</string>
+    <string name="board_partial_loading">Табло ещё загружается. Поиск работает по загруженным рейсам.</string>
+    <string name="board_partial_error">Табло загружено частично. Повторите загрузку, чтобы получить оставшиеся рейсы.</string>
+    <string name="board_loaded_total">Загружено %1$d из %2$d</string>
+    <string name="board_loaded_count">Загружено рейсов: %1$d</string>
+    <string name="board_no_loaded_matches">В загруженных рейсах совпадений нет</string>
+</resources>

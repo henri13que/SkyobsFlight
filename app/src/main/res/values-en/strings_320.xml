@@ -1,0 +1,21 @@
+<resources>
+    <string name="segments320">Flight details and controls</string>
+    <string name="in_trip320">Added to %1$s</string>
+    <string name="landed320">Touchdown</string>
+    <string name="gate320">At gate</string>
+    <string name="conflict320">Reports differ · sources</string>
+    <string name="sources320">Sources and changes</string>
+    <string name="tech320">Duration, aircraft and telemetry</string>
+    <string name="gate_change320">Pass shows gate %1$s, flight data shows %2$s. Check the airport board.</string>
+    <string name="status_time320">Flight status updated %1$s</string>
+    <string name="turn320">About %1$d min between aircraft arrival and scheduled departure</string>
+    <string name="late320">Aircraft arrives %1$d min after scheduled departure. Delay unconfirmed.</string>
+    <string name="os_license320">Confirm OpenSky terms in settings</string>
+    <string name="os_setup320">Set up personal API or proxy</string>
+    <string name="os_final320">Polling stopped</string>
+    <string name="os_wait320">Waiting for departure</string>
+    <string name="os_aircraft320">No registration or ICAO24</string>
+    <string name="os_reg320">Registration available, awaiting ICAO24 confirmation</string>
+    <string name="os_live320">Recent position received</string>
+    <string name="os_stale320">ICAO24 known, no recent verified position</string>
+</resources>

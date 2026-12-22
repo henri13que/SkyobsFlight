@@ -1,0 +1,130 @@
+package com.skyguard.flight
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.LocalDate
+
+class JournalUpdateTest {
+    private val row=JournalLeg("2024-01-01","CDG","JFK","AF123","15:00",420)
+    @Test fun diskFailureRestoresJournalAndTracking() {
+        val original = listOf("old journal","old plans","old undo")
+        var state=original
+        for (throws in listOf(true,false)) {
+            assertTrue(runCatching {
+                commitJournalSnapshot({
+                    state=listOf("new journal","new plans","new undo")
+                    if(throws) throw java.io.IOException("no space")
+                    false
+                },{state=original})
+            }.isFailure)
+            assertEquals(original,state)
+        }
+        commitJournalSnapshot({state=listOf("saved");true},{fail("unexpected rollback")})
+        assertEquals(listOf("saved"),state)
+    }
+    @Test fun exchangeFixture() {
+        val root = listOf(java.io.File(".."),java.io.File(".")).first { it.resolve("docs/myfr24-exchange.csv").isFile }
+        fun parse(text:String) = parseMyFr24(text,LocalDate.of(2026,12,19),emptyList()){null}.all
+        val rows = parse(root.resolve("docs/myfr24-exchange.csv").readText())
+        assertEquals(4,rows.size)
+        assertEquals(1,rows.count { it.planned == true })
+        val csv = exportJournal(rows)
+        assertEquals(rows,parse(csv))
+        if (System.getenv("SKYOBS_EXCHANGE_TEST")=="1") {
+            val node=ProcessBuilder("node","skyguard-web/exchange-check.mjs").directory(root).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+            node.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(csv) }
+            val back=node.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            assertEquals(0,node.waitFor())
+            assertEquals(rows,parse(back))
+        }
+    }
+    @Test fun backupWithUnicodeAndPlans() {
+        val rows = listOf(row,row.copy(day="2032-01-01",planned=true,sourceFrom="PARX",csvMinutes=420))
+        val password="Учебная копия 123"
+        val bytes=JournalBackup.encode(rows,password)
+        assertEquals(rows,JournalBackup.decode(bytes,password))
+        assertTrue(runCatching { JournalBackup.decode(bytes.copyOf(bytes.size/2),password) }.isFailure)
+    }
+    @Test fun protectedBackup(){
+        val rows=listOf(row.copy(sourceFrom="PARX",note="private",csvMinutes=425))
+        val data=JournalBackup.encode(rows,"sample password")
+        assertEquals(rows,JournalBackup.decode(data,"sample password"))
+        assertTrue(runCatching{JournalBackup.decode(data,"wrong password")}.isFailure)
+        data[data.lastIndex]=(data.last().toInt() xor 1).toByte()
+        assertTrue(runCatching{JournalBackup.decode(data,"sample password")}.isFailure)
+    }
+    @Test fun dispute(){
+        val fresh=row.copy(number="AA23",model="A320",registration="F-TEST")
+        val old=listOf(row)
+        assertEquals(1,enrichJournal(old,listOf(fresh)).conflicts.size)
+        val change=enrichJournal(old,listOf(fresh),mapOf(fresh to row))
+        assertEquals(1,change.models)
+        assertEquals(1,change.tails)
+        assertEquals(row.number,change.next.single().number)
+    }
+    @Test fun relinkDayAndDst(){
+        fun port(code:String)=AirportEntry(code,"","","","","","",0.0,0.0,timeZoneId=if(code=="CDG") "Europe/Paris" else "UTC")
+        val base=row.copy(day="2025-03-30",clock="02:30",arrivalClock="04:00",sourceFrom="PARX",from="AAA",planned=true)
+        fun mapped(r:JournalLeg)=remapJournal(listOf(r), mapOf("PARX" to "CDG"),::port).single()
+        assertEquals(420,mapped(base).minutes)
+        assertEquals(420,mapped(base.copy(day="2025-10-26")).minutes)
+        val night=mapped(base.copy(clock="23:30",arrivalClock="00:30"))
+        assertEquals(180,night.minutes)
+        assertEquals(true,night.planned)
+        val restored=remapJournal(listOf(night),mapOf("PARX" to "PARX")) { null }.single()
+        assertNull(restored.sourceFrom)
+        assertEquals(420,restored.minutes)
+        assertEquals("PARX",parseMyFr24(exportJournal(listOf(night)),LocalDate.of(2026,1,1),emptyList()){null}.all.single().sourceFrom)
+    }
+    @Test fun fullCsvAndFillOnlyBlanks() {
+        val input="Date,Flight number,From,To,Dep time,Arr time,Duration,Airline,Aircraft,Registration,Seat number,Seat type,Flight class,Flight reason,Note,Dep_id,Arr_id,Airline_id,Aircraft_id\n"+
+            "2024-01-01,AF123,CDG,JFK,15:00,16:00,07:00,Air France (AF/AFR),Airbus A320 (A320),F-TEST,14B,2,1,3,hello,11,22,33,44"
+        fun parse(s:String)=parseMyFr24(s,LocalDate.of(2026,1,1),emptyList()){null}.all.single()
+        val full=parse(input)
+        assertEquals("14B",full.seatNumber)
+        assertEquals("44",full.aircraftId)
+        assertEquals("A320",full.equipmentCode)
+        assertEquals(full,parse(exportJournal(listOf(full))))
+        val updated=enrichJournal(listOf(row),listOf(full))
+        assertEquals(1,updated.updated)
+        assertEquals(full.copy(planned=row.planned),updated.next.single())
+        assertEquals(0,enrichJournal(updated.next,listOf(full)).updated)
+        val fill=planJournal(listOf(row),listOf(full,full.copy(day="2023-01-01")),false,JournalMode.FILL)
+        assertEquals(updated.next,fill.next)
+        assertEquals(0,fill.added)
+        assertEquals("manual",enrichJournal(listOf(row.copy(model="manual")),listOf(full)).next.single().model)
+    }
+    @Test fun optionalLocalEnrichmentCheck() {
+        val path=System.getenv("SKYOBS_SAMPLE_CSV")?.takeIf { it.isNotBlank() } ?: return
+        val assets=listOf(java.io.File("src/main/assets"),java.io.File("app/src/main/assets")).first { it.isDirectory }
+        val airports=assets.resolve("airport-registry-2026-12.txt").bufferedReader().useLines(AirportSnapshot::parse)
+        val index=airports.flatMap { listOf(it.iata to it,it.icao to it) }.toMap()
+        val rules=assets.resolve("journal-aircraft.tsv").useLines { JournalAircraftCatalog(it) }
+        val source=parseMyFr24(java.io.File(path).readText(),LocalDate.of(2026,12,21),emptyList(),index::get).all
+        val past=source.filter { it.planned!=true }
+        val empty=past.map { JournalLeg(it.day,it.from,it.to,it.number,it.clock,it.minutes) }
+        val result=planJournal(empty,source,false,JournalMode.FILL)
+        assertEquals(0,result.added)
+        assertEquals(0,result.removed)
+        assertEquals(empty.size,result.next.size)
+        assertEquals(0,planJournal(result.next,source,false,JournalMode.FILL).updated)
+        val groups=result.next.mapNotNull { rules.classify(it.model) }
+        println("Local enrichment rows="+result.next.size+" updated="+result.updated+" models="+groups.size+
+            " families="+aircraftCounts(groups,true,null).size+" types="+aircraftCounts(groups,false,null).size+
+            " tails="+result.next.count { registrationKey(it.registration)!=null })
+    }
+    @Test fun noGroupingByReusedCodes() {
+        assertEquals("Air Afrique",journalCarrier(row.copy(airline="Air Afrique",number="RK12"),true))
+        assertEquals("Ryanair Group",journalCarrier(row.copy(airline="Ryanair UK",number="RK12"),true))
+        assertEquals("Aeroflot Group",journalCarrier(row.copy(airline="Pulkovo Aviation"),true))
+        assertEquals("Transaero Airlines",journalCarrier(row.copy(airline="Transaero Airlines"),true))
+    }
+    @Test fun mappingUsesLocalTimeAndProtectsCollisions() {
+        val leg=row.copy(from="PARX",arrivalClock="17:00")
+        val mapped=remapJournal(listOf(leg),mapOf("PARX" to "CDG")) { code ->
+            AirportEntry(code,"","","","","","",0.0,0.0,timeZoneId=if(code=="CDG") "Europe/Paris" else "America/New_York")
+        }.single()
+        assertEquals(480,mapped.minutes)
+        assertEquals("PARX",mapped.sourceFrom)
+        assertTrue(runCatching { remapJournal(listOf(leg,row),mapOf("PARX" to "CDG")) }.isFailure)
+    }
+}

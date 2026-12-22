@@ -1,0 +1,58 @@
+package com.skyguard.flight.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import com.skyguard.flight.R
+
+@Composable
+internal fun MetroTitle(label: String) {
+    Column {
+        Text("SKYOBS", fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 2.sp,
+            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        Text(label, fontSize = 29.sp, lineHeight = 33.sp, fontWeight = FontWeight.Light,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+internal fun MetroFold(title: String, open: Boolean, detail: String? = null,
+    accent: Color = MaterialTheme.colorScheme.primary, toggle: () -> Unit) {
+    val description = stringResource(if (open) R.string.open321 else R.string.closed321)
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+        .semantics { stateDescription = description }.clickable(onClick = toggle).heightIn(min = 58.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(title, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal)
+            if (!detail.isNullOrBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun MetroStat(label: String, value: String, modifier: Modifier, color: Color) {
+    Column(modifier.background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+        Text(value, color = color, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Light)
+    }
+}

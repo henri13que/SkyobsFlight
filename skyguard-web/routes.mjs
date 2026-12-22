@@ -1,0 +1,162 @@
+const formats=new Map()
+export function wall(t,z){
+  if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat('sv-SE',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))
+  const p=Object.fromEntries(formats.get(z).formatToParts(t).map(i=>[i.type,i.value]))
+  return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute
+}
+export function instant(input,z){
+  const ref=Date.parse(input+'Z')
+  if(!Number.isFinite(ref))throw Error('Введите дату и время.')
+  const options=new Set()
+  for(const offset of [-36,0,36]){
+    const at=ref+offset*3600000
+    const t=ref+at-Date.parse(wall(at,z)+'Z')
+    if(wall(t,z)===input)options.add(t)
+  }
+  if(options.size!==1)throw Error('При переводе часов это время неоднозначно или пропущено. Выберите UTC и введите оба времени в UTC.')
+  return [...options][0]
+}
+export function km(a,b){
+  const r=Math.PI/180
+  const h=Math.sin((a[3]-b[3])*r/2)**2+Math.cos(a[3]*r)*Math.cos(b[3]*r)*Math.sin((a[4]-b[4])*r/2)**2
+  return Math.round(12742*Math.asin(Math.sqrt(Math.min(1,h))))
+}
+export function duration(ms){
+  const m=Math.ceil(Math.abs(ms)/60000)
+  return [m>=1440?Math.floor(m/1440)+' д':'',m>=60?Math.floor(m/60)%24+' ч':'',m%60||!m?m%60+' мин':''].filter(Boolean).join(' ')
+}
+export function connection(a,b){
+  if(!a||!b||a.demo||b.demo||[a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return ''
+  const planned=b.departure-a.arrival
+  const delta=(b.dep?.time??b.departure)-(a.arr?.time??a.arrival)
+  if(!Number.isFinite(delta)||delta>=86400000)return ''
+  if(delta<0)return planned>=0&&planned<86400000?'Риск пропустить пересадку · −'+duration(delta):''
+  return (a.to!==b.from?'Смена аэропорта · '+a.to+' → '+b.from:'Пересадка · '+a.to)+' · '+duration(Math.floor(delta/60000)*60000)
+}
+export function chains(rows,now){
+  const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
+  const groups=[]
+  for(const row of sorted){
+    if(!connection(groups.at(-1)?.at(-1),row))groups.push([])
+    groups.at(-1).push(row)
+  }
+  const ended=g=>g.every(r=>(r.arr?.time??r.arrival)<=now)
+  return groups.sort((a,b)=>Number(ended(a))-Number(ended(b)))
+}
+export function draw(canvas,a,b,lines,point=null,english=false){
+  const ctx=canvas.getContext('2d')
+  ctx.clearRect(0,0,canvas.width,canvas.height)
+  ctx.setLineDash([])
+  const wrap=x=>((x+540)%360)-180
+  const mid=a[4]+wrap(b[4]-a[4])/2
+  const lat=(a[3]+b[3])/2
+  const ratio=Math.max(.23,Math.cos(lat*Math.PI/180))
+  const scale=Math.min(25,545/Math.max(.1,point?2*Math.abs(wrap(point[4]-mid))*ratio:0,Math.abs(wrap(a[4]-b[4]))*ratio),119/Math.max(.1,point?2*Math.abs(point[3]-lat):0,Math.abs(a[3]-b[3])))
+  const xy=([x,y])=>[330+wrap(x-mid)*scale*ratio,103+(lat-y)*scale]
+  ctx.strokeStyle='#376583';ctx.lineWidth=1.7
+  ctx.beginPath()
+  for(const line of lines){
+    let prev
+    for(const pt of line){
+      const [x,y]=xy(pt)
+      if(!prev || Math.abs(x-prev[0])>180*scale*ratio)ctx.moveTo(x,y)
+      else ctx.lineTo(x,y)
+      prev=[x,y]
+    }
+  }
+  ctx.stroke()
+  const start=xy([a[4],a[3]]),end=xy([b[4],b[3]])
+  if(point){
+    const [x,y]=xy([point[4],point[3]])
+    if(x>0&&x<660&&y>0&&y<206){
+      ctx.beginPath();ctx.arc(x,y,9,0,2*Math.PI);ctx.fillStyle='#ffffff';ctx.fill()
+      ctx.strokeStyle='#0088cd';ctx.lineWidth=4;ctx.stroke()
+    }
+  }else{
+  ctx.beginPath();ctx.moveTo(...start);ctx.lineTo(...end);ctx.lineWidth=4
+  ctx.setLineDash([12,8]);ctx.strokeStyle='#56c5ff';ctx.stroke()
+  }
+  for(const pt of [start,end]){
+    ctx.beginPath();ctx.arc(...pt,10,0,2*Math.PI);ctx.fillStyle=pt===start?'#56c5ff':'#ffbd58';ctx.fill()
+    const first=pt===start
+    ctx.font='bold 20px "Segoe UI", Arial, sans-serif'
+    ctx.textAlign='left'
+    ctx.textBaseline='alphabetic'
+    const text=(first?(english?'From · ':'Вылет · '):(english?'To · ':'Прилёт · '))+(first?a:b)[0]
+    const measured=ctx.measureText(text).width
+    const w=Math.min(290,(measured>0?measured:text.length*11)+20)
+    const left=Math.max(4,Math.min(656-w,pt[0]-w/2))
+    const y=Math.max(4,Math.min(169,pt[1]+(first?-45:14)))
+    ctx.fillStyle='rgba(8,20,37,0.92)';ctx.fillRect(left,y,w,32)
+    ctx.strokeStyle=first?'rgba(101,214,255,0.45)':'rgba(255,195,96,0.45)';ctx.lineWidth=1.5;ctx.strokeRect(left,y,w,32)
+    ctx.fillStyle=first?'#65d6ff':'#ffc360'
+    if(measured>270)ctx.fillText(text,left+10,y+23,w-20)
+    else ctx.fillText(text,left+10,y+23)
+  }
+  if(point){
+    const [x,y]=xy([point[4],point[3]])
+    ctx.save();ctx.translate(x,y);ctx.rotate(((point[5]??90)-90)*Math.PI/180)
+    ctx.font='bold 38px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle'
+    ctx.strokeStyle='#0a1729';ctx.lineWidth=7;const symbol=point[6]?'●':'✈︎';ctx.strokeText(symbol,0,0);ctx.fillStyle=point[6]?'#ffbd58':'#fff';ctx.fillText(symbol,0,0);ctx.restore()
+  }
+}
+
+export function interactive(parent,a,b,plane,en=false){
+  const details=document.createElement('details'),title=document.createElement('summary')
+  details.className='osmDetails'
+  title.textContent=en?'Interactive map':'Интерактивная карта'
+  details.append(title);parent.append(details)
+  details.ontoggle=()=>{
+    if(!details.open||details.children.length>1)return
+    const frame=document.createElement('div')
+    frame.className='osmBox';details.append(frame)
+    const layer=document.createElement('div')
+    layer.className='tileLayer';frame.append(layer)
+    const wrap=x=>x-Math.round(x)
+    const project=p=>[p[4]/360+.5,.5-Math.asinh(Math.tan(Math.max(-85,Math.min(85,p[3]))*Math.PI/180))/(2*Math.PI)]
+    const points=[a,b,plane].filter(Boolean).map(project)
+    const xs=points.map(p=>wrap(p[0]-points[0][0])),ys=points.map(p=>p[1])
+    let cx,cy,z
+    function reset(){
+      cx=points[0][0]+(Math.min(...xs)+Math.max(...xs))/2
+      cy=(Math.min(...ys)+Math.max(...ys))/2
+      z=Math.max(0,Math.min(10,Math.floor(Math.log2(Math.min((frame.clientWidth-55)/Math.max(.001,Math.max(...xs)-Math.min(...xs)),(frame.clientHeight-100)/Math.max(.001,Math.max(...ys)-Math.min(...ys)))/256))))
+      paint()
+    }
+    function paint(){
+      const n=2**z,w=frame.clientWidth,h=frame.clientHeight,x=cx*n-w/512,y=cy*n-h/512
+      layer.replaceChildren()
+      for(let i=Math.floor(x);i<x+w/256;i++)for(let j=Math.max(0,Math.floor(y));j<Math.min(n,y+h/256);j++){
+        const img=new Image(256,256);img.alt='';img.referrerPolicy='origin'
+        img.src='https://tile.openstreetmap.org/'+z+'/'+((i%n+n)%n)+'/'+j+'.png'
+        img.style.left=Math.round(256*(i-x))+'px';img.style.top=Math.round(256*(j-y))+'px';layer.append(img)
+      }
+      points.forEach(([lon,lat],i)=>{
+        const marker=document.createElement('span'),px=w/2+wrap(lon-cx)*n*256,py=h/2+(lat-cy)*n*256
+        marker.className='pin pin'+i
+        marker.style.left=px+'px';marker.style.top=py+'px'
+        if(i===2){marker.textContent=plane[6]?'●':'✈︎';marker.style.rotate=((plane[5]??90)-90)+'deg'}
+        else{
+          const tag=document.createElement('b');tag.textContent=(i?(en?'To · ':'Прилёт · '):(en?'From · ':'Вылет · '))+(i?b:a)[0]
+          tag.style.left=(Math.max(80,Math.min(w-80,px))-px)+'px';marker.append(tag)
+        }
+        layer.append(marker)
+      })
+    }
+    let drag
+    layer.onpointerdown=e=>{layer.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY]}
+    layer.onpointermove=e=>{if(drag)layer.style.transform='translate('+(e.clientX-drag[0])+'px,'+(e.clientY-drag[1])+'px)'}
+    layer.onpointerup=layer.onpointercancel=e=>{
+      if(!drag)return
+      cx-=(e.clientX-drag[0])/(256*2**z);cy=Math.max(0,Math.min(1,cy-(e.clientY-drag[1])/(256*2**z)))
+      layer.style.transform='';drag=null;paint()
+    }
+    for(const [name,d] of [['+',1],['−',-1],[en?'Route':'Маршрут',0]]){
+      const button=document.createElement('button');button.type='button';button.textContent=name
+      button.onclick=()=>{if(!d)return reset();z=Math.min(15,Math.max(0,z+d));paint()}
+      frame.append(button)
+    }
+    const credit=document.createElement('a');credit.href='https://www.openstreetmap.org/copyright';credit.textContent='© OpenStreetMap contributors';credit.rel='noreferrer';credit.target='_blank';frame.append(credit)
+    reset()
+  }
+}

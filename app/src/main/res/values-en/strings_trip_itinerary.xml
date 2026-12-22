@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="trip_itinerary_next">Next action</string>
+    <string name="trip_itinerary_expand">Show trip timeline</string>
+    <string name="trip_itinerary_collapse">Hide trip timeline</string>
+    <string name="trip_itinerary_no_next">No upcoming actions</string>
+    <string name="trip_itinerary_departure">Departure</string>
+    <string name="trip_itinerary_arrival">Arrival</string>
+    <string name="trip_itinerary_checkin_now">Check-in is open</string>
+    <string name="trip_itinerary_board_now">Boarding is in progress</string>
+    <string name="trip_itinerary_await_confirmation">Time has passed · awaiting confirmation</string>
+    <string name="trip_itinerary_time_unknown">Time unavailable</string>
+    <string name="trip_time_scheduled">Scheduled</string>
+    <string name="trip_time_estimated">Estimated</string>
+    <string name="trip_time_fixed">Fixed reminder</string>
+    <string name="trip_time_actual">Actual</string>
+    <string name="trip_open_airport">Airport %1$s</string>
+    <string name="trip_gate_unknown">Gate unavailable</string>
+    <string name="trip_gate_cutoff">Gate closure</string>
+    <string name="trip_gate_cutoff_user">Airline information entered manually</string>
+    <string name="trip_gate_cutoff_unknown">Gate closure time unavailable</string>
+    <string name="trip_gate_cutoff_edit">Set gate closure</string>
+    <string name="trip_gate_cutoff_change">Edit gate closure</string>
+    <string name="trip_gate_cutoff_remove">Remove time</string>
+    <string name="trip_gate_cutoff_help">Enter the time on the departure date (%1$s).</string>
+    <string name="trip_gate_time_label">Time (HH:mm)</string>
+    <string name="trip_gate_cutoff_invalid">Check the time. A clock change can make it ambiguous.</string>
+    <string name="trip_connection_planned">Scheduled connection</string>
+    <string name="trip_connection_to_departure">Time until departure accounting for arrival</string>
+    <string name="trip_connection_to_gate">Time until gate closure accounting for arrival</string>
+    <string name="trip_connection_time_shortfall">%1$s short</string>
+    <string name="trip_connection_arrival">Arrival · %1$s</string>
+    <string name="trip_connection_departure">Next departure · %1$s</string>
+    <string name="trip_connection_buffer">Personal buffer</string>
+    <string name="trip_connection_buffer_edit">Set personal buffer</string>
+    <string name="trip_connection_disrupted">Connection disrupted</string>
+    <string name="trip_connection_disrupted_help">A flight is canceled or diverted. Check your itinerary with the airline.</string>
+    <string name="trip_connection_gap_explainer">Time between flights. Travel, screening and baggage times depend on the airport.</string>
+    <string name="trip_connection_gate_closed">Flight status shows boarding is closed</string>
+    <string name="trip_first_departure">First departure in · %1$s</string>
+    <string name="trip_total_duration">Total journey · %1$s</string>
+</resources>

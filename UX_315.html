@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SkyGuard · Вариант интерфейса 3.1.5</title>
+<style>
+*{box-sizing:border-box}body{background:#070b14;color:#f2f5fb;font:15px/1.5 system-ui,sans-serif;margin:0 auto;padding:4vw 2vw;max-width:1310px;font-variant-numeric:tabular-nums}header{margin:0 1% 28px}h1{font-size:clamp(26px,3vw,42px);margin:8px 0;letter-spacing:-.04em}h2{font-size:22px;margin:0 0 20px}h3{font-size:16px;margin:0 0 9px}p{margin:6px 0}small,.sub,header p,del{font-size:13px;color:#b3c2db}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:16px;align-items:start}section{border:1px solid #26324f;border-radius:24px;background:#0b1220;padding:17px;min-width:0}article,details{background:#111a2e;border-radius:16px;margin-bottom:12px;padding:16px}article.hero{background:linear-gradient(150deg,#163452,#111a2e 70%);border:1px solid #2e5071}.row,summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.sky,header b{color:#4cc2ff}header b{letter-spacing:.15em;font-size:12px}.tag,.state{border-radius:7px;padding:4px 8px;font-size:12px;background:#26324f;color:#c9d3e6;display:inline-block;max-width:100%;overflow-wrap:anywhere}.state{background:#413222;color:#ffcb76}.route{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;margin:18px 0 10px}.route b{font-size:30px;line-height:1.15}.right{text-align:right}.path{text-align:center;color:#4cc2ff;background:linear-gradient(#47617d,#47617d) center/100% 1px no-repeat}.path span{background:#16283f;padding:0 6px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid #33425b;padding-top:12px;margin:14px 0}.metrics b{display:block;font-size:21px}.cta{background:#4cc2ff;color:#071526;text-align:center;font-weight:650;padding:11px;border-radius:12px;margin-top:14px}.next{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:#b3c2db;margin:22px 0 10px}.good{color:#4ade80}.amber{color:#ffbf66}summary{cursor:pointer;list-style:none;font-weight:600;flex-wrap:nowrap}summary:after{content:'＋';color:#4cc2ff}details[open] summary:after{content:'−'}details p{border-top:1px solid #26324f;padding-top:9px;font-size:14px;margin-top:10px}details small{display:block}nav{display:flex;justify-content:space-between;gap:5px;flex-wrap:wrap;margin-top:22px;color:#afbdd6;font-size:12px}nav b{color:#4cc2ff}aside{border-left:2px solid #4cc2ff;padding:4px 12px;margin:15px 0}footer{margin:22px 1%;color:#afbdd6;font-size:13px}@media(max-width:450px){section{padding:12px}article,details{padding:13px}}
+</style>
+<header><b>SKYGUARD FLIGHT　/　UX 3.1.5</b><h1>Рейс, его детали и вся поездка</h1><p>Макет для обсуждения · 18 декабря 2026 · Вымышленные данные. Раскрывайте строки со знаком «＋». Остальные элементы показаны для примера.</p></header>
+<main>
+<section><h2 class="row">Рейсы <small class="sky">＋ Добавить</small></h2>
+<article class="hero">
+<div class="row"><strong>TK 1086</strong><span class="state">Задержка 25 мин</span></div>
+<p class="sub">Turkish Airlines · 10 февраля</p>
+<div class="route"><div><b>TGD</b><br>Подгорица</div><div class="path"><span>✈</span></div><div class="right"><b>IST</b><br>Стамбул</div></div>
+<div class="row"><strong>23:55 <del>23:30</del></strong><strong><del>03:00</del> 03:25 ⁺¹</strong></div>
+<div class="metrics"><div><small>Выход</small><b>4</b></div><div><small>Посадка до</small><b>23:35</b></div></div>
+<span class="tag">Добавлена в «Стамбул зимой»</span>
+<div class="cta">Показать посадочный</div>
+</article>
+<div class="next">Далее</div>
+<article><div class="row"><b>IST → TGD</b><strong>05:00</strong></div><p class="sub">11 февраля · TK 1087 · Только расписание</p></article>
+<details><summary>Завершённые · 1</summary><p>JU 174 · BEG → TGD<small>Прибыл в 21:15 · перенос в архив в 22:15</small></p></details>
+<nav><b>Рейсы</b><span>Поездки</span><span>Талоны</span><span>Аэропорты</span><span>Поиск</span></nav>
+</section>
+<section><h2 class="row">TK 1086 <small>10 → 11 февраля</small></h2>
+<article class="hero"><div class="row"><b>Подгорица → Стамбул</b><span class="state">+25 мин</span></div>
+<div class="metrics"><div><small>Вылет · UTC+1</small><b>23:55</b>по плану 23:30</div><div><small>Прилёт · UTC+3</small><b>03:25</b>по плану 03:00</div></div>
+<p>В пути 1 ч 30 мин</p><small>Ожидаемое время · OAG · 2 мин назад</small>
+<aside>Выход <strong>4</strong> · посадка до <strong>23:35</strong><br><small>Регистрация · стойки 12–14</small></aside>
+<span class="tag">Добавлена в «Стамбул зимой»</span></article>
+<details><summary>Погода · TGD +7° / IST +10°</summary><p>Подгорица · ясно, ветер 3 м/с<small>METAR LYPG · 20:30 UTC</small></p><p>Стамбул · небольшой дождь<small>Open-Meteo · прогноз на час прибытия</small></p></details>
+<details><summary>Самолёт · A321 · TC-ABC</summary><p>Airbus A321 · 2018 год<small>Регистрация и год — учебный пример</small></p><p>Предыдущий перелёт<small>Последний сигнал не подтверждает прибытие к выходу.</small></p></details>
+<details><summary>Карта и наблюдения</summary><p>До вылета показан маршрут.<small>После вылета здесь появятся время сигнала, позиция, высота, скорость, курс и подробные параметры OpenSky.</small></p></details>
+<details open><summary>Источники и расхождения</summary><p>План · Яндекс Расписания<small>23:30 → 03:00 · получено в 17:40 UTC</small></p><p>Прогноз · OAG Flight Info <span class="good">выбран</span><small>23:55 → 03:25 · 20:38 UTC</small></p><p>VariFlight · на 10 минут раньше<small>23:45 → 03:15 · 20:25 UTC</small></p><p>Выход 4 · AeroDataBox<small>20:32 UTC · более свежего назначения нет</small></p></details>
+<details><summary>История рейса</summary><p>Загрузить по запросу · последние 30 дней<small>Наблюдения отделены от статистики задержек.</small></p></details>
+</section>
+<section><h2>Поездки</h2><article class="hero"><div class="row"><h3>Стамбул зимой</h3><small>2 рейса</small></div><p class="sub">10–11 февраля · Подгорица → Стамбул → Подгорица</p>
+<div class="next">Ближайшее действие</div><strong>К выходу 4 до 23:35</strong><p class="sub">Подгорица · время аэропорта</p></article>
+<article><div class="row"><b>TK 1086 · TGD → IST</b><span class="amber">+25 мин</span></div><p>23:55 → 03:25 ⁺¹</p>
+<aside><small>Пересадка в Стамбуле</small><p><strong>1 ч 35 мин</strong> до вылета</p><small>По плану 2 ч · личный запас 60 мин</small><p class="sub">Время закрытия выхода неизвестно</p></aside>
+<div class="row"><b>TK 1087 · IST → TGD</b></div><p>05:00 → 04:50</p><small>Местное время · в пути 1 ч 50 мин</small></article>
+<details><summary>Напоминания и задачи</summary><p>Напомнить о регистрации<small>Настройки для каждого рейса</small></p></details>
+<details><summary>Багаж и встреча</summary><p>Бирки, адрес и контакт встречающего<small>Личные данные видны только в поездке.</small></p></details>
+<details><summary>Управление поездкой</summary><p>Добавить рейс · Импорт · Переименовать · Архив</p></details>
+<nav><span>Рейсы</span><b>Поездки</b><span>Талоны</span><span>Аэропорты</span><span>Поиск</span></nav></section>
+</main><footer>⁺¹ — следующий календарный день. Плашка поездки является подписью без перехода. В продакшене подписи источников и обязательная атрибуция сохраняются.</footer></html>

@@ -1,0 +1,20 @@
+<resources>
+    <string name="add_short">Добавить рейс</string>
+    <string name="add_title">Добавить рейс</string>
+    <string name="add_number">По номеру рейса</string>
+    <string name="add_route">По маршруту</string>
+    <string name="add_scan">Сканировать посадочный</string>
+    <string name="add_pdf">Импортировать PDF</string>
+    <string name="add_pdf_hint">Посадочный со штрихкодом или текстовый маршрут</string>
+    <string name="add_file_hint">Добавить несколько рейсов в поездку</string>
+    <string name="add_calendar">Из календаря телефона</string>
+    <string name="add_calendar_hint">Поиск рейсов на ближайший год на устройстве</string>
+    <string name="add_manual">Ввести вручную</string>
+    <string name="add_denied">Нет доступа к календарю. Можно импортировать файл ICS.</string>
+    <string name="add_empty">Рейсы не найдены. Пример названия события — TK1086 TGD → IST. Нужны время начала и окончания.</string>
+    <string name="add_bad_pdf">Не удалось прочитать рейс. Нужен штрихкод посадочного или строка вида TK1086 TGD → IST 2027-02-10. Можно ввести рейс вручную.</string>
+    <string name="add_event">Из календаря</string>
+    <string name="add_choose">Выбрать поездку</string>
+    <string name="add_error">Не удалось прочитать календарь. Проверьте доступ или выберите ICS.</string>
+    <string name="add_loading">Обработка данных…</string>
+</resources>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SkyObs</string>
+    <string name="flight_archive">Flight archive</string>
+    <string name="flight_archive_empty">Completed flights will appear here.</string>
+    <string name="close_dialog">Close</string>
+    <string name="backup_private_data_notice">The file can contain boarding passes, access codes and personal trip notes. Keep it in a safe place.</string>
+    <string name="shortcut_add_flight">Track a flight</string>
+    <string name="shortcut_add_flight_long">Add a flight to track</string>
+
+    <string name="airport_local_time">Local time %1$s · %2$s</string>
+    <string name="airport_time_same_as_phone">0 hr</string>
+    <string name="airport_time_offset_ahead">+%1$s</string>
+    <string name="airport_time_offset_behind">−%1$s</string>
+    <string name="airport_time_hours">%1$d hr</string>
+    <string name="airport_time_minutes">%1$d min</string>
+    <string name="airport_country_format">%1$s %2$s</string>
+    <string name="airport_country_label">Country</string>
+    <string name="airport_elevation_format">Elevation %1$d m</string>
+    <string name="airport_runways_format">Runways: %1$d</string>
+    <string name="airport_route_button">Get directions in Google Maps</string>
+    <string name="api_oag_name">OAG Flight Info key</string>
+    <string name="api_oag_description">Use your personal Flight Info Free key for flight search and status updates.</string>
+    <string name="api_opensky_personal_ready">OpenSky accepted the personal credentials.</string>
+    <string name="api_opensky_personal_configured">Personal OpenSky account configured</string>
+</resources>

@@ -1,0 +1,400 @@
+import {wall,duration,draw,km,interactive} from './routes.mjs'
+const root='/api/v1/agent'
+const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
+const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
+const label=t=>new Date(t).toLocaleString('ru')
+export async function exchange(body){
+  const r=await fetch(root,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(12000)})
+  if(!r.ok)throw Object.assign(Error(({403:'Проверьте код агента',410:'Ссылка отозвана или истекла',409:'Карточка уже изменилась. Проверьте публикацию.',400:'Проверьте номер и время рейса.'})[r.status]||'Сервис ссылок временно недоступен'),{status:r.status,revision:(await r.json().catch(()=>({}))).revision})
+  return r.json()
+}
+function element(parent,tag,txt='',cls=''){
+  const el=document.createElement(tag)
+  el.textContent=txt;el.className=cls;parent.append(el);return el
+}
+function button(parent,txt,fn,cls='quiet'){
+  const b=element(parent,'button',txt,cls);b.type='button';b.onclick=fn;return b
+}
+export function forClient(r,catalog){
+  const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated}=r
+  return {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,arrivalTerminal:terminal,registration,model,baggage,updated,operatingCarrier:r.operatingCarrier||r.operatingCarrierIata||undefined,
+    originWeatherAt:r.originWeatherAt,destinationWeatherAt:r.destinationWeatherAt,originWeather:r.originWeather,destinationWeather:r.destinationWeather,
+    airline:catalog.airlines[number.slice(0,2)],zone:catalog.airports[from]?.[2],destinationZone:catalog.airports[to]?.[2],
+    [r.dep?.actual?'depActual':'depEstimate']:r.dep?.time,[r.arr?.actual?'arrActual':'arrEstimate']:r.arr?.time}
+}
+function colorLuminance(hex){
+  const v=/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex||'')
+  if(!v)return 0
+  const lin=s=>{const c=parseInt(s,16)/255;return c<=0.03928?c/12.92:((c+0.055)/1.055)**2.4}
+  return 0.2126*lin(v[1])+0.7152*lin(v[2])+0.0722*lin(v[3])
+}
+export function airlineBrand(number,airlineName,catalog){
+  const code=/^[A-Z]{3}(?=\d)/.exec(number||'')?.[0]||number?.slice(0,2)?.toUpperCase()
+  if(!code)return null
+  if((code==='4O'||code==='MNE')&&!/air montenegro/i.test(airlineName||''))return null
+  const pair=(code==='4O'||code==='MNE')?['#25265E','#FFFFFF']:catalog?.brands?.[code]
+  if(!pair?.length||!/^#[0-9a-f]{6}$/i.test(pair[0]))return null
+  const light=colorLuminance(pair[0])>0.179
+  return {primary:pair[0],accent:pair[1]||null,mark:pair[2]||null,foreground:light?'#0c1b2c':'#ffffff',light}
+}
+const translations={'Прибыл':'Arrived','В полёте':'In flight','Вылетел':'Departed','По расписанию':'Scheduled','Задержан':'Delayed','Отменён':'Cancelled','Приземлился':'Landed','Ожидается':'Expected','Регистрация':'Check-in','У гейта':'At gate','Посадка':'Boarding','Изменён маршрут':'Diverted','Статус не получен':'Status unavailable','На подлёте':'Approaching','Приближается':'Approaching'}
+export function showTracking(parent,r,catalog,signature='',preview=false,opts={}){
+  const en=opts.en,t=(ru,eng)=>en?eng:ru
+  const a=catalog.airports[r.from],b=catalog.airports[r.to],now=Date.now()
+  const src=r.zone||a?.[2]||'UTC',dest=r.destinationZone||b?.[2]||'UTC'
+  const zone=opts.zone==='device'?Intl.DateTimeFormat().resolvedOptions().timeZone:src
+  const stamp=(v,z=zone)=>wall(v,z).slice(11)+' · '+new Date(v).toLocaleDateString(en?'en-GB':'ru',{timeZone:z,day:'numeric',month:'short'})
+  const dep=r.depActual||r.depEstimate||r.departure,arr=r.arrActual||r.arrEstimate||r.arrival
+  const card=element(parent,'section','','clientCard')
+  const head=element(card,'div','','clientHead')
+  element(head,'small',signature||t('ОТСЛЕЖИВАНИЕ РЕЙСА','FLIGHT TRACKING'))
+  element(head,'strong',(en?translations[r.status]:null)||r.status||t('По плану','Scheduled'))
+  const cityFor=(code,port)=>en?(port?.[0]||code):(catalog?.ru?.[code]?.[0]||port?.[0]||code)
+  const airportFor=(code,port)=>en?(port?.[1]||''):(catalog?.ru?.[code]?.[1]||port?.[1]||'')
+  const brand=airlineBrand(r.number,r.airline,catalog)
+  const h=element(card,'h2','','flightTitle'+(brand?' branded '+(brand.light?'brandLight':'brandDark'):''))
+  if(brand&&h.style?.setProperty){
+    h.style.setProperty('--brand-bg',brand.primary)
+    h.style.setProperty('--brand-fg',brand.foreground)
+    if(brand.accent&&brand.accent.toLowerCase()!==brand.primary.toLowerCase()&&brand.accent.toLowerCase()!==brand.foreground.toLowerCase())h.style.setProperty('--brand-accent',brand.accent)
+  }
+  const displayNumber=n=>String(n||'').replace(/\s/g,'').toUpperCase().replace(/^([A-Z]{3}|[A-Z]\d|\d[A-Z]|[A-Z]{2})0+(?=\d)/,'$1')
+  const titleGroup=element(h,'div','','titleGroup')
+  element(titleGroup,'strong',displayNumber(r.number)+' · '+cityFor(r.from,a)+' → '+cityFor(r.to,b))
+  const opCode=r.operatingCarrier?.trim()?.toUpperCase()
+  const flightCode=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
+  const opName=opCode&&opCode!==flightCode?(catalog?.airlines?.[opCode]||opCode):null
+  const subParts=[r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
+  if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
+  if(!preview&&opts.logos!==false&&/^[A-Z0-9]{2}\d/.test(r.number)){
+    const markPath=brand?.mark&&catalog?.marks?.[brand.mark]
+    if(markPath&&typeof document.createElementNS==='function'){
+      const ns='http://www.w3.org/2000/svg'
+      const svg=document.createElementNS(ns,'svg')
+      svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','carrierMark')
+      const path=document.createElementNS(ns,'path')
+      path.setAttribute('d',markPath);svg.append(path);h.prepend(svg)
+    }else{
+      const img=new Image();img.alt='';img.className='carrierLogo';img.referrerPolicy='no-referrer';img.onerror=()=>img.remove()
+      img.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+r.number.slice(0,2)+'.png';h.prepend(img)
+    }
+  }
+  const history=opts.history||[]
+  const gate=history.find(e=>e.field==='gate')
+  if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')
+  const point=r.signal&&now>=r.signal-60000&&now-r.signal<=(r.airborne?900000:120000)&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>600000]:null
+  if(a&&b&&!preview&&opts.map!==false){
+    const map=element(card,'canvas');map.width=660;map.height=206
+    draw(map,a,b,catalog.lines,point,en)
+    element(card,'small',(point?(now-r.signal>120000?t('Последний сигнал · ','Last signal · '):t('Сигнал · ','Signal · '))+Math.floor((now-r.signal)/60000)+t(' мин назад',' min ago'):t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
+    interactive(card,a,b,point,en)
+  }
+  const route=element(card,'div','','clientRoute')
+  for(const [port,code,v,plan,actual,side] of [[a,r.from,dep,r.departure,r.depActual,'origin'],[b,r.to,arr,r.arrival,r.arrActual,'destination']]){
+    const col=element(route,'div'),first=side==='origin',z=opts.zone==='local'&&!first?dest:zone
+    element(col,'small',(first?t('Вылет','Departure'):t('Прилёт','Arrival'))+' · '+z.replaceAll('_',' '))
+    element(col,'b',code)
+    element(col,'small',airportFor(code,port))
+    const weather=r[side+'Weather'],at=r[side+'WeatherAt']
+    if(weather){
+      const temp=Number(weather.match(/(-?\d+(?:\.\d+)?)\s*°/)?.[1])
+      element(col,'div',weather,'wx '+(temp<0?'frost':temp>28?'hot':''))
+      if(at)element(col,'small',stamp(at,z)+(now-at>3600000?t(' · архив',' · stale'):''))
+    }
+    const shift=Math.round((v-plan)/60000)
+    const changed=shift!==0
+    element(col,'strong',stamp(v,z),shift>0?'late':shift<0?'early':'')
+    element(col,'small',(actual?t('Факт','Actual'):changed?t('Прогноз','Estimated'):t('План','Scheduled'))+(shift?' · '+(shift>0?'+':'')+shift+t(' мин',' min'):''))
+    if(changed)element(col,'small',t('По плану ','Scheduled ')+stamp(plan,z))
+    if(!first&&z!==dest)element(col,'small',t('На месте ','Local ')+stamp(v,dest))
+  }
+  if(!/отмен|изменён маршрут/i.test(r.status||'')&&arr>dep){
+    const bar=element(card,'progress');bar.max=1;bar.value=Math.min(1,Math.max(0,(now-dep)/(arr-dep)))
+    const dur=ms=>en?Math.ceil(ms/60000)+' min':duration(ms)
+    element(card,'div',r.arrActual?t('Прибытие подтверждено','Arrival confirmed'):now<dep?t('До вылета ','Departs in ')+dur(dep-now):now<arr?t('До прилёта по времени ','Estimated arrival in ')+dur(arr-now):t('Ожидаем подтверждения прилёта','Awaiting arrival confirmation'),'eta')
+  }
+  const change=element(card,'div','','clientFacts')
+  for(const [k,title] of [['departureTerminal',t('Терминал вылета','Departure terminal')],['checkIn',t('Стойки регистрации','Check-in')],['gate',t('Выход на посадку','Gate')],['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]){
+    const field=element(change,'div')
+    element(field,'small',title)
+    element(field,'strong',r[k]||'—',r[k]?'':'unknown')
+  }
+  const info=[r.model,r.registration,r.age].filter(Boolean).join(' · ')
+  if(info)element(card,'p',t('Борт · ','Aircraft · ')+info)
+  if(r.photo&&r.credit&&!preview){
+    const link=element(card,'a','© '+r.credit+(r.license?' · '+r.license:''));link.href=r.photoPage;link.rel='noreferrer';link.target='_blank'
+    const img=new Image();img.className='airframe';img.alt=r.registration;img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>link.remove();img.src=r.photo;link.prepend(img)
+  }
+  if(history.length){
+    const d=element(card,'details');element(d,'summary',t('Изменения','Changes')+' · '+history.length)
+    for(const e of history){
+      const val=v=>typeof v==='number'?stamp(v):en?translations[v]||v:v
+      element(d,'p',stamp(e.at)+' · '+({gate:t('Выход','Gate'),status:t('Статус','Status'),depEstimate:t('Вылет','Departure'),arrEstimate:t('Прилёт','Arrival'),departureTerminal:t('Терминал вылета','Departure terminal'),arrivalTerminal:t('Терминал прилёта','Arrival terminal')})[e.field]+' · '+val(e.from)+' → '+val(e.to))
+    }
+  }
+  if(r.originWeather||r.destinationWeather)element(card,'small','Open-Meteo · CC BY 4.0 / METAR')
+  element(card,'small',r.updated?t('Данные на ','Updated ')+stamp(r.updated)+(now-r.updated>1800000?t(' · Нет свежих данных',' · Stale data'):''):t('Время обновления неизвестно','Update time unknown'))
+}
+function loadStream(r){
+  try{const data=JSON.parse(localStorage.getItem(storeKey(r)));if(data?.expires>Date.now())return data}catch{}
+}
+const publishing=new Set()
+export async function syncPublication(row,catalog,rows=[]){
+  const saved=loadStream(row),key=storeKey(row)
+  if(!saved||publishing.has(key)||!catalog.airports[row.from])return
+  const card=forClient(row,catalog)
+  if(saved.following?.length){
+    const extra=saved.following.map(k=>rows.find(r=>storeKey(r)===k))
+    if(extra.some(r=>!r))return
+    card.legs=extra.map(r=>forClient(r,catalog))
+  }
+  const current=JSON.stringify(card)
+  if(saved.previous===current)return
+  publishing.add(key)
+  try{
+    const next=await exchange({op:'publish',owner:saved.owner,revision:saved.revision,card})
+    const actual=loadStream(row)
+    if(actual?.owner===saved.owner)localStorage.setItem(key,JSON.stringify({...actual,...next,previous:current}))
+  }catch(e){
+    const actual=loadStream(row)
+    if(actual?.owner!==saved.owner)return
+    if(e.status===410)localStorage.removeItem(key)
+    else if(e.status===409&&e.revision>saved.revision)localStorage.setItem(key,JSON.stringify({...actual,revision:Math.max(actual.revision,e.revision)}))
+  }finally{publishing.delete(key)}
+}
+export function agentDialog(row,catalog,rows=[]){
+  const modal=element(document.body,'dialog','','clientDialog')
+  modal.onclose=()=>modal.remove()
+  function render(){
+    modal.replaceChildren()
+    const head=element(modal,'div','','clientHead')
+    element(head,'h3','Отслеживание для клиента')
+    button(head,'×',()=>modal.close())
+    const saved=loadStream(row),card=forClient(row,catalog)
+    const extra=saved?.following?.map(k=>rows.find(r=>storeKey(r)===k))||[]
+    if(extra.length&&extra.every(Boolean))card.legs=extra.map(r=>forClient(r,catalog))
+    showTracking(modal,card,catalog,saved?.signature,true)
+    if(saved?.following?.length&&!card.legs)element(modal,'strong','Участок недоступен. Пересоздайте маршрут.')
+    for(const leg of card.legs||[])element(modal,'p',leg.number+' · '+leg.from+' → '+leg.to)
+    element(modal,'p','Любой получатель ссылки увидит данные рейса. Не отправляйте личный код. Обновления поступают при проверке статуса в этом браузере.')
+    const box=element(modal,'div','','agentControls')
+    const error=element(modal,'p')
+    const persist=s=>localStorage.setItem(storeKey(row),JSON.stringify(s))
+    const run=async fn=>{
+      box.inert=true
+      try{await fn();render()}catch(e){error.textContent=e.message;box.inert=false}
+    }
+    if(!saved){
+      const following=[]
+      const options=rows.filter(r=>!r.demo&&r.departure>=row.arrival).sort((a,b)=>a.departure-b.departure)
+      if(options.length)element(box,'strong','Продолжить маршрут · до четырёх рейсов')
+      const limit=element(box,'small')
+      for(const opt of options){
+        const item=element(box,'label',opt.number+' · '+opt.from+' → '+opt.to+' · '+label(opt.departure))
+        const check=element(item,'input');check.type='checkbox';item.prepend(check)
+        check.onchange=()=>{
+          if(check.checked&&following.length===3){check.checked=false;return}
+          if(check.checked)following.push(opt);else following.splice(following.indexOf(opt),1)
+          following.sort((a,b)=>a.departure-b.departure)
+          limit.textContent=[row,...following].map(r=>r.number).join(' → ')
+          expiration()
+        }
+      }
+      const name=element(box,'input');name.placeholder='Подпись агента';name.maxLength=48
+      name.oninput=()=>{modal.querySelector(".clientCard small").textContent=name.value||"ОТСЛЕЖИВАНИЕ РЕЙСА"}
+      const code=element(box,'input');code.type='password';code.autocomplete='off';code.placeholder='Личный код агента'
+      const labelBox=element(box,'label','Могу передавать данные клиентам по условиям моих источников')
+      const consent=element(labelBox,'input');consent.type='checkbox';labelBox.prepend(consent)
+      const until=element(box,'small')
+      function expiration(){const last=following.at(-1)||row;until.textContent='Доступ до '+label(Math.min(Date.now()+31*86400000,(last.arr?.time||last.arrival)+86400000))}
+      expiration()
+      button(box,'Создать ссылку',()=>run(async()=>{
+        if(!consent.checked||!code.value.trim())throw Error('Введите код и подтвердите право на передачу данных.')
+        if(following.some((v,i)=>i&&v.departure<following[i-1].arrival))throw Error('Проверьте порядок рейсов')
+        if(following.length)card.legs=following.map(r=>forClient(r,catalog));else delete card.legs
+        const owner=secret(),token=secret(),signature=name.value.trim()
+        const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code.value.trim()))
+        const proof=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
+        const data=await exchange({op:'create',code:proof,owner,token,signature,card})
+        code.value=''
+        persist({...data,owner,following:following.map(storeKey),links:[token],signature,previous:JSON.stringify(card)})
+      }),'')
+    }else{
+      element(box,'small','Опубликовано '+label(saved.published)+' · доступ до '+label(saved.expires))
+      if(saved.previous!==JSON.stringify(card)){
+        element(box,'strong','Последние изменения ещё не опубликованы')
+        button(box,'Передать изменения',()=>run(async()=>{
+          await syncPublication(row,catalog,rows)
+          if(loadStream(row)?.previous!==JSON.stringify(card))throw Error('Не удалось подтвердить передачу. Обновите рейс и повторите.')
+        }))
+      }
+      for(const [i,token] of saved.links.entries()){
+        const line=element(box,'div','','actions')
+        editLink(box,saved.owner,token,run)
+        const url=location.origin+'/track#'+token
+        element(line,'span','№ '+(i+1)+' · '+token.slice(-5))
+        button(line,'Копировать',async()=>{try{await navigator.clipboard.writeText(url);error.textContent='Ссылка скопирована'}catch{prompt('Скопируйте ссылку',url)}})
+        if(navigator.share)button(line,'Поделиться',()=>navigator.share({url}).catch(()=>{}))
+        button(line,'Отозвать',()=>run(async()=>{
+          if(!confirm('Закрыть доступ по этой ссылке?'))return
+          await exchange({op:'revoke',owner:saved.owner,token})
+          const links=saved.links.filter(t=>t!==token)
+          if(links.length)persist({...saved,links})
+          else localStorage.removeItem(storeKey(row))
+        }),'quiet danger')
+      }
+      button(box,'+ Ещё одна ссылка',()=>run(async()=>{
+        const token=secret()
+        const result=await exchange({op:'add',owner:saved.owner,token})
+        persist({...saved,...result,links:[...saved.links,token]})
+      }))
+    }
+  }
+  render();modal.showModal()
+}
+function editLink(box,owner,token,run){
+  const meta=element(box,'details')
+  const load=()=>{
+    meta.replaceChildren()
+    const title=element(meta,'summary','Сообщение и контакт')
+    exchange({op:'inspect',owner,token}).then(data=>{
+      title.textContent+=' · открытий '+data.opens
+      const message=element(meta,'textarea');message.placeholder='Сообщение для этой ссылки';message.maxLength=480;message.value=data.message||''
+      const contact=element(meta,'input');contact.placeholder='https://t.me/… или https://wa.me/…';contact.value=data.contact||''
+      element(meta,'small','Для удаления очистите поле и сохраните.')
+      button(meta,'Сохранить',()=>run(()=>exchange({op:'edit',owner,token,message:message.value,contact:contact.value})))
+    }).catch(()=>{
+      title.textContent='Сообщение и контакт · нет связи'
+      element(meta,'small','Не удалось загрузить данные ссылки. Проверьте соединение.')
+      button(meta,'Повторить',load)
+    })
+  }
+  load()
+}
+export function dashboard(rows,catalog){
+  const dialog=element(document.body,'dialog','','clientDialog')
+  dialog.onclose=()=>dialog.remove()
+  const render=()=>{
+    dialog.replaceChildren()
+    const head=element(dialog,'div','','clientHead')
+    element(head,'h3','Мои ссылки');button(head,'×',()=>dialog.close())
+    const keys=Object.keys(localStorage).filter(k=>k.startsWith('skyobs-stream-1/'))
+    let count=0
+    for(const key of keys){
+      let saved,card
+      try{saved=JSON.parse(localStorage.getItem(key));card=JSON.parse(saved.previous)}catch{continue}
+      if(saved.expires<=Date.now())continue
+      count++
+      const box=element(dialog,'section','','agentControls')
+      element(box,'strong',[card,...(card.legs||[])].map(l=>l.number).join(' → ')+' · '+saved.links.length+' ссыл.')
+      element(box,'small','Опубликовано '+label(saved.published)+' · до '+label(saved.expires))
+      if(!card.updated||Date.now()-card.updated>1800000)element(box,'strong','Проверьте актуальность данных','late')
+      const row=rows.find(r=>storeKey(r)===key)
+      if(row)button(box,'Управление рейсом',()=>{dialog.close();agentDialog(row,catalog,rows)})
+      const run=async fn=>{try{await fn();render()}catch(e){element(box,'p',e.message)}}
+      for(const token of saved.links){
+        const group=element(box,'div','','linkLine')
+        element(group,'small','…'+token.slice(-5))
+        button(group,'Копировать',()=>navigator.clipboard.writeText(location.origin+'/track#'+token).catch(()=>prompt('Ссылка',location.origin+'/track#'+token)))
+        button(group,'Отозвать',()=>run(async()=>{
+          if(!confirm('Отозвать доступ?'))return
+          await exchange({op:'revoke',owner:saved.owner,token})
+          const latest=loadStream(card)
+          if(latest?.owner!==saved.owner)return
+          const links=latest.links.filter(t=>t!==token)
+          if(links.length)localStorage.setItem(key,JSON.stringify({...latest,links}))
+          else localStorage.removeItem(key)
+        }))
+        editLink(group,saved.owner,token,run)
+      }
+    }
+    if(!count)element(dialog,'p','Здесь появятся ссылки, созданные в этом браузере. Откройте рейс и выберите «Отслеживание для клиента».')
+  }
+  render();dialog.showModal()
+}
+export function startViewer(target){
+  const token=location.hash.slice(1)
+  let last,busy=false,expiration,opened=false,en=false,zone='departure',stale=false
+  try{en=localStorage.getItem('skyobs-language')==='en';zone=localStorage.getItem('skyobs-zone')||zone}catch{}
+  const catalog=fetch('/catalog.json').then(r=>r.json()).catch(()=>({airports:{},lines:[]}))
+  const clear=()=>{last=null;stale=false;target.textContent=en?'Access expired or revoked':'Доступ завершён или ссылка недействительна.'}
+  async function render(){
+    const data=await catalog
+    if(!last||Date.now()>=last.expires)return clear()
+    const t=(ru,eng)=>en?eng:ru
+    const openedMaps=[...target.querySelectorAll('.osmDetails')].map(d=>d.open)
+    document.documentElement.lang=en?'en':'ru'
+    target.replaceChildren()
+    if(stale)element(target,'div',t('Нет связи · показаны последние сохранённые данные. Повторим автоматически.','Connection lost · showing last received data. Retrying automatically.'),'clientNote staleNotice')
+    const tools=element(target,'div','','clientHead')
+    button(tools,en?'RU':'EN',()=>{en=!en;try{localStorage.setItem('skyobs-language',en?'en':'ru')}catch{}render()})
+    const select=element(tools,'select')
+    for(const [k,name] of [['departure',t('Время вылета','Departure zone')],['local',t('Местное время','Airport time')],['device',t('Время устройства','Device time')]])select.append(new Option(name,k,false,k===zone))
+    select.onchange=()=>{zone=select.value;try{localStorage.setItem('skyobs-zone',zone)}catch{}render()}
+    if(last.contact){const a=element(tools,'a',t('Связаться','Contact'));a.href=last.contact;a.rel='noreferrer';a.target='_blank'}
+    if(last.message){
+      const note=element(target,'aside','','clientNote')
+      element(note,'small',(last.signature||'SkyObs')+' · '+new Date(last.edited).toLocaleString(en?'en-GB':'ru'))
+      element(note,'div',last.message)
+    }
+    const legs=[last.card,...(last.card.legs||[])]
+    legs.forEach((leg,i)=>{
+      if(i){
+        const prev=legs[i-1],delta=(leg.depActual||leg.depEstimate||leg.departure)-(prev.arrActual||prev.arrEstimate||prev.arrival)
+        const cross=leg.from!==prev.to
+        const cancelled=[prev,leg].some(l=>/отмен|изменён маршрут|cancel|divert/i.test(l.status||''))
+        const title=cancelled?t('Проверьте маршрут','Check itinerary'):delta<=0?t('Риск опоздания','Connection at risk'):cross?t('Смена аэропорта','Change airports'):t('Пересадка','Connection')
+        const m=Math.floor(Math.abs(delta)/60000),d=Math.floor(m/1440),hr=Math.floor((m%1440)/60),mn=m%60
+        const gap=(delta<0?'−':'')+(en?[d?d+'d':'',hr?hr+'h':'',mn||(!d&&!hr)?mn+'m':''].filter(Boolean):[d?d+' д':'',hr?hr+' ч':'',mn||(!d&&!hr)?mn+' мин':''].filter(Boolean)).join(' ')
+        element(target,'div',title+' · '+prev.to+(cross?' → '+leg.from:'')+(cancelled?'':' · '+gap),cross||delta<=0||cancelled?'gateNotice':'clientNote')
+      }
+      showTracking(target,leg,data,last.signature,false,{en,zone,history:(last.card.history||[]).filter(e=>e.i===i)})
+    })
+    target.querySelectorAll('.osmDetails').forEach((d,i)=>d.open=!!openedMaps[i])
+    if(last.telegram){
+      const subWrap=element(target,'div','','tgSubscribe')
+      button(subWrap,t('Включить уведомления Telegram','Enable Telegram alerts'),async()=>{
+        try{
+          const {url,command}=await exchange({op:'subscribe',token})
+          subWrap.replaceChildren()
+          const open=element(subWrap,'a',t('Открыть бота Telegram ↗','Open Telegram bot ↗'))
+          open.href=url;open.target='_blank';open.rel='noreferrer'
+          if(command){
+            element(subWrap,'small',t('Нажмите ссылку выше или скопируйте команду и отправьте её боту (действует 5 мин):','Click the link above or copy the command and send it to the bot (valid 5 min):'))
+            const code=element(subWrap,'code',command,'tgCommand')
+            button(subWrap,t('Копировать команду','Copy command'),async()=>{
+              try{await navigator.clipboard.writeText(command);code.classList.add('copied')}catch{prompt(t('Команда для бота','Bot command'),command)}
+            })
+          }
+        }catch{refresh()}
+      })
+    }
+    element(target,'small',t('Доступ до ','Available until ')+new Date(last.expires).toLocaleString(en?'en-GB':'ru')+t(' · время устройства',' · device time'))
+  }
+  async function refresh(){
+    if(document.hidden||busy)return
+    if(!/^[a-f0-9]{64}$/.test(token))return clear()
+    busy=true
+    try{
+      const open=!opened;opened=true
+      const reply=await exchange({op:'read',token,revision:last?.revision,edited:last?.edited,open})
+      const recovered=stale;stale=false
+      if(!reply.same)last=reply
+      if(!last||Date.now()>=last.expires)return clear()
+      clearTimeout(expiration)
+      expiration=setTimeout(()=>{if(last&&Date.now()>=last.expires)clear()},Math.min(2147483600,last.expires-Date.now()))
+      if(recovered||!reply.same||!target.querySelector('.osmDetails[open]')||[last.card,...(last.card.legs||[])].some(l=>l.signal&&Date.now()-l.signal>120000))await render()
+    }catch(e){
+      if(e.status===410||!last||Date.now()>=last.expires){
+        clear()
+        if(e.status!==410)target.textContent=en?'Connection lost. Retrying…':'Не удалось получить обновление. Повторим автоматически.'
+      }else{
+        stale=true
+        await render()
+      }
+    }finally{busy=false}
+  }
+  document.addEventListener('visibilitychange',refresh)
+  window.addEventListener('hashchange',()=>location.reload())
+  setInterval(refresh,45000);refresh()
+}

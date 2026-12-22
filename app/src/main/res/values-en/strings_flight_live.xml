@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_channel_name">Live flight and boarding pass</string>
+    <string name="live_channel_description">Status, progress and access to the boarding pass for a tracked flight</string>
+    <string name="live_open_pass">Open boarding pass</string>
+    <string name="live_days_hours_minutes">%1$d d %2$d hr %3$d min</string>
+    <string name="live_since_arrival">Since arrival · %1$s</string>
+    <string name="live_departure_changed">%1$s · departure time changed</string>
+    <string name="live_scheduled_changed">Scheduled: %1$s → %2$s</string>
+    <string name="live_estimated_changed">Expected departure: %1$s → %2$s</string>
+    <string name="live_actual_departure">Actual departure: %1$s</string>
+    <string name="live_pass_unavailable">The boarding pass for this flight is currently unavailable</string>
+    <string name="live_board_not_known">The aircraft type may be known in advance. The registration appears when a flight-status source supplies it or ADS-B confirms it.</string>
+    <string name="ui_aircraft_registration">Aircraft registration</string>
+    <string name="flight_archived_by_estimate">Completion estimated</string>
+</resources>

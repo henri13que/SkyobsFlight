@@ -1,0 +1,29 @@
+<resources>
+    <string name="open321">Expanded</string>
+    <string name="closed321">Collapsed</string>
+    <string name="weather321">Airport weather</string>
+    <string name="map321">Map and observations</string>
+    <string name="plan321">Schedule only</string>
+    <string name="tasks321">Reminders and tasks</string>
+    <string name="bags321">Baggage and pick-up</string>
+    <string name="manage321">Manage trip</string>
+    <string name="legs321">Flights</string>
+    <string name="connections321">Connections</string>
+    <string name="todo321">Tasks left</string>
+    <string name="wind321">Wind %1$d m/s</string>
+    <string name="vis321">Visibility %1$d m</string>
+    <string name="archive321">Archive after %1$s</string>
+    <string name="last321">Last signal · %1$s</string>
+    <string name="route321">Route before departure</string>
+    <string name="times321">Local airport times</string>
+    <string name="remaining321">Until next departure</string>
+    <string name="no_signal321">Waiting for signal</string>
+    <string name="separate321">Break between flights</string>
+    <string name="delay321">Time change</string>
+    <string name="os_mismatch321">Different callsign</string>
+    <string name="os_verify321">Aircraft observation only</string>
+    <string name="os_empty321">No aircraft position returned</string>
+    <string name="os_invalid321">Position stale or invalid</string>
+    <string name="check_board321">Check aircraft</string>
+    <string name="board_only321">Aircraft position · flight assignment unconfirmed</string>
+</resources>

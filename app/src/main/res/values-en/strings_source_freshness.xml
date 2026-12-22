@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="source_not_configured">Set up a status provider in Settings</string>
+    <string name="source_unavailable">Source unavailable</string>
+    <string name="source_no_data">No data yet</string>
+    <string name="source_saved">Saved data</string>
+    <string name="source_time_unknown">received time unknown</string>
+    <string name="source_received">Received %1$s</string>
+    <string name="source_metar">METAR · AviationWeather</string>
+    <string name="source_open_meteo">Open-Meteo</string>
+    <string name="open_meteo_attribution">Weather data by Open-Meteo.com</string>
+    <string name="yandex_attribution_text">Data provided by Yandex Schedules</string>
+    <string name="osm_attribution">©OpenStreetMap contributors</string>
+    <string name="source_weather_departure">Departure weather · %1$s</string>
+    <string name="source_weather_arrival">Arrival weather · %1$s</string>
+    <string name="board_source_missing">Set up Yandex Schedules in Settings</string>
+    <string name="board_partial_loading">The board is still loading. Search covers loaded flights.</string>
+    <string name="board_partial_error">The board is incomplete. Retry to load the remaining flights.</string>
+    <string name="board_loaded_total">Loaded %1$d of %2$d</string>
+    <string name="board_loaded_count">Flights loaded: %1$d</string>
+    <string name="board_no_loaded_matches">No matches among loaded flights</string>
+</resources>

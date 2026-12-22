@@ -1,0 +1,15 @@
+<resources>
+    <string name="inbound_title">Предыдущий рейс самолёта</string>
+    <string name="inbound_lookup">Проверить предыдущий перелёт</string>
+    <string name="inbound_status_checking">Проверяем предыдущий рейс…</string>
+    <string name="inbound_wait_assignment">Поиск доступен после назначения борта и появления времени вылета.</string>
+    <string name="inbound_no_match">Источник не подтвердил предыдущий рейс этого борта.</string>
+    <string name="inbound_key_missing">Подключите AeroDataBox для поиска по регистрации или OpenSky для поиска по ICAO24.</string>
+    <string name="inbound_local">По сохранённым рейсам</string>
+    <string name="inbound_recent">Последняя проверка · %1$s</string>
+    <string name="inbound_expected_arrival">Ожидаемое прибытие</string>
+    <string name="inbound_actual_arrival">Фактическое прибытие</string>
+    <string name="inbound_data_source">AeroDataBox · по регистрации борта</string>
+    <string name="inbound_observed">Последнее наблюдение</string>
+    <string name="inbound_opensky">OpenSky Network · наблюдение по ICAO24, аэропорты определены по траектории</string>
+</resources>

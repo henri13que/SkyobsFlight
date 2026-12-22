@@ -1,0 +1,23 @@
+<resources>
+    <string name="flight_manual_add">Добавить по брони или посадочному</string>
+    <string name="flight_manual_hint">Введите номер рейса и коды аэропортов из документа. Плановые часы можно добавить, если они указаны.</string>
+    <string name="flight_manual_departure_airport">Аэропорт вылета (IATA или ICAO)</string>
+    <string name="flight_manual_arrival_airport">Аэропорт прилёта (IATA или ICAO)</string>
+    <string name="flight_manual_departure_date">Местная дата вылета</string>
+    <string name="flight_manual_arrival_date">Местная дата прилёта</string>
+    <string name="flight_manual_departure_time">Вылет по расписанию (чч:мм)</string>
+    <string name="flight_manual_arrival_time">Прилёт по расписанию (чч:мм)</string>
+    <string name="flight_manual_invalid">Проверьте номер, разные аэропорты и местные даты и часы. Для ночного рейса укажите дату прилёта.</string>
+    <string name="flight_manual_source">Введено вручную</string>
+    <string name="flight_deadline_title">Регистрация и посадка</string>
+    <string name="flight_deadline_check_in">Закрытие регистрации в аэропорту</string>
+    <string name="flight_deadline_bag_drop">Закрытие приёма багажа</string>
+    <string name="flight_deadline_estimated">Расчётное время</string>
+    <string name="flight_deadline_estimated_hint">Сверьте расчётные сроки с перевозчиком. Некоторые стойки закрываются раньше.</string>
+    <string name="flight_deadline_edit">Указать сроки из документа</string>
+    <string name="flight_deadline_input_hint">Введите время по часам аэропорта вылета. Дата берётся из рейса. Пустое поле снимает ручное время.</string>
+    <string name="flight_deadline_invalid">Проверьте местное время (ЧЧ:ММ).</string>
+    <string name="flight_official_board">Официальное табло (%1$s)</string>
+    <string name="flight_official_carrier">Правила перевозчика (%1$s)</string>
+    <string name="flight_official_link_error">Не удалось открыть ссылку</string>
+</resources>

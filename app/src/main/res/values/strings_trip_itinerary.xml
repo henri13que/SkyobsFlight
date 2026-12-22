@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="trip_itinerary_next">Ближайшее действие</string>
+    <string name="trip_itinerary_expand">Показать план поездки</string>
+    <string name="trip_itinerary_collapse">Свернуть план поездки</string>
+    <string name="trip_itinerary_no_next">Предстоящих действий нет</string>
+    <string name="trip_itinerary_departure">Вылет</string>
+    <string name="trip_itinerary_arrival">Прибытие</string>
+    <string name="trip_itinerary_checkin_now">Идёт регистрация</string>
+    <string name="trip_itinerary_board_now">Идёт посадка</string>
+    <string name="trip_itinerary_await_confirmation">Время прошло · ожидаем подтверждение</string>
+    <string name="trip_itinerary_time_unknown">Время пока неизвестно</string>
+    <string name="trip_time_scheduled">По расписанию</string>
+    <string name="trip_time_estimated">Расчётное время</string>
+    <string name="trip_time_fixed">Фиксированное напоминание</string>
+    <string name="trip_time_actual">Фактическое время</string>
+    <string name="trip_open_airport">Аэропорт %1$s</string>
+    <string name="trip_gate_unknown">Выход на посадку пока неизвестен</string>
+    <string name="trip_gate_cutoff">Закрытие выхода</string>
+    <string name="trip_gate_cutoff_user">По данным авиакомпании, введено вручную</string>
+    <string name="trip_gate_cutoff_unknown">Время закрытия выхода неизвестно</string>
+    <string name="trip_gate_cutoff_edit">Указать закрытие выхода</string>
+    <string name="trip_gate_cutoff_change">Изменить время закрытия</string>
+    <string name="trip_gate_cutoff_remove">Удалить время</string>
+    <string name="trip_gate_cutoff_help">Введите время на дату вылета (%1$s).</string>
+    <string name="trip_gate_time_label">Время (ЧЧ:ММ)</string>
+    <string name="trip_gate_cutoff_invalid">Проверьте время. При переводе часов оно может быть неоднозначным.</string>
+    <string name="trip_connection_planned">Интервал по расписанию</string>
+    <string name="trip_connection_to_departure">До вылета с учётом прилёта</string>
+    <string name="trip_connection_to_gate">До закрытия с учётом прилёта</string>
+    <string name="trip_connection_time_shortfall">Не хватает %1$s</string>
+    <string name="trip_connection_arrival">Прилёт · %1$s</string>
+    <string name="trip_connection_departure">Следующий вылет · %1$s</string>
+    <string name="trip_connection_buffer">Личный запас</string>
+    <string name="trip_connection_buffer_edit">Настроить запас</string>
+    <string name="trip_connection_disrupted">Пересадка нарушена</string>
+    <string name="trip_connection_disrupted_help">Рейс отменён или перенаправлен. Уточните маршрут у авиакомпании.</string>
+    <string name="trip_connection_gap_explainer">Интервал между рейсами. Время на дорогу, контроль и багаж зависит от аэропорта.</string>
+    <string name="trip_connection_gate_closed">По статусу посадка закрыта</string>
+    <string name="trip_first_departure">До первого вылета · %1$s</string>
+    <string name="trip_total_duration">Весь путь · %1$s</string>
+</resources>

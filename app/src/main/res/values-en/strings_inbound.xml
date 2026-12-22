@@ -1,0 +1,15 @@
+<resources>
+    <string name="inbound_title">Inbound aircraft flight</string>
+    <string name="inbound_lookup">Check the previous leg</string>
+    <string name="inbound_status_checking">Looking up the inbound flight…</string>
+    <string name="inbound_wait_assignment">Available once an aircraft and departure time are assigned.</string>
+    <string name="inbound_no_match">The source did not confirm the aircraft’s inbound flight.</string>
+    <string name="inbound_key_missing">Set up AeroDataBox to search by registration or OpenSky to search by ICAO24.</string>
+    <string name="inbound_local">From saved flights</string>
+    <string name="inbound_recent">Last checked · %1$s</string>
+    <string name="inbound_expected_arrival">Expected arrival</string>
+    <string name="inbound_actual_arrival">Actual arrival</string>
+    <string name="inbound_data_source">AeroDataBox · matched by registration</string>
+    <string name="inbound_observed">Last observed</string>
+    <string name="inbound_opensky">OpenSky Network · observed by ICAO24, airports inferred from the track</string>
+</resources>

@@ -1,0 +1,1027 @@
+package com.skyguard.flight.ui
+
+import com.skyguard.flight.boardAddKey
+import com.skyguard.flight.boardInstant
+import com.skyguard.flight.initialBoardIndex
+import com.skyguard.flight.isTrackedOnBoard
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.Check
+import com.skyguard.flight.FlightIdentity
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.LocalAirport
+import androidx.compose.material.icons.outlined.FlightLand
+import androidx.compose.material.icons.outlined.FlightTakeoff
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import com.skyguard.flight.sourceReceipt
+import com.skyguard.flight.weatherSourceDetails
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import com.skyguard.flight.AirportLinkKind
+import com.skyguard.flight.AirportPersonal
+import com.skyguard.flight.displayCity
+import com.skyguard.flight.displayName
+import com.skyguard.flight.uiLocale
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.skyguard.flight.AirportSunCalculator
+import com.skyguard.flight.R
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.time.Duration.Companion.seconds
+import com.skyguard.flight.AdbFidsItemDto
+import com.skyguard.flight.AirportEntry
+import com.skyguard.flight.AirportMonitorState
+import com.skyguard.flight.AviationRegistry
+import com.skyguard.flight.FidsState
+import com.skyguard.flight.FlightStatus
+import com.skyguard.flight.StatusTone
+import com.skyguard.flight.airportLocalDate
+import com.skyguard.flight.airportClock
+import com.skyguard.flight.airportSearchText
+import com.skyguard.flight.airportTerminal
+import com.skyguard.flight.flightNumberFromSearch
+import com.skyguard.flight.flightStatus
+import com.skyguard.flight.knownField
+import com.skyguard.flight.officialAirportBoardUrl
+import com.skyguard.flight.scheduleAirportLabel
+import com.skyguard.flight.today
+import com.skyguard.flight.ui.theme.Amber400
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AirportsTab(
+    airports: List<AirportMonitorState>,
+    isLoading: Boolean,
+    subscribed: Set<String>,
+    favorites: Set<String> = emptySet(),
+    searchQuery: String,
+    onSearchQuery: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onOpen: (AirportMonitorState) -> Unit,
+    onOpenRegistryAirport: (String) -> Unit,
+    onToggleSubscription: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit = {},
+    contentPadding: PaddingValues,
+) {
+    var selectedSection by rememberSaveable { mutableStateOf(0) }
+    val showFavoritesOnly = selectedSection == 1
+    val sourceAirports = if (showFavoritesOnly) {
+        airports.filter { it.iata in favorites }
+    } else airports
+
+    val filteredAirports: List<AirportMonitorState> = if (searchQuery.isBlank()) {
+        sourceAirports
+    } else {
+        sourceAirports.filter { AviationRegistry.matchesMonitor(it, searchQuery) }
+    }
+
+    // Поиск из офлайн-реестра для добавления нового аэропорта
+    val registryRevision by AviationRegistry.airportRevision.collectAsState()
+    val suggestions = airportSuggestions(searchQuery, true)
+    val registrySuggestions = remember(searchQuery, sourceAirports, registryRevision, suggestions) {
+        if (searchQuery.isNotBlank() && searchQuery.length >= 2) {
+            val displayed = sourceAirports.flatMap { listOf(it.iata, it.icao) }.toSet()
+            suggestions
+                .filterNot { it.lookupCode in displayed || it.icao in displayed }
+        } else emptyList()
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
+        PrimaryTabRow(
+            selectedTabIndex = selectedSection,
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
+            Tab(
+                selected = selectedSection == 0,
+                onClick = { selectedSection = 0 },
+                text = { Text(stringResource(R.string.ui_airports_all)) },
+            )
+            Tab(
+                selected = selectedSection == 1,
+                onClick = { selectedSection = 1 },
+                text = {
+                    val label = stringResource(R.string.ui_airports_favorites)
+                    Text(if (favorites.isNotEmpty()) "$label (${favorites.size})" else label)
+                },
+            )
+        }
+
+        PullToRefreshBox(isRefreshing = isLoading, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQuery,
+                        label = { Text(stringResource(R.string.ui_airport_search)) },
+                        placeholder = { Text(stringResource(R.string.ui_airport_example)) },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            { IconButton(onClick = { onSearchQuery("") }) { Icon(Icons.Default.Close, stringResource(R.string.ui_clear_search)) } }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                item {
+                    Text(
+                        stringResource(
+                            if (showFavoritesOnly) R.string.ui_favorites_search_hint else R.string.ui_airport_search_hint
+                        ),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (filteredAirports.isEmpty() && registrySuggestions.isEmpty() && !isLoading) {
+                    item {
+                        if (showFavoritesOnly && searchQuery.isBlank()) {
+                            EmptyState(
+                                Icons.Outlined.StarBorder,
+                                stringResource(R.string.ui_favorites_empty),
+                                stringResource(R.string.ui_favorites_empty_hint),
+                            )
+                        } else {
+                            EmptyState(Icons.Outlined.LocalAirport, stringResource(R.string.ui_airport_not_found), stringResource(R.string.ui_try_another_search))
+                        }
+                    }
+                }
+
+                filteredAirports.forEach { ap ->
+                    item(key = ap.iata) {
+                        AirportCard(
+                            ap = ap,
+                            isSubscribed = ap.iata in subscribed,
+                            isFavorite = ap.iata in favorites,
+                            onClick = { onOpen(ap) },
+                            onBell = { onToggleSubscription(ap.iata) },
+                            onFavorite = { onToggleFavorite(ap.iata) },
+                        )
+                    }
+                }
+
+                if (registrySuggestions.isNotEmpty()) {
+                    item {
+                        Text(
+                            stringResource(R.string.ui_registry_airports),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                    registrySuggestions.forEach { entry ->
+                        val isFav = entry.lookupCode in favorites
+                        item(key = "reg_${entry.registryKey}") {
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable { onOpenRegistryAirport(entry.lookupCode) },
+                                shape = RoundedCornerShape(0),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            ) {
+                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("${entry.displayCity(LocalContext.current.uiLocale())} · ${entry.lookupCode}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                        Text("${entry.displayName(LocalContext.current.uiLocale())} · ${entry.icao}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(onClick = { onToggleFavorite(entry.lookupCode) }) {
+                                        Icon(
+                                            if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = stringResource(
+                                                if (isFav) R.string.ui_favorite_remove else R.string.ui_favorite_add
+                                            ),
+                                            tint = if (isFav) Amber400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (entry.country.equals("RU", ignoreCase = true)) {
+                                        IconButton(onClick = { onToggleSubscription(entry.lookupCode) }) {
+                                            Icon(Icons.Default.Add, stringResource(R.string.ui_subscribe), tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun airportCountryLabel(countryCode: String): String {
+    val code = countryCode.trim().uppercase()
+    if (!code.matches(Regex("[A-Z]{2}"))) return code
+    val flag = String(Character.toChars(0x1F1E6 + code[0].code - 'A'.code)) +
+        String(Character.toChars(0x1F1E6 + code[1].code - 'A'.code))
+    val countryLocale = Locale.Builder().setRegion(code).build()
+    val appLocale = LocalConfiguration.current.locales[0]
+    val name = countryLocale.getDisplayCountry(appLocale)
+    return stringResource(R.string.airport_country_format, flag, name.ifBlank { code })
+}
+
+@Composable
+private fun AirportLocalClock(airport: AirportMonitorState) {
+    val airportZone = remember(airport.timeZoneId) {
+        airport.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+    } ?: return
+    var now by remember(airport.iata) { mutableStateOf(Instant.now()) }
+    LaunchedEffect(airport.iata) {
+        while (true) {
+            delay(30.seconds)
+            now = Instant.now()
+        }
+    }
+    val deviceTime = now.atZone(ZoneId.systemDefault())
+    val airportTime = now.atZone(airportZone)
+    val differenceMinutes = (airportTime.offset.totalSeconds - deviceTime.offset.totalSeconds) / 60
+    val differenceLabel = when {
+        differenceMinutes == 0 -> stringResource(R.string.airport_time_same_as_phone)
+        else -> {
+            val absolute = kotlin.math.abs(differenceMinutes)
+            val hours = absolute / 60
+            val minutes = absolute % 60
+            val amount = listOfNotNull(
+                hours.takeIf { it > 0 }?.let { stringResource(R.string.airport_time_hours, it) },
+                minutes.takeIf { it > 0 }?.let { stringResource(R.string.airport_time_minutes, it) },
+            ).joinToString(" ")
+            if (differenceMinutes > 0) {
+                stringResource(R.string.airport_time_offset_ahead, amount)
+            } else {
+                stringResource(R.string.airport_time_offset_behind, amount)
+            }
+        }
+    }
+    Text(
+        stringResource(
+            R.string.airport_local_time,
+            airportTime.format(DateTimeFormatter.ofPattern("HH:mm")),
+            differenceLabel,
+        ),
+        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun AirportCard(
+    ap: AirportMonitorState,
+    isSubscribed: Boolean,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onBell: () -> Unit,
+    onFavorite: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(0),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(ap.iata, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                        ap.weatherGlyph?.let { Text(it, fontSize = 20.sp) }
+                        ap.temperatureC?.let { Text("$it°C", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = temperatureInk(it)) }
+                    }
+                    Text(
+                        listOfNotNull(ap.displayCity(LocalContext.current.uiLocale()), ap.displayName(LocalContext.current.uiLocale()), ap.icao).joinToString(" · "),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ap.countryCode?.let { Text(airportCountryLabel(it), fontSize = 12.sp) }
+                    if (ap.timeZoneId != null) AirportLocalClock(ap)
+                    val airportFacts = listOfNotNull(
+                        ap.elevationMeters?.let { stringResource(R.string.airport_elevation_format, it) },
+                        ap.runwaysCount?.let { stringResource(R.string.airport_runways_format, it) },
+                    )
+                    if (airportFacts.isNotEmpty()) {
+                        Text(airportFacts.joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onFavorite) {
+                        Icon(
+                            if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = stringResource(
+                                if (isFavorite) R.string.ui_favorite_remove else R.string.ui_favorite_add
+                            ),
+                            tint = if (isFavorite) Amber400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (ap.isRussianAirport) {
+                        IconButton(onClick = onBell) {
+                            Icon(
+                                if (isSubscribed) Icons.Filled.Notifications else Icons.Outlined.NotificationsNone,
+                                contentDescription = stringResource(R.string.ui_notifications),
+                                tint = if (isSubscribed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (ap.isRussianAirport) {
+                    ap.airspaceStatus?.let { StatusPill(it.title, it.tone()) } ?: StatusPill(stringResource(R.string.ui_no_rosaviatsiya_data), StatusTone.NEUTRAL)
+                }
+                ap.weatherSeverity?.let { StatusPill(it.title, it.tone()) } ?: StatusPill(stringResource(R.string.ui_no_metar), StatusTone.NEUTRAL)
+            }
+            val weatherDetails = listOfNotNull(
+                ap.forecastSummary,
+                ap.apparentTempC?.let { stringResource(R.string.text_apparent_temp, it) },
+                ap.windMs?.let { w -> stringResource(R.string.text_wind_speed, w) },
+                ap.daylightHours?.let { stringResource(R.string.text_daylight_lower, it) },
+            )
+            if (weatherDetails.isNotEmpty()) {
+                Text(weatherDetails.joinToString(" · "), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            }
+            val weatherNow = sourceClock()
+            val context = LocalContext.current
+            listOf(R.string.source_metar to ap.metarReading, R.string.source_open_meteo to ap.forecastReading)
+                .forEach { (label, reading) ->
+                    if (reading != null && (reading.issue != null || reading.isSaved(weatherNow))) {
+                        Text(
+                            stringResource(label) + " · " + context.weatherSourceDetails(reading, ap.timeZoneId, weatherNow),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            ap.koverDetails?.takeIf { ap.isRussianAirport }?.let {
+                Surface(shape = RoundedCornerShape(0), color = Amber400.copy(alpha = 0.10f)) {
+                    Text(it, Modifier.padding(10.dp), fontSize = 13.sp, color = Amber400, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+// ============================ Табло аэропорта ============================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FidsDialog(
+    loadPilot: suspend (String, String, Boolean) -> com.skyguard.flight.FidsDirectionState,
+    state: FidsState,
+    tracked: List<com.skyguard.flight.TrackedFlight>,
+    snackbar: androidx.compose.material3.SnackbarHostState,
+    busyKeys: Set<String>,
+    onDirection: (Boolean) -> Unit,
+    onDate: (String) -> Unit,
+    onRetry: () -> Unit,
+    onTrack: (AdbFidsItemDto, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val airport = state.airport ?: return
+    var pilot by remember(airport.iata, state.date, state.isDeparture) {
+        mutableStateOf<com.skyguard.flight.FidsDirectionState?>(null)
+    }
+    LaunchedEffect(airport.iata, state.date, state.isDeparture, pilot?.isLoading) {
+        if (pilot?.isLoading == true) pilot = loadPilot(airport.iata, state.date, state.isDeparture)
+    }
+    val direction = pilot?.takeIf { it.rows.isNotEmpty() } ?: state.selected
+    val usingPilot = direction !== state.selected
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val officialBoard = officialAirportBoardUrl(airport.iata, state.isDeparture)
+    var officialLinkFailed by rememberSaveable(airport.iata, state.isDeparture) { mutableStateOf(false) }
+    var query by rememberSaveable(airport.iata, state.routeFilter) { mutableStateOf(state.routeFilter) }
+    val registryRevision by AviationRegistry.airportRevision.collectAsState()
+    val zone = airport.timeZoneId ?: AviationRegistry.findAirport(airport.iata)?.timeZoneId
+    val ordered = remember(direction.rows, zone) {
+        direction.rows.sortedBy { it.boardInstant(zone) ?: Instant.MAX }
+    }
+    val matches = airportSuggestions(if (query == state.routeFilter) "" else query, false)
+    val matchingAirports = remember(matches) { matches.mapTo(mutableSetOf()) { it.iata } }
+    val visible = remember(ordered, query, matchingAirports) {
+        val term = airportSearchText(query)
+        val number = flightNumberFromSearch(query)
+        if (query.isBlank()) ordered
+        else if (query == state.routeFilter) ordered.filter { it.movement?.airport?.iata == query }
+        else ordered.filter { row ->
+            val other = row.movement?.airport
+            (number.isNotEmpty() && (FlightIdentity.normalize(row.number.orEmpty()) == number ||
+                FlightIdentity.normalize(row.callSign.orEmpty()) == number)) ||
+                (other?.iata?.let { it in matchingAirports } == true) ||
+                (term.isNotEmpty() && listOf(row.number, row.callSign, other?.name, other?.shortName, other?.municipalityName,
+                    other?.iata, other?.icao, row.airline?.name).any { it != null && term in airportSearchText(it) })
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Scaffold(
+            snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
+            topBar = {
+                Column {
+                    TopAppBar(
+                        title = {
+                            SkyGuardBrandMark(
+                                screenTitle = stringResource(R.string.text_flight_board, airport.iata),
+                                subtitle = "${airport.displayCity(LocalContext.current.uiLocale())} · ${if (usingPilot) "AeroDataBox" else stringResource(R.string.ui_yandex_schedules)}",
+                            )
+                        },
+                        navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) } },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                    )
+                    PrimaryTabRow(selectedTabIndex = if (state.isDeparture) 0 else 1, containerColor = MaterialTheme.colorScheme.background) {
+                        Tab(selected = state.isDeparture, onClick = { onDirection(true) }, text = { Text(stringResource(R.string.ui_departures)) })
+                        Tab(selected = !state.isDeparture, onClick = { onDirection(false) }, text = { Text(stringResource(R.string.ui_arrivals)) })
+                    }
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                DateSelector(state.date, onDate, Modifier.padding(horizontal = 16.dp), zone)
+                if (usingPilot || com.skyguard.flight.pilotDay(airport.iata, System.currentTimeMillis(), zone) == state.date) {
+                    TextButton(
+                        onClick = { pilot = if (usingPilot) null else com.skyguard.flight.FidsDirectionState(isLoading = true) },
+                        enabled = pilot?.isLoading != true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(when {
+                            usingPilot -> R.string.sg_back_board
+                            pilot?.isLoading == true -> R.string.sg_loading
+                            else -> R.string.sg_load_board
+                        }))
+                    }
+                    pilot?.error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
+                }
+                if (officialBoard != null) {
+                    TextButton(
+                        onClick = { officialLinkFailed = runCatching { uriHandler.openUri(officialBoard) }.isFailure },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) {
+                        Text(stringResource(R.string.flight_official_board, airport.iata))
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                    if (officialLinkFailed) {
+                        Text(
+                            stringResource(R.string.flight_official_link_error),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(R.string.ui_board_search)) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        { IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, stringResource(R.string.ui_clear_search)) } }
+                    } else null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+
+                if (direction.rows.isNotEmpty() || direction.receivedAt != null) {
+                    val total = direction.total?.takeIf { it >= direction.rows.size }
+                    val count = if (direction.rows.isEmpty()) null else if (total != null) {
+                        stringResource(R.string.board_loaded_total, direction.rows.size, total)
+                    } else stringResource(R.string.board_loaded_count, direction.rows.size)
+                    val receipt = direction.receivedAt?.let { context.sourceReceipt(it, zone) }
+                    Text(
+                        listOfNotNull(count, receipt).joinToString(" · "),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!usingPilot && direction.rows.isNotEmpty()) {
+                        YandexAttribution(direction.yandexCopyright, Modifier.padding(horizontal = 12.dp))
+                    }
+                }
+
+                key(airport.iata, state.date, state.isDeparture, usingPilot, query) {
+                    val list = rememberLazyListState()
+                    var positioned by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(visible, direction.isLoading, zone) {
+                        if (positioned || visible.isEmpty()) return@LaunchedEffect
+                        if (list.isScrollInProgress || list.firstVisibleItemIndex != 0 ||
+                            list.firstVisibleItemScrollOffset != 0 || query != state.routeFilter) {
+                            positioned = true
+                            return@LaunchedEffect
+                        }
+                        val index = initialBoardIndex(visible, state.date, zone, Instant.now(), direction.isLoading)
+                            ?: return@LaunchedEffect
+                        if (index > 0) list.scrollToItem(index + if (query.isNotBlank()) 1 else 0)
+                        positioned = true
+                    }
+                    LazyColumn(state = list, contentPadding = PaddingValues(vertical = 8.dp)) {
+                        if (query.isNotBlank() && visible.isNotEmpty()) {
+                            item {
+                                Text(
+                                    stringResource(R.string.text_found_count, visible.size),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        items(visible) { row ->
+                            val scheduled = row.movement?.scheduledTime
+                            val date = airportLocalDate(scheduled?.local, scheduled?.utc, zone) ?: state.date
+                            val addKey = row.boardAddKey(airport.iata, state.isDeparture, date)
+                            val added = addKey in state.addedKeys || remember(row, tracked, zone) {
+                                row.isTrackedOnBoard(tracked, airport.iata, state.isDeparture, zone)
+                            }
+                            FidsRow(row, state.isDeparture, airport.iata, zone, busy = addKey in busyKeys, added = added) {
+                                onTrack(row, state.isDeparture)
+                            }
+                        }
+                        when {
+                            direction.isLoading -> item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    Text(stringResource(if (direction.rows.isEmpty()) R.string.ui_loading_board else R.string.board_partial_loading))
+                                }
+                            }
+                            direction.error != null -> item {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (direction.rows.isNotEmpty()) Text(stringResource(R.string.board_partial_error))
+                                    if (query.isNotBlank() && visible.isEmpty() && direction.rows.isNotEmpty()) {
+                                        Text(stringResource(R.string.board_no_loaded_matches))
+                                    }
+                                    MessageList(listOf(direction.error))
+                                    Button(onClick = onRetry) { Text(stringResource(R.string.ui_retry)) }
+                                }
+                            }
+                            visible.isEmpty() -> item {
+                                if (direction.rows.isEmpty()) {
+                                    EmptyState(Icons.Outlined.LocalAirport, stringResource(R.string.ui_no_flights), stringResource(R.string.ui_no_flights_for_date))
+                                } else {
+                                    EmptyState(Icons.Default.Search, stringResource(R.string.ui_no_results), stringResource(R.string.ui_change_flight_query))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FidsRow(item: AdbFidsItemDto, isDeparture: Boolean, iata: String, zone: String?, busy: Boolean, added: Boolean, onTrack: () -> Unit) {
+    val context = LocalContext.current
+    val m = item.movement
+    val scheduled = airportClock(m?.scheduledTime?.local, m?.scheduledTime?.utc, zone)
+    val revised = listOf(m?.gateTime, m?.runwayTime, m?.revisedTime, m?.predictedTime)
+        .firstNotNullOfOrNull { airportClock(it?.local, it?.utc, zone) }
+    val status = FlightStatus.fromAeroDataBox(item.status)
+    val normalizedNumber = item.number?.let { flightNumberFromSearch(it).ifBlank { it.trim().uppercase() } }
+    val airlineCode = normalizedNumber?.let { num ->
+        Regex("^([A-Z]{2,3}|[A-Z]\\d|\\d[A-Z])(?=\\d)").find(num)?.groupValues?.getOrNull(1)
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.width(70.dp)) {
+            Text(scheduled ?: "—", fontWeight = FontWeight.Black, fontSize = 18.sp, fontFamily = FontFamily.Monospace)
+            if (revised != null && revised != scheduled) {
+                Text(revised, color = Amber400, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!normalizedNumber.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(0),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            normalizedNumber,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 0.5.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                val carrierText = com.skyguard.flight.carrierLabel(
+                    item.airline?.iata?.takeIf(String::isNotBlank) ?: item.airline?.icao?.takeIf(String::isNotBlank)
+                        ?: com.skyguard.flight.carrierPrefix(normalizedNumber), item.airline?.name)
+                if (carrierText != null) {
+                    Text(
+                        carrierText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (airlineCode != null) {
+                    Text(
+                        airlineCode,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            val airport = m?.airport
+            val entry = AviationRegistry.findAirport(airport?.iata, airport?.icao, airport?.name)
+            val code = entry?.lookupCode ?: airport?.iata ?: airport?.icao
+            val cityLabel = entry?.displayCity(context.uiLocale())
+                ?: airport?.municipalityName?.takeIf(String::isNotBlank)
+                ?: com.skyguard.flight.internationalName(airport?.name, airport?.shortName)
+                ?: scheduleAirportLabel(
+                    entry, context.uiLocale(), code,
+                    fallbackCity = airport?.municipalityName, fallbackName = airport?.name ?: airport?.shortName,
+                )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (isDeparture) Icons.Outlined.FlightTakeoff else Icons.Outlined.FlightLand,
+                    stringResource(if (isDeparture) R.string.ui_departures else R.string.ui_arrivals),
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                if (!code.isNullOrBlank()) {
+                    Text(
+                        code,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.5.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    cityLabel?.takeIf { it != code } ?: if (code.isNullOrBlank()) stringResource(R.string.text_airport_unspecified) else "",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val extra = listOfNotNull(
+                airportTerminal(iata, m?.terminal)?.let { stringResource(R.string.text_board_terminal, it) },
+                knownField(m?.gate)?.let { stringResource(R.string.text_board_gate, it) },
+                knownField(m?.baggageBelt)?.let { stringResource(R.string.text_board_belt, it) },
+            )
+            if (extra.isNotEmpty()) {
+                Text(
+                    extra.joinToString(" · "),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        if (status != null) {
+            StatusPill(context.flightStatus(status, item.status).orEmpty(), status.tone)
+            Spacer(Modifier.width(4.dp))
+        }
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)
+        } else if (added) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Check, stringResource(R.string.ui_already_tracking), tint = MaterialTheme.colorScheme.primary)
+            }
+        } else {
+            IconButton(onClick = onTrack, enabled = !item.number.isNullOrBlank()) { Icon(Icons.Default.Add, stringResource(R.string.ui_track)) }
+        }
+    }
+}
+
+// ============================ Карточка информации об аэропорте ============================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AirportDetailsDialog(
+    airport: AirportMonitorState,
+    personal: AirportPersonal = AirportPersonal(),
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
+    onToggleLink: (AirportLinkKind) -> Unit = {},
+    onSaveNote: (String) -> Unit = {},
+    onOpenFids: (AirportMonitorState) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val weatherNow = sourceClock()
+    val metarExpired = airport.metarReading?.isExpired(weatherNow) == true
+    val forecastExpired = airport.forecastReading?.isExpired(weatherNow) == true
+    val temperatureExpired = if (airport.temperatureFromMetar == true) metarExpired else forecastExpired
+    var mapsFailed by rememberSaveable(airport.iata) { mutableStateOf(false) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        SkyGuardBrandMark(
+                            screenTitle = "${airport.displayCity(context.uiLocale())} (${airport.iata})",
+                            subtitle = airport.displayName(context.uiLocale()) ?: airport.icao,
+                        )
+                    },
+                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.ui_close)) } },
+                    actions = {
+                        if (onToggleFavorite != null) {
+                            IconButton(onClick = onToggleFavorite) {
+                                Icon(
+                                    if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                    contentDescription = stringResource(
+                                        if (isFavorite) R.string.ui_favorite_remove else R.string.ui_favorite_add
+                                    ),
+                                    tint = if (isFavorite) Amber400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(0),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(stringResource(R.string.ui_airport_information), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            KeyValueRow(stringResource(R.string.ui_iata_icao), "${airport.iata} / ${airport.icao}")
+                            KeyValueRow(stringResource(R.string.ui_city), airport.displayCity(context.uiLocale()))
+                            airport.countryCode?.let { KeyValueRow(stringResource(R.string.airport_country_label), airportCountryLabel(it)) }
+                            if (airport.timeZoneId != null) AirportLocalClock(airport)
+                            if (airport.latitude != null && airport.longitude != null) {
+                                KeyValueRow(stringResource(R.string.ui_coordinates), "%.4f, %.4f".format(airport.latitude, airport.longitude))
+                            }
+                            airport.runwaysCount?.let { KeyValueRow(stringResource(R.string.ui_runways), "$it") }
+                            airport.elevationMeters?.let { KeyValueRow(stringResource(R.string.ui_elevation), stringResource(R.string.text_meters, it)) }
+                            airport.timeZoneId?.let { KeyValueRow(stringResource(R.string.ui_time_zone), it) }
+                        }
+                    }
+                }
+
+                item { AirportGuideSection(airport.iata, personal, onToggleLink, onSaveNote) }
+                item {
+                    Card(
+                        shape = RoundedCornerShape(0),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = listOfNotNull(airport.weatherGlyph.takeUnless { forecastExpired },
+                                        airport.forecastSummary.takeUnless { forecastExpired } ?: stringResource(R.string.ui_weather)).joinToString(" "),
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                airport.temperatureC?.takeUnless { temperatureExpired }?.let {
+                                    Text("$it°C", fontSize = 24.sp, fontWeight = FontWeight.Black, color = temperatureInk(it))
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                airport.airspaceStatus?.takeIf { airport.isRussianAirport }
+                                    ?.let { StatusPill(it.title, it.tone()) }
+                                airport.weatherSeverity?.takeUnless { metarExpired }?.let { StatusPill(it.title, it.tone()) }
+                            }
+                            KeyValueRow(stringResource(R.string.source_metar), context.weatherSourceDetails(airport.metarReading, airport.timeZoneId, weatherNow))
+                            KeyValueRow(stringResource(R.string.source_open_meteo), context.weatherSourceDetails(airport.forecastReading, airport.timeZoneId, weatherNow))
+                            if (airport.forecastReading != null) OpenMeteoAttribution()
+                            airport.apparentTempC?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_feels_like), "$it°C") }
+                            airport.humidityPercent?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_humidity), "$it%") }
+                            airport.pressureHpa?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_pressure), stringResource(R.string.text_hpa, it)) }
+                            airport.windMs?.takeUnless { metarExpired || forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_wind), stringResource(R.string.text_meters_per_second, it)) }
+                            airport.visibilityMeters?.takeUnless { metarExpired }?.let { KeyValueRow(stringResource(R.string.ui_visibility), stringResource(R.string.text_meters, it)) }
+                            if (airport.timeZoneId != null || airport.sunrise != null || airport.sunset != null) {
+                                DaylightTimeline(airport)
+                            }
+
+                            if (!forecastExpired && airport.dailyForecast.isNotEmpty()) {
+                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                Text(stringResource(R.string.ui_forecast), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    airport.dailyForecast.forEach { item ->
+                                        Surface(
+                                            shape = RoundedCornerShape(0),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(uiDate(item.date) ?: item.date, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                Text(item.glyph, fontSize = 20.sp)
+                                                val max = item.tempMax?.let { "$it°" } ?: "—"
+                                                val min = item.tempMin?.let { "$it°" } ?: "—"
+                                                Row {
+                                                    Text(max, color = temperatureInk(item.tempMax), fontSize = 12.sp)
+                                                    Text(" / ", fontSize = 12.sp)
+                                                    Text(min, color = temperatureInk(item.tempMin), fontSize = 12.sp)
+                                                }
+                                                item.precipChance?.takeIf { it > 0 }?.let {
+                                                    Text("$it% 💧", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            airport.metarRaw?.takeUnless { metarExpired }?.let {
+                                Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+
+                if (airport.latitude != null && airport.longitude != null) {
+                    item {
+                        Button(
+                            onClick = {
+                                val name = AviationRegistry.findAirport(airport.iata)?.nameEn
+                                val destination = name?.let { "$it (${airport.iata})" } ?: "${airport.latitude},${airport.longitude}"
+                                val route = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
+                                    .appendQueryParameter("api", "1")
+                                    .appendQueryParameter("destination", destination)
+                                    .build()
+                                val maps = Intent(Intent.ACTION_VIEW, route).setPackage("com.google.android.apps.maps")
+                                mapsFailed = runCatching { context.startActivity(maps) }.isFailure &&
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, route)) }.isFailure
+                            },
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                        ) {
+                            Icon(Icons.Outlined.LocalAirport, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.airport_route_button))
+                        }
+                        if (mapsFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+
+                item {
+                    Button(
+                        onClick = { onOpenFids(airport) },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                    ) {
+                        Icon(Icons.Outlined.LocalAirport, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.ui_open_flight_board))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DaylightTimeline(airport: AirportMonitorState) {
+    var deviceTimeMillis by remember(airport.iata) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(airport.iata) {
+        while (true) {
+            delay(30.seconds)
+            deviceTimeMillis = System.currentTimeMillis()
+        }
+    }
+    val airportNow = remember(deviceTimeMillis, airport.timeZoneId) {
+        AirportSunCalculator.localNowForAirport(
+            airport.timeZoneId,
+            ZonedDateTime.ofInstant(Instant.ofEpochMilli(deviceTimeMillis), ZoneId.systemDefault()),
+        )
+    }
+    val solarTimes = remember(airport.iata, airportNow?.toLocalDate(), airport.latitude, airport.longitude) {
+        if (airport.latitude != null && airport.longitude != null && airportNow != null) {
+            AirportSunCalculator.forDate(airport.latitude, airport.longitude, airportNow.toLocalDate(), airport.timeZoneId)
+        } else null
+    }
+    val sunrise = solarTimes?.sunrise ?: airport.sunrise?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+    val sunset = solarTimes?.sunset ?: airport.sunset?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+    val daylight = solarTimes?.daylightMinutes?.let { uiDuration(it) } ?: airport.daylightHours
+    val progress = airportNow?.toLocalTime()?.toSecondOfDay()?.div(86_400f)
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val sunColor = MaterialTheme.colorScheme.tertiary
+    val markerColor = MaterialTheme.colorScheme.primary
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.text_day_cycle, airport.timeZoneId ?: stringResource(R.string.text_local_time)), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            airportNow?.let { Text(stringResource(R.string.text_time_now, it.toLocalTime().toString().take(5)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+            val barHeight = 8.dp.toPx()
+            val top = (size.height - barHeight) / 2f
+            drawRoundRect(trackColor, topLeft = Offset(0f, top), size = Size(size.width, barHeight), cornerRadius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f))
+            if (sunrise != null && sunset != null) {
+                val start = size.width * (sunrise.toSecondOfDay() / 86_400f)
+                val end = size.width * (sunset.toSecondOfDay() / 86_400f)
+                drawRoundRect(sunColor, topLeft = Offset(start, top), size = Size((end - start).coerceAtLeast(0f), barHeight), cornerRadius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f))
+            }
+            progress?.let { dayProgress ->
+                val x = (size.width * dayProgress).coerceIn(0f, size.width)
+                drawLine(markerColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
+                drawCircle(markerColor, radius = 4.dp.toPx(), center = Offset(x, size.height / 2f))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("00:00", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            sunrise?.let { Text("☀↑ $it", fontSize = 10.sp, color = sunColor) }
+            sunset?.let { Text("☀↓ $it", fontSize = 10.sp, color = sunColor) }
+            Text("24:00", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        daylight?.let { Text(stringResource(R.string.text_daylight, it), fontSize = 12.sp) }
+    }
+}

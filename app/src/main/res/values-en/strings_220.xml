@@ -1,0 +1,20 @@
+<resources>
+    <string name="imp_open">Import CSV / ICS</string>
+    <string name="imp_template">CSV template</string>
+    <string name="imp_error">Check UTF-8 file (512 KB max), access and trip limit.</string>
+    <string name="imp_preview">Add to trip</string>
+    <string name="imp_hint">Choose up to 64 flights. Times are local. Connections appear automatically.</string>
+    <string name="imp_duplicate">Row %1$d · duplicate</string>
+    <string name="imp_invalid">Row %1$d · check flight, date and airports</string>
+    <string name="imp_linked">Already saved</string>
+    <string name="imp_saved">Link saved flight</string>
+    <string name="imp_file">From file</string>
+    <string name="imp_search">Search online · uses quota</string>
+    <string name="imp_none">No confirmation. You can save from file.</string>
+    <string name="imp_save">Add (%1$d)</string>
+    <string name="conn_risk">Tight connection to %1$s · %2$d min available</string>
+    <string name="conn_check">Check-in closes %1$s</string>
+    <string name="conn_gate">Gate closes %1$s</string>
+    <string name="conn_route">Route board %1$s → %2$s</string>
+    <string name="confirm_airport">Tap an airport to confirm</string>
+</resources>

@@ -1,0 +1,157 @@
+package com.skyguard.flight
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+
+class FlightPollingTest {
+    private val now = Instant.parse("2026-12-06T12:00:00Z").toEpochMilli()
+    private fun flight(minutesToDeparture: Long, status: FlightStatus = FlightStatus.EXPECTED) =
+        TrackedFlight(
+            id = "LH0001_2026-12-06_FRA", flightNumber = "LH0001",
+            date = "2026-12-06", status = status,
+            departure = FlightEndpoint(iata = "FRA", scheduled = Instant.ofEpochMilli(now + minutesToDeparture * 60_000).toString()),
+            arrival = FlightEndpoint(iata = "LHR", scheduled = Instant.ofEpochMilli(now + (minutesToDeparture + 120) * 60_000).toString()),
+        )
+
+    @Test fun intervalsRespectTimeBoundaries() {
+        assertEquals(6 * 60 * 60_000L, FlightPolling.intervalMillis(flight(1441), now))
+        val distant = FlightPollState(attemptedAt = now)
+        assertFalse(FlightPolling.due(flight(4320), distant, now + 6 * 60 * 60_000L - 1, false))
+        assertTrue(FlightPolling.due(flight(4320), distant, now + 6 * 60 * 60_000L, false))
+        assertEquals(120 * 60_000L, FlightPolling.intervalMillis(flight(1440), now))
+        assertEquals(120 * 60_000L, FlightPolling.intervalMillis(flight(241), now))
+        assertEquals(25 * 60_000L, FlightPolling.intervalMillis(flight(240), now))
+        assertEquals(25 * 60_000L, FlightPolling.intervalMillis(flight(61), now))
+        assertEquals(7 * 60_000L, FlightPolling.intervalMillis(flight(60), now))
+    }
+
+    @Test fun schedulePollingHasItsOwnDeadlineInsteadOfFollowingStatusAttempts() {
+        val f = flight(60)
+        val statusJustChecked = FlightPollState(attemptedAt = now)
+
+        assertFalse(FlightPolling.due(f, statusJustChecked, now + 60_000L, false))
+        assertTrue(FlightPolling.scheduleDue(f, statusJustChecked, now + 60_000L, manual = false))
+
+        val scheduleJustChecked = statusJustChecked.copy(scheduleAttemptedAt = now)
+        assertFalse(FlightPolling.scheduleDue(f, scheduleJustChecked, now + 6 * 60_000L, manual = false))
+        assertTrue(FlightPolling.scheduleDue(f, scheduleJustChecked, now + 7 * 60_000L, manual = false))
+    }
+
+    @Test fun openSkyTelemetryPollingHasItsOwnDeadline() {
+        val airborne = flight(-60, FlightStatus.EN_ROUTE)
+        val passengerStatusJustChecked = FlightPollState(attemptedAt = now)
+
+        assertFalse(FlightPolling.due(airborne, passengerStatusJustChecked, now + 60_000L, false))
+        assertTrue(FlightPolling.openSkyDue(airborne, passengerStatusJustChecked, now, manual = false))
+
+        val openSkyJustChecked = passengerStatusJustChecked.copy(openSkyAttemptedAt = now)
+        assertFalse(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 9 * 60_000L, manual = false))
+        assertTrue(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 10 * 60_000L, manual = false))
+    }
+
+    @Test fun enRouteUsesArrivalAndDelayedFlightNeverExpiresBySchedule() {
+        assertEquals(30 * 60_000L, FlightPolling.intervalMillis(flight(-30, FlightStatus.EN_ROUTE), now))
+        assertEquals(10 * 60_000L, FlightPolling.intervalMillis(flight(-60, FlightStatus.EN_ROUTE), now))
+        assertEquals(7 * 60_000L, FlightPolling.intervalMillis(flight(-600, FlightStatus.DELAYED), now))
+        assertNotNull(FlightPolling.intervalMillis(flight(-600, FlightStatus.DIVERTED), now))
+    }
+
+    @Test fun variFlightControlAndFollowUpRunAtTenAndFifteenMinuteBoundaries() {
+        val f = flight(10)
+        val control = variFlightPhase(f, FlightPollState(), now)
+        assertEquals(VariFlightPhase.CONTROL, control)
+
+        val changed = FlightPollState(
+            variFlightAttemptedAt = now,
+            variFlightControlChecked = true,
+            variFlightFollowUp = true,
+            variFlightNextAttemptAt = now + VARIFLIGHT_FOLLOW_UP_INTERVAL_MS,
+        )
+        assertNull(variFlightPhase(f, changed, now + VARIFLIGHT_FOLLOW_UP_INTERVAL_MS - 1))
+        assertEquals(VariFlightPhase.FOLLOW_UP, variFlightPhase(f, changed, now + VARIFLIGHT_FOLLOW_UP_INTERVAL_MS))
+        assertNull(variFlightPhase(f.copy(status = FlightStatus.DEPARTED), changed, now + VARIFLIGHT_FOLLOW_UP_INTERVAL_MS))
+    }
+
+    @Test fun manualCooldownAndRestartState() {
+        val f = flight(100)
+        val persisted = FlightPollState(attemptedAt = now)
+        assertFalse(FlightPolling.due(f, persisted, now + 119_999, true))
+        assertTrue(FlightPolling.due(f, persisted, now + 120_000, true))
+        assertFalse(FlightPolling.due(f, persisted, now + 120_000, false))
+        assertTrue(FlightPolling.due(f, persisted, now - 1, true))
+    }
+
+    @Test fun landingStopsPollingAndArchivesAfterOneHour() {
+        val arrived = flight(-120, FlightStatus.ARRIVED).copy(statusUpdatedAt = now, isPinnedForWidget = true)
+        val state = FlightPollState()
+        assertFalse(FlightPolling.due(arrived, state, now, false))
+        assertFalse(FlightPolling.due(arrived, state, now + 20 * 60_000, true))
+        assertFalse(arrived.shouldArchiveAfterLanding(now + 3_599_999L))
+        assertTrue(arrived.shouldArchiveAfterLanding(now + 3_600_000L))
+
+        val actual = flight(-120, FlightStatus.EN_ROUTE).copy(
+            arrival = FlightEndpoint(iata = "LHR", actualUtc = Instant.ofEpochMilli(now).toString()),
+        )
+        assertFalse(FlightPolling.due(actual, state, now, true))
+        assertTrue(actual.shouldArchiveAfterLanding(now + 3_600_000L))
+        assertFalse(actual.copy(status = FlightStatus.DIVERTED).shouldArchiveAfterLanding(now + 3_600_000L))
+        assertFalse(FlightPolling.due(flight(0, FlightStatus.CANCELED), state, now, true))
+    }
+
+    @Test fun livePassWindowUsesExpectedDepartureAndClosesOnConfirmedDeparture() {
+        assertNull(flight(181).liveWindow(now))
+        assertTrue(flight(180).liveWindow(now)?.offerPass == true)
+        assertFalse(flight(180).liveWindow(now)?.promote == true)
+        assertTrue(flight(0, FlightStatus.BOARDING).liveWindow(now)?.offerPass == true)
+        assertTrue(flight(0, FlightStatus.BOARDING).liveWindow(now)?.promote == true)
+        assertFalse(flight(-1, FlightStatus.EN_ROUTE).liveWindow(now)?.offerPass == true)
+        assertNull(flight(-120, FlightStatus.ARRIVED).liveWindow(now))
+        val delayed = flight(90, FlightStatus.DELAYED)
+        val revised = delayed.copy(departure = delayed.departure?.copy(revisedUtc = Instant.ofEpochMilli(now + 181 * 60_000L).toString()))
+        assertNull(revised.liveWindow(now))
+    }
+
+    @Test fun movingPublishedOrEstimatedDepartureTriggersOneTimeChange() {
+        val original = flight(4320)
+        val changed = flight(4330)
+        assertEquals(listOf(FlightChange.Kind.DEPARTURE_TIME), FlightChangeDetector.detect(original, changed).map { it.kind })
+        val revised = original.copy(departure = original.departure?.copy(
+            revisedUtc = Instant.ofEpochMilli(now + 4315 * 60_000L).toString(),
+        ))
+        assertEquals(listOf(FlightChange.Kind.DEPARTURE_TIME), FlightChangeDetector.detect(original, revised).map { it.kind })
+        assertTrue(FlightChangeDetector.detect(changed, changed).isEmpty())
+    }
+
+    @Test fun pollKeyIsStableForTheFlightInstanceWhenScheduleDetailsChange() {
+        val f = flight(10)
+        assertEquals(FlightPolling.key(f), FlightPolling.key(f.copy(flightNumber = "LH 1")))
+        assertEquals(FlightPolling.key(f), FlightPolling.key(f.copy(date = "2026-12-07", departure = f.departure?.copy(
+            scheduled = "2026-12-07T12:00:00Z",
+        ))))
+        assertNotEquals(FlightPolling.key(f), FlightPolling.key(f.copy(id = "another-instance")))
+        assertEquals(FlightPolling.key(f), FlightPolling.key(f.copy(
+            departure = f.departure?.copy(iata = " fra "), arrival = f.arrival?.copy(iata = "lhr"),
+        )))
+    }
+
+    @Test fun progressSupportsYandexIsoTimesAndPreservesActualPhase() {
+        val airborne = flight(-60, FlightStatus.EN_ROUTE)
+        assertEquals(0.5f, flightProgress(airborne, now).fraction, 0.001f)
+        val scheduleOnly = flightProgress(flight(-60), now)
+        assertEquals(0.5f, scheduleOnly.fraction, 0.001f)
+        assertTrue(scheduleOnly.label.startsWith("По плану"))
+        assertEquals(0f, flightProgress(flight(-60, FlightStatus.DELAYED), now).fraction)
+        assertEquals("Отменён", flightProgress(flight(-60, FlightStatus.CANCELED), now).label)
+        assertEquals(1f, flightProgress(flight(-60, FlightStatus.ARRIVED), now).fraction)
+        assertEquals(0.99f, flightProgress(flight(-200, FlightStatus.EN_ROUTE), now).fraction)
+    }
+
+    @Test fun backoffSupportsSecondsHttpDateAndEscalation() {
+        assertEquals(15 * 60_000L, RequestBackoff.delayMillis(null, null, 1, now))
+        assertEquals(30 * 60_000L, RequestBackoff.delayMillis(503, null, 2, now))
+        assertEquals(30 * 60_000L, RequestBackoff.delayMillis(429, "invalid", 1, now))
+        assertEquals(3600_000L, RequestBackoff.delayMillis(429, "3600", 1, now))
+        assertEquals(3600_000L, RequestBackoff.delayMillis(429, "Sun, 6 Dec 2026 13:00:00 GMT", 1, now))
+    }
+}

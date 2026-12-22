@@ -1,0 +1,349 @@
+package com.skyguard.flight.ui
+
+import androidx.compose.ui.res.stringResource
+import com.skyguard.flight.R
+import com.skyguard.flight.routeProgress
+import com.skyguard.flight.routeObservation
+import com.skyguard.flight.currentPosition
+import com.skyguard.flight.mapAircraft
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+
+import android.content.Context
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import com.skyguard.flight.journeyRemaining
+import com.skyguard.flight.countdownDuration
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material3.TextButton
+import com.skyguard.flight.JournalAtlas
+import com.skyguard.flight.atlasFrame
+import com.skyguard.flight.atlasRegions
+import com.skyguard.flight.wrapAtlas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.skyguard.flight.FlightEndpoint
+import com.skyguard.flight.TrackedFlight
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+
+private data class PreviewPoint(val latitude: Float, val longitude: Float)
+private data class PreviewOutline(val border: Boolean, val points: List<PreviewPoint>)
+
+@Composable
+internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modifier) {
+    val departure = flight.departure?.previewPoint()
+    val arrival = flight.arrival?.previewPoint()
+    val colors = MaterialTheme.colorScheme
+    val panel = modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(0))
+        .background(Color(0xFF0B2239))
+
+    val first = departure ?: arrival
+    if (first == null) {
+        Box(panel, contentAlignment = Alignment.Center) {
+            Text(
+                stringResource(R.string.ui_map_wait_coordinates),
+                modifier = Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    val context = LocalContext.current.applicationContext
+    val outlines by produceState(emptyList<PreviewOutline>(), context) {
+        value = PreviewAtlas.load(context)
+    }
+    val second = arrival ?: first
+    val span = wrappedLongitude(second.longitude - first.longitude)
+    val latitude = (first.latitude + second.latitude) / 2
+    val longitude = first.longitude + span / 2
+    val longitudeFactor = cos(Math.toRadians(latitude.toDouble())).toFloat().coerceAtLeast(0.28f)
+
+    val previewDescription = stringResource(R.string.ui_route_preview)
+    val now = sourceClock()
+    val remaining = flight.journeyRemaining(now)
+    val position = flight.routeObservation(now)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+        Text("Вылет · "+(flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()),Modifier.weight(1f),color=colors.primary,style=MaterialTheme.typography.labelMedium)
+        Text("Прилёт · "+(flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()),Modifier.weight(1f),color=colors.tertiary,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.End)
+    }
+    val fresh=flight.mapAircraft(now)
+    val planePaint=remember {
+        android.graphics.Paint(1).apply {
+            color=android.graphics.Color.WHITE
+            textAlign=android.graphics.Paint.Align.CENTER
+        }
+    }
+    Canvas(panel.semantics { contentDescription = previewDescription }) {
+        val width = (size.width - 36.dp.toPx()).coerceAtLeast(1f)
+        val height = (size.height - 38.dp.toPx()).coerceAtLeast(1f)
+        val extentX=maxOf(abs(span),position?.let{2f*abs(wrappedLongitude(it.lon.toFloat()-longitude))}?:0f)
+        val extentY=maxOf(abs(second.latitude-first.latitude),position?.let{2f*abs(it.lat.toFloat()-latitude)}?:0f)
+        val scale = min(
+            width / (extentX * longitudeFactor).coerceAtLeast(7f),
+            height / extentY.coerceAtLeast(4f),
+        )
+        fun project(point: PreviewPoint): Offset = Offset(
+            center.x + wrappedLongitude(point.longitude - longitude) * longitudeFactor * scale,
+            center.y + (latitude - point.latitude) * scale,
+        )
+
+        clipRect {
+            val gridColor = colors.outlineVariant.copy(alpha = 0.20f)
+            for (i in 1..3) {
+                val x = size.width * i / 4
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 0.6.dp.toPx())
+            }
+            for (i in 1..2) {
+                val y = size.height * i / 3
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 0.6.dp.toPx())
+            }
+            val wrapWidth = 360f * longitudeFactor * scale
+            outlines.forEach { outline ->
+                val path = Path()
+                var previous: Offset? = null
+                outline.points.forEach { point ->
+                    val next = project(point)
+                    val before = previous
+                    if (before == null || abs(before.x - next.x) > wrapWidth / 2) path.moveTo(next.x, next.y)
+                    else path.lineTo(next.x, next.y)
+                    previous = next
+                }
+                drawPath(
+                    path = path,
+                    color = Color(0xFF6EB0CB).copy(alpha = if (outline.border) 0.42f else 0.74f),
+                    style = Stroke(width = if (outline.border) 0.8.dp.toPx() else 1.dp.toPx()),
+                )
+            }
+
+            val from = departure?.let(::project)
+            val to = arrival?.let(::project)
+            if (position == null && from != null && to != null && (from - to).getDistance() > 1.dp.toPx()) {
+                drawLine(
+                    color = colors.primary,
+                    start = from,
+                    end = to,
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                )
+            }
+            position?.let {
+                val point = project(PreviewPoint(it.lat.toFloat(), it.lon.toFloat()))
+                if (point.x in 0f..size.width && point.y in 0f..size.height) {
+
+                    drawCircle(Color.White.copy(alpha = 0.2f), 11.dp.toPx(), point)
+                    drawCircle(Color.White, 5.dp.toPx(), point)
+                }
+            }
+            from?.let { drawAirportPin(it, colors.primary, colors.onPrimary) }
+            to?.takeIf { it != from }?.let { drawAirportPin(it, colors.tertiary, colors.onTertiary) }
+            fresh?.let {
+                val p=project(PreviewPoint(it.lat.toFloat(),it.lon.toFloat()))
+                drawCircle(Color(0xFF071529),13.dp.toPx(),p)
+                planePaint.textSize=20.dp.toPx()
+                drawContext.canvas.nativeCanvas.apply{
+                    save();rotate((it.headingDeg?:0.0).toFloat()-90f,p.x,p.y)
+                    drawText("✈︎",p.x,p.y-(planePaint.ascent()+planePaint.descent())/2,planePaint);restore()
+                }
+            }
+        }
+    }
+    val info = listOfNotNull(
+        routeCaption(flight, now),
+        flight.distanceKm?.let { stringResource(R.string.text_distance_km, it) },
+        remaining?.minutes?.let { stringResource(R.string.until_arrival322, LocalContext.current.countdownDuration(it)) },
+        remaining?.km?.let { stringResource(if (remaining.estimated) R.string.approx322 else R.string.to_airport322, it) }
+    )
+    if (info.isNotEmpty()) Text(info.joinToString("  ·  "), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+internal fun routeCaption(flight: TrackedFlight, now: Long): String? {
+    val progress = flight.routeProgress(now)
+    val point = flight.routeObservation(now)
+    val age = point?.let { (now - it.fetchedAt) / 60_000 }
+    return listOfNotNull(
+        if (point == null) "Схема · не трек" else if (flight.currentPosition(now) == null) "Последний сигнал" else "Позиция",
+        progress?.takeIf { point == null }?.let { "По времени ≈${(it * 100).toInt()}%" },
+        if (point != null && age != null) "${point.source} · ${if (age == 0L) "<1" else age} мин назад"
+        else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..120_000L }?.let { "Борт найден · рейс не подтверждён" }
+    ).joinToString(" · ").ifEmpty { null }
+}
+
+private fun FlightEndpoint.previewPoint(): PreviewPoint? {
+    val latitude = effectiveLat?.takeIf { it.isFinite() && it in -90.0..90.0 } ?: return null
+    val longitude = effectiveLon?.takeIf { it.isFinite() && it in -180.0..180.0 } ?: return null
+    return PreviewPoint(latitude.toFloat(), longitude.toFloat())
+}
+
+private fun wrappedLongitude(value: Float): Float = ((value + 540f) % 360f) - 180f
+
+private fun DrawScope.drawAirportPin(point: Offset, color: Color, centerColor: Color) {
+    val radius = 5.dp.toPx()
+    val head = Offset(point.x, point.y - radius * 1.3f)
+    val tail = Path().apply {
+        moveTo(head.x - radius * 0.8f, head.y + radius * 0.3f)
+        lineTo(point.x, point.y + radius * 0.3f)
+        lineTo(head.x + radius * 0.8f, head.y + radius * 0.3f)
+        close()
+    }
+    drawPath(tail, color)
+    drawCircle(color, radius = radius, center = head)
+    drawCircle(centerColor, radius = radius * 0.35f, center = head)
+}
+
+private object PreviewAtlas {
+    private val mutex = Mutex()
+    private var outlines: List<PreviewOutline>? = null
+
+    suspend fun load(context: Context): List<PreviewOutline> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            outlines ?: runCatching {
+                context.assets.open("route-preview-borders.txt").bufferedReader().useLines { lines ->
+                    lines.filter { it.startsWith("C ") || it.startsWith("B ") }.mapNotNull { line ->
+                        val points = line.substring(2).split(' ').mapNotNull { pair ->
+                            val longitude = pair.substringBefore(',').toIntOrNull() ?: return@mapNotNull null
+                            val latitude = pair.substringAfter(',', "").toIntOrNull() ?: return@mapNotNull null
+                            PreviewPoint(latitude / 10f, longitude / 10f)
+                        }
+                        if (points.size < 2) null else PreviewOutline(line.startsWith("B "), points)
+                    }.toList()
+                }
+            }.getOrDefault(emptyList()).also { outlines = it }
+        }
+    }
+}
+
+@Composable
+internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
+    val context = LocalContext.current
+    val outlines by produceState(emptyList<PreviewOutline>(), context) {
+        value = PreviewAtlas.load(context)
+    }
+    val frame = remember(atlas) { atlasFrame(atlas.airports, atlas.region != null) }
+    var zoom by remember(atlas) { mutableFloatStateOf(1f) }
+    var offset by remember(atlas) { mutableStateOf(Offset.Zero) }
+    val description = (atlasRegions[atlas.region] ?: "Мир") + " · аэропорты " +
+        atlas.airports.size + " · направления " + atlas.routes.size
+    Box {
+        Canvas(Modifier.fillMaxWidth().aspectRatio(if (atlas.region == null) 2f else 1.5f)
+            .clip(RoundedCornerShape(0)).background(Color(0xFF0B2239))
+            .pointerInput(atlas,zoom,offset) {
+                detectTapGestures { p ->
+                    val m=6.dp.toPx()
+                    fun distance(a:com.skyguard.flight.AirportEntry):Float{
+                        val pos=offset+Offset(m+(size.width-2*m)*frame.x(a.lon).toFloat(),m+(size.height-2*m)*frame.y(a.lat).toFloat())*zoom
+                        return (pos-p).getDistance()
+                    }
+                    atlas.airports.minByOrNull(::distance)?.takeIf{ distance(it)<22.dp.toPx() }?.let { select(it.iata) }
+                }
+            }
+            .pointerInput(atlas) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.any { it.isConsumed }) break
+                        // A single finger scrolls the page until the map has been zoomed.
+                        if (zoom > 1f || event.changes.count { it.pressed } >= 2) {
+                            val center = event.calculateCentroid(useCurrent = false)
+                            if (center == Offset.Unspecified) break
+                            val next = (zoom * event.calculateZoom()).coerceIn(1f, 10f)
+                            val shifted = center - (center - offset) * (next / zoom) + event.calculatePan()
+                            offset = Offset(shifted.x.coerceIn(size.width * (1-next), 0f),
+                                shifted.y.coerceIn(size.height * (1-next), 0f))
+                            zoom = next
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }.semantics { contentDescription = description }) {
+            val margin = 6.dp.toPx()
+            val width = size.width - 2 * margin
+            val height = size.height - 2 * margin
+            fun point(x: Double, y: Double) = offset + Offset(
+                margin + width * x.toFloat(), margin + height * y.toFloat()) * zoom
+            outlines.forEach { line ->
+                val path = Path()
+                var last = 0.0
+                line.points.forEachIndexed { i, pt ->
+                    val x = frame.x(pt.longitude.toDouble())
+                    val p = point(x, frame.y(pt.latitude.toDouble()))
+                    if (i == 0 || abs(x - last) * frame.width > 180) path.moveTo(p.x, p.y)
+                    else path.lineTo(p.x, p.y)
+                    last = x
+                }
+                drawPath(path, if (line.border) Color(0xFF2D506A) else Color(0xFF568CA5),
+                    style = Stroke(width = .85.dp.toPx()))
+            }
+            atlas.routes.forEach { (a,b) ->
+                val x = frame.x(a.lon)
+                val delta = wrapAtlas(b.lon - a.lon) / frame.width
+                for (i in -1..1) {
+                    val start = x + i * 360.0 / frame.width
+                    drawLine(Color(0x9955C7FF), point(start,frame.y(a.lat)),
+                        point(start + delta, frame.y(b.lat)), 1.dp.toPx())
+                }
+            }
+            val radius = if (atlas.airports.size > 50 && zoom < 2) 2.25.dp.toPx() else 3.1.dp.toPx()
+            atlas.airports.forEach {
+                val p = point(frame.x(it.lon),frame.y(it.lat))
+                drawCircle(Color(0xFF071529), radius + 1.dp.toPx(), p)
+                drawCircle(Color(0xFFFFBC56), radius, p)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+        TextButton(enabled=zoom>1f,onClick={ zoom=(zoom/1.5f).coerceAtLeast(1f);offset=Offset.Zero }){Text("−")}
+        TextButton(onClick={ zoom=1f;offset=Offset.Zero }){Text((zoom*100).toInt().toString()+"% · Сброс")}
+        TextButton(enabled=zoom<5f,onClick={zoom=(zoom*1.5f).coerceAtMost(5f)}){Text("+")}
+    }
+}

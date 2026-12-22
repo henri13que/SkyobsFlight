@@ -1,0 +1,13 @@
+{
+  "name": "api",
+  "cors": {
+    "allow_origins_without_credentials": [
+      "https://skyobs.pages.dev"
+    ],
+    "allow_headers": [
+      "content-type",
+      "x-skyobs-oag", "x-skyobs-yandex"
+    ],
+    "auto_allow_headers": false
+  }
+}

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:strokeColor="@color/skyguard_accent_cyan"
+        android:strokeAlpha="0.20"
+        android:strokeWidth="4.5"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M32,3 A29,29 0,1 1,32 61 A29,29 0,1 1,32 3" />
+    <path
+        android:strokeColor="@color/skyguard_accent_glow"
+        android:strokeWidth="2"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M32,3 A29,29 0,1 1,32 61 A29,29 0,1 1,32 3" />
+    <path
+        android:strokeColor="@color/skyguard_accent_cyan"
+        android:strokeAlpha="0.9"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M25,8 L27,9 M29,11 L30,13 M32,16 L32,18 M32,21 L32,23 M32,26 L31,28 M29,30 L27,31 M24,32 L22,32 M19,33 L17,33 M14,34 L12,35 M10,37 L9,39 M8,42 L8,44 M25,55 L27,54 M29,52 L30,50 M32,47 L32,45 M32,42 L32,40 M33,37 L34,35 M36,33 L38,32 M41,32 L43,32 M46,32 L48,32 M51,31 L53,30 M55,28 L56,26" />
+    <path
+        android:strokeColor="@color/skyguard_text_primary"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M13,15 L19,16 L24,12 Q26,11 27,13 Q28,14 26,16 L23,19 L25,26 L23,28 L20,22 L17,24 L17,27 L15,28 L14,24 L10,23 L11,21 L14,21 L17,18 L11,17 Z" />
+    <path
+        android:strokeColor="@color/skyguard_accent_glow"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M39,13 H50 Q52,13 52,15 V25 Q52,27 50,27 H39 Q37,27 37,25 V15 Q37,13 39,13 Z M41,11 V15 M48,11 V15 M37,17 H52 M41,21 H42 M47,21 H48 M41,24 H42 M47,24 H48" />
+    <path
+        android:strokeColor="@color/skyguard_text_primary"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,46 L20,38 L22.5,40.5 Q21,42 23,43.5 M12,46 L14.5,48.5 Q16,47 18,49 M19,48 A4.5,4.5 0,1 1,28 48 A4.5,4.5 0,1 1,19 48 M21.5,48 L23,49.5 L26,46.5" />
+    <path
+        android:strokeColor="@color/skyguard_accent_glow"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M44,38 A5.5,5.5 0,1 1,44 49 A5.5,5.5 0,1 1,44 38 M48,48 L53,53 M42,41 Q44,39.5 46,42" />
+</vector>

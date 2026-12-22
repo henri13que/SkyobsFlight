@@ -1,0 +1,16 @@
+<resources>
+    <string name="airport_guide">Пассажиру</string>
+    <string name="airport_link_official">Официальный сайт</string>
+    <string name="airport_link_transport">Транспорт и парковки</string>
+    <string name="airport_link_map">Схема терминалов</string>
+    <string name="airport_link_saved">Сохранено</string>
+    <string name="airport_link_source">Ссылки проверены %1$s</string>
+    <string name="airport_link_unavailable">Не удалось открыть страницу. Проверьте подключение и браузер.</string>
+    <string name="airport_note">Заметка об аэропорте</string>
+    <string name="airport_edit_note">Изменить заметку</string>
+    <string name="arriving_at">По прибытии · %1$s</string>
+    <string name="arrival_belt">Багажная лента</string>
+    <string name="arrival_airport_guide">Открыть карточку аэропорта</string>
+    <string name="arrival_open_trip">План поездки</string>
+    <string name="trip_after_arrival">После прилёта</string>
+</resources>

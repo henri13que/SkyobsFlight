@@ -1,0 +1,76 @@
+"""Offline release checks for both distributions. Run after python pages.py."""
+import json
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile
+
+build = Path(__file__).resolve().parents[1] / 'build'
+with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-0.8.12-local.zip') as local:
+    for archive in (pages, local):
+        files = set(archive.namelist())
+        assert archive.testzip() is None
+        assert len(files)==len(archive.namelist())
+        assert not {'provider.mjs','bot.mjs','.env'}.intersection(files)
+        for name in files:
+            assert re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*', name)
+            assert not name.endswith(('.test.mjs','.csv','.apk','.key','.pem','.pfx','.log','.env'))
+            if name.endswith(('.mjs','.js','.html')):
+                data=archive.read(name).decode()
+                assert 'staging-skyobs-backend-' not in data
+                assert 'test-only-local' not in data and 'demo-invalid' not in data
+                assert not re.search(r'\b[0-9]{8,12}:[a-zA-Z0-9_-]{30,}\b',data)
+                for imported in re.findall(r"from ['\"]\./([^'\"]+)['\"]",data):
+                    assert imported in files,(name,imported)
+        assert b'TEST 0.8.12' in archive.read('index.html')
+    assert not {'server.mjs','setup.mjs','gateway.mjs'}.intersection(pages.namelist())
+    assert json.loads(pages.read('_routes.json'))=={'version':1,'include':['/api/v1/*'],'exclude':[]}
+    for name in set(local.namelist()).intersection(pages.namelist()):
+        assert local.read(name)==pages.read(name)
+    with tempfile.TemporaryDirectory(dir=build) as tmp:
+        local.extractall(tmp)
+        worker=Path(tmp)/'bundle.mjs'
+        worker.write_bytes(pages.read('_worker.js'))
+        for name in Path(tmp).glob('*.mjs'):
+            subprocess.run(['node','--check',name.name],cwd=tmp,check=True)
+        source=r"""
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+import app from './bundle.mjs'
+import {createApp} from './server.mjs'
+const host='https://app.example'
+const check=async response=>{
+  assert.equal(response.status,200)
+  assert.match(response.headers.get('cache-control'),/no-store/)
+  const body=await response.json()
+  assert.equal(body.version,'0.8.12')
+  assert.equal(body.protocol,'0.7.5')
+  assert.equal(body.personal,true)
+  assert.deepEqual(body.providers,['oag','rapid','yandex','sky','adsb'])
+}
+await check(await app.fetch(new Request(host+'/api/v1/health'),{}))
+const options={method:'POST',headers:{Origin:host,'Content-Type':'application/json'},body:'{"date":"2026-12-21","number":"TK2"}'}
+const refused=await app.fetch(new Request(host+'/api/v1/oag',options),{})
+assert.equal(refused.status,401)
+assert.equal((await refused.json()).error,'missing_key')
+const sent=await app.fetch(new Request(host+'/'),{ASSETS:{fetch:async()=>new Response('asset')}})
+assert.equal(await sent.text(),'asset')
+const s=createApp()
+s.listen(0,'127.0.0.1')
+await once(s,'listening')
+try {
+ const url='http://127.0.0.1:'+s.address().port
+ await check(await fetch(url+'/api/v1/health'))
+ const html=await (await fetch(url+'/')).text()
+ assert.match(html,/TEST 0.8.12/)
+ for(const asset of ['app.mjs','stats.mjs','sources.mjs','personal-api.mjs','normalize.mjs','style.css','catalog.json']){
+    assert.equal((await fetch(url+'/'+asset)).status,200)
+ }
+ for(const asset of ['server.mjs','setup.mjs','gateway.mjs','provider.mjs']){
+    assert.equal((await fetch(url+'/'+asset)).status,404)
+ }
+}finally{s.close()}
+"""
+        subprocess.run(['node','--input-type=module','-'],input=source.encode(),cwd=tmp,check=True,timeout=40)
+    print('Pages and portable Node distribution OK.',len(pages.namelist()),len(local.namelist()))

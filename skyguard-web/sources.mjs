@@ -1,0 +1,209 @@
+export function deviceStore(tg){
+  if(!tg?.initData||!tg.isVersionAtLeast?.('9.0')||!tg.SecureStorage)return null
+  return (method,source,value)=>new Promise((resolve,reject)=>{
+    if(!['oag','rapid','yandex','sky'].includes(source))return reject(Error('source'))
+    const id='skyobs_v1_'+source
+    const timer=setTimeout(()=>reject(Error('timeout')),8000)
+    const done=(error,result)=>{
+      clearTimeout(timer)
+      if(error||(method!=='getItem'&&result!==true))reject(Error('storage'))
+      else resolve(result)
+    }
+    try{
+      if(method==='setItem')tg.SecureStorage.setItem(id,value,done)
+      else tg.SecureStorage[method](id,done)
+    }catch{done(true)}
+  })
+}
+import {validKey} from './personal-api.mjs'
+import {positionText,explain,providerLabels} from './api-client.mjs'
+export function transportHelp(k,direct,hostname){
+  const local=hostname==='127.0.0.1'||hostname==='localhost'
+  const blocked=hostname==='skyobs.pages.dev'&&['oag','yandex','sky'].includes(k)
+  const label=blocked?'Напрямую · блокирует CORS':'Напрямую · зависит от CORS'
+  const handler=local?'Локальный обработчик на этом компьютере':'Обработчик сайта на Cloudflare'
+  const hint=blocked?providerLabels[k]+' не разрешил этому сайту читать ответ напрямую. Браузер блокирует доступ по правилам CORS.':
+    'Браузер даст прочитать прямой ответ, только если поставщик разрешит это сайту по правилам CORS.'
+  const scope=k==='adsb'?handler+' передаст ADSB.lol только HEX.':
+    handler+' получит '+(k==='sky'?'HEX и токен, если он введён':'личный ключ')+' и передаст только '+providerLabels[k]+'. SkyObs не сохраняет ключ на сервере.'
+  return {label,blocked,text:direct?hint+' Рекомендуем «Через SkyObs».'+(k==='adsb'?'':' Запрос может расходовать квоту.'):
+    scope+(blocked?' Прямое чтение блокирует политика CORS поставщика.':'')}
+}
+export function boardText(data,station){
+  const visible=data.list.slice(0,30)
+  return 'Яндекс Расписания · '+station.toUpperCase()+' · '+data.total+
+    (data.total>visible.length?' · показано '+visible.length:'')+'\n'+
+    visible.map(x=>[x.time.slice(11,16),x.number,x.title].filter(Boolean).join(' · ')).join('\n')
+}
+export function attribution(element,data){
+  element.replaceChildren()
+  element.hidden=!data
+  if(!data)return
+  const link=document.createElement('a')
+  link.textContent='Данные предоставлены сервисом Яндекс.Расписания'
+  link.href='https://rasp.yandex.ru/';link.rel='noreferrer';link.target='_blank'
+  element.append(link)
+  if(data.banner&&/^https:\/\/(yandex\.st|yastatic\.net|rasp\.yandex\.ru)\/[a-zA-Z0-9_./-]+\.html$/.test(data.banner)){
+    const banner=document.createElement('iframe')
+    banner.referrerPolicy='no-referrer';banner.setAttribute('sandbox','allow-popups')
+    banner.title='Яндекс Расписания';banner.src=data.banner;banner.width='240';banner.height='64'
+    element.append(banner)
+  }
+}
+export function setupSources({client,getTelegram,active,today,onChange,onFlights}){
+  const $=s=>document.querySelector(s)
+  const dialog=$('#keys'),picker=$('#source'),field=$('#secret'),state=$('#keyState')
+  const transport=$('#transport')
+  const store=()=>deviceStore(getTelegram())
+  const directory=$('#directory'),filter=$('#findSource')
+  const sections=[...directory.querySelectorAll('details')]
+  filter.oninput=()=>{
+    const query=filter.value.toLowerCase().trim()
+    for(const section of sections)section.hidden=!section.textContent.toLowerCase().includes(query)
+    $('#noSource').hidden=sections.some(s=>!s.hidden)
+  }
+  $('#allSources').onclick=$('#guideOpen').onclick=()=>{
+    filter.value='';filter.oninput()
+    for(const section of sections)section.open=false
+    directory.showModal();directory.scrollTop=0
+  }
+  let generation=0
+  let pending=false
+  const show=msg=>{state.textContent=msg}
+  const isFlight=k=>k==='oag'||k==='rapid'
+  function badge(){
+    const k=picker.value,has=client.has(k),secure=k==='adsb'?null:store(),rev=generation
+    const label=k==='sky'?'Токен':'Ключ'
+    const access=client.access(k)
+    $('#keyBadge').classList.toggle('hasKey',access==='verified')
+    $('#keyBadge').classList.toggle('failed',['rejected','denied','limited','unavailable'].includes(access))
+    $('#sessionState').textContent=has?label+' применён в этом сеансе':k==='sky'||k==='adsb'?'Публичная проверка · без ключа':'Ключ не введён'
+    field.placeholder=has?'Введите новый для замены':''
+    $('#apply').textContent='Применить'
+    $('#accessState').textContent=client.info(k)
+    $('#savedState').textContent=k==='adsb'?'Запрос только по HEX':secure?'Проверяю копию на устройстве…':has?'До перезагрузки · на устройстве не сохранён':'В браузере ключ хранится до перезагрузки'
+    if(secure)secure('getItem',k).then(v=>{
+      if(rev!==generation||!dialog.open)return
+      $('#savedState').textContent=!v?'Копии в Telegram нет':!has?'Сохранён в Telegram · нажмите «Загрузить»':v===client.forDevice(k)?'✓ Сохранён в Telegram на этом устройстве':'В Telegram сохранён другой ключ'
+    }).catch(()=>{if(rev===generation)$('#savedState').textContent='Не удалось проверить хранилище Telegram'})
+  }
+  function describe(){
+    const k=picker.value
+    const help=transportHelp(k,transport.value==='direct',location.hostname)
+    transport.querySelector('option[value="direct"]').textContent=help.label
+    $('#transportNote').textContent=help.text
+    $('#transportNote').classList.toggle('directWarning',transport.value==='direct')
+  }
+  let previousSource=''
+  function display(){
+    generation++
+    const k=picker.value,position=k==='sky'||k==='adsb'
+    field.value=''
+    transport.value=client.mode(k)
+    describe()
+    if(!position||!['sky','adsb'].includes(previousSource))$('#probeCode').value=''
+    previousSource=k
+    $('#probeCode').maxLength=position?6:isFlight(k)?9:3
+    $('#probeCode').placeholder=position?'ICAO24 · 406531':isFlight(k)?'Номер рейса · TK2':'IATA · LED'
+    $('#probeDate').hidden=position
+    $('#probeDate').value=today()
+    $('#checkSource').textContent=isFlight(k)?'Проверить и найти рейс':position?'Проверить HEX':'Проверить вылеты'
+    $('#cost').textContent=isFlight(k)?'Один поиск расходует квоту вашего тарифа.':k==='yandex'?'При наличии рейсов также запрашивается баннер Яндекса.':'Поиск по бортовому адресу, а не по номеру рейса.'
+    const guide=$('#guide-'+k).cloneNode(true)
+    guide.removeAttribute('id')
+    guide.querySelector('summary').textContent='Как подключить и проверить'
+    $('#selectedGuide').replaceChildren(guide)
+    $('#credentialFields').hidden=k==='adsb'
+    $('#device').hidden=!store()||k==='adsb'
+    $('#credential').textContent=({oag:'OAG · Subscription Key',rapid:'AeroDataBox · X-RapidAPI-Key',sky:'OpenSky · временный access_token',yandex:'Яндекс Расписания · API-ключ'})[k]||''
+    $('#skyTerms').hidden=k!=='sky';$('#skyRights').checked=false
+    $('#adsbCredit').hidden=k!=='adsb'
+    attribution($('#probeCredit'),null)
+    show('')
+    badge()
+  }
+  picker.onchange=display
+  transport.onchange=()=>{
+    const k=picker.value
+    client.replace(k,client.forDevice(k),transport.value)
+    onChange(k);describe();badge();show('Способ подключения изменён для этой вкладки.')
+  }
+  function open(source){
+    for(const option of picker.options)option.disabled=!active(option.value)
+    if(source&&active(source))picker.value=source
+    if(!active(picker.value))picker.value=Array.from(picker.options).find(o=>!o.disabled)?.value||''
+    if(!picker.value)return
+    display();dialog.showModal();dialog.scrollTop=0
+  }
+  $('#settings').onclick=()=>open()
+  dialog.onclose=()=>{field.value='';state.textContent='';previousSource='';generation++}
+  $('#cancelKeys').onclick=()=>dialog.close()
+  $('#closeKeys').onclick=()=>{
+    if(pending)return
+    if(field.value.trim()&&!accept(picker.value,show)){field.focus();return}
+    dialog.close()
+  }
+  function run(id,fn){
+    $(id).onclick=async()=>{
+      if(pending)return
+      pending=true
+      const rev=++generation,k=picker.value
+      const valid=()=>generation===rev&&dialog.open
+      const report=msg=>{if(valid())show(msg)}
+      const controls=[...dialog.querySelectorAll('button:not(#cancelKeys),select,input')]
+      controls.forEach(el=>el.disabled=true)
+      attribution($('#probeCredit'),null)
+      report('Проверяю…')
+      try{await fn(k,report,valid)}
+      catch{report(id==='#checkSource'?'Не удалось обработать ответ источника.':'Проверьте значение и доступность хранилища Telegram.')}
+      finally{pending=false;controls.forEach(el=>el.disabled=false);if(dialog.open)badge()}
+    }
+  }
+  function accept(k,report){
+    const v=field.value.trim()
+    if(!v||!validKey(k,v)){report('Вставьте значение ключа без кавычек и заголовков.');return false}
+    client.replace(k,v,transport.value);field.value=''
+    onChange(k)
+    report('Ключ применён. Проверка выполняется по отдельной кнопке.')
+    return true
+  }
+  run('#apply',accept)
+  run('#forget',(k,report)=>{client.clear(k);transport.value=client.mode(k);describe();field.value='';onChange(k);report('Память вкладки очищена. Копия в Telegram удаляется отдельно.')})
+  run('#persist',async(k,report)=>{
+    if(field.value&&!accept(k,report))return
+    if(!client.has(k))return report('Сначала введите ключ.')
+    await store()('setItem',k,client.forDevice(k));report('Сохранено в Telegram на этом устройстве.')
+  })
+  run('#restore',async(k,report,valid)=>{
+    const value=await store()('getItem',k)
+    if(!valid())return
+    if(!value)return report('На этом устройстве ключ не найден.')
+    client.replace(k,value,transport.value);field.value='';onChange(k);report('Загружено из Telegram. Проверьте подключение.')
+  })
+  run('#erase',async(k,report)=>{
+    client.clear(k);transport.value=client.mode(k);describe();field.value='';onChange(k)
+    await store()('removeItem',k);report('Ключ удалён из Telegram на устройстве и из вкладки.')
+  })
+  run('#checkSource',async(k,report,valid)=>{
+    if(k==='sky'&&!$('#skyRights').checked)return report('Проверьте условия использования OpenSky. Для публичного наблюдения выберите ADSB.lol.')
+    if(field.value&&!accept(k,report))return
+    const id=$('#probeCode').value.trim().toUpperCase(),date=$('#probeDate').value
+    if(!id)return report(isFlight(k)?'Укажите номер рейса.':k==='yandex'?'Введите код аэропорта.':'Введите шестизначный HEX.')
+    report('Проверяю '+providerLabels[k]+'…')
+    const args=isFlight(k)?{date,number:id}:k==='yandex'?{station:id,date,event:'departure'}:{hex:id.toLowerCase()}
+    const result=await client.run(k,args)
+    if(!valid())return
+    if(result.error)return report(explain(k,result,client.mode(k)))
+    const data=result.data
+    if(isFlight(k)){
+      if(!data.rows.length)return report('Доступ подтверждён. На эту дату совпадений нет.')
+      dialog.close()
+      onFlights(k,args,data.rows)
+    }else if(k==='yandex'){
+      report(boardText(data,id));attribution($('#probeCredit'),data.list.length?data:null)
+    }else report(positionText(k,data))
+  })
+  return {open,clearInactive(){
+    for(const k of Object.keys(providerLabels))if(!active(k))client.clear(k)
+  }}
+}

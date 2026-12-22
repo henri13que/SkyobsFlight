@@ -1,0 +1,23 @@
+<resources>
+    <string name="flight_manual_add">Add from booking or boarding pass</string>
+    <string name="flight_manual_hint">Enter the flight number and airport codes from your document. You can add the scheduled times if shown.</string>
+    <string name="flight_manual_departure_airport">Departure airport (IATA or ICAO)</string>
+    <string name="flight_manual_arrival_airport">Arrival airport (IATA or ICAO)</string>
+    <string name="flight_manual_departure_date">Local departure date</string>
+    <string name="flight_manual_arrival_date">Local arrival date</string>
+    <string name="flight_manual_departure_time">Scheduled departure (HH:mm)</string>
+    <string name="flight_manual_arrival_time">Scheduled arrival (HH:mm)</string>
+    <string name="flight_manual_invalid">Check the flight number, distinct airports, and local dates and times. For an overnight flight, enter the arrival date.</string>
+    <string name="flight_manual_source">Entered manually</string>
+    <string name="flight_deadline_title">Check-in and boarding</string>
+    <string name="flight_deadline_check_in">Airport check-in closes</string>
+    <string name="flight_deadline_bag_drop">Bag drop closes</string>
+    <string name="flight_deadline_estimated">Estimated time</string>
+    <string name="flight_deadline_estimated_hint">Check estimated deadlines with the airline. Some desks close earlier.</string>
+    <string name="flight_deadline_edit">Enter deadlines from document</string>
+    <string name="flight_deadline_input_hint">Enter local time at the departure airport. The flight supplies the date. Clear a field to remove its override.</string>
+    <string name="flight_deadline_invalid">Check the local time (HH:mm).</string>
+    <string name="flight_official_board">Official flight board (%1$s)</string>
+    <string name="flight_official_carrier">Airline rules (%1$s)</string>
+    <string name="flight_official_link_error">Unable to open the link</string>
+</resources>

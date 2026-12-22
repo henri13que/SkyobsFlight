@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="schedule_key_required">Добавьте ключ Яндекс Расписаний в настройках.</string>
+
+    <string name="schedule_use_route">Искать по маршруту</string>
+    <string name="schedule_open_sources">Настроить источники</string>
+    <string name="flight_number_format">Введите код авиакомпании и номер рейса, например TK1, S7-2039 или THY0001.</string>
+    <string name="flight_search_enable_sources">Подключите AeroDataBox, AviationStack или Яндекс Расписания в настройках источников.</string>
+</resources>

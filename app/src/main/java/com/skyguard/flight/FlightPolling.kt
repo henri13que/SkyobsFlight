@@ -1,0 +1,184 @@
+package com.skyguard.flight
+
+import java.time.LocalDate
+import java.util.concurrent.TimeUnit
+
+
+internal data class FlightProgress(
+    val fraction: Float,
+    val status: FlightStatus,
+    val estimated: Boolean = false,
+    val scheduleOnly: Boolean = false,
+) {
+    val label: String get() = when {
+        estimated && status == FlightStatus.EXPECTED -> "По плану (${(fraction * 100).toInt()}% · расч.)"
+        estimated && status == FlightStatus.EN_ROUTE -> "В полёте (${(fraction * 100).toInt()}% · расч.)"
+        status == FlightStatus.DELAYED -> "Задерживается"
+        status == FlightStatus.GATE_CLOSED -> "Посадка завершена"
+        status == FlightStatus.BOARDING -> "Посадка на рейс"
+        status == FlightStatus.DIVERTED -> "Уход на запасной"
+        else -> status.title
+    }
+}
+
+internal fun android.content.Context.progressText(progress: FlightProgress): String = when {
+    progress.scheduleOnly -> getString(R.string.schedule_only_status)
+    progress.estimated && progress.status == FlightStatus.EXPECTED ->
+        getString(R.string.position_estimate, (progress.fraction * 100).toInt())
+    progress.estimated && progress.status == FlightStatus.EN_ROUTE ->
+        getString(R.string.flight_progress_estimate, (progress.fraction * 100).toInt())
+    else -> flightStatus(progress.status).orEmpty()
+}
+
+internal fun flightProgress(flight: TrackedFlight, now: Long): FlightProgress {
+    if (flight.status == FlightStatus.CANCELED) return FlightProgress(0f, FlightStatus.CANCELED)
+    if (flight.hasLandedAtDestination(now)) return FlightProgress(1f, FlightStatus.ARRIVED)
+    val departure = flight.departure
+    val arrival = flight.arrival
+    val start = departure?.bestInstant?.toEpochMilli()
+    val end = arrival?.bestInstant?.toEpochMilli()
+    val departed = flight.hasDeparted(now)
+    if (flight.status == FlightStatus.DIVERTED) return FlightProgress(0f, FlightStatus.DIVERTED)
+    val plannedOnly = flight.status == null || flight.status == FlightStatus.EXPECTED || flight.status == FlightStatus.UNKNOWN
+    if (!departed && flight.status == null && (start == null || now <= start || end == null || now >= end)) {
+        return FlightProgress(if (end != null && now >= end) 1f else 0f, FlightStatus.EXPECTED, scheduleOnly = true)
+    }
+    if (!departed && plannedOnly && start != null && end != null && end > start && now > start) {
+        val estimate = ((now - start).toDouble() / (end - start)).toFloat().coerceIn(0f, 1f)
+        return FlightProgress(estimate, FlightStatus.EXPECTED, estimated = true)
+    }
+    if (!departed) return FlightProgress(0f, when (flight.status) {
+        FlightStatus.DELAYED, FlightStatus.CHECK_IN, FlightStatus.BOARDING, FlightStatus.GATE_CLOSED -> flight.status
+        else -> FlightStatus.EXPECTED
+    })
+    if (start == null || end == null || end <= start) return FlightProgress(0f, FlightStatus.EN_ROUTE)
+    val fraction = ((now - start).toDouble() / (end - start)).toFloat().coerceIn(0f, 0.99f)
+    return FlightProgress(fraction, FlightStatus.EN_ROUTE, estimated = true)
+}
+
+internal fun TrackedFlight.hasDeparted(now: Long): Boolean =
+    status == FlightStatus.DEPARTED || status == FlightStatus.EN_ROUTE || status == FlightStatus.APPROACHING ||
+        departure?.actualInstant?.toEpochMilli()?.let { it <= now } == true
+
+internal data class FlightPollState(
+    val attemptedAt: Long = 0,
+    val variFlightAttemptedAt: Long = 0,
+    val variFlightControlChecked: Boolean = false,
+    val variFlightFollowUp: Boolean = false,
+    val variFlightNextAttemptAt: Long = 0,
+    val scheduleAttemptedAt: Long = 0,
+    val openSkyAttemptedAt: Long = 0,
+)
+
+internal fun TrackedFlight.hasLandedAtDestination(now: Long = System.currentTimeMillis()): Boolean {
+    if (status == FlightStatus.CANCELED || status == FlightStatus.DIVERTED) return false
+    val landedAt = arrival?.actualInstant?.toEpochMilli()
+    return status == FlightStatus.ARRIVED || landedAt?.let { it <= now } == true
+}
+
+internal fun TrackedFlight.shouldArchiveAfterLanding(now: Long): Boolean {
+    if (!hasLandedAtDestination(now)) return false
+    val landedAt = landingAnchor(now) ?: return false
+    return now - landedAt >= TimeUnit.HOURS.toMillis(1)
+}
+
+internal object FlightPolling {
+    const val MANUAL_COOLDOWN = 120_000L
+    val DISTANT_INTERVAL = TimeUnit.HOURS.toMillis(6)
+
+    fun intervalMillis(flight: TrackedFlight, now: Long, manual: Boolean = false): Long? {
+        if (flight.needsArrivalDetails(now)) return 300_000L
+        if (flight.status == FlightStatus.CANCELED || flight.hasLandedAtDestination(now)) return null
+        val departure = flight.departure?.expectedInstant?.toEpochMilli()
+        val arrival = flight.arrival?.expectedInstant?.toEpochMilli()
+        if (manual) return MANUAL_COOLDOWN
+        val toDeparture = departure?.minus(now)
+        if (flight.hasDeparted(now)) {
+            return TimeUnit.MINUTES.toMillis(if (arrival != null && arrival - now <= TimeUnit.HOURS.toMillis(1)) 10 else 30)
+        }
+        if (isDistant(flight, now)) return DISTANT_INTERVAL
+        return when {
+            toDeparture == null -> TimeUnit.MINUTES.toMillis(30)
+            toDeparture > TimeUnit.HOURS.toMillis(4) -> TimeUnit.HOURS.toMillis(2)
+            toDeparture > TimeUnit.HOURS.toMillis(1) -> TimeUnit.MINUTES.toMillis(25)
+            else -> TimeUnit.MINUTES.toMillis(7)
+        }
+    }
+
+    fun isDistant(flight: TrackedFlight, now: Long): Boolean {
+        val departure = flight.departure?.expectedInstant
+        if (departure != null) return departure.toEpochMilli() - now > TimeUnit.HOURS.toMillis(24)
+        val zone = flight.departure?.effectiveTimeZoneId
+            ?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: java.time.ZoneOffset.UTC
+        val airportToday = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return flight.date?.let {
+            runCatching { LocalDate.parse(it).isAfter(airportToday.plusDays(1)) }.getOrDefault(false)
+        } == true
+    }
+
+    fun due(
+        flight: TrackedFlight,
+        state: FlightPollState,
+        now: Long,
+        manual: Boolean,
+        quota: ProviderQuota = ProviderQuota.UNKNOWN,
+    ): Boolean {
+        val interval = intervalMillis(flight, now, manual) ?: return false
+        val effectiveInterval = when {
+            flight.hasLandedAtDestination(now) -> interval
+            manual -> interval
+            quota == ProviderQuota.HIGH && flight.transitionWindow(now) -> 30_000L
+            else -> minOf(interval, quota.enhancedPollingInterval(flight, now) ?: interval)
+        }
+        val last = state.attemptedAt
+        return last == 0L || now < last || now - last >= effectiveInterval
+    }
+
+    fun scheduleDue(flight: TrackedFlight, state: FlightPollState, now: Long, manual: Boolean): Boolean {
+        if (manual) return due(flight, state, now, manual = true)
+        val interval = intervalMillis(flight, now) ?: return false
+        val last = maxOf(state.scheduleAttemptedAt, flight.scheduleUpdatedAt ?: 0L)
+        return isDue(last, interval, now)
+    }
+
+    const val OPEN_SKY_INTERVAL = 600_000L
+
+    fun nextOpenSky(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {
+        if (!flight.hasDeparted(now) || flight.status?.isFinal == true ||
+            flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null
+        val start = flight.departure?.actualInstant ?: flight.departure?.expectedInstant
+        val end = flight.arrival?.expectedInstant?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(6))
+            ?: start?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(30))
+        if (end != null && now > end) return null
+        val last = maxOf(state.openSkyAttemptedAt,
+            flight.live?.takeIf { it.source == OPEN_SKY_SOURCE }?.fetchedAt ?: 0L)
+        return if (last <= 0 || last > now) now else last + OPEN_SKY_INTERVAL
+    }
+
+    fun openSkyDue(flight: TrackedFlight, state: FlightPollState, now: Long, manual: Boolean): Boolean {
+        val next = nextOpenSky(flight, state, now) ?: return false
+        return now >= next || (manual && isDue(state.openSkyAttemptedAt, TimeUnit.MINUTES.toMillis(2), now))
+    }
+
+    private fun isDue(last: Long, interval: Long, now: Long): Boolean =
+        last == 0L || now < last || now - last >= interval
+
+    fun key(flight: TrackedFlight): String = flight.id
+
+    fun legacyKey(flight: TrackedFlight): String = listOf(
+        SkyGuardRepository.normalizeFlightNumber(flight.flightNumber),
+        flight.date.orEmpty(),
+        (flight.departure?.iata ?: flight.departure?.icao.orEmpty()).trim().uppercase(),
+        (flight.arrival?.iata ?: flight.arrival?.icao.orEmpty()).trim().uppercase(),
+    ).joinToString("_")
+}
+
+internal fun FlightPollState.forSkyTransition(old: TrackedFlight, next: TrackedFlight, now: Long): FlightPollState {
+    if (openSkyAttemptedAt == 0L || !next.hasDeparted(now)) return this
+    val newHex = next.aircraftModeS.openSkyHex()
+    val newReg = next.aircraftReg?.let { SkyGuardRepository.normalizeRegKey(it) }
+    val changed = (newHex != null && newHex != old.aircraftModeS.openSkyHex()) ||
+        (!newReg.isNullOrBlank() && newReg != old.aircraftReg?.let { SkyGuardRepository.normalizeRegKey(it) }) ||
+        (next.operationalCallsign != null && !FlightIdentity.callsignsMatch(next.operationalCallsign, old.operationalCallsign))
+    return if (changed || !old.hasDeparted(now)) copy(openSkyAttemptedAt = 0L) else this
+}

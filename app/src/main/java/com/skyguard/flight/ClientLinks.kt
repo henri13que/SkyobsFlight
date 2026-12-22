@@ -1,0 +1,362 @@
+package com.skyguard.flight
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.work.*
+import com.google.gson.Gson
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.security.SecureRandom
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
+
+internal fun TrackedFlight.clientFields(now:Long):Map<String,Any?> {
+    val d=requireNotNull(departure)
+    val a=requireNotNull(arrival)
+    val signal=routeObservation(now)
+    fun weather(w:AirportWeatherSummary?)=w?.tempC?.let { temp ->
+        listOfNotNull(w.weatherGlyph,"$temp °C",w.weatherDescription,w.windMs?.let { "$it м/с" }).joinToString(" ")
+    }
+    fun report(w:AirportWeatherSummary?)=if(w?.temperatureFromMetar==true)w.metarReading?.receivedAt else w?.forecastReading?.receivedAt
+    val photo=matchedPicture
+    return linkedMapOf("number" to flightNumber.uppercase().replace(" ",""),"from" to d.iata,"to" to a.iata,
+        "zone" to d.effectiveTimeZoneId,"destinationZone" to a.effectiveTimeZoneId,
+        "departure" to d.scheduledInstant?.toEpochMilli(),"arrival" to a.scheduledInstant?.toEpochMilli(),
+        "depEstimate" to d.revisedInstant?.toEpochMilli(),"arrEstimate" to a.revisedInstant?.toEpochMilli(),
+        "depActual" to d.actualInstant?.toEpochMilli(),"arrActual" to a.actualInstant?.toEpochMilli(),
+        "status" to status?.title,"updated" to (statusUpdatedAt ?: scheduleUpdatedAt ?: lastUpdated),
+        "gate" to d.displayGate,"departureTerminal" to d.displayTerminal,"arrivalTerminal" to a.displayTerminal,
+        "checkIn" to d.checkInDesk,"baggage" to a.baggageBelt,"model" to aircraftModel,
+        "photo" to photo?.url,"credit" to photo?.author,"photoPage" to photo?.page,"license" to photo?.license,
+        "originWeatherAt" to report(depWeather),"destinationWeatherAt" to report(arrWeather),
+        "age" to aircraftAgeText,"registration" to aircraftReg,"airline" to airlineName,"operatingCarrier" to operatingCarrierIata,
+        "heading" to signal?.headingDeg,"airborne" to hasDeparted(now),"signal" to signal?.fetchedAt,"lat" to signal?.lat,"lon" to signal?.lon,
+        "originWeather" to weather(depWeather),"destinationWeather" to weather(arrWeather))
+}
+
+private const val base="https://skyobs.pages.dev"
+private data class Stream(val owner:String,val identity:String,val signature:String,val links:List<String>,
+    val revision:Int,val expires:Long,val published:Long,val previous:String,val following:List<String>?=null)
+private fun token()=ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+private fun identity(f:TrackedFlight)=listOf(f.flightNumber,f.departure?.iata,f.arrival?.iata,f.departure?.scheduledInstant).joinToString("/")
+private object ClientStreams {
+    val lock=Mutex()
+    val gson=Gson()
+    val http=OkHttpClient.Builder().followRedirects(false).callTimeout(15,TimeUnit.SECONDS).build()
+    fun prefs(c:Context)=c.getSharedPreferences("skyobs.streams",0)
+    fun get(c:Context,id:String)=prefs(c).getString(id,null)?.let { gson.fromJson(it,Stream::class.java) }
+    fun save(c:Context,id:String,s:Stream?) {
+        check(prefs(c).edit().putString(id,s?.let { gson.toJson(it) }).commit())
+    }
+    fun send(op:String,owner:String,link:String?=null,card:Map<String,Any?>?=null,revision:Int?=null,signature:String?=null,code:String?=null,message:String?=null,contact:String?=null):JSONObject {
+        val data=mapOf("message" to message,"contact" to contact,"op" to op,"owner" to owner,"token" to link,"card" to card,"revision" to revision,"signature" to signature,"code" to code?.let { raw -> java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } })
+        val req=Request.Builder().url("$base/api/v1/agent").post(gson.toJson(data).toRequestBody("application/json".toMediaType())).build()
+        return http.newCall(req).execute().use {
+            if (it.code == 409 && op == "publish" && revision != null) {
+                val latest = JSONObject(it.body!!.string()).optInt("revision")
+                if (latest > revision) throw RevisionChanged(latest)
+            }
+            if (!it.isSuccessful) throw java.io.IOException(it.code.toString())
+            JSONObject(it.body!!.string())
+        }
+    }
+    private class RevisionChanged(val latest:Int):java.io.IOException("409")
+    fun route(f:TrackedFlight,following:List<String>,all:Collection<TrackedFlight>):Map<String,Any?> {
+        val now=System.currentTimeMillis()
+        val card=f.clientFields(now)
+        if(following.isEmpty())return card
+        return card+("legs" to following.map { key ->
+            val leg=all.firstOrNull { identity(it)==key } ?: throw java.io.IOException("missing")
+            leg.clientFields(now)
+        })
+    }
+    fun publish(c:Context,f:TrackedFlight,s:Stream,all:Collection<TrackedFlight>) {
+        if(identity(f)!=s.identity)return
+        val card=route(f,s.following.orEmpty(),all)
+        val value=gson.toJson(card)
+        if(value==s.previous)return
+        val response=try { send("publish",s.owner,card=card,revision=s.revision) }
+        catch (e:RevisionChanged) {
+            // The server may have committed a previous request before a network interruption.
+            send("publish",s.owner,card=card,revision=e.latest)
+        }
+        save(c,f.id,s.copy(revision=response.getInt("revision"),expires=response.getLong("expires"),
+            published=response.getLong("published"),previous=value))
+    }
+}
+
+internal fun scheduleClientLinks(c:Context) {
+    if(ClientStreams.prefs(c).all.isEmpty())return
+    val job=OneTimeWorkRequestBuilder<ClientLinkWorker>().setConstraints(Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+    WorkManager.getInstance(c).enqueueUniqueWork("skyobs-publish",ExistingWorkPolicy.APPEND_OR_REPLACE,job)
+}
+
+class ClientLinkWorker(c:Context,p:WorkerParameters):CoroutineWorker(c,p) {
+    override suspend fun doWork():Result=withContext(Dispatchers.IO) {
+        val repo=SkyGuardRepository(applicationContext)
+        var retry=false
+        ClientStreams.lock.withLock {
+            val flights=repo.getArchivedFlights().associateBy { it.id } + repo.getSavedFlights().associateBy { it.id }
+            ClientStreams.prefs(applicationContext).all.keys.forEach { id ->
+                val s=ClientStreams.get(applicationContext,id) ?: return@forEach
+                if(s.expires<=System.currentTimeMillis())ClientStreams.save(applicationContext,id,null)
+                else try { flights[id]?.let { ClientStreams.publish(applicationContext,it,s,flights.values) } }
+                catch(e:java.io.IOException) {
+                    if(e.message=="410")ClientStreams.save(applicationContext,id,null)
+                    else retry=true
+                }
+            }
+        }
+        if(retry && runAttemptCount<5)Result.retry() else Result.success()
+    }
+}
+
+@Composable
+internal fun ClientLinks(f:TrackedFlight) {
+    val c=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var open by remember(f.id){mutableStateOf(false)}
+    TextButton(onClick={open=true}){Text("Отслеживание для клиента")}
+    if(!open)return
+    var choices by remember { mutableStateOf(emptyList<TrackedFlight>()) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(f.id) {
+        choices=withContext(Dispatchers.IO){SkyGuardRepository(c).getSavedFlights()}.filter {
+            val start=it.departure?.scheduledInstant
+            val end=f.arrival?.scheduledInstant
+            it.id!=f.id && start!=null && end!=null && start>=end && it.hasCompleteLeg && !it.isTripLegDisrupted
+        }.sortedBy { it.departure?.scheduledInstant }
+    }
+    var stream by remember(f.id){mutableStateOf(ClientStreams.get(c,f.id)?.takeIf { it.expires>System.currentTimeMillis() })}
+    var code by remember{mutableStateOf("")}
+    var name by remember{mutableStateOf(stream?.signature.orEmpty())}
+    var consent by remember{mutableStateOf(false)}
+    var busy by remember{mutableStateOf(false)}
+    var msg by remember{mutableStateOf("")}
+    val formatter=DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.of(f.departure?.effectiveTimeZoneId ?: "UTC"))
+    fun date(ms:Long)=formatter.format(Instant.ofEpochMilli(ms))
+    fun act(remove:String?=null,update:Boolean=false){
+        busy=true
+        scope.launch {
+            try {
+                stream=withContext(Dispatchers.IO) {
+                    ClientStreams.lock.withLock {
+                        val s=ClientStreams.get(c,f.id)?.takeIf { it.expires>System.currentTimeMillis() }
+                        if(remove!=null && s!=null){
+                            ClientStreams.send("revoke",s.owner,remove)
+                            val rest=s.links-remove
+                            ClientStreams.save(c,f.id,if(rest.isEmpty())null else s.copy(links=rest))
+                        }else if(s!=null&&update){
+                            val repo=SkyGuardRepository(c)
+                            ClientStreams.publish(c,f,s,repo.getSavedFlights()+repo.getArchivedFlights())
+                        }
+                        else if(remove==null && !update){
+                            val link=token()
+                            val next=if(s==null){
+                                val owner=token()
+                                val ordered=choices.filter { identity(it) in selected }
+                                if (ordered.zipWithNext().any { (a, b) -> b.departure!!.scheduledInstant!! < a.arrival!!.scheduledInstant!! }) {
+                                    throw java.io.IOException("overlap")
+                                }
+                                val following=ordered.map(::identity)
+                                val fields=ClientStreams.route(f,following,choices)
+                                val response=ClientStreams.send("create",owner,link,fields,signature=name,code=code.trim())
+                                Stream(owner,identity(f),name,listOf(link),1,response.getLong("expires"),
+                                    response.getLong("published"),ClientStreams.gson.toJson(fields),following)
+                            }else{
+                                require(identity(f)==s.identity)
+                                ClientStreams.send("add",s.owner,link)
+                                s.copy(links=s.links+link)
+                            }
+                            ClientStreams.save(c,f.id,next)
+                        }
+                        ClientStreams.get(c,f.id)
+                    }
+                }
+                code="";msg=if(remove!=null)"Доступ отозван" else "Сохранено"
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){msg=when(e.message){
+                "403"->"Проверьте код агента"
+                "overlap"->"Выбранные рейсы пересекаются по времени. Проверьте порядок маршрута."
+                "missing"->"Участок недоступен. Проверьте маршрут и создайте ссылку заново."
+                "409"->"Данные устарели. Обновите рейс и повторите."
+                "410"->"Срок ссылки истёк"
+                "400"->"Проверьте аэропорты и времена рейса"
+                else->"Не удалось подтвердить публикацию. Повторите позже."
+            }}
+            finally{busy=false}
+        }
+    }
+    AlertDialog(onDismissRequest={if(!busy)open=false},title={Text("Доступ к рейсу")},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(f.flightNumber+" · "+f.departure?.iata+" → "+f.arrival?.iata,color=profileIce)
+            Text(listOfNotNull(f.statusLabel,f.departure?.bestInstant?.toEpochMilli()?.let(::date),f.arrival?.bestInstant?.toEpochMilli()?.let(::date)).joinToString(" · "))
+            Text("Время по аэропорту вылета. Статус, аэропорты, борт, позиция и погода обновляются вместе с рейсом. Любой получатель ссылки сможет открыть её.",style=MaterialTheme.typography.bodySmall)
+            val s=stream
+            if(s==null){
+                if(choices.isNotEmpty()){
+                    Text("Продолжить маршрут · до четырёх рейсов")
+                    choices.forEach { leg ->
+                        val key=identity(leg)
+                        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(key in selected,enabled=!busy&&(key in selected||selected.size<3),onCheckedChange={
+                                selected=if(it)selected+key else selected-key
+                            })
+                            Text(leg.flightNumber+" · "+leg.departure?.iata+" → "+leg.arrival?.iata+" · "+date(leg.departure!!.scheduledInstant!!.toEpochMilli()))
+                        }
+                    }
+                }
+                Text("До суток после прилёта, максимум 31 день с публикации.")
+                OutlinedTextField(name,{name=it.take(48)},label={Text("Подпись агента")},singleLine=true)
+                OutlinedTextField(code,{code=it.take(80)},visualTransformation=PasswordVisualTransformation(),label={Text("Личный код агента")},singleLine=true)
+                Row{ Checkbox(consent,{consent=it}); Text("Могу передавать данные клиентам по условиям моих источников") }
+                Button(enabled=!busy&&consent&&code.isNotBlank(),onClick={act()}){Text("Создать ссылку")}
+            }else{
+                Text(s.signature+" · Обновлено "+date(s.published)+" · до "+date(s.expires))
+                if(identity(f)!=s.identity)Text("Участок изменился. Отзовите прежние ссылки.")
+                else {
+                    TextButton(enabled=!busy,onClick={act(update=true)}){Text("Передать изменения")}
+                    TextButton(enabled=!busy,onClick={act()}){Text("+ Ещё одна ссылка")}
+                }
+                s.links.forEachIndexed { i,key->
+                    key(key) {
+                        LinkControls(s,key,i)
+                        Row {
+                            TextButton(onClick={
+                                val share=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"$base/track#"+key)
+                                c.startActivity(Intent.createChooser(share,"Отправить клиенту"))
+                            }){Text("Поделиться")}
+                            TextButton(enabled=!busy,onClick={act(key)}){Text("Отозвать")}
+                        }
+                    }
+                }
+            }
+            Text(if(busy)"Обмен с SkyObs…" else msg)
+        }
+    },confirmButton={TextButton(enabled=!busy,onClick={open=false}){Text("Закрыть")}})
+}
+
+// Publication controls stay available after an archived flight leaves the main list.
+@Composable
+private fun LinkControls(s:Stream,key:String,index:Int) {
+    val scope=rememberCoroutineScope()
+    var message by remember(key){mutableStateOf("")}
+    var contact by remember(key){mutableStateOf("")}
+    var result by remember(key){mutableStateOf("Загрузка…")}
+    var ready by remember(key){mutableStateOf(false)}
+    var editing by remember(key){mutableStateOf(false)}
+    suspend fun request(save:Boolean){
+        ready=false
+        try {
+            val info=withContext(Dispatchers.IO){
+                if(save)ClientStreams.send("edit",s.owner,key,message=message.trim(),contact=contact.trim())
+                else ClientStreams.send("inspect",s.owner,key)
+            }
+            message=info.optString("message","")
+            contact=info.optString("contact","")
+            result="Открытий · "+info.optInt("opens")
+            ready=true
+            if(save)editing=false
+        }catch(e:CancellationException){throw e}
+        catch(_:Exception){
+            result=if(save)"Проверьте сеть и формат контакта" else "Не удалось загрузить данные. Проверьте сеть."
+            ready=save
+        }
+    }
+    LaunchedEffect(key){request(false)}
+    Text("№ "+(index+1)+" · "+key.takeLast(5)+"   "+result,color=profileIce)
+    if(editing){
+        OutlinedTextField(message,{message=it.take(480)},label={Text("Сообщение только по этой ссылке")})
+        OutlinedTextField(contact,{contact=it.take(80)},label={Text("https://t.me/… или https://wa.me/…")})
+        Text("Оставьте поле пустым, чтобы убрать его.",style=MaterialTheme.typography.bodySmall)
+        TextButton(enabled=ready,onClick={scope.launch{request(true)}}){Text("Сохранить для клиента")}
+    }else if(ready){
+        if(message.isNotBlank())Text(message)
+        TextButton(onClick={editing=true}){Text("Сообщение и контакт")}
+    }else if(result!="Загрузка…")TextButton(onClick={scope.launch{request(false)}}){Text("Повторить")}
+}
+
+@Composable
+internal fun AgentDashboard(){
+    val c=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var open by remember {mutableStateOf(false)}
+    IconButton(onClick={open=true}){Icon(Icons.Default.Share,"Клиентские ссылки")}
+    if(!open)return
+    var list by remember {mutableStateOf(emptyMap<String,Stream>())}
+    var confirm by remember {mutableStateOf<Pair<String,String>?>(null)}
+    var warning by remember {mutableStateOf("")}
+    var loading by remember {mutableStateOf(true)}
+    LaunchedEffect(Unit){
+        list=withContext(Dispatchers.IO){ ClientStreams.prefs(c).all.keys.mapNotNull { id ->
+            ClientStreams.get(c,id)?.takeIf{it.expires>System.currentTimeMillis()}?.let{id to it}
+        }.toMap() }
+        loading=false
+    }
+    AlertDialog(onDismissRequest={open=false},title={Text("Клиентские ссылки")},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("На этом устройстве · "+list.values.sumOf { it.links.size })
+            if(loading)LinearProgressIndicator()
+            else if(list.isEmpty())Text("Откройте рейс → Отслеживание для клиента")
+            if(warning.isNotBlank())Text(warning)
+            list.entries.sortedByDescending { it.value.published }.forEach { (id,s) ->
+                val card=remember(s.previous) { runCatching { JSONObject(s.previous) }.getOrNull() }
+                val legs=card?.optJSONArray("legs")
+                val numbers=if(card==null) listOf("Рейс") else listOf(card.optString("number"))+List(legs?.length()?:0){legs!!.getJSONObject(it).optString("number")}
+                HorizontalDivider()
+                Text(numbers.joinToString(" → "),style=MaterialTheme.typography.titleMedium)
+                Text("Ссылок · "+s.links.size+" · "+java.text.DateFormat.getDateTimeInstance(3,3).format(java.util.Date(s.published)))
+                val updated=card?.optLong("updated") ?: 0L
+                if(updated==0L||System.currentTimeMillis()-updated>1800000)Text("Проверьте актуальность данных",color=profileGold)
+                s.links.forEachIndexed { i,key ->
+                    key(key){
+                        LinkControls(s,key,i)
+                        FlowRow {
+                            TextButton(onClick={c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"$base/track#"+key),"Поделиться"))}){Text("Поделиться")}
+                            TextButton(onClick={confirm=id to key}){Text("Отозвать")}
+                        }
+                    }
+                }
+            }
+        }
+    },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
+    confirm?.let { (id,k) ->
+        AlertDialog(onDismissRequest={confirm=null},title={Text("Отозвать доступ · "+k.takeLast(5)+"?")},
+            confirmButton={TextButton(onClick={
+                confirm=null
+                scope.launch {
+                    try{
+                        val next=withContext(Dispatchers.IO){ClientStreams.lock.withLock{
+                            val current=ClientStreams.get(c,id)?:return@withLock null
+                            if(k !in current.links)return@withLock current
+                            ClientStreams.send("revoke",current.owner,k)
+                            val remainder=current.copy(links=current.links-k).takeIf{it.links.isNotEmpty()}
+                            ClientStreams.save(c,id,remainder)
+                            remainder
+                        }}
+                        list=if(next==null)list-id else list+(id to next)
+                    }catch(_:java.io.IOException){warning="Не удалось подтвердить отзыв"}
+                }
+            }){Text("Отозвать")}},dismissButton={TextButton(onClick={confirm=null}){Text("Отмена")}})
+    }
+}

@@ -1,0 +1,29 @@
+<resources>
+    <string name="open321">Развёрнуто</string>
+    <string name="closed321">Свёрнуто</string>
+    <string name="weather321">Погода в аэропортах</string>
+    <string name="map321">Карта и наблюдения</string>
+    <string name="plan321">Только расписание</string>
+    <string name="tasks321">Напоминания и задачи</string>
+    <string name="bags321">Багаж и встреча</string>
+    <string name="manage321">Управление поездкой</string>
+    <string name="legs321">Перелёты</string>
+    <string name="connections321">Пересадки</string>
+    <string name="todo321">Осталось задач</string>
+    <string name="wind321">Ветер %1$d м/с</string>
+    <string name="vis321">Видимость %1$d м</string>
+    <string name="archive321">В архив после %1$s</string>
+    <string name="last321">Последний сигнал · %1$s</string>
+    <string name="route321">Маршрут до вылета</string>
+    <string name="times321">Местное время аэропортов</string>
+    <string name="remaining321">До следующего вылета</string>
+    <string name="no_signal321">Ожидание сигнала</string>
+    <string name="separate321">Перерыв между рейсами</string>
+    <string name="delay321">Изменение времени</string>
+    <string name="os_mismatch321">Позывной отличается от рейса</string>
+    <string name="os_verify321">Наблюдение за бортом отдельно от рейса</string>
+    <string name="os_empty321">Нет ответа с позицией борта</string>
+    <string name="os_invalid321">Координаты устарели или не прошли проверку</string>
+    <string name="check_board321">Проверить борт</string>
+    <string name="board_only321">Позиция самолёта · связь с рейсом не подтверждена</string>
+</resources>

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.encore/
+encore.gen/
+secrets*.toml
+.env*
+*.log

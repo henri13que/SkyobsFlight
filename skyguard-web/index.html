@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1221"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css"><title>SkyObs · Рейсы</title>
+<script type="module" src="/app.mjs"></script></head>
+<body><main>
+<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.8.12</small><small id="host">WEB</small></header>
+<nav id="mainTabs" aria-label="Разделы"><button id="flightPage" aria-pressed="true">Рейсы</button><button id="stats" aria-pressed="false">Статистика</button></nav>
+<div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
+<p id="zone"></p><p role="status" id="notice"></p>
+<section id="tools">
+<div class="actions"><button id="guideOpen" class="quiet">Источники</button><button id="agentPanel" class="quiet" hidden>Мои ссылки</button><button id="custom">Мой SkyObs</button><button id="search" class="quiet">Поиск и табло</button><button id="settings" class="quiet">Мои API</button></div>
+</section>
+<section id="journal" hidden aria-labelledby="statsTitle">
+<div class="bar"><h1 id="statsTitle">Мой профиль</h1><button class="quiet" id="dataToggle" aria-expanded="false">Данные ▾</button></div>
+<p class="statsNote">Ваши отметки и импорт хранятся в этом браузере.</p>
+<div class="actions periodFilters"><button id="past">Прошлые</button><button id="future">Будущие</button><select aria-label="Год" id="period"></select></div>
+<label id="profileSearch">Поиск в статистике<input type="search" id="statsSearch" placeholder="Рейс, аэропорт, модель, борт"></label><section id="review" hidden>
+<h3 id="step"></h3><p id="counts"></p>
+<label id="actual">Будущие планы актуальны?<select id="valid"><option value="">Выберите ответ</option><option value="no">Нет, ничего не менять</option><option value="yes">Да, проверить и добавить в отслеживание</option></select></label>
+<select aria-label="Режим импорта" id="operation"><option value="add">Дополнить без повторов</option><option value="fill">Только обогатить · без новых строк</option><option value="replace">Заменить предыдущий импорт</option><option value="skip">Пропустить раздел</option></select>
+<p id="delta"></p><div id="choose"></div>
+<div class="actions sticky"><button id="next">Далее</button><button class="quiet" id="abort">Отмена</button></div>
+</section>
+<form id="editLeg" hidden>
+<h3>Перелёт в личном журнале</h3>
+<label>Дата вылета<input name="day" type="date" required></label>
+<div class="metrics"><label>Откуда<input name="from" required pattern="[A-Za-z]{3,4}" maxlength="4"></label><label>Куда<input name="to" required pattern="[A-Za-z]{3,4}" maxlength="4"></label></div>
+<label>Номер рейса<input name="number" maxlength="12"></label>
+<label>Вылет по местному времени<input name="clock" type="time"></label>
+<label>Длительность в минутах<input name="minutes" type="number" min="1" max="1440"></label>
+<label>Авиакомпания<input name="airline" maxlength="96"></label>
+<label>Модель<input name="model" maxlength="96"></label>
+<label>Регистрация борта<input name="registration" maxlength="14"></label>
+<p>После правки запись защищена от замены через CSV.</p><p id="legError" role="alert"></p>
+<button>Сохранить</button> <button id="dismissLeg" type="button" class="quiet">Отмена</button></form>
+<div id="resultsPanel"><section id="journalTools"><button id="addLeg" class="quiet">Добавить перелёт вручную</button>
+<p><a href="https://my.flightradar24.com/settings/export" target="_blank" rel="noreferrer">Скачать историю myFlightradar24 ↗</a></p><label>Импорт myFlightradar24 · CSV до 4 МБ<input id="csv" type="file" ></label>
+<details><summary>Если файл недоступен в Telegram</summary><p>Сохраните CSV в «Файлы» или «Загрузки». Если выбор по-прежнему недоступен, откройте CSV текстовым редактором и вставьте весь текст вместе с заголовком.</p><textarea id="csvText" rows="5" spellcheck="false" aria-label="Текст CSV"></textarea><button id="readText">Проверить CSV</button></details>
+<div class="actions"><button id="restorePart" hidden class="quiet">Восстановить раздел</button><button id="rollback" hidden class="quiet">Отменить весь импорт</button></div>
+</section><details id="fixAirports" hidden><summary>Аэропорты без координат</summary><div id="fixFields"></div></details><div id="statsData"></div><div id="personalList"></div></div>
+<p id="journalMessage" role="status"></p></section>
+<dialog id="builder" aria-labelledby="buildTitle">
+<div class="bar"><h2 id="buildTitle">Мой SkyObs</h2><small id="count"></small></div>
+<p>Всегда доступны ручное добавление рейсов, местное время, пересадки короче суток, личный профиль и импорт CSV. Выберите, чем дополнить карточку. Инструкции и условия подключения — ниже.</p>
+<div class="actions" id="sets"></div><div id="tiles"></div>
+<section id="sample" aria-label="Пример карточки">
+<div class="bar"><strong>AF188</strong><small>ПРИМЕР</small></div>
+<canvas width="660" height="206" data-module="map" aria-label="Схема Париж — Гонконг"></canvas>
+<div class="route"><b>CDG</b><span>✈︎</span><b>HKG</b></div>
+<div class="bar times"><span>Париж · 22:00</span><span>Гонконг · 16:30 (+1)</span></div>
+<div class="bar" data-module="weather"><span>+9 °C</span><span>+17 °C</span></div>
+<p>Пересадка · HKG · 2 ч 10 мин</p>
+<div id="badges"></div></section>
+<h3>Как подключить</h3><div id="instructions"></div>
+<div class="actions sticky"><button id="saveSetup">Применить</button><button id="cancelSetup" class="quiet">Отмена</button></div>
+</dialog>
+<dialog id="keys"><div class="bar keyTitle"><h2>Мои API</h2><button type="button" id="cancelKeys" class="quiet" aria-label="Закрыть без применения ввода">×</button></div>
+<p>Состав списка меняется в «Мой SkyObs». Включите нужный источник и нажмите «Применить».</p><label>Источник<select id="source"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="yandex">Яндекс Расписания</option><option value="adsb">ADSB.lol · без ключа</option><option value="sky">OpenSky Network</option></select></label>
+<section id="keyBadge" role="status"><strong id="sessionState"></strong><span id="savedState"></span><span id="accessState"></span></section><div id="selectedGuide"></div>
+<label>Подключение<select id="transport" autocomplete="off"><option value="gateway">Через SkyObs · рекомендуется</option><option value="direct">Напрямую · зависит от CORS</option></select></label>
+<p id="transportNote"></p><div id="credentialFields"><label><span id="credential"></span><input id="secret" type="password" autocomplete="off" maxlength="8192"></label>
+<p>Никогда не вводите токен бота, пароль или client_secret.</p>
+<div class="actions"><button id="apply">Применить</button><button id="forget" class="quiet">Забыть в сеансе</button></div>
+</div>
+<section id="device" hidden><p>Telegram SecureStorage · только это устройство. Для повторного использования нажмите «Загрузить». Отключение модуля не удаляет сохранённую копию.</p>
+<div class="actions"><button id="persist">Сохранить на устройстве</button><button class="quiet" id="restore">Загрузить</button><button class="quiet danger" id="erase">Удалить с устройства</button></div></section>
+<section id="probe">
+<label id="skyTerms" hidden><input id="skyRights" type="checkbox" autocomplete="off"> У меня есть разрешение на такое использование <a href="https://opensky-network.org/about/terms-of-use" target="_blank" rel="noreferrer">OpenSky</a>.</label>
+<label>Проверка источника<input id="probeCode" autocomplete="off"></label>
+<input type="date" aria-label="Дата проверки" id="probeDate">
+<p id="cost"></p><button id="checkSource">Проверить</button></section>
+<p id="keyState" role="status"></p><div id="probeCredit" hidden></div>
+<p id="adsbCredit" hidden>Данные <a href="https://www.adsb.lol/docs/open-data/api/" rel="noreferrer" target="_blank">ADSB.lol</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noreferrer" target="_blank">ODbL 1.0</a></p>
+<button id="closeKeys">Применить и закрыть</button></dialog>
+<dialog id="finder"><form id="find"><h2>Поиск и табло</h2>
+<label>Источник<select id="findProvider" autocomplete="off"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="yandex">Яндекс Расписания · табло</option></select></label>
+<div class="providerState"><span id="findStatus"></span><button type="button" id="findKeys" class="quiet">Мои API</button></div>
+<p id="findHelp"></p>
+<label>Дата по местному времени<input name="date" type="date" required></label>
+<label id="numberField">Номер рейса<input name="number" placeholder="AF188" maxlength="9"></label>
+<div class="fields" id="airportFields"><label>Откуда<input name="from" list="ports" maxlength="60"></label><label>Куда<input name="to" list="ports" maxlength="60"></label></div>
+<div class="actions"><button id="submitSearch">Найти</button><button type="button" class="quiet" id="manualAdd">Ввести вручную</button><button type="button" class="quiet" id="closeFind">Закрыть</button></div></form>
+<label id="jsonLabel">Или открыть ответ OAG · JSON до 2 МБ<input type="file" id="file" accept=".json,application/json"></label><p id="result" role="status"></p><div id="options"></div><div id="boardCredit" hidden></div></dialog>
+<datalist id="ports"></datalist>
+<section id="cards"></section>
+<section id="intro" hidden><h2>Ваш первый маршрут</h2><p>Введите данные билета или откройте пример. Рейсы сохраняются в этом браузере.</p>
+<button id="demo" class="quiet">Посмотреть пример</button></section>
+<dialog id="directory" aria-labelledby="dirTitle"><form method="dialog"><button class="quiet">Закрыть</button></form>
+<h2 id="dirTitle">Справочник источников</h2><p>Для ручного ввода, импорта и статистики ключи не нужны. Для подключения откройте «Мой SkyObs», включите функцию и нажмите «Применить». Затем откройте «Мои API».</p>
+<input type="search" id="findSource" aria-label="Фильтр источников" placeholder="Например, погода или OAG">
+<details id="guide-oag"><summary>Статус рейса · OAG Flight Info<small>Ключ подписки</small></summary><p>Вылет, прилёт, прогноз и гейт при наличии данных.</p><ol><li>Откройте портал OAG, зарегистрируйтесь или войдите. Запросите доступ к Flight Info с Flight Instances v2 и Status. Проверьте стоимость и квоту.</li><li>В подписках найдите Subscription Key. Скопируйте один действующий ключ. Ключи Connections и Master Data относятся к другим продуктам.</li><li>В «Мои API» выберите OAG Flight Info, вставьте ключ и нажмите «Применить». В «Поиск и табло» укажите номер и местную дату вылета, нажмите «Найти». Каждый запрос может расходовать квоту.</li><li>Режим «Через SkyObs» передаёт запрос вашему поставщику через обработчик сайта. В поле проверки можно сразу найти рейс. При отсутствии доступа откройте ответ OAG JSON.</li></ol><a href="https://developers.oag.com/" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a></details>
+<details id="guide-yandex"><summary>Табло аэропорта · Яндекс Расписания<small>API-ключ</small></summary><p>В вебе можно проверить расписание станции. Факт вылета требует отдельного подтверждения.</p><ol><li>Войдите с Яндекс ID в кабинет разработчика. Откройте «Все продукты», при необходимости нажмите «Ещё», выберите «API Яндекс Расписаний».</li><li>Заполните заявку, примите условия только после ознакомления. После подключения скопируйте ключ из кабинета.</li><li>В «Мои API» выберите Яндекс Расписания, вставьте ключ и нажмите «Применить». Введите код IATA, например LED, выберите дату и нажмите «Проверить вылеты». Используйте «Через SkyObs». На табло доступны вылеты или прилёты по коду аэропорта. Данные предоставлены сервисом <a href="https://rasp.yandex.ru/" target="_blank" rel="noreferrer">Яндекс.Расписания</a>.</li></ol><a href="https://yandex.ru/dev/rasp/doc/ru/concepts/access" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a> · <a href="https://developer.tech.yandex.ru/" target="_blank" rel="noopener noreferrer">Кабинет ↗</a></details>
+<details id="guide-adsb"><summary>Позиция по HEX · ADSB.lol<small>Без ключа · публичная квота</small></summary><p>В «Мои API» выберите ADSB.lol и укажите HEX из шести знаков. Сайт проверит одно воздушное судно. Позывной может не совпадать с номером рейса. Отсутствие точки не доказывает посадку.</p><a href="https://www.adsb.lol/docs/open-data/api/" target="_blank" rel="noreferrer">ADSB.lol · данные и лимиты ↗</a> · ODbL 1.0</details>
+<details id="guide-sky"><summary>Позиция борта · OpenSky Network<small>Можно без ключа</small></summary><p>Веб проверяет сигнал отдельного самолёта. Совпадение с пассажирским рейсом автоматически не подтверждается.</p><ol><li>Для регулярного использования OpenSky в действующем сервисе нужна письменная лицензия. Проверьте <a href="https://opensky-network.org/about/terms-of-use" target="_blank" rel="noreferrer">условия</a>. Если доступа нет, выберите ADSB.lol. Введите шестизначный ICAO24, например 8963C3, и нажмите «Проверить». Отсутствие сигнала возможно даже при верном коде.</li><li>Для личной квоты создайте аккаунт OpenSky, в профиле создайте API Client и сохраните его данные у себя.</li><li>Получите access_token по инструкции OAuth2 Client Credentials на доверенном устройстве. Вставьте только значение access_token без Bearer и нажмите «Применить». Когда срок истечёт, получите новый токен. Никогда не вводите client_secret в веб-форму.</li><li>В Android доступен личный режим OAuth. Trino предназначен для исторических данных.</li></ol><a href="https://openskynetwork.github.io/opensky-api/rest.html" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a> · <a href="https://opensky-network.org/" target="_blank" rel="noopener noreferrer">Аккаунт ↗</a></details>
+<details id="guide-rapid"><summary>Борт и статус · AeroDataBox<small>RapidAPI · личный ключ</small></summary><p>Поиск по номеру и дате. Показывает переданные перевозчиком времена, статус и доступные данные борта.</p><ol><li>Создайте аккаунт RapidAPI и откройте AeroDataBox. Проверьте единицы тарификации и выберите подходящую подписку.</li><li>В примере запроса своего приложения найдите X-RapidAPI-Key. Выберите AeroDataBox в «Мои API», примените ключ, укажите номер и дату. Нажмите «Проверить и найти рейс». Сверьте расход в кабинете.</li></ol><a href="https://rapidapi.com/aedbx-aedbx/api/AeroDataBox/pricing" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a></details>
+<details id="guide-var"><summary>Ручное уточнение · VariFlight<small>Android · прокси</small></summary><p>Дополнительная проверка по запросу.</p><ol><li>Откройте документацию VariFlight и запросите доступ к нужному методу. Владелец прокси настраивает поставщика на сервере.</li><li>В Android укажите адрес и токен своего прокси. Проверьте один рейс вручную.</li></ol><a href="https://ai.variflight.com/docs/aviation" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a></details>
+<details id="guide-extras"><summary>Пересадки · OAG Connections и Master Data<small>Android · отдельно</small></summary><p>Connections показывает число вариантов. Master Data пока не заполняет карточку.</p><ol><li>В кабинете OAG запросите отдельный продукт и проверьте тариф. Вставьте соответствующий Subscription Key в дополнительное поле Android.</li><li>Для Connections откройте пересадку и запросите варианты. Их число не гарантирует конкретную стыковку.</li></ol><a href="https://developers.oag.com/" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a></details>
+<details><summary>Погода и METAR<small>Без личного ключа</small></summary><p><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo ↗</a> даёт прогноз по координатам. Включите погоду в «Мой SkyObs» и откройте её в карточке. В Android <a href="https://aviationweather.gov/data/metar/" target="_blank" rel="noopener noreferrer">AviationWeather ↗</a> показывает наблюдение METAR по ICAO, например ULLI для Пулково.</p></details>
+<details><summary>Карта, аэропорты и авиакомпании<small>Встроенные данные и логотипы</small></summary><p>Веб рисует схему Natural Earth. В Android карта OpenStreetMap. Справочники airportsdata, OurAirports и OpenTravelData дают коды, часовые пояса и координаты. Логотипы веба загружаются из airlines-logo через jsDelivr.</p><a href="/credits.txt" target="_blank" rel="noopener noreferrer">Источники и лицензии ↗</a></details>
+<details><summary>Фотографии самолётов<small>Android · автоматически</small></summary><p>Откройте «Воздушное судно». По регистрации проверяется Planespotters, по HEX — Airport-Data. Резервные варианты — уже полученная ссылка AeroDataBox и Wikimedia Commons. JetPhotos открывается вручную. Для неизвестного борта фотография может отсутствовать.</p></details>
+<details><summary>Личная статистика · myFlightradar24<small>Импорт CSV без API</small></summary><p>Войдите в свой профиль, <a href="https://my.flightradar24.com/settings/export" target="_blank" rel="noopener noreferrer">скачайте CSV ↗</a> и откройте «Статистика» → «Данные». Проверьте историю и планы отдельно. Замена затрагивает импортированные записи выбранного раздела.</p></details>
+<details><summary>Telegram и Encore<small>Хранение и подключение</small></summary><p>В браузере ключ действует до перезагрузки. В поддерживаемом Telegram можно отдельно сохранить его на устройстве через SecureStorage. Для удаления выберите «Удалить с устройства». Выключение модуля не удаляет копию. Токен бота вводить не нужно. По умолчанию через Cloudflare на этом сайте обрабатывается один запрос к выбранному источнику с вашим ключом. Сервер не хранит ваши ключи. Общей платной подписки нет. Уведомления бота отключены.</p></details>
+<details><summary>Ошибки подключения<small>401 · 403 · 429 · CORS</small></summary><p>401 — проверьте ключ или срок токена. 403 — проверьте доступ к продукту. 429 — дождитесь восстановления лимита. Рекомендуем «Через SkyObs». Для прямого запроса поставщик должен разрешить сайту читать ответ. Без такого разрешения браузер блокирует доступ по правилам CORS даже с верным ключом. Если поставщик не отвечает, проверьте его доступность позднее. Не повторяйте платную проверку подряд.</p></details>
+<p hidden id="noSource">Совпадений нет. Попробуйте название сервиса.</p></dialog>
+<footer><button id="allSources" class="quiet">Справочник источников</button></footer>
+<dialog id="editor"><form id="form">
+<h2 id="title">Добавить рейс</h2><p id="formZone"></p>
+<label>Номер рейса<input name="number" placeholder="TK355" required maxlength="9"></label>
+<div class="fields"><label>Откуда · IATA<input name="from" list="ports" placeholder="NQZ" required maxlength="60"></label>
+<label>Куда · IATA<input name="to" list="ports" placeholder="IST" required maxlength="60"></label></div>
+<p id="places"></p><label>Время<select id="tz"><option value="airport">Местное для каждого аэропорта</option><option value="UTC">UTC</option><option value="device">Часовой пояс устройства</option></select></label>
+<label>Вылет<input name="departure" type="datetime-local" required></label>
+<label>Прилёт<input name="arrival" type="datetime-local" required></label>
+<label>Терминал прилёта<input name="terminal" placeholder="Необязательно" maxlength="6"></label>
+<p id="error" role="alert"></p><div class="actions"><button type="submit">Сохранить</button>
+<button type="button" id="cancel" class="quiet">Отмена</button></div>
+</form></dialog>
+<dialog id="share" aria-labelledby="shareTitle">
+<h2 id="shareTitle">Поделиться рейсом</h2>
+<p>Проверьте время и часовой пояс. Получатель увидит текст без автоматических обновлений.</p>
+<pre id="summary"></pre>
+<div class="actions">
+<button id="send" hidden>Поделиться…</button>
+<button id="copy" class="quiet">Копировать</button>
+<button id="dismiss" class="quiet">Закрыть</button>
+</div><p role="status" id="copied"></p>
+</dialog>
+<template id="card"><article>
+<div class="bar"><strong class="number"></strong><small class="kind"></small></div>
+<p class="carrier"></p><canvas width="660" height="206" aria-label="Схема маршрута" hidden></canvas><div class="route"><b class="from"></b><span>✈︎</span><b class="to"></b></div>
+<div class="bar times"><span class="departure"></span><span class="arrival"></span></div>
+<p class="details"></p><p class="live"></p><p class="weather"></p><progress max="1" aria-label="Расчётный прогресс"></progress>
+<div class="bar"><strong class="remaining"></strong><span class="terminal"></span></div>
+<p class="meta"></p><div class="actions"></div></article></template>
+</main></body></html>

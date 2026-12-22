@@ -1,0 +1,22 @@
+{
+  "name": "flight",
+  "lang": "typescript",
+  "dev": {
+    "script": "start"
+  },
+  "api": {
+    "specs": [
+      {
+        "type": "http",
+        "prefix": "/flight"
+      }
+    ],
+    "expose": [
+      {
+        "gateway": "api",
+        "path": "/flight/{*rest}"
+      }
+    ]
+  },
+  "entry": "./encore.service.ts"
+}

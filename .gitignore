@@ -1,0 +1,45 @@
+# Android / Gradle / IDE
+*.iml
+.gradle/
+.gradle-user/
+.gradle-user-home/
+.kotlin/
+/.idea/
+/.junie/
+/local.properties
+local.properties
+/captures
+.externalNativeBuild
+.cxx
+/build
+/app/build/
+build.tar
+/opensky-proxy/target/
+
+# Local attachments, artifacts and OS files
+/.artifacts/
+/.codex-attachments/
+.DS_Store
+Thumbs.db
+*.log
+
+# Node / Python / Encore
+node_modules/
+__pycache__/
+*.pyc
+.encore/
+encore.gen/
+dist/
+
+# Secrets, backups and environment files
+.env
+.env.*
+!.env.example
+secrets*.toml
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.skyobs
+credentials.json

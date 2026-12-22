@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_flight"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_add"
+        android:shortcutShortLabel="@string/shortcut_add_flight"
+        android:shortcutLongLabel="@string/shortcut_add_flight_long">
+        <intent
+            android:action="com.skyguard.flight.ACTION_ADD_FLIGHT"
+            android:targetPackage="com.skyguard.flight"
+            android:targetClass="com.skyguard.flight.MainActivity" />
+    </shortcut>
+</shortcuts>

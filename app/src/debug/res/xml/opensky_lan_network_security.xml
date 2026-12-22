@@ -1,0 +1,10 @@
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">docker.lan</domain>
+        <trust-anchors>
+            <certificates src="@raw/opensky_lan_ca" />
+            <certificates src="@raw/local_ca" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

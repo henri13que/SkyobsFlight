@@ -1,0 +1,51 @@
+<resources>
+    <string name="os_saved">Последнее наблюдение OpenSky</string>
+    <string name="os_airborne">В воздухе</string>
+    <string name="os_vertical">Вертикальная скорость</string>
+    <string name="os_rate">%1$+.1f м/с</string>
+    <string name="os_signal">Метод позиционирования</string>
+    <string name="os_more">Подробнее об OpenSky ▾</string>
+    <string name="os_less">Свернуть ▴</string>
+    <string name="os_country">Страна по адресу ICAO24</string>
+    <string name="os_category">Категория передатчика</string>
+    <string name="os_baro">Барометрическая высота</string>
+    <string name="os_geo">Геометрическая высота</string>
+    <string name="os_m">%1$.1f м</string>
+    <string name="os_position_time">Время координат</string>
+    <string name="os_contact">Последний контакт</string>
+    <string name="os_snapshot">Время ответа OpenSky</string>
+    <string name="os_yes">Да</string>
+    <string name="os_no">Нет</string>
+    <string name="os_sensors">Приёмники</string>
+    <string name="os_first">Первое наблюдение</string>
+    <string name="os_last">Последнее наблюдение</string>
+    <string name="os_departure">Оценка аэропорта вылета</string>
+    <string name="os_arrival">Оценка аэропорта прилёта</string>
+    <string name="os_horizontal">по горизонтали %1$d м</string>
+    <string name="os_vertical_distance">по вертикали %1$d м</string>
+    <string name="os_candidates">вариантов %1$d</string>
+    <string-array name="os_categories">
+        <item>Нет данных</item>
+        <item>Не указана</item>
+        <item>Лёгкий</item>
+        <item>Малый</item>
+        <item>Большой</item>
+        <item>Большой с сильным вихревым следом</item>
+        <item>Тяжёлый</item>
+        <item>Высокоманёвренный</item>
+        <item>Винтокрылый</item>
+        <item>Планер</item>
+        <item>Легче воздуха</item>
+        <item>Парашютист</item>
+        <item>Сверхлёгкий</item>
+        <item>Резерв</item>
+        <item>Беспилотный</item>
+        <item>Космический</item>
+        <item>Наземная аварийная служба</item>
+        <item>Наземная служба</item>
+        <item>Точечное препятствие</item>
+        <item>Группа препятствий</item>
+        <item>Линейное препятствие</item>
+    </string-array>
+    <string name="schedule_only_status">Только расписание</string>
+</resources>

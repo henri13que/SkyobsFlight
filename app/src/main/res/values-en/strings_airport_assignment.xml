@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="assignment_last_known">Last known</string>
+    <string name="assignment_scheduled">Scheduled</string>
+    <string name="assignment_no_source">Source unavailable</string>
+    <string name="assignment_source_yandex">Yandex Schedules</string>
+    <string name="assignment_last_known_value">%1$s · last known</string>
+    <string name="assignment_checked_at">Received %1$s</string>
+</resources>

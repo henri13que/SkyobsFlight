@@ -1,0 +1,51 @@
+<resources>
+    <string name="os_saved">Last OpenSky observation</string>
+    <string name="os_airborne">Airborne</string>
+    <string name="os_vertical">Vertical speed</string>
+    <string name="os_rate">%1$+.1f m/s</string>
+    <string name="os_signal">Position source</string>
+    <string name="os_more">OpenSky details ▾</string>
+    <string name="os_less">Collapse ▴</string>
+    <string name="os_country">Country inferred from ICAO24</string>
+    <string name="os_category">Emitter category</string>
+    <string name="os_baro">Barometric altitude</string>
+    <string name="os_geo">Geometric altitude</string>
+    <string name="os_m">%1$.1f m</string>
+    <string name="os_position_time">Position time</string>
+    <string name="os_contact">Last contact</string>
+    <string name="os_snapshot">OpenSky snapshot</string>
+    <string name="os_yes">Yes</string>
+    <string name="os_no">No</string>
+    <string name="os_sensors">Receivers</string>
+    <string name="os_first">First observation</string>
+    <string name="os_last">Last observation</string>
+    <string name="os_departure">Estimated origin</string>
+    <string name="os_arrival">Estimated destination</string>
+    <string name="os_horizontal">horizontal %1$d m</string>
+    <string name="os_vertical_distance">vertical %1$d m</string>
+    <string name="os_candidates">candidates %1$d</string>
+    <string-array name="os_categories">
+        <item>Unknown</item>
+        <item>Unspecified</item>
+        <item>Light</item>
+        <item>Small</item>
+        <item>Large</item>
+        <item>High vortex large</item>
+        <item>Heavy</item>
+        <item>High performance</item>
+        <item>Rotorcraft</item>
+        <item>Glider</item>
+        <item>Lighter than air</item>
+        <item>Parachutist</item>
+        <item>Ultralight</item>
+        <item>Reserved</item>
+        <item>Unmanned</item>
+        <item>Space vehicle</item>
+        <item>Emergency vehicle</item>
+        <item>Service vehicle</item>
+        <item>Point obstacle</item>
+        <item>Cluster obstacle</item>
+        <item>Line obstacle</item>
+    </string-array>
+    <string name="schedule_only_status">Schedule only</string>
+</resources>

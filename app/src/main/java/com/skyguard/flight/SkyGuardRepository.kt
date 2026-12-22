@@ -1,0 +1,3682 @@
+package com.skyguard.flight
+
+import android.content.Context
+import android.util.Log
+import androidx.core.content.edit
+import androidx.glance.appwidget.updateAll
+import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.Jsoup
+import retrofit2.Response
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import java.io.File
+import java.time.LocalDate
+import java.time.Year
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
+import kotlin.math.roundToInt
+
+/** Результат обращения к API: данные или понятная причина отказа. */
+data class Fetch<T>(
+    val value: T?,
+    val error: String? = null,
+    val statusCode: Int? = null,
+    val receivedAt: Long? = null,
+    val diagnostic: String? = null,
+    val providerStatus: Int? = null,
+    val providerDiagnostic: VariFlightSearchDiagnostic? = null,
+)
+
+
+data class AirportBoardPage(
+    val items: List<AdbFidsItemDto>,
+    val nextOffset: Int?,
+    val total: Int?,
+    val receivedAt: Long?,
+)
+
+data class SearchOutcome(val flights: List<TrackedFlight>, val messages: List<String>)
+
+internal fun variFlightSearchResultCategoryString(category: String?): Int = when (category) {
+    "matched" -> R.string.api_variflight_result_matched
+    "empty" -> R.string.api_variflight_result_empty
+    "unmatched", "client_unmatched" -> R.string.api_variflight_result_unmatched
+    "provider_http_error" -> R.string.api_variflight_result_provider_http_error
+    "tool_error" -> R.string.api_variflight_result_tool_error
+    "mcp_error" -> R.string.api_variflight_result_mcp_error
+    "transport_error" -> R.string.api_variflight_result_transport_error
+    "parse_error" -> R.string.api_variflight_result_parse_error
+    "legacy_response" -> R.string.api_variflight_result_legacy
+    "proxy_error" -> R.string.api_variflight_result_proxy_error
+    else -> R.string.api_variflight_result_unknown
+}
+
+data class ApiKeys(
+    val rapidApi: String,
+    val yandex: String,
+    val openSkyProxyUrl: String = "",
+    val openSkyProxyToken: String = "",
+    val openSkyLicenseConfirmed: Boolean = false,
+    val openSkyClientId: String = "",
+    val openSkyClientSecret: String = "",
+    val variFlightProxyUrl: String = "",
+    val variFlightProxyToken: String = "",
+    val variFlightEnabled: Boolean = false,
+    val oagEnabled: Boolean = false,
+    val oagKey: String = "",
+    val oagConnectionsKey: String = "",
+    val oagMasterDataKey: String = "",
+    val openSkyUseProxy: Boolean = false,
+)
+
+private data class CachedMetarReport(
+    val attemptedAt: Long,
+    val fetchedAt: Long,
+    val report: MetarDto?,
+    val issue: SourceIssue? = null,
+)
+
+class SkyGuardRepository(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("skyguard_prefs", Context.MODE_PRIVATE)
+    private val secretStorage = ApiSecretStorage(prefs)
+    private val gson = Gson()
+
+    init {
+        val token = BuildConfig.OPEN_SKY_LAN_TOKEN
+        if (token.isNotEmpty() && !prefs.getBoolean("opensky_lan_initialized", false)) {
+            val url = prefs.getString(KEY_OPENSKY_URL, null).orEmpty().trim()
+            prefs.edit {
+                if (url.isEmpty() || url.trimEnd('/') in setOf(OPEN_SKY_LAN_URL, "http://docker.lan")) {
+                    putString(KEY_OPENSKY_URL, OPEN_SKY_LAN_URL)
+                    secretStorage.put(this, KEY_OPENSKY_TOKEN, token)
+                }
+                putBoolean("opensky_lan_initialized", true)
+            }
+        }
+    }
+
+    // ---------------- Ключи API ----------------
+
+    var keys: ApiKeys
+        get() {
+            val openSkyUrl = prefs.getString(KEY_OPENSKY_URL, null).orEmpty()
+            val openSkyToken = secretStorage.get(KEY_OPENSKY_TOKEN)
+            return ApiKeys(
+                rapidApi = secretStorage.get(KEY_RAPID),
+                yandex = secretStorage.get(KEY_YANDEX),
+                openSkyProxyUrl = openSkyUrl,
+                openSkyUseProxy = prefs.getBoolean("opensky_use_proxy", false),
+                openSkyProxyToken = openSkyToken,
+                openSkyLicenseConfirmed = prefs.getBoolean(KEY_OPENSKY_LICENSE, false),
+                openSkyClientId = secretStorage.get("opensky_personal_client"),
+                openSkyClientSecret = secretStorage.get("opensky_personal_secret"),
+                variFlightProxyUrl = prefs.getString(KEY_VARIFLIGHT_URL, null) ?: openSkyUrl,
+                variFlightProxyToken = if (prefs.contains(KEY_VARIFLIGHT_TOKEN)) {
+                    secretStorage.get(KEY_VARIFLIGHT_TOKEN)
+                } else openSkyToken,
+                variFlightEnabled = prefs.getBoolean("variflight_enabled", false),
+                oagEnabled = prefs.getBoolean("oag_enabled", false),
+                oagKey = secretStorage.get(KEY_OAG),
+                oagConnectionsKey = secretStorage.get(KEY_OAG_CONNECTIONS),
+                oagMasterDataKey = secretStorage.get(KEY_OAG_MASTER),
+            )
+        }
+        set(value) = prefs.edit {
+            secretStorage.put(this, KEY_RAPID, value.rapidApi)
+            secretStorage.put(this, KEY_OAG, value.oagKey.trim())
+            secretStorage.put(this, KEY_OAG_CONNECTIONS, value.oagConnectionsKey.trim())
+            secretStorage.put(this, KEY_OAG_MASTER, value.oagMasterDataKey.trim())
+            secretStorage.put(this, KEY_YANDEX, value.yandex)
+            putBoolean("opensky_use_proxy", value.openSkyUseProxy)
+            putString(KEY_OPENSKY_URL, value.openSkyProxyUrl.trim())
+            secretStorage.put(this, KEY_OPENSKY_TOKEN, value.openSkyProxyToken)
+            putBoolean(KEY_OPENSKY_LICENSE, value.openSkyLicenseConfirmed)
+            secretStorage.put(this, "opensky_personal_client", value.openSkyClientId.trim())
+            secretStorage.put(this, "opensky_personal_secret", value.openSkyClientSecret.trim())
+            putString(KEY_VARIFLIGHT_URL, value.variFlightProxyUrl.trim())
+            secretStorage.put(this, KEY_VARIFLIGHT_TOKEN, value.variFlightProxyToken)
+            putBoolean("variflight_enabled", value.variFlightEnabled)
+            putBoolean("oag_enabled", value.oagEnabled)
+        }
+
+    // ---------------- Сеть ----------------
+
+    private val requestBudget = RequestBudgetInterceptor(appContext)
+    fun requestStatistics(): String = requestBudget.summary()
+
+    private val baseClient = OkHttpClient.Builder()
+        .addInterceptor(requestBudget)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    private val aircraftWebClient = baseClient.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+
+    private val openSkyProxyClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        // A cold OpenSky lookup may renew OAuth before querying data; VariFlight allows 30s upstream.
+        .readTimeout(45, TimeUnit.SECONDS)
+        .callTimeout(50, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .addInterceptor { chain ->
+            val path = chain.request().url.encodedPath
+            val requestKind = when {
+                path.endsWith("/v1/oag/status") -> "oag_status"
+                path.endsWith("/v1/health") -> "opensky_health"
+                path.endsWith("/v1/board") -> "board_proxy"
+                !path.startsWith("/v1/variflight/") -> OPEN_SKY_STATISTICS
+                path.endsWith("/health") -> "variflight_health"
+                path.endsWith("/search") -> "variflight_search"
+                else -> "variflight_status"
+            }
+            requestBudget.proxyRequest(requestKind, chain)
+        }
+        .build()
+
+    private fun openSkyApi(config: ProxyConfig): OpenSkyProxyApi =
+        api(config.baseUrl.toString(), openSkyProxyClient)
+
+    private val openSkyPersonalClient = baseClient.newBuilder()
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+    private val openSkyAuth: OpenSkyAuthApi = api("https://auth.opensky-network.org/", openSkyPersonalClient)
+    private val openSkyPersonal: OpenSkyPersonalApi = api("https://opensky-network.org/", openSkyPersonalClient)
+
+    private suspend fun authorizeOpenSky(settings: ApiKeys): Fetch<String> =
+        OpenSkyPersonalSession.authorize(settings.openSkyClientId, settings.openSkyClientSecret) {
+            call(OPEN_SKY_SOURCE) { openSkyAuth.token(settings.openSkyClientId, settings.openSkyClientSecret) }
+        }
+
+    private suspend fun openSkyArrivals(settings: ApiKeys, airport: String, begin: Long, end: Long): Fetch<List<OpenSkyDirectLeg>> {
+        val auth = authorizeOpenSky(settings)
+        val bearer = auth.value ?: return Fetch(null, auth.error, auth.statusCode)
+        return call(OPEN_SKY_SOURCE) { openSkyPersonal.arrivals(bearer, airport, begin, end) }
+    }
+
+    internal suspend fun checkOpenSkyProxy(settings: ApiKeys): Int {
+        if (!settings.openSkyLicenseConfirmed) return R.string.api_opensky_license_required
+        if (settings.skyChannel == SkyChannel.INVALID) return R.string.os_invalid322
+        if (settings.skyChannel != SkyChannel.PROXY) {
+            val probe = withContext(Dispatchers.IO) {
+                getSavedFlights().firstNotNullOfOrNull { it.aircraftModeS.openSkyHex() ?: allocationCandidate(it.aircraftReg) }
+            } ?: "000000"
+            val response = directSkyState(settings, probe)
+            return when {
+                response.value != null -> R.string.os_probe_position322
+                response.statusCode in 200..299 -> R.string.os_probe322
+                response.statusCode in listOf(400, 401, 403) -> R.string.api_opensky_rejected
+                response.statusCode == 429 -> R.string.api_opensky_rate_limited
+                else -> R.string.api_opensky_unavailable
+            }
+        }
+        val config = ProxyConfig.from(settings.openSkyProxyUrl, settings.openSkyProxyToken)
+            ?: return R.string.api_opensky_invalid
+        val response = call(OPEN_SKY_SOURCE) { openSkyApi(config).health(config.authorization) }
+        return when {
+            response.value?.status == "ready" -> R.string.api_opensky_ready
+            response.statusCode == 401 || response.statusCode == 403 -> R.string.api_opensky_rejected
+            response.statusCode == 429 -> R.string.api_opensky_rate_limited
+            else -> R.string.api_opensky_unavailable
+        }
+    }
+
+    internal suspend fun checkVariFlightProxy(settings: ApiKeys): Int {
+        val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
+            ?: return R.string.api_variflight_invalid
+        val response = call("VariFlight") { openSkyApi(config).variFlightHealth(config.authorization) }
+        return when {
+            response.value?.status == "ready" -> R.string.api_variflight_ready
+            response.statusCode == 401 || response.statusCode == 403 -> R.string.api_variflight_rejected
+            response.statusCode == 429 -> R.string.api_variflight_rate_limited
+            response.statusCode == 503 -> R.string.api_variflight_not_configured
+            else -> R.string.api_variflight_unavailable
+        }
+    }
+
+    private val aeroClient = baseClient.newBuilder()
+        .addInterceptor { chain ->
+            chain.proceed(
+                chain.request().newBuilder()
+                    .header("X-RapidAPI-Key", keys.rapidApi)
+                    .header("X-RapidAPI-Host", "aerodatabox.p.rapidapi.com")
+                    .build()
+            )
+        }
+        .build()
+
+    private inline fun <reified T> api(baseUrl: String, client: OkHttpClient = baseClient): T =
+        Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(T::class.java)
+
+    private val aeroApi: AeroDataBoxApi = api("https://aerodatabox.p.rapidapi.com/", aeroClient)
+
+    private val oagApi: OagFlightInfoApi = api("https://api.oag.com/", baseClient.newBuilder()
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build())
+    private val oagConnectionsApi: OagConnectionsApi = api("https://api.oag.com/", baseClient.newBuilder()
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build())
+    private val oagMasterDataApi: OagMasterDataApi = api("https://api.oag.com/", baseClient.newBuilder()
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build())
+    private val adsbLolApi: AdsbLolApi = api("https://api.adsb.lol/")
+    private val yandexApi: YandexSchedulesApi = api("https://api.rasp.yandex-net.ru/v3.0/")
+    private val commonsApi: CommonsPhotoApi = api("https://commons.wikimedia.org/")
+    private val photos = AircraftPhotoSources(appContext, api<AirportDataApi>("https://airport-data.com/"), commonsApi,
+        api<PlanespottersApi>("https://api.planespotters.net/", baseClient.newBuilder()
+            .followRedirects(false).followSslRedirects(false).build()))
+    private val weatherApi: AviationWeatherApi = api("https://aviationweather.gov/")
+
+    private suspend fun <T> call(source: String, block: suspend () -> Response<T>): Fetch<T> =
+        withContext(Dispatchers.IO) {
+            try {
+                val r = block()
+                when {
+                    r.code() == 204 -> Fetch(
+                        null, appContext.getString(R.string.network_no_data, source), r.code(),
+                        r.raw().receivedResponseAtMillis.takeIf { it > 0 },
+                    )
+                    r.isSuccessful -> Fetch(r.body(),
+                        if (r.body() == null) appContext.getString(R.string.network_empty, source) else null,
+                        r.code(), r.raw().receivedResponseAtMillis.takeIf { it > 0 })
+                    else -> {
+                        val proxyError = if (source == "VariFlight") {
+                            r.errorBody()?.string()?.let { body ->
+                                runCatching { gson.fromJson(body, VariFlightSearchEnvelope::class.java) }.getOrNull()
+                            }
+                        } else null
+                        val proxyMessage = safeVariFlightProxyError(proxyError?.error)
+                        val providerStatus = proxyError?.providerStatus ?: proxyError?.diagnostic?.providerStatus
+                        val providerStatusMessage = providerStatus?.let {
+                            appContext.getString(R.string.api_variflight_provider_status, it)
+                        }
+                        val reason = listOfNotNull("$source: ${httpReason(r.code())}", proxyMessage, providerStatusMessage)
+                            .joinToString(" — ")
+                        Fetch(null, reason, r.code(), diagnostic = proxyMessage,
+                            providerStatus = providerStatus, providerDiagnostic = proxyError?.diagnostic)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: RequestDeferredException) {
+                Fetch(null, "$source: ${e.message}", if (e.message?.endsWith("429") == true) 429 else null)
+            } catch (e: Exception) {
+                val errorType = e.javaClass.simpleName
+                Log.w(TAG_NET, "$source failed ($errorType)")
+                Fetch(null, appContext.getString(R.string.network_unreachable, source, errorType),
+                    if (e is java.net.SocketTimeoutException) 408 else null)
+            }
+        }
+
+    private fun safeVariFlightProxyError(message: String?): String? {
+        val safeMessages = setOf(
+            "VariFlight provider returned an HTTP error",
+            "VariFlight search tool returned an error",
+            "VariFlight MCP returned an error",
+            "VariFlight MCP transport failed",
+            "VariFlight MCP response could not be parsed",
+            "VariFlight search failed",
+        )
+        return message?.takeIf { it in safeMessages || it.matches(Regex("VariFlight HTTP [1-5][0-9]{2}")) }
+    }
+
+    private fun httpReason(code: Int): String = when (code) {
+        400 -> appContext.getString(R.string.http_bad_request)
+        401 -> appContext.getString(R.string.http_bad_key)
+        403 -> appContext.getString(R.string.http_denied)
+        404 -> appContext.getString(R.string.http_not_found)
+        429 -> appContext.getString(R.string.http_rate_limited)
+        in 500..599 -> appContext.getString(R.string.http_unavailable, code)
+        else -> appContext.getString(R.string.http_failure, code)
+    }
+
+    // ---------------- Поиск рейса ----------------
+
+    suspend fun searchFlight(
+        rawNumber: String,
+        date: String,
+        enrich: Boolean = true,
+        knownRoute: Pair<String, String>? = null,
+    ): SearchOutcome = withContext(Dispatchers.IO) {
+        val number = flightNumberFromSearch(rawNumber)
+        if (number.isBlank()) return@withContext SearchOutcome(
+            emptyList(), listOf(appContext.getString(R.string.flight_number_format)),
+        )
+        val requestIdentity = variFlightQueryNumber(rawNumber)?.let {
+            FlightIdentity.resolve(it, source = "flight search input").evidence
+        }
+        val route = knownRoute?.let { (from, to) ->
+            fun canonicalAirport(value: String) = AviationRegistry.findAirport(value)?.iata ?: value.trim().uppercase()
+            canonicalAirport(from) to canonicalAirport(to)
+        }
+        val providers = keys
+        val sources = buildList<suspend () -> Fetch<List<TrackedFlight>>> {
+            if (providers.oagKey.isNotBlank()) add {
+                findOagFlights(providers.oagKey, number, date, route = route)
+            }
+            if (providers.rapidApi.isNotBlank()) add {
+                findAeroFlights(number, date) { it.matchesSearchRoute(route) }
+            }
+            if (providers.variFlightEnabled) {
+                val config = ProxyConfig.from(providers.variFlightProxyUrl, providers.variFlightProxyToken)
+                add {
+                    if (config == null) Fetch(null, appContext.getString(R.string.api_variflight_invalid))
+                    else findVariFlightFlights(config, number, rawNumber, date, route)
+                }
+            }
+            if (providers.yandex.isNotBlank()) add {
+                findYandexFlights(number, date, route)
+            }
+        }
+        if (sources.isEmpty()) return@withContext SearchOutcome(
+            emptyList(), listOf(appContext.getString(R.string.flight_search_enable_sources)),
+        )
+        val outcome = firstFlightSearchResults(sources)
+        val withRequestIdentity = requestIdentity?.let { evidence ->
+            outcome.copy(flights = outcome.flights.map { flight ->
+                flight.copy(identityHistory = (listOf(evidence) + flight.identityHistory.orEmpty())
+                    .distinctBy { listOf(it.rawFlightNumber, it.rawCallsign, it.operatingCarrierIata, it.source) }
+                    .take(32))
+            })
+        } ?: outcome
+        if (enrich) withRequestIdentity.copy(flights = withRequestIdentity.flights.map { enrichFlight(it) })
+        else withRequestIdentity
+    }
+
+    private fun TrackedFlight.matchesSearchRoute(route: Pair<String, String>?): Boolean =
+        hasCompleteLeg && (route == null || (departure.airportKey() to arrival.airportKey()) == route)
+
+    private suspend fun findVariFlightFlights(
+        config: ProxyConfig,
+        number: String,
+        rawNumber: String,
+        date: String,
+        route: Pair<String, String>?,
+    ): Fetch<List<TrackedFlight>> {
+        val queryNumber = variFlightQueryNumber(rawNumber)?.let(::variFlightProviderNumber) ?: return Fetch(
+            null,
+            appContext.getString(R.string.api_variflight_number_unrecognized),
+        )
+        val searchRoute = route?.takeIf { AviationRegistry.isValidIata(it.first) && AviationRegistry.isValidIata(it.second) }
+        val response = call("VariFlight") {
+            openSkyApi(config).searchVariFlight(
+                config.authorization, queryNumber, date, searchRoute?.first, searchRoute?.second,
+            )
+        }
+        val (providerRows, envelopeDiagnostic) = try {
+            parseVariFlightSearchPayload(response.value)
+        } catch (e: com.google.gson.JsonParseException) {
+            return Fetch(null, appContext.getString(R.string.network_unreachable, "VariFlight", e.javaClass.simpleName),
+                response.statusCode, response.receivedAt)
+        }
+        val flights = providerRows.mapNotNull { result ->
+            result.toTrackedFlight(queryNumber, date, response.receivedAt)?.withNormalizedFlightIdentity()
+        }.filter { it.matchesSearchRoute(route) }.distinctBy(TrackedFlight::movementKey)
+        val routeLabel = searchRoute?.let { "${it.first}-${it.second}" } ?: "—"
+        val diagnosticData = envelopeDiagnostic ?: response.providerDiagnostic ?: response.statusCode?.let { status ->
+            VariFlightSearchDiagnostic(
+                fnum = queryNumber,
+                date = date,
+                dep = searchRoute?.first,
+                arr = searchRoute?.second,
+                mcpMethod = "tools/call",
+                proxyStatus = status,
+                providerStatus = response.providerStatus,
+                parsedRows = providerRows.size,
+                matchedRows = flights.size,
+                category = if (status == 200) "legacy_response" else "proxy_error",
+            )
+        }
+        val category = when {
+            response.statusCode == 200 && flights.isEmpty() && providerRows.isNotEmpty() -> "client_unmatched"
+            else -> diagnosticData?.category
+        }
+        val diagnostic = diagnosticData?.let { formatVariFlightSearchDiagnostic(
+            it.copy(category = category), queryNumber, date, routeLabel, response.statusCode,
+        ) } ?: response.diagnostic
+        return Fetch(
+            flights, response.error, response.statusCode, response.receivedAt, diagnostic,
+            diagnosticData?.providerStatus ?: response.providerStatus, diagnosticData,
+        )
+    }
+
+    private fun parseVariFlightSearchPayload(payload: JsonElement?): Pair<List<VariFlightSearchFlight>, VariFlightSearchDiagnostic?> {
+        if (payload == null) return emptyList<VariFlightSearchFlight>() to null
+        if (payload.isJsonObject) {
+            val envelope = gson.fromJson(payload, VariFlightSearchEnvelope::class.java)
+            return envelope.flights.orEmpty().filterNotNull() to envelope.diagnostic
+        }
+        if (payload.isJsonArray) {
+            val listType = object : TypeToken<List<VariFlightSearchFlight>>() {}.type
+            return gson.fromJson<List<VariFlightSearchFlight>>(payload, listType).orEmpty().filterNotNull() to null
+        }
+        return emptyList<VariFlightSearchFlight>() to null
+    }
+
+    private fun formatVariFlightSearchDiagnostic(
+        diagnostic: VariFlightSearchDiagnostic,
+        queryNumber: String,
+        date: String,
+        route: String,
+        responseStatus: Int?,
+    ): String {
+        val categoryId = variFlightSearchResultCategoryString(diagnostic.category)
+        val proxyStatus = diagnostic.proxyStatus ?: responseStatus
+        val providerStatus = diagnostic.providerStatus
+        return appContext.getString(
+            R.string.api_variflight_search_diagnostic,
+            diagnostic.fnum?.takeIf(String::isNotBlank) ?: queryNumber,
+            diagnostic.date?.takeIf(String::isNotBlank) ?: date,
+            listOfNotNull(diagnostic.dep, diagnostic.arr).joinToString("-").ifBlank { route },
+            diagnostic.mcpMethod ?: "tools/call",
+            proxyStatus?.toString() ?: appContext.getString(R.string.api_variflight_status_unknown),
+            providerStatus?.toString() ?: appContext.getString(R.string.api_variflight_status_unknown),
+            diagnostic.parsedRows?.toString() ?: appContext.getString(R.string.api_variflight_count_not_computed),
+            diagnostic.matchedRows?.toString() ?: appContext.getString(R.string.api_variflight_count_not_computed),
+            appContext.getString(categoryId),
+        )
+    }
+
+    private fun flightSearchDiagnostic(provider: String, statusCode: Int?, rows: Int, matches: Int): String? {
+        if (!BuildConfig.DEBUG || statusCode == null) return null
+        return appContext.getString(R.string.text_flight_search_source_diagnostic, provider, statusCode, rows, matches)
+    }
+
+    private suspend fun findAeroFlights(
+        number: String,
+        date: String,
+        allowNetwork: () -> Boolean = { true },
+        accept: (TrackedFlight) -> Boolean = { true },
+    ): Fetch<List<TrackedFlight>> = lookupFlightNumberVariants(number) { query ->
+        if (!allowNetwork()) return@lookupFlightNumberVariants Fetch(null)
+        val response = call("AeroDataBox") { aeroApi.flightByNumber(query, date) }
+        val providerRows = response.value.orEmpty().filterNotNull()
+        val flights = providerRows.asSequence()
+            .filter { it.isCargo != true }
+            .map { it.toTracked(date, response.receivedAt) }
+            .filter { it.matchesFlightNumber(number) && it.date == date && accept(it) }
+            .toList()
+        Fetch(
+            flights, response.error, response.statusCode, response.receivedAt,
+            flightSearchDiagnostic("AeroDataBox", response.statusCode, providerRows.size, flights.size),
+        )
+    }
+
+    private suspend fun findOagFlights(
+        key: String,
+        number: String,
+        date: String,
+        route: Pair<String, String>? = null,
+        reference: TrackedFlight? = null,
+    ): Fetch<List<TrackedFlight>> {
+        val designator = OagDesignator.from(number) ?: return Fetch(emptyList())
+        if (runCatching { LocalDate.parse(date) }.isFailure) return Fetch(emptyList())
+        val response = call(OAG_SOURCE) {
+            oagApi.flight(key, designator.carrier, designator.number, date, route?.first, route?.second)
+        }
+        val payload = response.value ?: return Fetch(null, response.error, response.statusCode, response.receivedAt)
+        if (!payload.paging?.next.isNullOrBlank()) return Fetch(
+            null, statusCode = 422, receivedAt = response.receivedAt,
+        )
+        val receivedAt = response.receivedAt ?: System.currentTimeMillis()
+        val flights = payload.data.orEmpty().mapNotNull { row ->
+            if (reference == null) row.toSearchFlight(number, date, designator, receivedAt)
+            else row.toTrackedFlight(reference, designator, receivedAt)
+        }.filter { it.matchesSearchRoute(route) }
+        return Fetch(flights, response.error, response.statusCode, receivedAt)
+    }
+
+    private suspend fun findYandexFlights(
+        number: String,
+        date: String,
+        route: Pair<String, String>?,
+    ): Fetch<List<TrackedFlight>> {
+        val apiKey = keys.yandex
+        if (apiKey.isBlank()) return Fetch(emptyList())
+        val searchRoute = route?.takeIf { AviationRegistry.isValidIata(it.first) && AviationRegistry.isValidIata(it.second) }
+
+        if (searchRoute != null) {
+            val response = schedules.route(searchRoute.first, searchRoute.second, date)
+            val flights = response.value.orEmpty().mapNotNull { yandexToTracked(it) }
+                .filter { it.matchesFlightNumber(number) && it.date == date && it.matchesSearchRoute(searchRoute) }
+                .distinctBy(TrackedFlight::movementKey)
+            return Fetch(flights, response.error)
+        }
+
+        val carrierCode = FlightIdentity.parse(number)?.iataCarrier ?: number.take(2).uppercase()
+        val hubs = carrierHubs(carrierCode)
+        val matchedSegments = mutableListOf<YandexSegmentDto>()
+
+        for (hub in hubs) {
+            if (!AviationRegistry.isValidIata(hub)) continue
+            val response = call("Яндекс.Расписания") {
+                yandexApi.schedule(apiKey, hub, date, "departure")
+            }
+            val segments = response.value?.schedule ?: response.value?.segments.orEmpty()
+            segments.filterNotNull().forEach { seg ->
+                val segNum = flightNumberFromSearch(seg.thread?.number.orEmpty())
+                if (segNum.isNotBlank() && (segNum == number || FlightIdentity.callsignsMatch(segNum, number))) {
+                    if (dateOf(seg.departure) == date) {
+                        matchedSegments.add(seg.copy(receivedAt = response.receivedAt))
+                    }
+                }
+            }
+            if (matchedSegments.isNotEmpty()) break
+        }
+
+        val flights = matchedSegments.mapNotNull { yandexToTracked(it) }
+            .filter { it.matchesSearchRoute(route) }
+            .distinctBy(TrackedFlight::movementKey)
+
+        return Fetch(flights, null, if (flights.isNotEmpty()) 200 else 404)
+    }
+
+    private val airlinePrimaryHubs = mapOf(
+        "SU" to listOf("SVO"), "S7" to listOf("DME", "OVB"), "DP" to listOf("VKO", "SVO"),
+        "U6" to listOf("SVX", "DME"), "UT" to listOf("VKO", "TJM"), "FV" to listOf("LED", "SVO"),
+        "N4" to listOf("SVO"), "WZ" to listOf("DME", "SVX"), "YC" to listOf("DME", "SGC"),
+        "A4" to listOf("AER", "ROV"), "5N" to listOf("LED", "SVO"), "7R" to listOf("VKO", "SVX"),
+        "I8" to listOf("IZA"), "R3" to listOf("YKS", "VKO"), "6R" to listOf("MJZ", "OVB"),
+        "IO" to listOf("IKT"), "TK" to listOf("IST"), "EK" to listOf("DXB"), "FZ" to listOf("DXB"),
+        "QR" to listOf("DOH"), "EY" to listOf("AUH"), "HY" to listOf("TAS"), "KC" to listOf("ALA", "NQZ"),
+        "J2" to listOf("GYD"), "B2" to listOf("MSQ"), "PC" to listOf("SAW"), "W6" to listOf("BUD", "WAW"),
+        "LH" to listOf("FRA", "MUC"), "BA" to listOf("LHR"), "AF" to listOf("CDG"), "KL" to listOf("AMS"),
+    )
+
+    private fun carrierHubs(carrier: String): List<String> =
+        airlinePrimaryHubs[carrier.uppercase()].orEmpty()
+
+    // ---------------- Маппинг API → модель ----------------
+
+    private fun AdbMovementDto.toEndpoint(): FlightEndpoint {
+        val iataCode = airport?.iata
+        val icaoCode = airport?.icao
+        val localAirport = AviationRegistry.findAirport(
+            iataCode = iataCode,
+            icaoCode = icaoCode,
+            title = airport?.shortName ?: airport?.name,
+        )
+        val estimate = revisedTime?.takeIf { !it.local.isNullOrBlank() || !it.utc.isNullOrBlank() } ?: predictedTime
+        val actual = gateTime?.takeIf { !it.local.isNullOrBlank() || !it.utc.isNullOrBlank() } ?: runwayTime
+        return FlightEndpoint(
+            iata = localAirport?.iata ?: iataCode?.takeIf(AviationRegistry::isValidIata),
+            icao = icaoCode?.takeIf(AviationRegistry::isValidIcao) ?: localAirport?.icao,
+            airportName = localAirport?.nameRu ?: airport?.shortName ?: airport?.name,
+            city = localAirport?.cityRu ?: airport?.municipalityName,
+            lat = airport?.location?.lat ?: localAirport?.lat,
+            lon = airport?.location?.lon ?: localAirport?.lon,
+            timeZoneId = localAirport?.timeZoneId ?: airport?.timeZone,
+            scheduled = scheduledTime?.local,
+            revised = estimate?.local,
+            actual = actual?.local,
+            scheduledUtc = scheduledTime?.utc,
+            revisedUtc = estimate?.utc,
+            actualUtc = actual?.utc,
+            terminal = terminal,
+            gate = gate,
+            checkInDesk = checkInDesk,
+            baggageBelt = baggageBelt,
+        )
+    }
+
+    private fun AdbFlightDto.toTracked(requestDate: String, receivedAt: Long? = null): TrackedFlight {
+        val now = receivedAt ?: System.currentTimeMillis()
+        val dep = departure?.toEndpoint()?.withAssignmentObservation(AirportAssignmentSource.AERODATABOX, now)
+        val arr = arrival?.toEndpoint()?.withAssignmentObservation(AirportAssignmentSource.AERODATABOX, now)
+        val num = normalizeFlightNumber(number.orEmpty()).ifBlank { normalizeFlightNumber(callSign.orEmpty()) }
+        val flightDate = dep?.scheduledDate ?: requestDate
+        val live = location?.let { loc ->
+            if (loc.problem(now) != null || loc.lat == null || loc.lon == null) return@let null
+            val measured = sourceUtc(loc.reportedAtUtc, now) ?: return@let null
+            LiveTelemetry(
+                lat = loc.lat,
+                lon = loc.lon,
+                altitudeM = (loc.pressureAltitude?.meter ?: loc.altitude?.meter)?.roundToInt(),
+                speedKmh = loc.groundSpeed?.kmPerHour?.roundToInt(),
+                headingDeg = loc.trueTrack?.deg,
+                source = "AeroDataBox",
+                fetchedAt = measured,
+            )
+        }
+        val airlineTitle = airline?.name ?: AviationRegistry.findAirline(airline?.iata ?: airline?.icao)?.nameRu
+        val operatingCarrierIata = if (codeshareStatus.equals("IsOperator", ignoreCase = true)) {
+            airline?.iata?.uppercase()?.takeIf { it.length == 2 }
+                ?: AviationRegistry.findAirline(airline?.icao ?: num.takeWhile(Char::isLetter))?.iata
+                ?: num.take(2).takeIf { num.length >= 6 && !num[2].isLetter() }
+        } else null
+        val callsignFallback = FlightIdentity.withCarrier(num, operatingCarrierIata) ?: num
+        return TrackedFlight(
+            id = flightLegId(num, flightDate, dep.airportKey(), arr.airportKey()),
+            flightNumber = num,
+            date = flightDate,
+            callsign = FlightIdentity.callsign(callSign, callsignFallback),
+            operationalCallsign = FlightIdentity.operational(callSign),
+            airlineName = airlineTitle,
+            operatingCarrierIata = operatingCarrierIata,
+            status = FlightStatus.fromAeroDataBox(knownField(status)),
+            statusRaw = knownField(status),
+            departure = dep,
+            arrival = arr,
+            aircraftReg = aircraft?.reg,
+            aircraftModeS = aircraft?.modeS,
+            aircraftModel = aircraft?.model,
+            aircraftPhotoUrl = aircraft?.image?.url,
+            locationIssue = location?.problem(now),
+            live = live,
+            dataSource = "AeroDataBox",
+            lastUpdated = now,
+            scheduleUpdatedAt = now,
+            statusUpdatedAt = (sourceUtc(lastUpdatedUtc, now) ?: now).takeIf { knownField(status) != null },
+            scheduleSource = "AeroDataBox",
+            statusSource = "AeroDataBox".takeIf { knownField(status) != null },
+        )
+    }
+
+    /** Рейс из табло аэропорта (если полный запрос по номеру не удался). */
+    fun fidsToTracked(item: AdbFidsItemDto, airport: AirportMonitorState, isDeparture: Boolean): TrackedFlight? {
+        val num = normalizeFlightNumber(item.number.orEmpty())
+            .ifBlank { normalizeFlightNumber(item.callSign.orEmpty()) }
+            .ifBlank { return null }
+        val m = item.movement
+        val localHere = AviationRegistry.findAirport(airport.iata)
+        val actual = m?.runwayTime?.takeIf { it.local != null || it.utc != null } ?: m?.gateTime
+        val estimate = m?.revisedTime?.takeIf { it.local != null || it.utc != null } ?: m?.predictedTime
+        val receivedAt = item.receivedAt
+        val here = FlightEndpoint(
+            iata = airport.iata,
+            icao = airport.icao,
+            city = airport.cityName,
+            airportName = airport.airportName ?: localHere?.nameRu,
+            lat = localHere?.lat,
+            lon = localHere?.lon,
+            timeZoneId = airport.timeZoneId ?: localHere?.timeZoneId,
+            scheduled = m?.scheduledTime?.local,
+            revised = estimate?.local,
+            actual = actual?.local,
+            scheduledUtc = m?.scheduledTime?.utc,
+            revisedUtc = estimate?.utc,
+            actualUtc = actual?.utc,
+            terminal = m?.terminal,
+            gate = m?.gate,
+            checkInDesk = m?.checkInDesk,
+            baggageBelt = m?.baggageBelt,
+        ).let { point ->
+            if (receivedAt == null) point else point.withAssignmentObservation(if (item.fromAeroBoard) AirportAssignmentSource.AERODATABOX else AirportAssignmentSource.YANDEX, receivedAt)
+        }
+        val localOther = AviationRegistry.findAirport(
+            iataCode = m?.airport?.iata,
+            icaoCode = m?.airport?.icao,
+            title = m?.airport?.shortName ?: m?.airport?.name,
+        )
+        val other = FlightEndpoint(
+            iata = localOther?.iata ?: m?.airport?.iata?.takeIf(AviationRegistry::isValidIata),
+            icao = m?.airport?.icao?.takeIf(AviationRegistry::isValidIcao) ?: localOther?.icao,
+            airportName = localOther?.nameRu ?: m?.airport?.shortName ?: m?.airport?.name,
+            city = localOther?.cityRu ?: m?.airport?.municipalityName,
+            lat = m?.airport?.location?.lat ?: localOther?.lat,
+            lon = m?.airport?.location?.lon ?: localOther?.lon,
+            timeZoneId = localOther?.timeZoneId ?: m?.airport?.timeZone,
+        )
+        val departureTime = if (isDeparture) m?.scheduledTime?.local else item.oppositeScheduledTime
+        val dep = if (isDeparture) here else other.copy(scheduled = departureTime)
+        val date = dep.scheduledDate
+        val arrivalDate = here.scheduledDate
+        val airlineTitle = item.airline?.name ?: AviationRegistry.findAirline(item.airline?.iata ?: item.airline?.icao)?.nameRu
+        val raw = item.status?.takeIf { item.fromAeroBoard && it.isNotBlank() }
+        return TrackedFlight(
+            id = flightLegId(num, date ?: "board-${arrivalDate ?: "unknown"}", dep.airportKey(),
+                (if (isDeparture) other else here).airportKey()),
+            flightNumber = num,
+            date = date,
+            pendingArrivalLookup = !isDeparture && date == null,
+            callsign = FlightIdentity.callsign(item.callSign, num),
+            operationalCallsign = FlightIdentity.operational(item.callSign).takeIf { item.fromAeroBoard },
+            airlineName = airlineTitle,
+            status = if (raw != null) FlightStatus.fromAeroDataBox(raw) else null,
+            statusRaw = raw,
+            statusSource = raw?.let { "AeroDataBox" },
+            statusUpdatedAt = raw?.let { receivedAt },
+            departure = dep,
+            arrival = if (isDeparture) other.copy(scheduled = item.oppositeScheduledTime) else here,
+            aircraftReg = item.aircraft?.reg,
+            aircraftModeS = item.aircraft?.modeS,
+            aircraftModel = item.aircraft?.model,
+            dataSource = if (item.fromAeroBoard) "AeroDataBox" else "Яндекс.Расписания (табло)",
+            scheduleSource = if (item.fromAeroBoard) "AeroDataBox" else "Яндекс.Расписания (табло)",
+            scheduleUpdatedAt = receivedAt ?: System.currentTimeMillis(),
+            preferYandexSchedule = !item.fromAeroBoard,
+            lastUpdated = System.currentTimeMillis(),
+        )
+    }
+
+    /** Запрашивает полное плечо только при выборе строки табло. */
+    suspend fun resolveBoardFlight(
+        item: AdbFidsItemDto,
+        airport: AirportMonitorState,
+        isDeparture: Boolean,
+    ): TrackedFlight? {
+        val partial = fidsToTracked(item, airport, isDeparture) ?: return null
+        val eventDay = (if (isDeparture) partial.departure else partial.arrival)?.scheduledDate ?: return null
+        val day = LocalDate.parse(eventDay)
+        val dates = if (isDeparture) listOf(day) else listOf(day, day.minusDays(1), day.minusDays(2))
+        val uid = item.yandexThreadUid
+        if (!uid.isNullOrBlank() && keys.yandex.isNotBlank()) {
+            for (date in dates) {
+                val fetched = call("Яндекс (маршрут рейса)") {
+                    yandexApi.thread(keys.yandex, uid, date.toString())
+                }
+                val response = fetched.value
+                if (partial.matchesFlightNumber(response?.number.orEmpty()) ||
+                    partial.matchesFlightNumber(item.callSign.orEmpty())) {
+                    val legs = response?.stops.orEmpty().zipWithNext().mapNotNull { (from, to) ->
+                        if (from == null || to == null) return@mapNotNull null
+                        val segment = YandexSegmentDto(
+                            thread = YandexThreadDto(
+                                number = response?.number,
+                                vehicle = item.aircraft?.model ?: response?.vehicle,
+                                carrier = item.airline?.name?.let { YandexCarrierDto(it) } ?: response?.carrier,
+                            ),
+                            from = from.station,
+                            to = to.station,
+                            departure = from.departure,
+                            arrival = to.arrival,
+                            departureTerminal = from.terminal,
+                            arrivalTerminal = to.terminal,
+                            receivedAt = fetched.receivedAt,
+                        )
+                        yandexToTracked(segment)
+                    }
+                    val matched = selectBoardFlight(legs, partial, isDeparture)
+                    if (matched != null) return refreshSchedule(
+                        mergeFresh(partial, matched).copy(id = matched.id, pendingArrivalLookup = false),
+                        reusePublishedSchedule = true,
+                    )
+                }
+            }
+        }
+
+        val providers = keys
+        for (date in dates) {
+            val flightDay = date.toString()
+            val aero = if (providers.rapidApi.isNotBlank()) findAeroFlights(partial.flightNumber, flightDay).value.orEmpty()
+                else emptyList()
+            val matched = selectBoardFlight(aero, partial, isDeparture)
+            if (matched != null) return mergeFresh(partial, matched).copy(
+                id = matched.id, pendingArrivalLookup = false,
+            )
+        }
+        return partial.takeIf {
+            it.hasCompleteLeg && it.departure?.scheduledInstant != null && it.arrival?.scheduledInstant != null
+        }
+    }
+
+    /** Рейс из Яндекс.Расписаний (если полный запрос по номеру не удался). */
+    fun yandexToTracked(seg: YandexSegmentDto): TrackedFlight? {
+        val rawNumber = seg.thread?.number.orEmpty()
+        val num = flightNumberFromSearch(rawNumber).ifBlank { return null }
+        val fromIdentity = yandexAirportIdentity(seg.from) ?: return null
+        val toIdentity = yandexAirportIdentity(seg.to) ?: return null
+        val depAirport = fromIdentity.airport ?: return null
+        val arrAirport = toIdentity.airport ?: return null
+        val cleanFrom = depAirport.iata.takeIf(AviationRegistry::isValidIata) ?: return null
+        val cleanTo = arrAirport.iata.takeIf(AviationRegistry::isValidIata) ?: return null
+        val date = airportLocalDate(seg.departure, null, depAirport?.timeZoneId) ?: return null
+        val now = seg.receivedAt ?: System.currentTimeMillis()
+        return TrackedFlight(
+            id = flightLegId(num, date, cleanFrom, cleanTo),
+            flightNumber = num,
+            date = date,
+            callsign = FlightIdentity.callsign(null, num),
+            airlineName = seg.thread?.carrier?.title ?: AviationRegistry.findAirline(num.take(2))?.nameRu,
+            departure = FlightEndpoint(
+                iata = cleanFrom,
+                icao = depAirport?.icao,
+                airportName = depAirport?.nameRu ?: seg.from?.title,
+                city = depAirport?.cityRu,
+                lat = depAirport?.lat,
+                lon = depAirport?.lon,
+                scheduled = seg.departure,
+                timeZoneId = depAirport?.timeZoneId,
+                terminal = seg.departureTerminal,
+                airportIdentityEvidence = listOf(fromIdentity.evidence("Яндекс.Расписания")),
+            ).withAssignmentObservation(AirportAssignmentSource.YANDEX, now),
+            arrival = FlightEndpoint(
+                iata = cleanTo,
+                icao = arrAirport?.icao,
+                airportName = arrAirport?.nameRu ?: seg.to?.title,
+                city = arrAirport?.cityRu,
+                lat = arrAirport?.lat,
+                lon = arrAirport?.lon,
+                scheduled = seg.arrival,
+                timeZoneId = arrAirport?.timeZoneId,
+                terminal = seg.arrivalTerminal,
+                airportIdentityEvidence = listOf(toIdentity.evidence("Яндекс.Расписания")),
+            ).withAssignmentObservation(AirportAssignmentSource.YANDEX, now),
+            aircraftModel = seg.thread?.vehicle,
+            dataSource = "Яндекс.Расписания",
+            scheduleSource = "Яндекс.Расписания",
+            preferYandexSchedule = true,
+            status = null,
+            lastUpdated = now,
+            scheduleUpdatedAt = now,
+            identityHistory = variFlightQueryNumber(rawNumber)?.let {
+                listOf(FlightIdentity.resolve(it, source = "Yandex schedule").evidence)
+            },
+        ).withNormalizedFlightIdentity()
+    }
+
+    // ---------------- Обновление отслеживаемых рейсов ----------------
+
+    var refreshNotice: String? = null
+        private set
+
+    /** Shared by UI and Worker. Manual refresh still obeys the persistent cooldown and source backoff. */
+    private fun openSkyEnabled(): Boolean {
+        val settings = keys
+        return settings.openSkyLicenseConfirmed && settings.skyChannel != SkyChannel.INVALID
+    }
+
+    private fun TrackedFlight.canLocate() = aircraftModeS.openSkyHex() != null ||
+        aircraftReg?.let(::normalizeRegKey)?.matches(Regex("[A-Z0-9]{3,10}")) == true
+
+    private fun scheduleAirborne(flights: List<TrackedFlight>) {
+        if (!openSkyEnabled()) return
+        val now = System.currentTimeMillis()
+        val next = flights.filter { it.canLocate() }.mapNotNull {
+            FlightPolling.nextOpenSky(it, readFlightPollState(it), now)
+        }.minOrNull() ?: return
+        OpenSkyPollWorker.schedule(appContext, next.coerceAtLeast(now + 1000L))
+    }
+
+    internal suspend fun pollAirborne() = refreshMutex.withLock {
+        if (!openSkyEnabled()) return@withLock
+        val snapshot = getSavedFlights()
+        val updated = snapshot.map { flight ->
+            val now = System.currentTimeMillis()
+            val state = readFlightPollState(flight)
+            if (!flight.canLocate() || !FlightPolling.openSkyDue(flight, state, now, false)) return@map flight
+            saveFlightPollState(flight, state.copy(openSkyAttemptedAt = now))
+            locateAirborne(flight)
+        }
+        val saved = if (updated == snapshot) snapshot else mergeIntoSaved(snapshot, updated, detectChanges = false).first
+        scheduleAirborne(saved)
+    }
+
+    private suspend fun locateAirborne(flight: TrackedFlight, aircraftLookup: Boolean = false): TrackedFlight {
+        val time = System.currentTimeMillis()
+        val hex = flight.aircraftModeS.openSkyHex() ?: lookupTrackingHex(flight)
+        fun unavailable(reason: String, point: LiveTelemetry? = null) =
+            flight.copy(live = freshLive(flight), skyRetryAt = if (keys.skyChannel == SkyChannel.PROXY)
+                requestBudget.proxyPause(OPEN_SKY_STATISTICS) else requestBudget.skyPause(), skyAttempt = SkyAttempt(time, reason, hex, point))
+        if (hex == null) return unavailable("registration")
+        val current = flight.copy(aircraftModeS = hex)
+        val response = fetchOpenSkyState(current, aircraftLookup) ?: return unavailable("network")
+        val state = response.value ?: return unavailable(when {
+            response.diagnostic == "wrongHex" -> "wrongHex"
+            response.statusCode == 403 -> "forbidden"
+            else -> skyError(response.statusCode)
+        })
+        if (state.icao24.openSkyHex() != hex) return unavailable("wrongHex")
+        if (state.observedAt?.let { System.currentTimeMillis()/1000 - it > 120 } == true) return unavailable("stale")
+        val observation = state.aircraftObservation(hex, System.currentTimeMillis()) ?: return unavailable("invalid")
+        if (aircraftLookup || state.callsign.isNullOrBlank()) return unavailable("unverified", observation)
+        if (!current.acceptsSkyCallsign(state.callsign)) return unavailable("callsign", observation)
+        return current.copy(live = observation, skyPath = current.appendSample(observation), lastOpenSky = observation, skyAttempt = SkyAttempt(time, "ok", hex))
+    }
+
+    suspend fun checkAssignedAircraft(id: String): List<TrackedFlight> = withContext(Dispatchers.IO) {
+        refreshMutex.withLock {
+            val snapshot = getSavedFlights()
+            val flight = snapshot.firstOrNull { it.id == id } ?: return@withLock snapshot
+            val now = System.currentTimeMillis()
+            if (!openSkyEnabled() || !flight.canLocate() || flight.status?.isFinal == true ||
+                flight.hasLandedAtDestination(now) || flight.skyAttempt?.let { now - it.time in 0 until 120_000L } == true)
+                return@withLock snapshot
+            val airborne = flight.hasDeparted(now)
+            if (airborne) {
+                val poll = readFlightPollState(flight)
+                if (!FlightPolling.openSkyDue(flight, poll, now, true)) return@withLock snapshot
+                saveFlightPollState(flight, poll.copy(openSkyAttemptedAt = now))
+            }
+            val update = locateAirborne(flight, aircraftLookup = !airborne)
+            mergeIntoSaved(snapshot, listOf(update), detectChanges = false).first.also { scheduleAirborne(it) }
+        }
+    }
+
+    private suspend fun lookupTrackingHex(flight: TrackedFlight): String? {
+        flight.aircraftModeS.openSkyHex()?.let { return it }
+
+        val reg = flight.aircraftReg?.let(::normalizeRegKey)?.takeIf { it.matches(Regex("[A-Z0-9]{3,10}")) }
+        if (reg != null && keys.rapidApi.isNotBlank() && allocationCandidate(flight.aircraftReg) == null) {
+            val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, System.currentTimeMillis())
+            if (quota != ProviderQuota.LOW && quota != ProviderQuota.EXHAUSTED) {
+                val aircraft = runCatching {
+                    call("AeroDataBox (Aircraft)") { aeroApi.aircraft("reg", reg) }.value
+                }.getOrNull()
+                val hex = aircraft?.hexIcao.openSkyHex()?.takeIf { normalizeRegKey(aircraft?.reg.orEmpty()) == reg }
+                if (hex != null) return hex
+            }
+        }
+
+        if (reg == null) return null
+        val numeric = allocationCandidate(flight.aircraftReg)
+        val index = ensureOpenSkyDbIndex() ?: return numeric
+        if (System.currentTimeMillis() - index.lastModified() !in 0L..TAR1090_MAX_AGE_MS) return numeric
+        return runCatching { index.useLines { lines ->
+            val matches = lines.filter { it.startsWith(reg + "\t") }.toList()
+            if (matches.isEmpty()) numeric else uniqueRegistrationHex(matches.asSequence(), reg)
+        } }.getOrNull()
+    }
+
+    suspend fun refreshTracked(force: Boolean): Pair<List<TrackedFlight>, List<FlightChange>> =
+        withContext(Dispatchers.IO) {
+            val pending = mutableSetOf<String>()
+            val (published, changes) = refreshTrackedLocked(force, pending)
+            scheduleAirborne(published)
+            // Publish status and radar first. Weather must never block the radar lock.
+            val work = published.filter { it.id in pending }
+            if (work.isEmpty()) return@withContext published to changes
+            val weather = work.map { enrichFlight(it) }.associateBy { it.id }
+            val original = work.associateBy { it.id }
+            val latest = updateFlights { saved ->
+                saved.map { item ->
+                    val before = original[item.id] ?: return@map item
+                    val result = weather[item.id] ?: return@map item
+                    if (item.departure != before.departure || item.arrival != before.arrival ||
+                        item.aircraftReg != before.aircraftReg || item.aircraftModeS != before.aircraftModeS ||
+                        item.depWeather != before.depWeather || item.arrWeather != before.arrWeather ||
+                        item.lastUpdated != before.lastUpdated) return@map item
+                    item.copy(departure = result.departure, arrival = result.arrival,
+                        depWeather = result.depWeather, arrWeather = result.arrWeather,
+                        arrivalOutlook = result.arrivalOutlook, outlookEta = result.outlookEta)
+                }
+            }
+            latest to changes
+        }
+
+    private suspend fun refreshTrackedLocked(force: Boolean, pending: MutableSet<String>): Pair<List<TrackedFlight>, List<FlightChange>> {
+        refreshMutex.withLock {
+            val snapshot = getSavedFlights()
+            var queried = false
+            val refreshed = statusRefreshOrder(snapshot, System.currentTimeMillis()).map { flight ->
+                val now = System.currentTimeMillis()
+                val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, now)
+                val state = readFlightPollState(flight)
+                val pollingQuota = if (keys.oagKey.isNotBlank()) ProviderQuota.UNKNOWN else quota
+                val statusDue = FlightPolling.due(flight, state, now, force, pollingQuota)
+                val scheduleDue = FlightPolling.scheduleDue(flight, state, now, force)
+                val stateAfterDue = state.copy(
+                    attemptedAt = if (statusDue) now else state.attemptedAt,
+                    scheduleAttemptedAt = if (scheduleDue) now else state.scheduleAttemptedAt,
+                )
+                if (stateAfterDue != state) {
+                    queried = true
+                    saveFlightPollState(flight, stateAfterDue)
+                }
+                val fetched = if (statusDue || scheduleDue) refreshSchedule(
+                    flight, trackedRefresh = true, manual = force, refreshStatus = true,
+                ) else flight.copy(live = freshLive(flight))
+                val refreshed = if (flight.hasLandedAtDestination(now)) fetched.copy(
+                    status = flight.status, statusRaw = flight.statusRaw, statusUpdatedAt = flight.statusUpdatedAt,
+                    arrivalAnchor = flight.arrivalAnchor ?: flight.landingAnchor(now),
+                    takeoffUtc = flight.takeoffUtc ?: fetched.takeoffUtc,
+                    touchdownUtc = flight.touchdownUtc ?: fetched.touchdownUtc,
+                    live = null
+                ) else fetched
+                val (candidate, pollState) = if (force && statusDue && !refreshed.hasLandedAtDestination(now)) {
+                    supplementVariFlight(refreshed, now, stateAfterDue)
+                } else refreshed to stateAfterDue
+                // The same response can establish both departure and the aircraft assignment.
+                val checkAt = System.currentTimeMillis()
+                val ready = openSkyEnabled() && candidate.canLocate()
+                val skyState = pollState.forSkyTransition(flight, candidate, checkAt)
+                val openSkyDue = ready && FlightPolling.openSkyDue(candidate, skyState, checkAt, force)
+                val nextState = if (openSkyDue) skyState.copy(openSkyAttemptedAt = checkAt) else skyState
+                if (nextState != stateAfterDue) saveFlightPollState(flight, nextState)
+                val updated = if (openSkyDue) {
+                    queried = true
+                    locateAirborne(candidate)
+                } else candidate
+                if (!statusDue && !scheduleDue && !openSkyDue) return@map updated
+                if (updated.hasLandedAtDestination(now)) return@map updated.copy(live = null)
+                if (FlightPolling.isDistant(updated, now)) updated.copy(live = null)
+                else {
+                    pending += updated.id
+                    cachedAircraft(updated.copy(live = freshLive(updated)))
+                }
+            }
+            refreshNotice = if (force && !queried && snapshot.isNotEmpty()) {
+                "Показаны сохранённые данные. Интервал ручного обновления — 2 минуты. Опрос завершённых рейсов остановлен."
+            } else null
+            val unchanged = refreshed.associateBy(TrackedFlight::id) == snapshot.associateBy(TrackedFlight::id)
+            if (unchanged) {
+                val hasArchiveCandidates = withContext(Dispatchers.IO) {
+                    flightArchiveCandidates(snapshot, System.currentTimeMillis()).isNotEmpty()
+                }
+                if (!hasArchiveCandidates) return snapshot to emptyList()
+            }
+            return mergeIntoSaved(snapshot, refreshed, archiveCompleted = true)
+        }
+    }
+
+    private suspend fun supplementVariFlight(
+        flight: TrackedFlight,
+        now: Long,
+        pollState: FlightPollState,
+    ): Pair<TrackedFlight, FlightPollState> {
+        val settings = keys
+        if (!settings.variFlightEnabled) return flight to pollState
+        val scheduled = flight.departure?.scheduledInstant?.epochSecond ?: return flight to pollState
+        val phase = variFlightPhase(flight, pollState, now) ?: return flight to pollState
+        val dep = variFlightIata(flight.departure) ?: return flight to pollState
+        val arr = variFlightIata(flight.arrival) ?: return flight to pollState
+        val number = variFlightQueryNumber(flight)?.let(::variFlightProviderNumber) ?: return flight to pollState
+        val date = flight.date ?: flight.departure?.scheduledDate ?: return flight to pollState
+        val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken) ?: return flight to pollState
+        val result = call("VariFlight") {
+            openSkyApi(config).variFlight(config.authorization, number, date, dep, arr, scheduled, phase.wireValue)
+        }
+        val observation = result.value
+        val nextAttemptAt = now + VARIFLIGHT_FOLLOW_UP_INTERVAL_MS
+        if (observation == null) {
+            return flight.checked("VariFlight", result, result.providerDiagnostic?.parsedRows, false) to pollState.copy(
+                variFlightAttemptedAt = now,
+                variFlightNextAttemptAt = if (pollState.variFlightFollowUp) nextAttemptAt else pollState.variFlightNextAttemptAt,
+            )
+        }
+        val updated = observation.applyTo(flight).checked("VariFlight", result, result.providerDiagnostic?.parsedRows, true)
+        val hasDeparted = updated.hasDeparted(now) || updated.status?.isFinal == true
+        val followUp = !hasDeparted && (pollState.variFlightFollowUp ||
+            (phase == VariFlightPhase.CONTROL && observation.hasMaterialChanges(flight)))
+        return updated to pollState.copy(
+            variFlightAttemptedAt = now,
+            variFlightControlChecked = pollState.variFlightControlChecked || phase == VariFlightPhase.CONTROL,
+            variFlightFollowUp = followUp,
+            variFlightNextAttemptAt = if (followUp) nextAttemptAt else 0,
+        )
+    }
+
+    suspend fun refreshRadarOnly(flightId: String): List<TrackedFlight> = withContext(Dispatchers.IO) {
+        refreshRadarLocked(flightId)
+    }
+
+    private suspend fun refreshRadarLocked(flightId: String): List<TrackedFlight> = refreshMutex.withLock {
+        val snapshot = getSavedFlights()
+        val refreshed = snapshot.map { flight ->
+            if (flight.id != flightId) return@map flight
+            val updated = if (isLiveWindow(flight)) refreshRadar(flight) else flight.copy(live = null)
+            cachedAircraft(updated)
+        }
+        mergeIntoSaved(snapshot, refreshed, detectChanges = false).first
+    }
+
+    /** Metadata publishes independently from status polling and never holds the refresh lock. */
+    suspend fun enrichAircraftDetails(
+        flightId: String,
+        onUpdate: (List<TrackedFlight>) -> Unit = {},
+    ): List<TrackedFlight> {
+        val original = getSavedFlights().firstOrNull { it.id == flightId } ?: return getSavedFlights()
+        suspend fun publish(resolved: TrackedFlight) {
+            val saved = updateFlights { current ->
+                current.map { flight ->
+                    if (flight.id != flightId || flight.hasLandedAtDestination() || !sameAircraftIdentity(flight, original)) flight
+                    else flight.copy(
+                        aircraftAgeText = resolved.aircraftAgeText?.takeIf(String::isNotBlank) ?: flight.aircraftAgeText,
+                        aircraftMsn = resolved.aircraftMsn?.takeIf(String::isNotBlank) ?: flight.aircraftMsn,
+                        aircraftModel = flight.aircraftModel?.takeIf(String::isNotBlank) ?: resolved.aircraftModel,
+                        aircraftPhotoUrl = resolved.aircraftPhotoUrl ?: flight.aircraftPhotoUrl,
+                        aircraftReferenceYear = resolved.aircraftReferenceYear ?: flight.aircraftReferenceYear,
+                        aircraftFirstFlightDate = resolved.aircraftFirstFlightDate ?: flight.aircraftFirstFlightDate,
+                        aircraftAgeSource = resolved.aircraftAgeSource ?: flight.aircraftAgeSource,
+                        aircraftMetadataUpdatedAt = resolved.aircraftMetadataUpdatedAt ?: flight.aircraftMetadataUpdatedAt,
+                    )
+                }
+            }
+            onUpdate(saved)
+        }
+        if (needsAircraftDetails(original)) publish(enrichAircraft(original, allowAdsb = true, onUpdate = ::publish))
+        return getSavedFlights()
+    }
+
+    suspend fun notifyKnownAircraft() = withContext(Dispatchers.IO) {
+        aircraftNoticeMutex.withLock {
+            for (flight in getSavedFlights()) {
+                val notice = SkyGuardNotifications.aircraftAssignment(flight, appContext) ?: continue
+                val registration = normalizeRegKey(flight.aircraftReg.orEmpty())
+                val key = "notified_aircraft_${flight.id}"
+                val sent = prefs.getStringSet(key, emptySet()).orEmpty()
+                if (registration !in sent && SkyGuardNotifications.postAircraftAssignment(appContext, notice)) {
+                    prefs.edit { putStringSet(key, sent + registration) }
+                }
+            }
+        }
+    }
+
+    private fun freshLive(flight: TrackedFlight): LiveTelemetry? =
+        flight.currentPosition(System.currentTimeMillis())
+
+    private fun readFlightPollState(flight: TrackedFlight): FlightPollState {
+        val key = "poll_${FlightPolling.key(flight)}"
+        val legacyKey = "poll_${FlightPolling.legacyKey(flight)}"
+        val current = prefs.getString(key, null)
+        val legacy = if (current == null && key != legacyKey) prefs.getString(legacyKey, null) else null
+        if (legacy != null) {
+            prefs.edit {
+                putString(key, legacy)
+                remove(legacyKey)
+            }
+        }
+        val json = current ?: legacy
+        return json?.let { runCatching { gson.fromJson(it, FlightPollState::class.java) }.getOrNull() }
+            ?: FlightPollState()
+    }
+
+    private fun saveFlightPollState(flight: TrackedFlight, state: FlightPollState) {
+        prefs.edit { putString("poll_${FlightPolling.key(flight)}", gson.toJson(state)) }
+    }
+
+    suspend fun routeRecoveryCandidates(
+        flight: TrackedFlight,
+        allowAeroDataBox: () -> Boolean = { true },
+    ): List<TrackedFlight> = withContext(Dispatchers.IO) {
+        if (flight.hasCompleteLeg) return@withContext emptyList()
+        val number = normalizeFlightNumber(flight.flightNumber)
+        val departureDay = flight.date?.takeUnless { flight.pendingArrivalLookup == true }
+            ?: dateOf(flight.departure?.scheduled)
+        val arrivalDay = dateOf(flight.arrival?.scheduled)?.let(LocalDate::parse)
+        val dates = departureDay?.let(::listOf)
+            ?: arrivalDay?.let { day -> (0L..2).map { day.minusDays(it).toString() } }
+            ?: return@withContext emptyList()
+
+        val candidates = mutableListOf<TrackedFlight>()
+        candidates += (getSavedFlights() + getArchivedFlights()).filter { it.canComplete(flight) }
+        val from = flight.departure.airportKey()?.takeIf(AviationRegistry::isValidIata)
+        val to = flight.arrival.airportKey()?.takeIf(AviationRegistry::isValidIata)
+        for (day in dates) {
+            if (candidates.any { it.date == day && it.canComplete(flight) }) continue
+            if (keys.oagKey.isNotBlank()) {
+                candidates += findOagFlights(keys.oagKey, number, day).value.orEmpty().filter { it.canComplete(flight) }
+            }
+            if (keys.rapidApi.isNotBlank() && allowAeroDataBox() &&
+                candidates.none { it.date == day && it.canComplete(flight) }
+            ) {
+                candidates += findAeroFlights(number, day, allowNetwork = allowAeroDataBox).value.orEmpty()
+            }
+        }
+        candidates.filter { it.canComplete(flight) }.distinctBy { it.legKey }
+    }
+
+    suspend fun restoreFlightLeg(id: String, chosen: TrackedFlight): List<TrackedFlight> = updateFlights { list ->
+        val original = list.firstOrNull { it.id == id }?.takeIf(chosen::canComplete) ?: return@updateFlights list
+        val existing = list.firstOrNull { it.id != id && it.legKey == chosen.legKey }
+        val corrected = (existing ?: mergeFresh(original, chosen)).copy(
+            id = original.id,
+            date = chosen.date,
+            pendingArrivalLookup = false,
+            isPinnedForWidget = original.isPinnedForWidget || existing?.isPinnedForWidget == true,
+            history = existing?.history,
+        )
+        list.filterNot { it.id == existing?.id }.map { if (it.id == id) corrected else it }
+    }
+
+    suspend fun prepareScheduledFlight(flight: TrackedFlight): TrackedFlight =
+        refreshSchedule(flight, reusePublishedSchedule = flight.preferYandexSchedule == true)
+
+    private val pendingStatus = PendingRequests<Fetch<OagFlightResponse>?>()
+
+    private suspend fun findOagStatus(flight: TrackedFlight, settings: ApiKeys): Fetch<OagFlightResponse>? =
+        pendingStatus.get(listOf(flight.flightNumber, flight.date, flight.departure?.iata, flight.arrival?.iata,
+            settings.oagKey.isNotBlank(), settings.openSkyProxyUrl).joinToString("|")) {
+            requestOagStatus(flight, settings)
+        }
+
+    private suspend fun requestOagStatus(flight: TrackedFlight, settings: ApiKeys): Fetch<OagFlightResponse>? {
+        val designator = OagDesignator.from(flight.flightNumber) ?: return null
+        val date = flight.date ?: return null
+        val departure = flight.departure?.iata?.takeIf(AviationRegistry::isValidIata) ?: return null
+        val arrival = flight.arrival?.iata?.takeIf(AviationRegistry::isValidIata) ?: return null
+        if (settings.oagKey.isNotBlank()) {
+            val response = call(OAG_SOURCE) {
+                oagApi.flight(settings.oagKey, designator.carrier, designator.number, date, departure, arrival)
+            }
+            val value = response.value ?: return response
+            if (!value.paging?.next.isNullOrBlank()) return Fetch(null, statusCode = 422)
+            return response.copy(value = value.copy(receivedAt = response.receivedAt))
+        }
+        val config = ProxyConfig.from(settings.openSkyProxyUrl, settings.openSkyProxyToken) ?: return null
+        return call(OAG_SOURCE) {
+            openSkyApi(config).oagStatus(config.authorization, designator.carrier, designator.number, date, departure, arrival)
+        }
+    }
+
+    private suspend fun refreshSchedule(
+        flight: TrackedFlight,
+        reusePublishedSchedule: Boolean = false,
+        trackedRefresh: Boolean = false,
+        manual: Boolean = false,
+        refreshStatus: Boolean = true,
+    ): TrackedFlight {
+        if ((flight.hasLandedAtDestination() && !flight.needsArrivalDetails(System.currentTimeMillis())) || flight.status == FlightStatus.CANCELED) return flight
+        val now = System.currentTimeMillis()
+        val keys = keys
+        val allowAeroDataBox = {
+            val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, System.currentTimeMillis())
+            !trackedRefresh || (if (manual) quota != ProviderQuota.EXHAUSTED else quota.allowsAutomaticStatus(flight, now))
+        }
+        if (!flight.hasCompleteLeg) {
+            val match = routeRecoveryCandidates(flight, allowAeroDataBox).singleOrNull() ?: return flight
+            return mergeFresh(flight, match.preserveUnknownStatusAsMissing()).copy(pendingArrivalLookup = false)
+        }
+        var original = flight
+        val date = flight.date ?: return flight
+        val number = normalizeFlightNumber(original.flightNumber).ifBlank { return original }
+        val preferYandex = original.preferYandexSchedule ?: original.dataSource.orEmpty().startsWith("Яндекс")
+        val reuseSchedule = reusePublishedSchedule || hasRecentPublishedSchedule(original, now)
+        if (preferYandex && !reuseSchedule && keys.yandex.isNotBlank()) {
+            val from = flight.departure?.iata
+            val to = flight.arrival?.iata
+            if (from != null && to != null && AviationRegistry.isValidIata(from) && AviationRegistry.isValidIata(to)) {
+                val answer = findYandexFlights(number, date, from to to)
+                val published = answer.value.orEmpty().singleOrNull()
+                original = original.checked("Яндекс", answer, answer.value?.size, published != null)
+                if (published != null) original = mergeFresh(original, published.copy(preferYandexSchedule = true))
+            }
+        }
+        val oagEligible = refreshStatus && (keys.oagKey.isNotBlank() || keys.oagEnabled) && (manual || original.needsArrivalDetails(now) || isLiveWindow(original))
+        val oagResponse = if (oagEligible) findOagStatus(original, keys) else null
+        val oagData = oagResponse?.value
+        val designator = OagDesignator.from(number)
+        val oag = if (oagData?.receivedAt != null && designator != null) {
+            selectRefreshLeg(
+                oagData.data.orEmpty().mapNotNull { it.toTrackedFlight(original, designator, oagData.receivedAt) },
+                original,
+            )
+        } else null
+        original = original.checked(if (keys.oagKey.isBlank()) "OAG · Docker" else "OAG", oagResponse, oagData?.data?.size, oag != null)
+        if (oag != null) {
+            val updated = mergeFresh(original, oag).copy(statusIssue = null)
+            original = if (preferYandex) updated.copy(dataSource = "Яндекс.Расписания · " + OAG_SOURCE) else updated
+            if (original.hasLandedAtDestination(now)) {
+                if (!original.needsArrivalDetails(now)) return original
+            } else if (!original.aircraftReg.isNullOrBlank() && !original.departure?.gate.isNullOrBlank()) return original
+        }
+
+        val aeroResult = if (refreshStatus && keys.rapidApi.isNotBlank() && allowAeroDataBox()) {
+            findAeroFlights(number, date, allowNetwork = allowAeroDataBox) { it.sameRoute(original) }
+        } else null
+        val aero = aeroResult?.let { selectRefreshLeg(it.value.orEmpty(), original) }
+        original = original.checked("AeroDataBox", aeroResult, aeroResult?.value?.size, aero != null)
+        val status = if (oag?.aircraftReg.isNullOrBlank() || aero?.aircraftReg.isNullOrBlank() ||
+            sameAircraftIdentity(requireNotNull(oag), requireNotNull(aero))) aero
+        else aero?.copy(aircraftReg = null, aircraftModeS = null, aircraftPhotoUrl = null, aircraftModel = null,
+            live = null, aircraftPicture = null, operationalCallsign = null, callsign = null)
+        val issue = if (!refreshStatus) original.statusIssue else if (oag != null || status?.hasRecognizedStatus == true) null else statusSourceIssue(
+            configured = oagEligible && oagResponse != null || keys.rapidApi.isNotBlank(),
+            results = listOfNotNull(oagResponse, aeroResult),
+        )
+        val withStatus = (status?.let { mergeFresh(original, it.preserveUnknownStatusAsMissing()) } ?: original)
+            .copy(statusIssue = issue, retryAt = listOfNotNull(
+                requestBudget.statusPause(keys.rapidApi, keys.oagKey, now),
+                if (keys.oagEnabled && keys.oagKey.isBlank()) requestBudget.proxyPause("oag_status") else null
+            ).minOrNull())
+        if (original.hasLandedAtDestination(now)) return withStatus.copy(
+            status = original.status, statusSource = original.statusSource, statusRaw = original.statusRaw,
+            statusUpdatedAt = original.statusUpdatedAt, arrivalAnchor = original.landingAnchor(now), live = null
+        )
+        return if (reuseSchedule && preferYandex && status != null)
+            withStatus.copy(dataSource = "Яндекс.Расписания · ${status.dataSource}") else withStatus
+    }
+
+    private suspend fun directSkyState(settings: ApiKeys, hex: String): Fetch<OpenSkyProxyState> {
+        val address = hex.openSkyHex() ?: return Fetch(null, statusCode = 400)
+        var token: String? = null
+        if (settings.skyChannel == SkyChannel.PERSONAL) {
+            val auth = authorizeOpenSky(settings)
+            token = auth.value ?: return Fetch(null, auth.error, auth.statusCode)
+        } else if (settings.skyChannel != SkyChannel.PUBLIC) return Fetch(null, statusCode = 400)
+        var response = call(OPEN_SKY_SOURCE) { openSkyPersonal.states(token, address) }
+        if (response.statusCode == 401 && token != null) {
+            OpenSkyPersonalSession.invalidate(token)
+            val auth = authorizeOpenSky(settings)
+            val replacement = auth.value ?: return Fetch(null, auth.error, auth.statusCode)
+            response = call(OPEN_SKY_SOURCE) { openSkyPersonal.states(replacement, address) }
+        }
+        val state = response.value?.stateFor(address)
+        return Fetch(state, response.error, response.statusCode, response.receivedAt,
+            diagnostic = "wrongHex".takeIf { state == null && !response.value?.states.isNullOrEmpty() })
+    }
+
+    private val pendingStates = PendingRequests<Fetch<OpenSkyProxyState>?>()
+
+    private suspend fun fetchOpenSkyState(flight: TrackedFlight, aircraftLookup: Boolean): Fetch<OpenSkyProxyState>? {
+        val now = System.currentTimeMillis()
+        if (!aircraftLookup && FlightPolling.nextOpenSky(flight, FlightPollState(), now) == null) return null
+        val settings = keys
+        if (!settings.openSkyLicenseConfirmed) return null
+        val hex = flight.aircraftModeS.openSkyHex() ?: return null
+        val key = listOf(settings.skyChannel, settings.openSkyClientId, settings.openSkyProxyUrl, hex).joinToString("|")
+        return pendingStates.get(key) {
+            if (settings.skyChannel != SkyChannel.PROXY) return@get directSkyState(settings, hex)
+            val config = ProxyConfig.from(settings.openSkyProxyUrl, settings.openSkyProxyToken) ?: return@get null
+            call(OPEN_SKY_SOURCE) { openSkyApi(config).state(config.authorization, hex) }
+        }
+    }
+
+    private suspend fun refreshRadar(flight: TrackedFlight): TrackedFlight {
+        val now = System.currentTimeMillis()
+        if (!openSkyEnabled() || !flight.canLocate()) return flight.copy(live = freshLive(flight))
+        val poll = readFlightPollState(flight)
+        val rapid = keys.skyChannel == SkyChannel.PERSONAL && flight.transitionWindow(now) &&
+            now - poll.openSkyAttemptedAt >= 30_000L &&
+            flight.skyAttempt?.result !in listOf("quota", "auth", "network", "registration", "forbidden", "wrongHex")
+        if (!rapid && !FlightPolling.openSkyDue(flight, poll, now, false)) return flight.copy(live = freshLive(flight))
+        saveFlightPollState(flight, poll.copy(openSkyAttemptedAt = now))
+        return locateAirborne(flight, aircraftLookup = !flight.hasDeparted(now))
+    }
+
+    private fun isLiveWindow(f: TrackedFlight): Boolean {
+        if (f.status?.isFinal == true || f.hasLandedAtDestination()) return false
+        val departure = f.departure
+        val arrival = f.arrival
+        val start = departure?.bestInstant?.toEpochMilli()
+        val end = arrival?.expectedInstant?.toEpochMilli()
+        val now = System.currentTimeMillis()
+        val earliest = (start ?: end?.minus(TimeUnit.HOURS.toMillis(12))) ?: return false
+        val latest = end?.takeIf { it >= earliest } ?: earliest + TimeUnit.HOURS.toMillis(10)
+        return now in (earliest - TimeUnit.HOURS.toMillis(2))..(latest + TimeUnit.HOURS.toMillis(2))
+    }
+
+    private fun radarCallsign(f: TrackedFlight): String? = FlightIdentity.callsign(
+        f.operationalCallsign ?: f.callsign,
+        FlightIdentity.withCarrier(f.flightNumber, f.operatingCarrierIata) ?: f.flightNumber,
+    )
+
+    internal suspend fun loadPhoto(original: TrackedFlight, refresh: Boolean): List<TrackedFlight> =
+        withContext(Dispatchers.IO) {
+            val result = photos.resolve(original, refresh)
+            updateFlights { flights ->
+                flights.map { item ->
+                    if (original.id != item.id || item.hasLandedAtDestination() ||
+                        !sameAircraftIdentity(original, item) || original.aircraftModeS.openSkyHex() != item.aircraftModeS.openSkyHex() ||
+                        original.aircraftReg?.let(::normalizeRegKey) != item.aircraftReg?.let(::normalizeRegKey)) item
+                    else item.copy(aircraftPicture = result.picture, photoIssue = result.issue)
+                }
+            }
+        }
+
+    data class AircraftMeta(
+        val ageLabel: String? = null,
+        val msn: String? = null,
+        val model: String? = null,
+        val referenceYear: Int? = null,
+        val sourceUrl: String? = null,
+        val checkedAt: Long? = null,
+        val firstFlightDate: String? = null,
+    ) {
+        val resolvedAge: String? get() = ageFromFirstFlight(firstFlightDate) ?: ageFromYear(referenceYear) ?: ageLabel?.takeIf(String::isNotBlank)
+
+        /** A partial answer cannot erase earlier fields or terminate the source chain. */
+        fun supplementedBy(other: AircraftMeta?): AircraftMeta {
+            if (other == null) return this
+            if (!msn.isNullOrBlank() && !other.msn.isNullOrBlank() && !msn.equals(other.msn, true)) return this
+            val ageOwner = if (resolvedAge != null) this else other
+            return copy(
+                ageLabel = ageOwner.resolvedAge,
+                referenceYear = ageOwner.referenceYear,
+                firstFlightDate = ageOwner.firstFlightDate,
+                sourceUrl = ageOwner.sourceUrl,
+                checkedAt = ageOwner.checkedAt,
+                msn = msn?.takeIf(String::isNotBlank) ?: other.msn?.takeIf(String::isNotBlank),
+                model = model?.takeIf(String::isNotBlank) ?: other.model?.takeIf(String::isNotBlank),
+            )
+        }
+    }
+
+    private fun cacheAircraftMeta(key: String, meta: AircraftMeta) {
+        if (meta.ageLabel.isNullOrBlank() && meta.msn.isNullOrBlank() && meta.model.isNullOrBlank()) return
+        val normalizedKey = normalizeRegKey(key)
+        val combined = meta.supplementedBy(readCachedAircraftMeta(key))
+        prefs.edit {
+            putString("aircraft_meta_v2_$normalizedKey", gson.toJson(combined))
+        }
+    }
+
+    private fun readCachedAircraftMeta(key: String): AircraftMeta? {
+        (prefs.getString("aircraft_meta_v2_${normalizeRegKey(key)}", null)
+            ?: prefs.getString("aircraft_meta_v2_$key", null))?.let { json ->
+            runCatching { gson.fromJson(json, AircraftMeta::class.java) }.getOrNull()
+                ?.takeIf { !it.sourceUrl.isNullOrBlank() }?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun throttleAeroDataBox() {
+        aeroMutex.withLock {
+            val now = System.currentTimeMillis()
+            val waitMs = 1100L - (now - lastAeroRequestAt)
+            if (waitMs > 0) delay(waitMs)
+            lastAeroRequestAt = System.currentTimeMillis()
+        }
+    }
+
+    private suspend fun enrichAircraft(
+        f: TrackedFlight,
+        allowAdsb: Boolean = false,
+        onUpdate: suspend (TrackedFlight) -> Unit = {},
+    ): TrackedFlight = coroutineScope {
+        val registration = f.aircraftReg?.trim()?.uppercase()?.takeIf(String::isNotBlank)
+        val modeS = f.aircraftModeS?.trim()?.lowercase()?.takeIf(String::isNotBlank)
+        if (registration == null && modeS == null) return@coroutineScope f
+        val metadata = async {
+            aircraftMetaMutex.withLock {
+                val identity = registration?.let(::normalizeRegKey) ?: modeS.orEmpty()
+                val cached = localAircraftMeta(f).supplementedBy(readAircraftCache(registration, modeS))
+                onUpdate(applyAircraftMeta(f, cached))
+                val attemptKey = "aircraft_meta_attempt_v4_$identity"
+                val now = System.currentTimeMillis()
+                val attemptedAt = prefs.getLong(attemptKey, 0)
+                if (cached.resolvedAge != null || f.ageLabel != null) return@withLock cached
+                if (attemptedAt > 0 && now - attemptedAt in 0 until 15 * 60_000L) return@withLock cached
+                prefs.edit { putLong(attemptKey, now) }
+                fetchAircraftMeta(registration, modeS, cached, allowAdsb) { meta -> onUpdate(applyAircraftMeta(f, meta)) }
+            }
+        }
+        applyAircraftMeta(f, metadata.await())
+    }
+
+    suspend fun getAirportWeatherSummary(code: String?, title: String? = null): AirportWeatherSummary? {
+        val ap = AviationRegistry.findAirport(code, title) ?: return null
+        val iata = ap.iata
+        val status = runCatching { fetchAirportsStatus(onlyIata = iata).firstOrNull() }.getOrNull() ?: return null
+        return AirportWeatherSummary(
+            iata = iata,
+            tempC = status.temperatureC,
+            temperatureFromMetar = status.temperatureFromMetar,
+            weatherGlyph = status.weatherGlyph,
+            weatherDescription = status.forecastSummary ?: status.phenomenaRu,
+            severity = status.weatherSeverity,
+            windMs = status.windMs,
+            gustMs = status.gustMs,
+            visibilityMeters = status.visibilityMeters,
+            phenomenaRu = status.phenomenaRu,
+            metarReading = status.metarReading,
+            forecastReading = status.forecastReading,
+        )
+    }
+
+    private fun readAircraftCache(reg: String?, modeS: String?): AircraftMeta =
+        listOfNotNull(reg, modeS).mapNotNull(::readCachedAircraftMeta)
+            .fold(AircraftMeta()) { acc, next -> acc.supplementedBy(next) }
+
+    private suspend fun localAircraftMeta(flight: TrackedFlight): AircraftMeta = withContext(Dispatchers.IO) {
+        AircraftFleetRegistry.find(flight.aircraftReg)?.let { row ->
+            return@withContext AircraftMeta(ageLabel = row.ageLabel, msn = row.msn, model = row.model,
+                referenceYear = row.firstFlightYear, sourceUrl = row.sourceUrl, firstFlightDate = row.firstFlightDate)
+        }
+        val match = runCatching { FaaAircraftRegistry.find(appContext, flight.aircraftReg,
+            flight.aircraftModeS, flight.aircraftModel, flight.aircraftMsn) }.getOrNull()
+        if (match == null || dateOf(flight.date)?.take(4)?.toIntOrNull()?.let { it < match.year } == true) {
+            AircraftMeta()
+        } else AircraftMeta(msn = match.serial, model = "${match.manufacturer} ${match.model}",
+            referenceYear = match.year, sourceUrl = FaaAircraftRegistry.SOURCE)
+    }
+
+    private suspend fun cachedAircraft(flight: TrackedFlight): TrackedFlight =
+        applyAircraftMeta(flight, localAircraftMeta(flight)
+            .supplementedBy(readAircraftCache(flight.aircraftReg, flight.aircraftModeS)))
+
+    suspend fun enrichFlight(f: TrackedFlight): TrackedFlight {
+        val withAc = cachedAircraft(f.withNormalizedFlightIdentity())
+        if (f.hasLandedAtDestination()) return withAc.copy(live = null)
+
+        val depAp = AviationRegistry.findAirport(
+            withAc.departure?.iata, withAc.departure?.icao, withAc.departure?.airportName,
+        )
+        val depIata = depAp?.iata ?: withAc.departure?.iata?.takeIf(AviationRegistry::isValidIata)
+        val depCity = depAp?.cityRu ?: withAc.departure?.city
+        val depName = depAp?.nameRu ?: withAc.departure?.airportName
+
+        val arrAp = AviationRegistry.findAirport(
+            withAc.arrival?.iata, withAc.arrival?.icao, withAc.arrival?.airportName,
+        )
+        val arrIata = arrAp?.iata ?: withAc.arrival?.iata?.takeIf(AviationRegistry::isValidIata)
+        val arrCity = arrAp?.cityRu ?: withAc.arrival?.city
+        val arrName = arrAp?.nameRu ?: withAc.arrival?.airportName
+
+        val (depWeather,arrWeather) = coroutineScope {
+            val dep = async { depIata?.let { getAirportWeatherSummary(it, depName) } ?: f.depWeather }
+            val arr = async { arrIata?.let { getAirportWeatherSummary(it, arrName) } ?: f.arrWeather }
+            dep.await() to arr.await()
+        }
+        val eta = withAc.arrival?.expectedInstant
+        val outlook = if (arrAp != null && eta != null && arrAp.timeZoneId != null) {
+            val day = runCatching { eta.atZone(java.time.ZoneId.of(arrAp.timeZoneId)).toLocalDate().toString() }.getOrNull()
+            boardingPassWeather(arrAp, day, false)?.window(eta)
+        } else null
+
+        val updatedDep = withAc.departure?.copy(
+            iata = depIata,
+            icao = depAp?.icao ?: withAc.departure.icao?.takeIf(AviationRegistry::isValidIcao),
+            city = depCity,
+            airportName = depName,
+            lat = withAc.departure.lat ?: depAp?.lat,
+            lon = withAc.departure.lon ?: depAp?.lon,
+        )
+        val updatedArr = withAc.arrival?.copy(
+            iata = arrIata,
+            icao = arrAp?.icao ?: withAc.arrival.icao?.takeIf(AviationRegistry::isValidIcao),
+            city = arrCity,
+            airportName = arrName,
+            lat = withAc.arrival.lat ?: arrAp?.lat,
+            lon = withAc.arrival.lon ?: arrAp?.lon,
+        )
+
+        return withAc.copy(
+            departure = updatedDep,
+            arrival = updatedArr,
+            depWeather = depWeather,
+            arrWeather = arrWeather,
+            arrivalOutlook = outlook, outlookEta = eta?.toEpochMilli(),
+        )
+    }
+
+    /**
+     * Per-registration persistent registry. Partial answers are merged, never used as a
+     * reason to stop looking for age. Aircraft metadata does not consume flight-status polls.
+     */
+    private suspend fun fetchAircraftMeta(
+        reg: String?,
+        modeS: String? = null,
+        initial: AircraftMeta,
+        allowAdsb: Boolean = false,
+        onUpdate: suspend (AircraftMeta) -> Unit = {},
+    ): AircraftMeta = withContext(Dispatchers.IO) {
+        val cleanReg = reg?.trim()?.uppercase()?.takeIf(String::isNotBlank)
+        val cleanModeS = modeS?.trim()?.lowercase()?.takeIf(String::isNotBlank)
+        val cacheKeys = listOfNotNull(cleanReg, cleanModeS)
+        var combined = initial
+        suspend fun accept(meta: AircraftMeta?) {
+            combined = combined.supplementedBy(meta)
+            cacheKeys.forEach { cacheAircraftMeta(it, combined) }
+            onUpdate(combined)
+        }
+        if (cleanReg != null) accept(fetchFromAirfleets(cleanReg))
+        if (combined.resolvedAge == null && allowAdsb) accept(fetchFromOpenAdsb(cleanReg, cleanModeS))
+        if (combined.resolvedAge == null) accept(lookupInOpenSkyDb(cleanReg, cleanModeS))
+        if (combined.resolvedAge == null) accept(lookupInTar1090Db(cleanReg, cleanModeS))
+        if (combined.resolvedAge == null && cleanReg != null) accept(fetchFromPlanespotters(cleanReg))
+        if (combined.resolvedAge != null) return@withContext combined
+        if (keys.rapidApi.isNotBlank()) {
+            val queries = buildList {
+                cleanReg?.let { add("reg" to it) }
+                cleanModeS?.let { add("icao24" to it) }
+            }
+            for ((searchBy, param) in queries) {
+                throttleAeroDataBox()
+                val dto = call("AeroDataBox (Aircraft)") { aeroApi.aircraft(searchBy, param) }.value ?: continue
+                if (!dto.reg.isNullOrBlank() && cleanReg != null && normalizeRegKey(dto.reg) != normalizeRegKey(cleanReg)) continue
+                if (!dto.hexIcao.isNullOrBlank() && cleanModeS != null && !dto.hexIcao.equals(cleanModeS, true)) continue
+                // Delivery can be years after construction. It is not an aircraft birth date.
+                val year = listOf(dto.firstFlightDate, dto.rolloutDate).firstNotNullOfOrNull { raw ->
+                    raw?.take(4)?.toIntOrNull()?.takeIf { it in 1950..Year.now().value }
+                }
+                accept(AircraftMeta(
+                    ageLabel = year?.let(::ageFromYear) ?: dto.ageYears?.takeIf { it.isFinite() && it in 0.0..100.0 }
+                        ?.toInt()?.let { formatAircraftAge(it) },
+                    msn = dto.serial?.takeIf(String::isNotBlank),
+                    model = dto.model?.takeIf(String::isNotBlank),
+                    referenceYear = year,
+                    sourceUrl = "https://aerodatabox.com/",
+                    checkedAt = System.currentTimeMillis(),
+                ))
+                if (combined.resolvedAge != null) break
+            }
+        }
+        combined
+    }
+
+    private suspend fun fetchFromOpenAdsb(cleanReg: String?, cleanModeS: String?): AircraftMeta? {
+        val candidates = mutableListOf<AdsbAircraftDto>()
+        if (cleanReg != null) {
+            call("adsb.lol (reg)") { adsbLolApi.byRegistration(cleanReg) }.value?.ac?.let { candidates += it.filterNotNull() }
+        }
+        if (candidates.isEmpty() && cleanModeS != null) {
+            call("adsb.lol (hex)") { adsbLolApi.byHex(cleanModeS) }.value?.ac?.let { candidates += it.filterNotNull() }
+        }
+        val match = candidates.firstOrNull {
+            !it.year.isNullOrBlank() &&
+                (cleanReg == null || normalizeRegKey(it.r.orEmpty()) == normalizeRegKey(cleanReg)) &&
+                (cleanModeS == null || it.hex.equals(cleanModeS, true))
+        } ?: return null
+        val ageLabel = ageFromYear(match.year?.trim()?.toIntOrNull()) ?: return null
+        return AircraftMeta(ageLabel = ageLabel, model = match.desc?.takeIf(String::isNotBlank),
+            referenceYear = match.year?.toIntOrNull(), sourceUrl = "https://www.adsb.lol/",
+            checkedAt = System.currentTimeMillis())
+    }
+
+    private suspend fun lookupInTar1090Db(cleanReg: String?, cleanModeS: String?): AircraftMeta? {
+        val indexFile = ensureTar1090Index() ?: return null
+        val normTargetReg = cleanReg?.let(::normalizeRegKey)
+        val normTargetHex = cleanModeS?.lowercase()
+        return runCatching {
+            indexFile.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val parts = line.split('\t')
+                    if (parts.size < 3) continue
+                    val normReg = parts[0]
+                    val hex = parts[1]
+                    val matchesReg = normTargetReg != null && normReg == normTargetReg
+                    val matchesHex = normTargetHex != null && hex == normTargetHex
+                    if (matchesReg || matchesHex) {
+                        val year = parts[2].toIntOrNull()
+                        val model = parts.getOrNull(3)?.takeIf(String::isNotBlank)
+                        if (normTargetReg != null && !matchesReg) continue
+                        return@useLines AircraftMeta(ageLabel = ageFromYear(year), model = model,
+                            referenceYear = year, sourceUrl = "https://github.com/wiedehopf/tar1090-db",
+                            checkedAt = indexFile.lastModified())
+                    }
+                }
+                null
+            }
+        }.onFailure { Log.w(TAG_NET, "tar1090-db lookup failed", it) }.getOrNull()
+    }
+
+    private suspend fun lookupInOpenSkyDb(cleanReg: String?, cleanModeS: String?): AircraftMeta? {
+        val indexFile = ensureOpenSkyDbIndex() ?: return null
+        if (cleanReg != null && cleanModeS == null) {
+            val key = normalizeRegKey(cleanReg)
+            val ambiguous = indexFile.useLines { lines ->
+                lines.filter { it.startsWith(key + "\t") }
+                    .mapNotNull { it.substringAfter('\t').substringBefore('\t').openSkyHex() }
+                    .distinct().take(2).count() > 1
+            }
+            if (ambiguous) return null
+        }
+        val normTargetReg = cleanReg?.let(::normalizeRegKey)
+        val normTargetHex = cleanModeS?.lowercase()
+        return runCatching {
+            indexFile.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val parts = line.split('\t')
+                    if (parts.size < 3) continue
+                    val normReg = parts[0]
+                    val hex = parts[1]
+                    val matchesReg = normTargetReg != null && normReg == normTargetReg
+                    val matchesHex = normTargetHex != null && hex == normTargetHex
+                    if (matchesReg || matchesHex) {
+                        val year = parts[2].toIntOrNull()
+                        val model = parts.getOrNull(3)?.takeIf(String::isNotBlank)
+                        if (normTargetReg != null && !matchesReg) continue
+                        if (normTargetHex != null && !matchesHex) continue
+                        return@useLines AircraftMeta(ageLabel = ageFromYear(year), model = model,
+                            firstFlightDate = parts.getOrNull(4)?.takeIf(String::isNotBlank),
+                            referenceYear = year, sourceUrl = "https://opensky-network.org/",
+                            checkedAt = indexFile.lastModified())
+                    }
+                }
+                null
+            }
+        }.onFailure { Log.w(TAG_NET, "opensky-db lookup failed", it) }.getOrNull()
+    }
+
+    private suspend fun ensureOpenSkyDbIndex(): File? {
+        val indexFile = File(appContext.filesDir, OPENSKY_INDEX_FILE)
+        val now = System.currentTimeMillis()
+        if (indexFile.exists() && indexFile.length() > 0 && now - indexFile.lastModified() < TAR1090_MAX_AGE_MS) {
+            return indexFile
+        }
+        return openDbMutex.withLock {
+            val currentNow = System.currentTimeMillis()
+            if (indexFile.exists() && indexFile.length() > 0 && currentNow - indexFile.lastModified() < TAR1090_MAX_AGE_MS) {
+                return@withLock indexFile
+            }
+            if (currentNow - lastOpenSkyDbFailAt < TAR1090_FAIL_COOLDOWN_MS) {
+                return@withLock indexFile.takeIf { it.exists() && it.length() > 0 }
+            }
+            val tmpFile = File(appContext.filesDir, "$OPENSKY_INDEX_FILE.tmp")
+            val downloaded = runCatching {
+                val req = Request.Builder()
+                    .url(OPENSKY_DB_URL)
+                    .header("User-Agent", BROWSER_UA)
+                    .build()
+                baseClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val body = resp.body ?: error("Empty body")
+                    body.charStream().buffered().use { reader ->
+                        tmpFile.bufferedWriter().use { writer ->
+                            val schema = SkyRegistrySchema(requireNotNull(reader.readLine()))
+                            var written = 0
+                            reader.lineSequence().forEach { line ->
+                                schema.row(line)?.let { writer.appendLine(it); written++ }
+                            }
+                            require(written >= 1000)
+                        }
+                    }
+                }
+                if (tmpFile.exists() && tmpFile.length() > 0) {
+                    java.nio.file.Files.move(tmpFile.toPath(), indexFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    true
+                } else {
+                    false
+                }
+            }.onFailure {
+                lastOpenSkyDbFailAt = System.currentTimeMillis()
+                tmpFile.delete()
+                Log.w(TAG_NET, "opensky-db download failed", it)
+            }.getOrDefault(false)
+            if (downloaded) indexFile else indexFile.takeIf { it.exists() && it.length() > 0 }
+        }
+    }
+
+    private suspend fun ensureTar1090Index(): File? {
+        val indexFile = File(appContext.filesDir, TAR1090_INDEX_FILE)
+        val now = System.currentTimeMillis()
+        if (indexFile.exists() && indexFile.length() > 0 && now - indexFile.lastModified() < TAR1090_MAX_AGE_MS) {
+            return indexFile
+        }
+        return openDbMutex.withLock {
+            val currentNow = System.currentTimeMillis()
+            if (indexFile.exists() && indexFile.length() > 0 && currentNow - indexFile.lastModified() < TAR1090_MAX_AGE_MS) {
+                return@withLock indexFile
+            }
+            if (currentNow - lastTar1090FailAt < TAR1090_FAIL_COOLDOWN_MS) {
+                return@withLock indexFile.takeIf { it.exists() && it.length() > 0 }
+            }
+            val tmpFile = File(appContext.filesDir, "$TAR1090_INDEX_FILE.tmp")
+            val downloaded = runCatching {
+                val req = Request.Builder()
+                    .url(TAR1090_CSV_GZ_URL)
+                    .header("User-Agent", BROWSER_UA)
+                    .build()
+                baseClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val body = resp.body ?: error("Empty body")
+                    GZIPInputStream(body.byteStream()).bufferedReader().use { reader ->
+                        tmpFile.bufferedWriter().use { writer ->
+                            reader.lineSequence().forEach { line ->
+                                parseTar1090CsvLine(line)?.let { (normReg, hex, year, model) ->
+                                    writer.append(normReg).append('\t')
+                                        .append(hex).append('\t')
+                                        .append(year?.toString().orEmpty()).append('\t')
+                                        .append(model.orEmpty())
+                                        .append('\n')
+                                }
+                            }
+                        }
+                    }
+                }
+                if (tmpFile.exists() && tmpFile.length() > 0) {
+                    java.nio.file.Files.move(tmpFile.toPath(), indexFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    true
+                } else {
+                    false
+                }
+            }.onFailure {
+                lastTar1090FailAt = System.currentTimeMillis()
+                tmpFile.delete()
+                Log.w(TAG_NET, "tar1090-db download failed", it)
+            }.getOrDefault(false)
+            if (downloaded) indexFile else indexFile.takeIf { it.exists() && it.length() > 0 }
+        }
+    }
+
+    /** Uses the same HTTP budget/backoff as API calls. No retries around an access denial. */
+    private fun aircraftDocument(url: String): org.jsoup.nodes.Document? = runCatching {
+        val request = Request.Builder().url(url).header("User-Agent", "SkyGuardFlight/2.7 (aircraft metadata)")
+            .header("Accept-Language", "en-US,en;q=0.9").build()
+        aircraftWebClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            val body = response.body ?: return@use null
+            // Bound memory even if a site unexpectedly sends a large page.
+            if (body.source().request(2_000_001)) return@use null
+            Jsoup.parse(body.string(), response.request.url.toString())
+        }
+    }.onFailure { Log.w(TAG_NET, "Aircraft detail page unavailable: $url", it) }.getOrNull()
+
+    private fun fetchFromAirfleets(registration: String): AircraftMeta? {
+        var found: AircraftMeta? = null
+        for (host in listOf("www.airfleets.fr", "www.airfleets.es")) {
+            val details = fetchAircraftWebDetail(registration, "https://$host/recherche/?key=$registration",
+                host, "/ficheapp/plane")
+            if (details?.resolvedAge != null) return details.supplementedBy(found)
+            found = found ?: details
+        }
+        return found
+    }
+
+    private fun fetchFromPlanespotters(registration: String): AircraftMeta? =
+        fetchAircraftWebDetail(registration, "https://www.planespotters.net/search?q=$registration",
+            "www.planespotters.net", "/airframe/")
+
+    private fun fetchAircraftWebDetail(
+        registration: String, searchUrl: String, host: String, detailPath: String,
+    ): AircraftMeta? {
+        if (!registration.matches(Regex("[A-Z0-9-]{3,12}"))) return null
+        val search = aircraftDocument(searchUrl) ?: return null
+        val links = search.select("a[href]").filter { AircraftMetadataParser.matchesRegistration(it.text(), registration) }
+            .mapNotNull { anchor ->
+                val url = runCatching { java.net.URI(anchor.absUrl("href")) }.getOrNull() ?: return@mapNotNull null
+                if (url.scheme == "https" && url.host == host && url.path.startsWith(detailPath)) url.toString() else null
+            }.distinct()
+        // Ambiguous results require a more precise source, not an arbitrary neighbouring airframe.
+        val url = links.singleOrNull() ?: return null
+        val detail = aircraftDocument(url) ?: return null
+        return AircraftMetadataParser.parseDetail(detail, registration, url)
+    }
+
+    private data class InboundCache(val key: String, val storedAt: Long, val leg: InboundAircraftLeg?)
+
+    suspend fun lookupInboundAircraft(flight: TrackedFlight, requestNetwork: Boolean): InboundAircraftUi? =
+        withContext(Dispatchers.IO) {
+            val query = flight.inboundQuery() ?: return@withContext null
+            val cacheKey = "aircraft_inbound_v1_${flight.id}"
+            inboundMutex.withLock {
+                val cached = prefs.getString(cacheKey, null)?.let { raw ->
+                    runCatching { gson.fromJson(raw, InboundCache::class.java) }.getOrNull()
+                }?.takeIf { it.key == query.key && System.currentTimeMillis() - it.storedAt in 0..3_600_000L }
+                val local = selectInboundAircraftLeg(flight, getSavedFlights() + getArchivedFlights(), localSource = true)
+                var match = cached?.leg ?: local
+                var checkedAt = cached?.storedAt
+                var message: String? = null
+                val fresh = cached != null && System.currentTimeMillis() - cached.storedAt < 15 * 60_000
+                if (requestNetwork && !fresh) {
+                    val settings = keys
+                    val openSky = if (local == null) lookupOpenSkyInbound(flight, settings) else null
+                    val openSkyLeg = openSky?.value
+                    val primary = if (openSkyLeg == null) query.registration?.takeIf { settings.rapidApi.isNotBlank() }?.let { registration ->
+                        throttleAeroDataBox()
+                        call("AeroDataBox") { aeroApi.flightsByRegistration(registration, query.firstDay, query.lastDay) }
+                    } else null
+                    val providerMatches = primary?.value.orEmpty().filterNotNull().map { it.toTracked(query.firstDay) }
+                    val inbound = openSkyLeg ?: selectInboundAircraftLeg(flight, providerMatches, localSource = false)
+                    val completed = inbound != null || openSky?.completedInboundLookup() == true ||
+                        primary?.completedInboundLookup() == true
+                    if (completed) {
+                        val fetchedAt = System.currentTimeMillis()
+                        checkedAt = fetchedAt
+                        match = inbound ?: local
+                        prefs.edit { putString(cacheKey, gson.toJson(InboundCache(query.key, fetchedAt, match))) }
+                    } else if (match == null) {
+                        message = openSky?.error ?: primary?.error ?: if (primary == null && openSky == null) {
+                            appContext.getString(R.string.inbound_key_missing)
+                        } else null
+                    }
+                }
+                if (requestNetwork && match == null && message == null) message = appContext.getString(R.string.inbound_no_match)
+                InboundAircraftUi(query.key, flightNumber = match?.number, from = match?.from, to = match?.to,
+                    status = match?.status, statusRaw = match?.statusRaw, arrivalClock = match?.arrivalClock,
+                    actual = match?.actual == true, fromSaved = match?.localSource == true, checkedAt = checkedAt,
+                    turnaroundMinutes = match?.turnaroundMinutes, message = message, observation = match?.observation, openSkyObservation = match?.openSkyObservation == true)
+            }
+        }
+
+    private fun Fetch<*>.completedInboundLookup(): Boolean =
+        value != null || statusCode == 204 || statusCode == 404
+
+    private suspend fun lookupOpenSkyInbound(flight: TrackedFlight, settings: ApiKeys): Fetch<InboundAircraftLeg>? {
+        if (!settings.openSkyLicenseConfirmed) return null
+        val hex = flight.aircraftModeS.openSkyHex() ?: return null
+        val departure = flight.departure ?: return null
+        val airport = departure.icao?.trim()?.uppercase()?.takeIf(AviationRegistry::isValidIcao)
+            ?: AviationRegistry.findAirport(departure.iata)?.icao?.takeIf(AviationRegistry::isValidIcao)
+            ?: return null
+        val before = departure.scheduledInstant?.epochSecond ?: return null
+        val now = System.currentTimeMillis()
+        if (settings.skyChannel !in listOf(SkyChannel.PERSONAL, SkyChannel.PROXY)) return null
+        if (settings.skyChannel == SkyChannel.PERSONAL) {
+            val begin = Math.floorDiv(before - 86_400, 86_400) * 86_400
+            val end = minOf(Math.floorDiv(now / 1_000, 86_400) * 86_400, begin + 172_800) - 1
+            if (end < before - 86_400) return Fetch(null, statusCode = 204)
+            val response = openSkyArrivals(settings, airport, begin, end)
+            val match = response.value.orEmpty().sortedByDescending { it.lastSeen }.firstNotNullOfOrNull {
+                it.inbound().legFor(flight, airport, now)
+            }
+            return Fetch(match, response.error, response.statusCode, response.receivedAt)
+        }
+        val config = ProxyConfig.from(settings.openSkyProxyUrl, settings.openSkyProxyToken) ?: return null
+        val response = call(OPEN_SKY_SOURCE) { openSkyApi(config).inbound(config.authorization, hex, airport, before) }
+        return Fetch(response.value?.legFor(flight, airport, now), response.error, response.statusCode, response.receivedAt)
+    }
+
+    // ---------------- OAG Connections & Master Data ----------------
+
+    suspend fun verifySavedTripConnections(trip: PassengerTrip): Fetch<JsonElement> = withContext(Dispatchers.IO) {
+        val key = keys.oagConnectionsKey
+        if (key.isBlank() || trip.legs.size < 2) return@withContext Fetch(null, "OAG Connections key required or insufficient legs")
+        val firstLeg = trip.legs.first()
+        val lastLeg = trip.legs.last()
+        val connectingAirport = trip.legs.drop(1).dropLast(1).firstOrNull()?.from
+            ?: firstLeg.to ?: return@withContext Fetch(null, "Connecting airport missing")
+        val origin = firstLeg.from ?: return@withContext Fetch(null, "Origin missing")
+        val destination = lastLeg.to ?: return@withContext Fetch(null, "Destination missing")
+        val date = firstLeg.date ?: return@withContext Fetch(null, "Date missing")
+
+        call("OAG Connections") {
+            oagConnectionsApi.connections(key, origin, destination, connectingAirport, date)
+        }
+    }
+
+    internal suspend fun archivedPath(leg: ObservedLeg): Fetch<List<List<PastPoint>>> {
+        val settings = keys
+        if (!settings.openSkyLicenseConfirmed || settings.skyChannel != SkyChannel.PERSONAL)
+            return Fetch(null, "Нужен личный доступ OpenSky")
+        val now = System.currentTimeMillis() / 1000
+        val second = leg.trackSecond(now) ?: return Fetch(null, "Нет идентификатора или прошло более 30 дней")
+        val hex = leg.icao24.openSkyHex() ?: return Fetch(null, "Нет HEX")
+        val auth = authorizeOpenSky(settings)
+        val bearer = auth.value ?: return Fetch(null, auth.error)
+        val response = call(OPEN_SKY_SOURCE) { openSkyPersonal.track(bearer, hex, second) }
+        val lines = response.value?.segments(leg, now)
+        if (lines.isNullOrEmpty()) return Fetch(null, response.error ?: "Нет подтверждённого трека для этого участка")
+        return Fetch(lines)
+    }
+
+    suspend fun loadHistory(flight: TrackedFlight): Fetch<FlightHistory> {
+        val route = flight.routeKey ?: return Fetch(null, "Для истории сначала уточните маршрут рейса")
+        val now = System.currentTimeMillis()
+        val cached = flight.historyForRoute
+        val cacheMinutes = when {
+            cached?.total == 0 -> 15L
+            cached?.partial == true -> 60L
+            else -> 24L * 60L
+        }
+        val cachedIsFresh = cached != null && now - cached.loadedAt in 0 until TimeUnit.MINUTES.toMillis(cacheMinutes)
+        val openSkyConfigured = openSkyEnabled() && keys.skyChannel != SkyChannel.PUBLIC
+        val aeroDataBoxConfigured = keys.rapidApi.isNotBlank()
+        if (cachedIsFresh && (cached.total > 0 &&
+                (!openSkyConfigured || cached.source == OPEN_SKY_HISTORY_SOURCE) ||
+                cached.total == 0 && !openSkyConfigured &&
+                (cached.source != OPEN_SKY_HISTORY_SOURCE || !aeroDataBoxConfigured))
+        ) return Fetch(cached)
+
+        val cachedEmptyOpenSky = cachedIsFresh && cached?.total == 0 && cached.source == OPEN_SKY_HISTORY_SOURCE
+        val openSkyHistory = if (!openSkyConfigured) null else if (cachedEmptyOpenSky) {
+            Fetch(cached, diagnostic = appContext.getString(R.string.text_opensky_history_no_matches))
+        } else loadOpenSkyHistory(flight, route, now)
+        openSkyHistory?.takeIf { (it.value?.total ?: 0) > 0 }?.let { return it }
+        if (cachedIsFresh && cached.source != OPEN_SKY_HISTORY_SOURCE) {
+            return Fetch(cached, openSkyHistory?.error, diagnostic = openSkyHistory?.diagnostic)
+        }
+        if (keys.rapidApi.isBlank()) {
+            val unavailable = if (openSkyHistory == null) appContext.getString(R.string.text_history_source_missing) else null
+            return Fetch(openSkyHistory?.value ?: cached, openSkyHistory?.error ?: unavailable,
+                diagnostic = openSkyHistory?.diagnostic)
+        }
+        val days = 30
+        val zone = flight.departure?.effectiveTimeZoneId
+            ?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: java.time.ZoneOffset.UTC
+        val end = LocalDate.now(zone).minusDays(1)
+        val start = end.minusDays(days.toLong() - 1)
+        val all = mutableListOf<TrackedFlight>()
+        var error: String? = null
+        var aeroRequestCount = 0
+        var aeroRowCount = 0
+        var aeroMatchCount = 0
+        val aeroStatuses = mutableListOf<Int>()
+        var from = start
+        while (!from.isAfter(end)) {
+            val to = minOf(from.plusDays(6), end)
+            throttleAeroDataBox()
+            val response = call("AeroDataBox") {
+                aeroApi.flightHistory(providerFlightNumber(flight.flightNumber), from.toString(), to.toString())
+            }
+            aeroRequestCount++
+            response.statusCode?.let(aeroStatuses::add)
+            val rows = response.value.orEmpty().filterNotNull()
+            aeroRowCount += rows.size
+            val matchingRows = rows.mapNotNull { dto ->
+                dto.toTracked(from.toString()).takeIf { row ->
+                    row.routeKey == route && dto.isCargo != true &&
+                        dateOf(row.departure?.scheduled)?.let { it >= start.toString() && it <= end.toString() } == true
+                }
+            }
+            aeroMatchCount += matchingRows.size
+            all += matchingRows
+            if (response.error != null && response.statusCode != 204) {
+                error = response.error
+                break
+            }
+            from = to.plusDays(1)
+        }
+        val diagnostics = listOfNotNull(
+            openSkyHistory?.diagnostic,
+            if (BuildConfig.DEBUG && aeroRequestCount > 0) appContext.getString(
+                R.string.text_aerodatabox_history_diagnostic,
+                aeroStatuses.distinct().joinToString("/"),
+                aeroRowCount,
+                aeroMatchCount,
+            ) else null,
+        ).joinToString("\n").ifBlank { null }
+        if (all.isEmpty() && error != null) {
+            val errors = listOfNotNull(openSkyHistory?.error, error).distinct().joinToString("\n").ifBlank { null }
+            return Fetch(openSkyHistory?.value ?: cached, errors, diagnostic = diagnostics)
+        }
+        val entries = all.distinctBy { it.legKey }.map { row ->
+            HistoryEntry(
+                date = row.date.orEmpty(),
+                status = row.status,
+                statusRaw = row.statusRaw,
+                route = "${row.departure.airportKey()} → ${row.arrival.airportKey()}",
+                depDelayMinutes = row.departure?.delayMinutes,
+                arrDelayMinutes = row.arrival?.delayMinutes,
+            )
+        }.sortedByDescending { it.date }
+        val errors = listOfNotNull(openSkyHistory?.error, error).distinct().joinToString("\n").ifBlank { null }
+        return Fetch(
+            FlightHistory(entries, days, now, routeKey = route, partial = error != null, source = "aerodatabox"),
+            errors,
+            diagnostic = diagnostics,
+        )
+    }
+
+    private suspend fun loadOpenSkyHistory(flight: TrackedFlight, route: String, now: Long): Fetch<FlightHistory>? {
+        val settings = keys
+        if (!settings.openSkyLicenseConfirmed) return null
+        val config = ProxyConfig.from(settings.openSkyProxyUrl, settings.openSkyProxyToken)
+        if (settings.skyChannel !in listOf(SkyChannel.PERSONAL, SkyChannel.PROXY)) return null
+        val departure = flight.departure ?: return Fetch(null, "Для истории OpenSky нужен аэропорт вылета")
+        val arrival = flight.arrival ?: return Fetch(null, "Для истории OpenSky нужен аэропорт прилёта")
+        val origin = departure.icao?.uppercase()?.takeIf(AviationRegistry::isValidIcao)
+            ?: AviationRegistry.findAirport(departure.iata)?.icao?.takeIf(AviationRegistry::isValidIcao)
+            ?: return Fetch(null, "Для истории OpenSky нужен ICAO-код аэропорта вылета")
+        val destination = arrival.icao?.uppercase()?.takeIf(AviationRegistry::isValidIcao)
+            ?: AviationRegistry.findAirport(arrival.iata)?.icao?.takeIf(AviationRegistry::isValidIcao)
+            ?: return Fetch(null, "Для истории OpenSky нужен ICAO-код аэропорта прилёта")
+        val callsign = radarCallsign(flight)?.trim()?.uppercase()?.filter(Char::isLetterOrDigit)
+            ?.takeIf { it.matches(Regex("[A-Z0-9]{2,8}")) }
+            ?: return Fetch(null, "Не удалось определить ICAO-callsign рейса для поиска в OpenSky")
+        val days = 30
+        val observations = mutableListOf<OpenSkyProxyHistoryFlight>()
+        var error: String? = null
+        val api = config?.let(::openSkyApi)
+        for (window in openSkyHistoryWindows(now, days)) {
+            val response = if (settings.skyChannel == SkyChannel.PERSONAL) {
+                val direct = openSkyArrivals(settings, destination, window.begin, window.end)
+                Fetch(direct.value?.map { it.history() }, direct.error, direct.statusCode)
+            } else {
+                val proxy = api ?: return null
+                val authorization = config?.authorization ?: return null
+                call(OPEN_SKY_SOURCE) {
+                    proxy.history(authorization, destination, origin, callsign, window.begin, window.end)
+                }
+            }
+            if (response.value != null) {
+                observations += response.value.filterNotNull()
+            } else if (response.statusCode != 204) {
+                error = response.error
+                break
+            }
+        }
+        val history = openSkyFlightHistory(
+            observations = observations,
+            expectedCallsign = callsign,
+            departureIcao = origin,
+            arrivalIcao = destination,
+            routeKey = route,
+            days = days,
+            loadedAt = now,
+            departureTimeZone = departure.effectiveTimeZoneId,
+        )
+        return Fetch(history.copy(partial = error != null), error)
+    }
+
+    suspend fun saveHistory(flightId: String, history: FlightHistory): List<TrackedFlight> =
+        updateFlights { list ->
+            list.map { if (it.id == flightId && it.routeKey == history.routeKey) it.copy(history = history) else it }
+        }
+
+    // ---------------- Табло / Яндекс ----------------
+
+    private val yandexCopyrightMutex = Mutex()
+    private var scheduleKey: String? = null
+    private var activeSchedule: ScheduleBoardProvider? = null
+
+    private var boardProxy: Pair<ProxyConfig, AirportBoardProvider>? = null
+    private fun sharedBoard(settings: ApiKeys): AirportBoardProvider? {
+        val config = ProxyConfig.from(settings.openSkyProxyUrl, settings.openSkyProxyToken) ?: return null
+        boardProxy?.let { (old, provider) ->
+            if (old.baseUrl == config.baseUrl && old.authorization == config.authorization) return provider
+        }
+        return AeroBoardProvider(
+            quota = { ProviderQuota.UNKNOWN },
+            fetch = { airport ->
+                val response = call("AeroDataBox") { openSkyApi(config).board(config.authorization, airport) }
+                Fetch(response.value?.board, response.error, response.statusCode, response.value?.receivedAt)
+            },
+            message = { appContext.getString(it) },
+        ).also { boardProxy = config to it }
+    }
+
+    private var pilotKey: String? = null
+    private var pilotProvider: AirportBoardProvider? = null
+
+    internal fun aeroBoard(): AirportBoardProvider? = synchronized(this) {
+        val key = keys.rapidApi
+        if (key != pilotKey) {
+            pilotKey = key
+            pilotProvider = if (key.isBlank()) null else AeroBoardProvider(
+                quota = { requestBudget.aeroDataBoxQuota(key, System.currentTimeMillis()) },
+                fetch = { airport ->
+                    throttleAeroDataBox()
+                    call("AeroDataBox") { aeroApi.airportFids(airport) }
+                },
+                message = { appContext.getString(it) },
+            )
+        }
+        pilotProvider ?: sharedBoard(keys)
+    }
+
+    internal val schedules: ScheduleBoardProvider
+        get() = synchronized(this) {
+            val key = keys.yandex
+            activeSchedule?.takeIf { key == scheduleKey } ?: YandexScheduleProvider(
+                apiKey = key,
+                api = yandexApi,
+                request = { block -> call("Яндекс", block) },
+                message = { id -> appContext.getString(id, "Яндекс") },
+                log = { Log.i(TAG_NET, it) },
+            ).also {
+                scheduleKey = key
+                activeSchedule = it
+            }
+        }
+
+    suspend fun fetchYandexCopyright(): YandexCopyright? = yandexCopyrightMutex.withLock {
+        val now = System.currentTimeMillis()
+        val cached = prefs.getString(KEY_YANDEX_COPYRIGHT, null)?.let { json ->
+            runCatching { gson.fromJson(json, YandexCopyrightResponse::class.java)?.copyright }.getOrNull()
+        }
+        val cachedAt = prefs.getLong(KEY_YANDEX_COPYRIGHT_AT, 0L)
+        val cacheLifetime = if (cached == null) YANDEX_COPYRIGHT_RETRY_MS else YANDEX_COPYRIGHT_CACHE_MS
+        if (now - cachedAt in 0 until cacheLifetime) return@withLock cached
+        val apiKey = keys.yandex.takeIf(String::isNotBlank) ?: return@withLock cached
+        val result = call("Яндекс Расписания") { yandexApi.copyright(apiKey) }
+        val copyright = result.value?.copyright?.takeIf { !it.text.isNullOrBlank() } ?: run {
+            prefs.edit { putLong(KEY_YANDEX_COPYRIGHT_AT, now) }
+            return@withLock cached
+        }
+        prefs.edit {
+            putString(KEY_YANDEX_COPYRIGHT, gson.toJson(YandexCopyrightResponse(copyright)))
+            putLong(KEY_YANDEX_COPYRIGHT_AT, now)
+        }
+        copyright
+    }
+
+    // ---------------- Хранение ----------------
+
+    fun getSavedFlights(): List<TrackedFlight> {
+        val json = prefs.getString(KEY_FLIGHTS, null) ?: return emptyList()
+        val list = runCatching {
+            gson.fromJson<List<TrackedFlight>>(json, object : TypeToken<List<TrackedFlight>>() {}.type)
+        }.getOrNull().orEmpty().filter { it.id.isNotBlank() && it.flightNumber.isNotBlank() }
+
+        val allowOpenSkyData = prefs.getBoolean(KEY_OPENSKY_LICENSE, false)
+        return list.map(TrackedFlight::withNormalizedFlightIdentity)
+            .map(TrackedFlight::withNormalizedAviationStackTimes)
+            .map { if (it.preferYandexSchedule == true && it.status == FlightStatus.EXPECTED &&
+                it.statusSource == null && it.statusUpdatedAt == null) it.copy(status = null) else it }
+            .map(AircraftFleetRegistry::withoutUnverifiedAge)
+            .map { flight ->
+                if (!allowOpenSkyData) flight.copy(live = flight.live?.takeUnless { it.source == OPEN_SKY_SOURCE }, lastOpenSky = null, skyAttempt = null, skyPath = null) else flight
+            }
+            .sortedBy { f -> f.departure?.scheduledInstant?.toEpochMilli() ?: 0L }
+    }
+
+    fun getArchivedFlights(): List<TrackedFlight> {
+        val json = prefs.getString(KEY_ARCHIVED_FLIGHTS, null) ?: return emptyList()
+        val allowOpenSkyData = prefs.getBoolean(KEY_OPENSKY_LICENSE, false)
+        return runCatching {
+            gson.fromJson<List<TrackedFlight>>(json, object : TypeToken<List<TrackedFlight>>() {}.type)
+        }.getOrNull().orEmpty().map(TrackedFlight::withNormalizedFlightIdentity)
+            .map(TrackedFlight::withNormalizedAviationStackTimes)
+            .map { if (it.preferYandexSchedule == true && it.status == FlightStatus.EXPECTED &&
+                it.statusSource == null && it.statusUpdatedAt == null) it.copy(status = null) else it }
+            .map(AircraftFleetRegistry::withoutUnverifiedAge)
+            .map { flight ->
+                if (!allowOpenSkyData) flight.copy(live = flight.live?.takeUnless { it.source == OPEN_SKY_SOURCE }, lastOpenSky = null, skyAttempt = null, skyPath = null) else flight
+            }
+    }
+
+    fun getNotifyAirports(): Boolean = prefs.getBoolean(KEY_NOTIFY_AIRPORTS, true)
+    fun setNotifyAirports(enabled: Boolean) = prefs.edit { putBoolean(KEY_NOTIFY_AIRPORTS, enabled) }
+
+    private data class AppBackup(
+        val flights: List<TrackedFlight?>?,
+        val archivedFlights: List<TrackedFlight?>?,
+        val boardingPasses: List<BoardingPass?>?,
+        val subscribedAirports: List<String?>?,
+        val profileLoungeCodes: List<ProfileLoungeCode?>? = null,
+        val trips: List<PassengerTrip?>? = null,
+        val favoriteAirports: List<String?>? = null,
+        val reminders: List<TripReminder?>? = null,
+        val schemaVersion: Int? = 4,
+        val timestamp: Long = System.currentTimeMillis(),
+    )
+
+    fun exportBackupJson(): String {
+        val journeys = getTrips()
+        return gson.toJson(
+        AppBackup(
+            flights = getSavedFlights(),
+            archivedFlights = getArchivedFlights(),
+            boardingPasses = getSavedBoardingPasses(),
+            subscribedAirports = getSubscribedAirports().toList(),
+            profileLoungeCodes = getProfileLoungeCodes(),
+            trips = journeys,
+            reminders = getTripReminders().filter { reminder -> journeys.any { it.id == reminder.tripId } },
+            favoriteAirports = getFavoriteAirports().toList(),
+        )
+    )
+    }
+
+    private fun parseBackup(json: String): AppBackup? {
+        val backup = runCatching { gson.fromJson(json, AppBackup::class.java) }.getOrNull() ?: return null
+        if (backup.schemaVersion != null && backup.schemaVersion !in 1..4) return null
+        val flights = backup.flights ?: return null
+        val archived = backup.archivedFlights ?: return null
+        val passes = backup.boardingPasses ?: return null
+        val subscriptions = backup.subscribedAirports ?: return null
+        val loungeCodes = backup.profileLoungeCodes
+        fun validFlights(items: List<TrackedFlight?>): Boolean {
+            if (items.any { it == null || it.id.isNullOrBlank() || it.flightNumber.isNullOrBlank() }) return false
+            val values = items.filterNotNull()
+            return values.map { it.id }.toSet().size == values.size &&
+                values.map { it.legKey }.toSet().size == values.size
+        }
+        if (!validFlights(flights) || !validFlights(archived) ||
+            passes.any { it == null || it.id.isNullOrBlank() || it.rawValue.isNullOrBlank() } ||
+            passes.map { it?.id }.toSet().size != passes.size ||
+            subscriptions.any { !AviationRegistry.isValidIata(it) } ||
+            backup.favoriteAirports?.any { !AviationRegistry.isValidAirportCode(it) } == true ||
+            loungeCodes?.any { it == null || it.id.isNullOrBlank() || it.rawValue.isNullOrBlank() || it.service.isNullOrBlank() } == true ||
+            (loungeCodes != null && loungeCodes.map { it?.id }.toSet().size != loungeCodes.size)
+        ) return null
+        val trips = backup.trips
+        if (trips != null && (trips.size > 100 || trips.any { trip ->
+                trip == null || !runCatching { trip.isValidTrip() }.getOrDefault(false)
+            } || trips.map { it?.id }.distinct().size != trips.size)
+        ) return null
+        backup.reminders?.let { reminders ->
+            if (reminders.size > 250 || reminders.map { it?.id }.distinct().size != reminders.size ||
+                reminders.any { row -> row == null || row.id.isNullOrBlank() || row.kind == null || row.basis == null ||
+                    trips.orEmpty().none { it?.id == row.tripId } }) return null
+        }
+        return backup
+    }
+
+    fun inspectBackup(json: String): String? = parseBackup(json)?.let { backup ->
+        listOfNotNull(
+            appContext.getString(R.string.backup_items, backup.flights.orEmpty().size,
+                backup.archivedFlights.orEmpty().size, backup.boardingPasses.orEmpty().size),
+            backup.profileLoungeCodes?.let { appContext.getString(R.string.backup_lounge_items, it.size) },
+            backup.reminders?.let { "Напоминания · " + it.size },
+            backup.trips?.let { appContext.getString(R.string.backup_trip_items, it.size) },
+        ).joinToString(" · ")
+    }
+
+    suspend fun importBackupJson(json: String): Boolean = withContext(Dispatchers.IO) {
+        val backup = parseBackup(json) ?: return@withContext false
+        val flights = backup.flights.orEmpty()
+        val archived = backup.archivedFlights.orEmpty()
+        val passes = backup.boardingPasses.orEmpty()
+        val subscriptions = backup.subscribedAirports.orEmpty()
+        val loungeCodes = backup.profileLoungeCodes
+
+        storeMutex.withLock {
+            prefs.edit {
+                putString(KEY_FLIGHTS, gson.toJson(flights))
+                putString(KEY_ARCHIVED_FLIGHTS, gson.toJson(archived))
+                putString(KEY_BOARDING_PASSES, gson.toJson(passes))
+                putStringSet(KEY_SUBS, subscriptions.filterNotNull().toSet())
+                // Старые файлы не содержат этот раздел. Локальный профиль нужно сохранить.
+                backup.favoriteAirports?.let { favs ->
+                    putStringSet(KEY_FAVORITE_AIRPORTS, favs.filterNotNull().map { it.trim().uppercase() }.toSet())
+                }
+                if (loungeCodes != null) putString(KEY_PROFILE_LOUNGE_CODES, gson.toJson(loungeCodes))
+                backup.trips?.let { putString(KEY_TRIPS, gson.toJson(it)) }
+                backup.reminders?.let { putString(KEY_TRIP_REMINDERS, gson.toJson(it)) }
+            }
+        }
+        runCatching { updateSkyWidgets(appContext) }
+        true
+    }
+
+    fun getAirportPersonal(iata: String): AirportPersonal {
+        val raw = prefs.getString("airport_personal_$iata", null) ?: return AirportPersonal()
+        return runCatching { gson.fromJson(raw, AirportPersonal::class.java) }.getOrNull() ?: AirportPersonal()
+    }
+
+    suspend fun updateAirportPersonal(iata: String, transform: (AirportPersonal) -> AirportPersonal): AirportPersonal =
+        withContext(Dispatchers.IO) {
+            if (!AviationRegistry.isValidIata(iata)) return@withContext AirportPersonal()
+            storeMutex.withLock {
+                val updated = transform(getAirportPersonal(iata))
+                prefs.edit { putString("airport_personal_$iata", gson.toJson(updated)) }
+                updated
+            }
+        }
+
+    fun getTripReminders(): List<TripReminder> {
+        val json = prefs.getString(KEY_TRIP_REMINDERS, null) ?: return emptyList()
+        return runCatching {
+            gson.fromJson<List<TripReminder>>(json, object : TypeToken<List<TripReminder>>() {}.type)
+                .filter { it.id.isNotBlank() && it.tripId.isNotBlank() && it.kind != null && it.basis != null }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun updateTripReminders(transform: (List<TripReminder>) -> List<TripReminder>): List<TripReminder> =
+        withContext(Dispatchers.IO) {
+            storeMutex.withLock {
+                val previous = getTripReminders()
+                val updated = transform(previous).distinctBy(TripReminder::id)
+                if (updated.size > 250) return@withLock previous
+                if (updated != previous) prefs.edit { putString(KEY_TRIP_REMINDERS, gson.toJson(updated)) }
+                updated
+            }
+        }
+
+    suspend fun syncTripReminders() = TripReminderScheduler.sync(appContext)
+
+    fun getTrips(): List<PassengerTrip> {
+        val json = prefs.getString(KEY_TRIPS, null) ?: return emptyList()
+        return runCatching {
+            gson.fromJson<List<PassengerTrip>>(json, object : TypeToken<List<PassengerTrip>>() {}.type)
+                .filter { runCatching { it.isValidTrip() }.getOrDefault(false) }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun updateTrips(transform: (List<PassengerTrip>) -> List<PassengerTrip>): List<PassengerTrip> =
+        withContext(Dispatchers.IO) {
+            storeMutex.withLock {
+                val previous = getTrips()
+                val updated = transform(previous)
+                if (updated.size > 100 || updated.any { !it.isValidTrip() } ||
+                    updated.map(PassengerTrip::id).distinct().size != updated.size
+                ) return@withLock previous
+                if (updated != previous) {
+                    prefs.edit { putString(KEY_TRIPS, gson.toJson(updated)) }
+                    runCatching { SkyGuardTransferWidget().updateAll(appContext) }
+                }
+                updated
+            }
+        }
+
+    internal suspend fun importTrackedFlights(chosen: List<TrackedFlight>) = withContext(Dispatchers.IO) {
+        storeMutex.withLock {
+            require(chosen.size in 1..64)
+            val archive = getArchivedFlights()
+            val flights = getSavedFlights().toMutableList()
+            for (input in chosen) {
+                val matches = (flights + archive).filter { it.importMatches(input) }
+                val saved = matches.singleOrNull { it.id == input.id } ?: matches.singleOrNull()
+                val flight = saved ?: run {
+                    require(matches.isEmpty())
+                    input.withUniqueInstanceId((flights + archive).mapTo(mutableSetOf(), TrackedFlight::id))
+                        .also { flights.add(it) }
+                }
+            }
+            prefs.edit { putString(KEY_FLIGHTS, gson.toJson(flights)) }
+            flights.toList() to archive
+        }
+    }
+
+    internal suspend fun syncJournal(before: List<JournalLeg>, after: List<JournalLeg>, undo: List<JournalLeg>?): List<TrackedFlight> =
+        withContext(Dispatchers.IO) {
+            val incoming = after.filter { it.planned == true }.mapNotNull { it.trackingFlight() }
+            val wanted = incoming.map { it.legKey }.toSet()
+            val removed = before.filter { it.planned == true }.mapNotNull { it.trackingFlight()?.legKey }.toSet() - wanted
+            val records = after.map { gson.toJson(it) }.toSet()
+            require(records.size == after.size)
+            val snapshot = undo?.map { gson.toJson(it) }?.toSet()
+            val plansChanged = before.filter { it.planned == true }.toSet() != after.filter { it.planned == true }.toSet()
+            updateFlights(journalWrite = records to snapshot) { list ->
+                if (!plansChanged) return@updateFlights list
+                val tripIds = getTrips().flatMap { it.legs }.map { it.id }.toSet()
+                val now = System.currentTimeMillis()
+                val kept = list.filterNot { flight ->
+                    flight.journalOwner != null && flight.journalOwner == flight.legKey &&
+                        flight.legKey in removed && !flight.isPinnedForWidget && flight.id !in tripIds &&
+                        flight.passengerDeadlines == null && flight.departure?.scheduledInstant?.toEpochMilli()?.let { it > now } == true &&
+                        flight.status?.isFinal != true && !flight.hasDeparted(now)
+                }
+                val byId = incoming.associateBy { it.legKey }
+                val updated = kept.map { saved ->
+                    val next = byId[saved.legKey]
+                    if (next != null && saved.journalOwner == saved.legKey && saved.scheduleSource == MANUAL_SCHEDULE_SOURCE &&
+                        saved.statusUpdatedAt == null && saved.id !in tripIds && !saved.isPinnedForWidget && !saved.hasDeparted(now))
+                        saved.copy(departure = next.departure, arrival = next.arrival)
+                    else saved
+                }
+                val known = updated.mapTo(mutableSetOf()) { it.legKey }
+                updated + incoming.filter { f -> known.add(f.legKey) && updated.none { it.sameFlightMovement(f) } }
+            }.also { scheduleAirborne(it) }
+        }
+
+    suspend fun addFlight(flight: TrackedFlight): List<TrackedFlight> =
+        withContext(Dispatchers.IO) {
+            updateFlights { list -> upsertFlight(list, flight).map { saved ->
+                if (saved.journalOwner != null && saved.legKey == flight.legKey) saved.copy(journalOwner = null) else saved
+            } }.also { scheduleAirborne(it) }
+        }
+
+    suspend fun enrichDocumentFlight(legKey: String, candidate: TrackedFlight): List<TrackedFlight> =
+        updateFlights { list ->
+            list.map { saved ->
+                if (saved.legKey == legKey && saved.date == candidate.date && saved.sameRoute(candidate)) {
+                    mergeFresh(saved, candidate)
+                } else saved
+            }
+        }
+
+    suspend fun setPassengerDeadlines(
+        flightId: String,
+        airport: String,
+        deadlines: PassengerDeadlineOverrides?,
+    ): List<TrackedFlight> = updateFlights { flights ->
+        flights.map { flight ->
+            if (flight.id == flightId && flight.departure.airportKey() == airport) {
+                flight.copy(passengerDeadlines = deadlines)
+            } else flight
+        }
+    }
+
+    suspend fun deleteFlight(id: String): List<TrackedFlight> = updateFlights { list -> list.filterNot { it.id == id } }
+
+    suspend fun togglePin(id: String): List<TrackedFlight> = updateFlights { list ->
+        val pinNow = list.firstOrNull { it.id == id }?.isPinnedForWidget != true
+        list.map { it.copy(isPinnedForWidget = if (it.id == id) pinNow else false) }
+    }
+
+    /** Применяет ответ только к той записи, с которой начиналось обновление. */
+    private suspend fun mergeIntoSaved(
+        snapshot: List<TrackedFlight>,
+        refreshed: List<TrackedFlight>,
+        detectChanges: Boolean = true,
+        archiveCompleted: Boolean = false,
+    ): Pair<List<TrackedFlight>, List<FlightChange>> {
+        val originalById = snapshot.associateBy { it.id }
+        val refreshedById = refreshed.associateBy { it.id }
+        val changes = mutableListOf<FlightChange>()
+        val flights = updateFlights(archiveCompleted) { current ->
+            val merged = current.map { saved ->
+                val original = originalById[saved.id] ?: return@map saved
+                val update = refreshedById[saved.id] ?: return@map saved
+                val originalWithUserFields = original.copy(
+                    isPinnedForWidget = saved.isPinnedForWidget,
+                    history = saved.history,
+                    passengerDeadlines = saved.passengerDeadlines,
+                )
+                if (originalWithUserFields.withAircraftFieldsOf(saved) != saved) return@map saved
+                var accepted = update.copy(
+                    isPinnedForWidget = saved.isPinnedForWidget,
+                    history = saved.history ?: update.history,
+                    passengerDeadlines = saved.passengerDeadlines,
+                )
+                if (sameAircraftIdentity(saved, accepted)) {
+                    accepted = accepted.copy(
+                        aircraftPhotoUrl = accepted.aircraftPhotoUrl ?: saved.aircraftPhotoUrl,
+                        aircraftPicture = saved.matchedPicture ?: accepted.matchedPicture,
+                        photoIssue = saved.photoIssue,
+                        aircraftAgeText = saved.aircraftAgeText ?: accepted.aircraftAgeText,
+                        aircraftMsn = saved.aircraftMsn ?: accepted.aircraftMsn,
+                        aircraftReferenceYear = saved.aircraftReferenceYear ?: accepted.aircraftReferenceYear,
+                        aircraftFirstFlightDate = saved.aircraftFirstFlightDate ?: accepted.aircraftFirstFlightDate,
+                        aircraftAgeSource = saved.aircraftAgeSource ?: accepted.aircraftAgeSource,
+                        aircraftMetadataUpdatedAt = saved.aircraftMetadataUpdatedAt ?: accepted.aircraftMetadataUpdatedAt,
+                        aircraftModel = accepted.aircraftModel ?: saved.aircraftModel,
+                    )
+                }
+                if (detectChanges) changes += FlightChangeDetector.detect(saved, accepted, appContext).filterNot {
+                    it.kind == FlightChange.Kind.STATUS && accepted.status in setOf(
+                        FlightStatus.EXPECTED, FlightStatus.EN_ROUTE, FlightStatus.APPROACHING, FlightStatus.CHECK_IN,
+                    )
+                }
+                accepted
+            }
+            if (detectChanges) {
+                val now = System.currentTimeMillis()
+                val transferArchive = getArchivedFlights()
+                val before = automaticAlerts(current,now,transferArchive).map { it.key }.toSet()
+                automaticAlerts(merged,now,transferArchive).filter { it.key !in before }.forEach { alert ->
+                    changes += FlightChange(alert.outbound.id, FlightChange.Kind.CONNECTION,
+                        alert.inbound.flightNumber + " → " + alert.outbound.flightNumber,
+                        appContext.getString(R.string.conn_risk, alert.outbound.flightNumber, alert.minutes))
+                }
+            }
+            merged
+        }
+        return flights to changes
+    }
+
+    private suspend fun updateFlights(
+        archiveCompleted: Boolean = false,
+        journalWrite: Pair<Set<String>,Set<String>?>? = null,
+        transform: (List<TrackedFlight>) -> List<TrackedFlight>,
+    ): List<TrackedFlight> {
+        val result = withContext(Dispatchers.IO) {
+            storeMutex.withLock {
+                val updated = transform(getSavedFlights())
+                if (journalWrite != null) {
+                    // One XML transaction for the journal, undo point and tracked plans.
+                    val oldFlights = prefs.getString(KEY_FLIGHTS,null)
+                    val oldJournal = prefs.getStringSet("journal",null)
+                    val oldUndo = prefs.getStringSet("beforeImport",null)
+                    fun write(flights:String?, rows:Set<String>?, undo:Set<String>?) = prefs.edit()
+                        .putString(KEY_FLIGHTS,flights).putStringSet("journal",rows)
+                        .putStringSet("beforeImport",undo).commit()
+                    commitJournalSnapshot(
+                        { write(gson.toJson(updated),journalWrite.first,journalWrite.second) },
+                        { write(oldFlights,oldJournal,oldUndo) }
+                    )
+                    return@withLock updated
+                }
+                if (!archiveCompleted) {
+                    prefs.edit { putString(KEY_FLIGHTS, gson.toJson(updated)) }
+                    return@withLock updated
+                }
+                val archived = getArchivedFlights()
+                val candidates = flightArchiveCandidates(updated, System.currentTimeMillis())
+                val (completed, active) = updated.partition { it.id in candidates }
+                prefs.edit {
+                    putString(KEY_FLIGHTS, gson.toJson(active))
+                    if (completed.isNotEmpty()) {
+                        val additions = completed.map { flight ->
+                            flight.copy(live = null, archivedByEstimate = true.takeIf {
+                                candidates[flight.id] == FlightArchiveReason.ESTIMATED
+                            })
+                        }
+                        putString(KEY_ARCHIVED_FLIGHTS, gson.toJson((additions + archived).distinctBy { it.id }))
+                    }
+                }
+                active
+            }
+        }
+        runCatching { updateSkyWidgets(appContext) }
+        FlightLiveNotifications.sync(appContext, this)
+        runCatching { scheduleClientLinks(appContext) }
+        return result
+    }
+
+
+
+    // ---------------- Постоянные lounge-коды профиля ----------------
+
+    fun getProfileLoungeCodes(): List<ProfileLoungeCode> {
+        val json = prefs.getString(KEY_PROFILE_LOUNGE_CODES, null) ?: return emptyList()
+        return runCatching {
+            gson.fromJson<List<ProfileLoungeCode>>(json, object : TypeToken<List<ProfileLoungeCode>>() {}.type).orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveProfileLoungeCode(code: ProfileLoungeCode): List<ProfileLoungeCode> = storeMutex.withLock {
+        val updated = (getProfileLoungeCodes().filterNot { it.id == code.id } + code).sortedByDescending { it.addedAt }
+        prefs.edit { putString(KEY_PROFILE_LOUNGE_CODES, gson.toJson(updated)) }
+        updated
+    }
+
+    suspend fun deleteProfileLoungeCode(id: String): List<ProfileLoungeCode> = storeMutex.withLock {
+        val updated = getProfileLoungeCodes().filterNot { it.id == id }
+        prefs.edit { putString(KEY_PROFILE_LOUNGE_CODES, gson.toJson(updated)) }
+        updated
+    }
+
+    // ---------------- Посадочные талоны (Wallet) ----------------
+
+    fun getSavedBoardingPasses(): List<BoardingPass> {
+        val json = prefs.getString(KEY_BOARDING_PASSES, null) ?: return emptyList()
+        return runCatching {
+            val list = gson.fromJson<List<BoardingPass>>(json, object : TypeToken<List<BoardingPass>>() {}.type)
+            list.map { stored ->
+                val pass = stored.reparseLegacy()
+                pass.copy(
+                    originalFormat = pass.safeOriginalFormat,
+                    displayFormat = pass.safeDisplayFormat,
+                    fastTrackFormat = pass.safeFastTrackFormat,
+                    loungeFormat = pass.safeLoungeFormat,
+                    source = pass.safeSource,
+                    passengerName = if (pass.isIataBcbp) normalizedBcbpPassengerName(pass.passengerName) else pass.passengerName,
+                )
+            }
+        }.getOrNull().orEmpty().filter { it.id.isNotBlank() && it.rawValue.isNotBlank() }
+    }
+
+    suspend fun saveBoardingPass(pass: BoardingPass): List<BoardingPass> =
+        saveBoardingPasses(listOf(pass))
+
+    suspend fun saveBoardingPasses(passes: List<BoardingPass>): List<BoardingPass> =
+        updateBoardingPasses { existing ->
+            val map = existing.associateBy { it.id }.toMutableMap()
+            passes.forEach { fresh ->
+                val prev = map[fresh.id]
+                map[fresh.id] = if (prev != null) {
+                    val imported = if (prev.pkPassEncoding != null && fresh.pkPassEncoding == null) prev else fresh
+                    imported.copy(
+                        displayFormat = prev.safeDisplayFormat,
+                        addedAt = prev.addedAt,
+                        archivedAt = prev.archivedAt,
+                        fastTrackCode = prev.fastTrackCode,
+                        fastTrackFormat = prev.safeFastTrackFormat,
+                        loungeAccessCode = prev.loungeAccessCode,
+                        loungeFormat = prev.safeLoungeFormat,
+                        loungeProvider = prev.loungeProvider,
+                        previousFlightNumber = prev.previousFlightNumber,
+                        previousRoute = prev.previousRoute,
+                    )
+                } else {
+                    fresh
+                }
+            }
+            map.values.sortedByDescending { it.addedAt }
+        }
+
+    suspend fun cycleBoardingPassFormat(id: String): List<BoardingPass> = updateBoardingPasses { list ->
+        list.map { pass ->
+            if (pass.id == id) pass.copy(displayFormat = pass.safeDisplayFormat.next()) else pass
+        }
+    }
+
+    suspend fun setBoardingPassFormat(id: String, format: BarcodeDisplayFormat): List<BoardingPass> =
+        updateBoardingPasses { list ->
+            list.map { pass -> if (pass.id == id) pass.copy(displayFormat = format) else pass }
+        }
+
+    suspend fun deleteBoardingPass(id: String): List<BoardingPass> =
+        updateBoardingPasses { list -> list.filterNot { it.id == id } }
+
+    suspend fun updateBoardingPassField(id: String, transform: (BoardingPass) -> BoardingPass): List<BoardingPass> =
+        updateBoardingPasses { list ->
+            list.map { pass -> if (pass.id == id) transform(pass) else pass }
+        }
+
+    private suspend fun updateBoardingPasses(transform: (List<BoardingPass>) -> List<BoardingPass>): List<BoardingPass> {
+        val result = storeMutex.withLock {
+            val updated = transform(getSavedBoardingPasses())
+            prefs.edit { putString(KEY_BOARDING_PASSES, gson.toJson(updated)) }
+            updated
+        }
+        FlightLiveNotifications.sync(appContext, this)
+        runCatching { scheduleClientLinks(appContext) }
+        return result
+    }
+
+    /** Фолбэк-модель рейса из BCBP посадочного талона (если API не вернул данные). */
+    fun boardingPassToTracked(pass: BoardingPass): TrackedFlight? {
+        val num = pass.flightNumber?.let(::normalizeFlightNumber)?.ifBlank { null } ?: return null
+        val date = pass.flightDateIso ?: return null
+        if (!AviationRegistry.isValidIata(pass.fromIata) || !AviationRegistry.isValidIata(pass.toIata)) return null
+        val depAp = AviationRegistry.findAirport(pass.fromIata)
+        val arrAp = AviationRegistry.findAirport(pass.toIata)
+        val airline = AviationRegistry.findAirline(pass.carrierCode)
+        return TrackedFlight(
+            id = flightLegId(num, date, pass.fromIata, pass.toIata),
+            flightNumber = num,
+            date = date,
+            airlineName = airline?.nameRu,
+            operatingCarrierIata = airline?.iata ?: pass.carrierCode?.takeIf { it.length == 2 },
+            departure = pass.fromIata?.let {
+                FlightEndpoint(
+                    iata = it,
+                    icao = depAp?.icao,
+                    airportName = depAp?.nameRu,
+                    city = depAp?.cityRu,
+                    lat = depAp?.lat,
+                    lon = depAp?.lon,
+                )
+            },
+            arrival = pass.toIata?.let {
+                FlightEndpoint(
+                    iata = it,
+                    icao = arrAp?.icao,
+                    airportName = arrAp?.nameRu,
+                    city = arrAp?.cityRu,
+                    lat = arrAp?.lat,
+                    lon = arrAp?.lon,
+                )
+            },
+            dataSource = "Посадочный талон",
+            lastUpdated = System.currentTimeMillis(),
+        )
+    }
+
+    // ---------------- Открытые локальные реестры аэропортов ----------------
+
+    private val airportRegistryMutex = AIRPORT_REGISTRY_MUTEX
+
+    suspend fun loadCachedAirportRegistry() = airportRegistryMutex.withLock {
+        if (!AviationRegistry.hasImportedAirlines) withContext(Dispatchers.IO) {
+            val airlines = runCatching { AirlineSnapshot.load(appContext) }
+                .onFailure { Log.w(TAG_NET, "Bundled airline registry unavailable", it) }.getOrDefault(emptyList())
+            if (airlines.isNotEmpty()) AviationRegistry.replaceAirlineData(airlines)
+        }
+        if (AviationRegistry.airlineBrandAccents.value.isEmpty()) withContext(Dispatchers.IO) {
+            runCatching { AirlineSnapshot.loadBrandAccents(appContext) }
+                .onSuccess(AviationRegistry::replaceAirlineBrandAccents)
+                .onFailure { Log.w(TAG_NET, "Bundled airline accents unavailable", it) }
+        }
+        if (!AviationRegistry.hasImportedAirports) withContext(Dispatchers.IO) {
+            val entries = loadAirportEntries()
+            if (entries.isNotEmpty()) AviationRegistry.replaceAirportData(entries)
+        }
+    }
+
+    private fun loadAirportEntries(): List<AirportEntry> {
+        val bundled = runCatching { AirportSnapshot.load(appContext) }
+            .onFailure { Log.w(TAG_NET, "Bundled airport registry unavailable", it) }.getOrDefault(emptyList())
+        val cached = readAirportEntries(airportDataFile, readRunwayCounts(airportRunwaysFile))
+        return AirportSnapshot.merge(cached, bundled)
+    }
+
+    private val airportDataFile = File(appContext.filesDir, "ourairports_registry.csv")
+    private val airportRunwaysFile = File(appContext.filesDir, "airport_runways.csv")
+    private val airportRegistryTtlMs = TimeUnit.DAYS.toMillis(180)
+
+    suspend fun refreshAirportRegistry(): Int = airportRegistryMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val airportsFresh = airportDataFile.exists() &&
+                System.currentTimeMillis() - airportDataFile.lastModified() < airportRegistryTtlMs
+            var updated = false
+            if (!airportsFresh) {
+                updated = downloadRegistryFile(
+                    airportDataFile,
+                    "https://davidmegginson.github.io/ourairports-data/airports.csv",
+                )
+            }
+            val runwaysFresh = airportRunwaysFile.exists() &&
+                System.currentTimeMillis() - airportRunwaysFile.lastModified() < airportRegistryTtlMs
+            if (!runwaysFresh) {
+                updated = downloadRegistryFile(
+                    airportRunwaysFile,
+                    "https://raw.githubusercontent.com/davidmegginson/ourairports-data/main/runways.csv",
+                ) || updated
+            }
+
+            if (!updated && AviationRegistry.hasImportedAirports) return@withContext 0
+            val entries = loadAirportEntries()
+            if (entries.isNotEmpty()) AviationRegistry.replaceAirportData(entries)
+            entries.size
+        }
+    }
+
+    private fun downloadRegistryFile(destination: File, url: String): Boolean {
+        var installed = false
+        val temporary = File(destination.parentFile, destination.name + ".download")
+        runCatching {
+            val request = Request.Builder().url(url).get().build()
+            baseClient.newCall(request).execute().use { response ->
+                val body = response.body ?: return@use
+                if (!response.isSuccessful) return@use
+                temporary.outputStream().use { output -> body.byteStream().copyTo(output) }
+                val valid = if (destination == airportDataFile) readAirportEntries(temporary, emptyMap()).isNotEmpty()
+                    else readRunwayCounts(temporary).isNotEmpty()
+                if (valid) {
+                    java.nio.file.Files.move(
+                        temporary.toPath(), destination.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    )
+                    installed = true
+                }
+            }
+        }.onFailure { Log.w(TAG_NET, "Open airport registry unavailable", it) }
+        if (temporary.exists()) temporary.delete()
+        return installed
+    }
+
+    private fun readRunwayCounts(file: File): Map<String, Int> {
+        if (!file.exists()) return emptyMap()
+        return runCatching {
+            file.bufferedReader().useLines { lines ->
+                val iterator = lines.iterator()
+                if (!iterator.hasNext()) return@useLines emptyMap()
+                val header = parseCsvFields(iterator.next()).withIndex().associate { it.value to it.index }
+                val identIndex = header["airport_ident"] ?: return@useLines emptyMap()
+                val closedIndex = header["closed"] ?: return@useLines emptyMap()
+                val lowEndIndex = header["le_ident"]
+                val highEndIndex = header["he_ident"]
+                val counts = mutableMapOf<String, Int>()
+                while (iterator.hasNext()) {
+                    val fields = parseCsvFields(iterator.next())
+                    val ident = fields.getOrNull(identIndex).orEmpty()
+                    val closed = fields.getOrNull(closedIndex)
+                    val hasRunwayEnds = fields.getOrNull(lowEndIndex ?: -1).orEmpty().isNotBlank() ||
+                        fields.getOrNull(highEndIndex ?: -1).orEmpty().isNotBlank()
+                    if (ident.isNotBlank() && closed != "1" && hasRunwayEnds) {
+                        counts[ident] = (counts[ident] ?: 0) + 1
+                    }
+                }
+                counts
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun readAirportEntries(file: File, runwayCounts: Map<String, Int>): List<AirportEntry> {
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            file.bufferedReader().useLines { lines ->
+                val iterator = lines.iterator()
+                if (!iterator.hasNext()) return@useLines emptyList()
+                val header = parseCsvFields(iterator.next()).withIndex().associate { it.value to it.index }
+                val result = mutableListOf<AirportEntry>()
+                while (iterator.hasNext()) {
+                    val fields = parseCsvFields(iterator.next())
+                    fun value(vararg names: String) = names.firstNotNullOfOrNull { name ->
+                        header[name]?.let(fields::getOrNull)?.trim()
+                    }.orEmpty()
+                    val iata = value("iata_code", "iata").uppercase()
+                        .takeIf(AviationRegistry::isValidIata).orEmpty()
+                    val icao = value("icao_code", "icao").uppercase()
+                        .takeIf(AviationRegistry::isValidIcao).orEmpty()
+                    val ident = value("ident").uppercase()
+                        .takeIf { it.matches(Regex("[A-Z0-9-]{2,10}")) }
+                    val lat = value("latitude_deg", "lat").toDoubleOrNull()
+                    val lon = value("longitude_deg", "lon").toDoubleOrNull()
+                    val city = value("municipality", "city").ifBlank { value("name") }
+                    val name = value("name")
+                    val timezone = value("tz").takeIf { zone ->
+                        zone.isNotBlank() && runCatching { java.time.ZoneId.of(zone) }.isSuccess
+                    }
+                    if ((iata.isNotBlank() || icao.isNotBlank() || ident != null) &&
+                        lat != null && lat in -90.0..90.0 &&
+                        lon != null && lon in -180.0..180.0 &&
+                        city.isNotBlank() && name.isNotBlank()
+                    ) {
+                        val elevationMeters = value("elevation_ft", "elevation").toDoubleOrNull()
+                            ?.let { (it * 0.3048).roundToInt() }
+                        val ident = value("ident")
+                        result += AirportEntry(
+                            iata = iata,
+                            icao = icao,
+                            nameRu = name,
+                            nameEn = name,
+                            cityRu = city,
+                            cityEn = city,
+                            country = value("iso_country", "country"),
+                            lat = lat,
+                            lon = lon,
+                            runwaysCount = runwayCounts[icao] ?: runwayCounts[ident],
+                            elevationMeters = elevationMeters,
+                            timeZoneId = timezone,
+                            ident = ident,
+                            searchKeywords = listOf(
+                                value("iso_region", "subd"), value("local_code"), value("keywords"),
+                                value("iso_country", "country"),
+                            ).filter(String::isNotBlank),
+                        )
+                    }
+                }
+                result
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    // ---------------- Аэропорты: METAR + @favt_info ----------------
+
+    fun getSubscribedAirports(): Set<String> {
+        val stored = prefs.getStringSet(KEY_SUBS, DEFAULT_SUBSCRIPTIONS) ?: DEFAULT_SUBSCRIPTIONS
+        return stored.mapNotNull { raw ->
+            val code = raw.trim().uppercase().takeIf(AviationRegistry::isValidAirportCode) ?: return@mapNotNull null
+            AviationRegistry.findAirport(code)?.lookupCode
+                ?.takeIf(AviationRegistry::isValidAirportCode)
+                ?: code
+        }.toSet()
+    }
+
+    fun toggleAirportSubscription(iata: String): Set<String> {
+        val code = iata.trim().uppercase()
+        val airport = AviationRegistry.findAirport(code) ?: return getSubscribedAirports()
+        val current = getSubscribedAirports().toMutableSet()
+        if (!current.add(airport.lookupCode)) current.remove(airport.lookupCode)
+        prefs.edit { putStringSet(KEY_SUBS, current) }
+        return current
+    }
+
+    fun getFavoriteAirports(): Set<String> {
+        val stored = prefs.getStringSet(KEY_FAVORITE_AIRPORTS, emptySet()).orEmpty()
+        return stored.mapNotNull { raw ->
+            val code = raw.trim().uppercase().takeIf(AviationRegistry::isValidAirportCode) ?: return@mapNotNull null
+            AviationRegistry.findAirport(code)?.lookupCode
+                ?.takeIf(AviationRegistry::isValidAirportCode)
+                ?: code
+        }.toSet()
+    }
+
+    fun toggleFavoriteAirport(iata: String): Set<String> {
+        val code = iata.trim().uppercase()
+        if (!AviationRegistry.isValidAirportCode(code)) return getFavoriteAirports()
+        val normalized = AviationRegistry.findAirport(code)?.lookupCode
+            ?.takeIf(AviationRegistry::isValidAirportCode)
+            ?: code
+        val current = getFavoriteAirports().toMutableSet()
+        if (!current.add(normalized)) current.remove(normalized)
+        prefs.edit { putStringSet(KEY_FAVORITE_AIRPORTS, current) }
+        return current
+    }
+
+    private val airportWeatherPrefs = appContext.getSharedPreferences("skyguard_airport_weather", Context.MODE_PRIVATE)
+    private data class WeatherResult<T>(val value: T?, val reading: WeatherReading)
+
+    internal suspend fun boardingPassWeather(
+        airport: AirportEntry,
+        date: String?,
+        includeCurrent: Boolean,
+    ): BoardingAirportWeather? {
+        val forecastDate = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val localToday = AirportSunCalculator.localNowForAirport(airport.timeZoneId)?.toLocalDate()
+            ?: LocalDate.now(java.time.ZoneOffset.UTC)
+        val availableDate = forecastDate?.takeIf { it in localToday..localToday.plusDays(4) }
+        if (availableDate == null && !includeCurrent) return null
+        val forecast = openMeteoFor(airport)
+        if (forecast.reading.isExpired(System.currentTimeMillis())) return null
+        val response = forecast.value ?: return null
+        return BoardingAirportWeather(
+            forecast = availableDate?.let { day ->
+                response.daily.toForecastItems().firstOrNull { it.date == day.toString() }
+            },
+            current = response.current.takeIf { includeCurrent },
+            hourly = response.hourly.takeIf { availableDate != null },
+            forecastZone = response.timezone ?: airport.timeZoneId,
+        )
+    }
+
+    private suspend fun openMeteoFor(airport: AirportEntry): WeatherResult<OpenMeteoForecastResponse> =
+        WEATHER_CACHE_MUTEX.withLock {
+            val cacheKey = "forecast_hourly_${(airport.lat * 10_000).roundToInt()}_${(airport.lon * 10_000).roundToInt()}_${airport.timeZoneId.orEmpty()}"
+            val cached = airportWeatherPrefs.getString(cacheKey, null)?.let { json ->
+                runCatching { gson.fromJson(json, CachedOpenMeteoForecast::class.java) }.getOrNull()
+            }
+            val now = System.currentTimeMillis()
+            val lastAttempt = airportWeatherPrefs.getLong("attempt_$cacheKey", cached?.attemptedAt ?: 0L)
+            val missing = cached?.response?.current == null || cached.issue != null
+            val entry = if (!weatherDue(lastAttempt, missing, now)) {
+                cached ?: CachedOpenMeteoForecast(0, null, lastAttempt, SourceIssue.UNAVAILABLE)
+            } else {
+                val response = try {
+                    requestBudget.recordExternalRequest("api.open-meteo.com")
+                    OpenMeteoClient.api.getForecast(airport.lat, airport.lon, timezone = "auto")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                val received = System.currentTimeMillis()
+                val entry = when {
+                    response == null -> CachedOpenMeteoForecast(
+                        cached?.fetchedAt ?: 0, cached?.response, now, SourceIssue.UNAVAILABLE,
+                    )
+                    response.current == null && response.daily?.time.isNullOrEmpty() ->
+                        CachedOpenMeteoForecast(0, null, now, SourceIssue.NO_DATA)
+                    else -> CachedOpenMeteoForecast(received, response, now)
+                }
+                airportWeatherPrefs.edit {
+                    putString(cacheKey, gson.toJson(entry))
+                    putLong("attempt_$cacheKey", now)
+                }
+                entry
+            }
+            val issue = entry.issue ?: SourceIssue.UNAVAILABLE.takeIf { entry.attemptedAt > entry.fetchedAt }
+            val reading = weatherReading(entry.fetchedAt.takeIf { entry.response != null }, issue, System.currentTimeMillis())
+            WeatherResult(entry.response.takeIf { reading.receivedAt != null }, reading)
+        }
+
+    /** Persistent per-ICAO cache shared by app refreshes and WorkManager. */
+    private suspend fun fetchCachedMetars(icaoCodes: List<String>): Map<String, WeatherResult<MetarDto>> =
+        WEATHER_CACHE_MUTEX.withLock {
+            val validIcaoCodes = icaoCodes.filter(AviationRegistry::isValidIcao).distinct()
+            if (validIcaoCodes.isEmpty()) return@withLock emptyMap()
+            val now = System.currentTimeMillis()
+            val reports = validIcaoCodes.associateWith { icao ->
+                airportWeatherPrefs.getString("metar_$icao", null)?.let { json ->
+                    runCatching { gson.fromJson(json, CachedMetarReport::class.java) }.getOrNull()
+                }
+            }.toMutableMap()
+            val expiredCodes = reports.filterValues { cached ->
+                cached == null || weatherDue(cached.attemptedAt, cached.report == null || cached.issue != null, now)
+            }.keys
+            if (expiredCodes.isNotEmpty()) {
+                val fetched = call("AviationWeather") { weatherApi.metar(expiredCodes.joinToString(",")) }
+                val failed = fetched.value == null && fetched.statusCode != 204
+                val freshByIcao = fetched.value.orEmpty().filterNotNull().mapNotNull { report ->
+                    report.icaoId?.trim()?.uppercase()?.let { it to report }
+                }.toMap()
+                airportWeatherPrefs.edit {
+                    expiredCodes.forEach { icao ->
+                        val previous = reports[icao]
+                        val fresh = freshByIcao[icao]
+                        val cache = when {
+                            failed -> CachedMetarReport(now, previous?.fetchedAt ?: 0, previous?.report, SourceIssue.UNAVAILABLE)
+                            fresh == null -> CachedMetarReport(now, previous?.fetchedAt ?: 0, previous?.report, SourceIssue.NO_DATA)
+                            else -> CachedMetarReport(now, fetched.receivedAt ?: System.currentTimeMillis(), fresh)
+                        }
+                        putString("metar_$icao", gson.toJson(cache))
+                        reports[icao] = cache
+                    }
+                }
+            }
+            val resultNow = System.currentTimeMillis()
+            reports.mapValues { (_, cached) ->
+                val issue = cached?.issue ?: SourceIssue.UNAVAILABLE.takeIf {
+                    cached?.report != null && cached.attemptedAt > cached.fetchedAt
+                }
+                val reading = weatherReading(cached?.fetchedAt?.takeIf { cached.report != null }, issue, resultNow)
+                WeatherResult(cached?.report.takeIf { reading.receivedAt != null }, reading)
+            }
+        }
+
+    suspend fun fetchAirportsStatus(
+        onlyIata: String? = null,
+        subscribedRussianOnly: Boolean = false,
+        registryAirport: AirportEntry? = null,
+    ): List<AirportMonitorState> = withContext(Dispatchers.IO) {
+        val airportIatas = when {
+            subscribedRussianOnly -> getSubscribedAirports().toList()
+            onlyIata != null -> listOf(onlyIata.trim().uppercase())
+            else -> (DEFAULT_AIRPORTS.map { it.iata } + getSubscribedAirports() + getFavoriteAirports()).distinct()
+        }
+        val airportsToFetch = airportIatas.mapNotNull { iata ->
+            val explicit = registryAirport?.takeIf { it.lookupCode == iata }
+            explicit?.let { ap -> AirportRef(ap.lookupCode, ap.icao, ap.cityRu, ap.nameRu, listOf(ap.nameRu, ap.cityRu), ap.country) }
+                ?: DEFAULT_AIRPORTS.firstOrNull { it.iata == iata }
+                ?: AviationRegistry.findAirport(iata)?.let { ap ->
+                    AirportRef(ap.lookupCode, ap.icao, ap.cityRu, ap.nameRu, listOf(ap.nameRu, ap.cityRu), ap.country)
+                }
+        }.filter { !subscribedRussianOnly || it.isRussian }
+        if (airportsToFetch.isEmpty()) return@withContext emptyList()
+
+        val metars = fetchCachedMetars(airportsToFetch.map { it.icao })
+        val posts = if (airportsToFetch.any { it.isRussian }) fetchFavtPosts() else null
+
+        airportsToFetch.map { ap ->
+            val metarResult = metars[ap.icao]
+            val metar = metarResult?.value
+            val registryEntry = registryAirport?.takeIf { it.lookupCode == ap.iata }
+                ?: AviationRegistry.findAirport(ap.iata, ap.icao, ap.name)
+            val forecast = registryEntry?.let { openMeteoFor(it) }
+            val openMeteo = forecast?.value
+
+            val post = if (ap.isRussian) {
+                posts?.firstOrNull { p -> ap.russianNames.any { name -> name.isNotBlank() && p.contains(name, ignoreCase = true) } }
+            } else null
+            val reopening = post?.contains("СНЯТЫ", ignoreCase = true) == true &&
+                !post.contains(Regex("""(?iu)не\s+сняты"""))
+            val airspace = when {
+                !ap.isRussian || posts == null -> null
+                reopening -> AirspaceStatus.OPEN
+                post == null -> null
+                post.contains("по согласованию", ignoreCase = true) -> AirspaceStatus.RESTRICTED
+                post.contains("ВВЕДЕНЫ", ignoreCase = true) || post.contains("Ковёр", ignoreCase = true) -> AirspaceStatus.CLOSED
+                else -> null
+            }
+            val windMs = metar?.wspd?.let { (it * 0.5144).roundToInt() } ?: openMeteo?.current?.windSpeed?.roundToInt()
+            val gustMs = metar?.wgst?.let { (it * 0.5144).roundToInt() }
+            val visibility = metar?.let { parseVisibilityMeters(it.visib, it.rawOb.orEmpty()) }
+            val ceiling = metar?.rawOb?.let { parseCloudCeilingMeters(it) }
+            val wx = metar?.wxString?.takeIf { it.isNotBlank() }
+            val wxRu = decodeMetarPhenomenaRu(wx) ?: openMeteo?.current?.weatherCode?.let(WuWeatherUtils::weatherCodeToRu)
+
+            val dailyItems = openMeteo?.daily.toForecastItems()
+
+            val zoneId = registryEntry?.timeZoneId ?: openMeteo?.timezone
+            val localNow = AirportSunCalculator.localNowForAirport(zoneId)
+            val sunTimes = if (registryEntry != null && localNow != null) {
+                AirportSunCalculator.forDate(registryEntry.lat, registryEntry.lon, localNow.toLocalDate(), zoneId)
+            } else null
+            val sunriseClock = sunTimes?.sunrise?.toString()?.take(5)
+            val sunsetClock = sunTimes?.sunset?.toString()?.take(5)
+            val daylightMinutes = sunTimes?.daylightMinutes
+            val daylight = daylightMinutes?.let { "${it / 60} ч ${it % 60} мин" }
+            val dayProgress = localNow?.let {
+                (it.toLocalTime().toSecondOfDay() / 86_400f).coerceIn(0f, 1f)
+            }
+
+            AirportMonitorState(
+                iata = registryEntry?.lookupCode ?: ap.iata,
+                icao = ap.icao,
+                cityName = ap.city,
+                airportName = ap.name,
+                airspaceStatus = airspace,
+                hasAirspaceReopeningNotice = reopening,
+                koverDetails = post.takeIf { airspace == AirspaceStatus.CLOSED || airspace == AirspaceStatus.RESTRICTED },
+                weatherSeverity = metar?.let { weatherSeverity(wx.orEmpty(), windMs, gustMs, visibility, ceiling) },
+                metarRaw = metar?.rawOb,
+                metarObservedAt = metar?.reportTime,
+                temperatureC = metar?.temp?.roundToInt() ?: openMeteo?.current?.temperature?.roundToInt(),
+                temperatureFromMetar = metar?.temp != null,
+                apparentTempC = openMeteo?.current?.apparentTemperature?.roundToInt(),
+                humidityPercent = openMeteo?.current?.humidity,
+                pressureHpa = openMeteo?.current?.pressure?.roundToInt(),
+                windMs = windMs,
+                gustMs = gustMs,
+                visibilityMeters = visibility,
+                cloudCeilingMeters = ceiling,
+                phenomena = wx,
+                phenomenaRu = wxRu,
+                sunrise = sunriseClock,
+                sunset = sunsetClock,
+                daylightHours = daylight,
+                forecastSummary = openMeteo?.current?.weatherCode?.let { WuWeatherUtils.weatherCodeToRu(it) },
+                maxTempC = openMeteo?.daily?.temperatureMax?.firstOrNull()?.roundToInt(),
+                minTempC = openMeteo?.daily?.temperatureMin?.firstOrNull()?.roundToInt(),
+                weatherGlyph = openMeteo?.current?.weatherCode?.let(WuWeatherUtils::weatherCodeToGlyph),
+                dailyForecast = dailyItems,
+                runwaysCount = registryEntry?.runwaysCount,
+                elevationMeters = registryEntry?.elevationMeters,
+                timeZoneId = zoneId,
+                countryCode = ap.countryCode,
+                latitude = registryEntry?.lat,
+                longitude = registryEntry?.lon,
+                localTime = localNow?.toLocalTime()?.toString()?.take(5),
+                daylightProgress = dayProgress,
+                metarReading = metarResult?.reading ?: WeatherReading(issue = SourceIssue.NO_DATA),
+                forecastReading = forecast?.reading ?: WeatherReading(issue = SourceIssue.NO_DATA),
+            )
+        }
+    }
+
+    private suspend fun fetchFavtPosts(): List<String>? = favtPostsMutex.withLock {
+        val now = System.currentTimeMillis()
+        val cacheAge = now - favtPostsFetchedAt
+        val cached = favtPostsCache
+        val fallback = cached?.takeIf { cacheAge in 0..TimeUnit.HOURS.toMillis(1) }
+        val attemptAge = now - favtPostsAttemptedAt
+        if (favtPostsAttemptedAt > 0 && attemptAge in 0..TimeUnit.MINUTES.toMillis(10)) return@withLock fallback
+        favtPostsAttemptedAt = now
+
+        val fresh = withContext(Dispatchers.IO) {
+            runCatching {
+                requestBudget.recordExternalRequest("t.me")
+                Jsoup.connect("https://t.me/s/favt_info")
+                    .userAgent("Mozilla/5.0 (Linux; Android 15)")
+                    .timeout(10_000)
+                    .get()
+                    .select("div.tgme_widget_message_text")
+                    .takeLast(30)
+                    .map { it.text() }
+                    .reversed()
+                    .takeIf { it.isNotEmpty() }
+            }.onFailure { Log.w(TAG_NET, "favt_info unavailable", it) }.getOrNull()
+        }
+        if (fresh != null) {
+            favtPostsCache = fresh
+            favtPostsFetchedAt = now
+            fresh
+        } else fallback
+    }
+
+    private fun weatherSeverity(wx: String, windMs: Int?, gustMs: Int?, visM: Int?, ceilingM: Int?): WeatherSeverity {
+        val wind = maxOf(windMs ?: 0, gustMs ?: 0)
+        return when {
+            wx.contains("TS") || wx.contains("FZ") || wx.contains("+SN") || wind >= 18 || (visM != null && visM < 1000) || (ceilingM != null && ceilingM < 100) -> WeatherSeverity.SEVERE
+            wx.contains("SN") || wx.contains("FG") || wind >= 12 || (visM != null && visM < 3000) || (ceilingM != null && ceilingM < 200) -> WeatherSeverity.MODERATE
+            else -> WeatherSeverity.GOOD
+        }
+    }
+
+    private fun parseVisibilityMeters(visib: Any?, raw: String): Int? {
+        if (raw.contains("CAVOK")) return 10_000
+        Regex("""\s(\d{4})(?:\s|NDV)""").find(raw)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        val s = visib?.toString()?.replace("+", "")?.trim() ?: return null
+        val miles = when {
+            s.contains("/") -> s.split("/").let { (it[0].toDoubleOrNull() ?: return null) / (it.getOrNull(1)?.toDoubleOrNull() ?: return null) }
+            else -> s.toDoubleOrNull() ?: return null
+        }
+        return (miles * 1609.34).roundToInt().coerceAtMost(10_000)
+    }
+
+    /** Нижняя граница облачности в метрах из METAR (BKN005 -> 150м, OVC003 -> 90м, VV002 -> 60м). */
+    private fun parseCloudCeilingMeters(raw: String): Int? {
+        val m = Regex("""\b(BKN|OVC|VV)(\d{3})\b""").find(raw) ?: return null
+        val hundredsOfFeet = m.groupValues[2].toIntOrNull() ?: return null
+        return (hundredsOfFeet * 100 * 0.3048).roundToInt()
+    }
+
+    data class AirportRef(
+        val iata: String,
+        val icao: String,
+        val city: String,
+        val name: String,
+        val russianNames: List<String>,
+        val countryCode: String = "RU",
+    ) {
+        val isRussian: Boolean get() = countryCode.equals("RU", ignoreCase = true)
+    }
+
+    companion object {
+        private val WEATHER_CACHE_MUTEX = Mutex()
+        private val AIRPORT_REGISTRY_MUTEX = Mutex()
+        private val favtPostsMutex = Mutex()
+        private var favtPostsCache: List<String>? = null
+        private var favtPostsFetchedAt = 0L
+        private var favtPostsAttemptedAt = 0L
+        private val refreshMutex = Mutex()
+        private val inboundMutex = Mutex()
+        private const val TAG_NET = "SkyGuardNet"
+        private const val KEY_FLIGHTS = "tracked_flights_v2"
+        private const val KEY_ARCHIVED_FLIGHTS = "archived_flights_v1"
+        private const val KEY_NOTIFY_AIRPORTS = "key_notify_airports"
+        private const val KEY_BOARDING_PASSES = "boarding_passes_v1"
+        private const val KEY_TRIPS = "passenger_trips_v1"
+        private const val KEY_TRIP_REMINDERS = "trip_reminders_v1"
+        private const val KEY_PROFILE_LOUNGE_CODES = "profile_lounge_codes_v1"
+        private const val KEY_SUBS = "subscribed_airports_set"
+        private const val KEY_FAVORITE_AIRPORTS = "favorite_airports_set"
+        private const val KEY_RAPID = "key_rapidapi"
+        private const val KEY_OAG = "key_oag_flight_info"
+        private const val KEY_OAG_CONNECTIONS = "key_oag_connections"
+        private const val KEY_OAG_MASTER = "key_oag_master"
+        private const val KEY_YANDEX = "key_yandex"
+        private const val KEY_YANDEX_COPYRIGHT = "yandex_copyright_json"
+        private const val KEY_YANDEX_COPYRIGHT_AT = "yandex_copyright_fetched_at"
+        private const val YANDEX_COPYRIGHT_CACHE_MS = 30L * 24 * 60 * 60 * 1000
+        private const val YANDEX_COPYRIGHT_RETRY_MS = 6L * 60 * 60 * 1000
+        private const val KEY_OPENSKY_URL = "opensky_proxy_url"
+        private const val KEY_OPENSKY_TOKEN = "opensky_proxy_token"
+        private const val KEY_OPENSKY_LICENSE = "opensky_written_license_confirmed"
+        private const val KEY_VARIFLIGHT_URL = "variflight_proxy_url"
+        private const val KEY_VARIFLIGHT_TOKEN = "variflight_proxy_token"
+        internal const val OPEN_SKY_STATISTICS = "opensky_proxy"
+        private const val MINUTE = 60_000L
+        const val SOURCE_ADSB = "airplanes.live (ADS-B)"
+
+
+        private val DEFAULT_SUBSCRIPTIONS = setOf("SVO", "LED", "AER")
+        private val storeMutex = Mutex()
+        private val aeroMutex = Mutex()
+        private val aircraftMetaMutex = Mutex()
+        private val aircraftNoticeMutex = Mutex()
+        private val openDbMutex = Mutex()
+        private var lastAeroRequestAt = 0L
+        private var lastTar1090FailAt = 0L
+        private var lastOpenSkyDbFailAt = 0L
+
+        private const val OPENSKY_DB_URL = "https://opensky-network.org/datasets/metadata/aircraftDatabase.csv"
+        private const val OPENSKY_INDEX_FILE = "opensky_aircraft_metadata_v2.tsv"
+        private const val TAR1090_CSV_GZ_URL = "https://github.com/wiedehopf/tar1090-db/raw/refs/heads/csv/aircraft.csv.gz"
+        private const val TAR1090_INDEX_FILE = "tar1090_aircraft_metadata_v2.tsv"
+        private const val TAR1090_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
+        private const val TAR1090_FAIL_COOLDOWN_MS = 15L * 60 * 1000
+        private const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+        internal data class Tar1090Row(val normReg: String, val hex: String, val year: Int?, val model: String?)
+
+        internal fun normalizeRegKey(raw: String): String =
+            java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFKC)
+                .uppercase(java.util.Locale.ROOT).replace(Regex("[^A-Z0-9]"), "")
+
+        internal fun parseTar1090CsvLine(line: String): Tar1090Row? {
+            if (line.isBlank()) return null
+            val parts = line.split(';')
+            if (parts.size < 6) return null
+            val hex = parts[0].trim().lowercase()
+            val normReg = normalizeRegKey(parts[1])
+            if (normReg.isBlank() && hex.isBlank()) return null
+            val year = parts[5].trim().take(4).toIntOrNull()?.takeIf { it in 1950..Year.now().value }
+            val model = parts[4].trim().replace('\t', ' ').takeIf { it.isNotBlank() }
+            return Tar1090Row(normReg = normReg, hex = hex, year = year, model = model)
+        }
+
+        internal fun parseAirfleetsText(text: String): AircraftMeta? {
+            if (text.isBlank()) return null
+            val msn = Regex("""(?:MSN|Serial number)\s*:?\s*([A-Za-z0-9-]+)""", RegexOption.IGNORE_CASE)
+                .find(text)?.groupValues?.getOrNull(1)?.takeIf { it.any(Char::isDigit) }
+
+            val flightYear = Regex("""First flight(?:\s+date)?\s*:?\s*(?:\d{1,2}/\d{1,2}/)?(\d{4})""", RegexOption.IGNORE_CASE)
+                .find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val ageYears = Regex("""Age\s*:?\s*(\d+(?:\.\d+)?)\s*years?""", RegexOption.IGNORE_CASE)
+                .find(text)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.toInt()
+                ?: Regex("""(\d+(?:\.\d+)?)\s*years?""", RegexOption.IGNORE_CASE)
+                    .find(text)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.toInt()
+
+            val ageLabel = when {
+                flightYear != null && flightYear in 1950..Year.now().value -> ageFromYear(flightYear)
+                ageYears != null && ageYears in 0..60 -> formatAircraftAge(ageYears)
+                else -> null
+            } ?: return null
+
+            return AircraftMeta(ageLabel = ageLabel, msn = msn)
+        }
+
+        val DEFAULT_AIRPORTS = listOf(
+            AirportRef("SVO", "UUEE", "Москва", "Шереметьево", listOf("Шереметьево")),
+            AirportRef("DME", "UUDD", "Москва", "Домодедово", listOf("Домодедово")),
+            AirportRef("VKO", "UUWW", "Москва", "Внуково", listOf("Внуково")),
+            AirportRef("ZIA", "UUBW", "Москва", "Жуковский", listOf("Жуковский", "Раменское")),
+            AirportRef("LED", "ULLI", "Санкт-Петербург", "Пулково", listOf("Пулково", "Санкт-Петербург")),
+            AirportRef("AER", "URSS", "Сочи", "Адлер", listOf("Сочи", "Адлер")),
+            AirportRef("MRV", "URMM", "Минеральные Воды", "Минеральные Воды", listOf("Минеральные Воды", "Минводы")),
+            AirportRef("KZN", "UWKD", "Казань", "Казань", listOf("Казань")),
+            AirportRef("SVX", "USSS", "Екатеринбург", "Кольцово", listOf("Екатеринбург", "Кольцово")),
+            AirportRef("OVB", "UNNT", "Новосибирск", "Толмачево", listOf("Новосибирск", "Толмачево")),
+            AirportRef("KUF", "UWWW", "Самара", "Курумоч", listOf("Самара", "Курумоч")),
+            AirportRef("UFA", "UWUU", "Уфа", "Мустая Карима", listOf("Уфа")),
+            AirportRef("KJA", "UNKL", "Красноярск", "Емельяново", listOf("Красноярск", "Емельяново")),
+            AirportRef("TJM", "USTR", "Тюмень", "Рощино", listOf("Тюмень", "Рощино")),
+            AirportRef("KGD", "UMKK", "Калининград", "Храброво", listOf("Калининград", "Храброво")),
+            AirportRef("VOG", "URWW", "Волгоград", "Гумрак", listOf("Волгоград", "Гумрак")),
+            AirportRef("CEK", "USCC", "Челябинск", "Баландино", listOf("Челябинск", "Баландино")),
+            AirportRef("OMS", "UNOO", "Омск", "Центральный", listOf("Омск")),
+            AirportRef("IRK", "UIII", "Иркутск", "Иркутск", listOf("Иркутск")),
+            AirportRef("VVO", "UHWW", "Владивосток", "Кневичи", listOf("Владивосток", "Кневичи")),
+        )
+
+
+
+        /** Свежие данные + сохраняем пользовательские поля и то, чего новый источник не прислал. */
+        internal fun sameAircraftIdentity(a: TrackedFlight, b: TrackedFlight): Boolean {
+            val aReg = a.aircraftReg?.let(::normalizeRegKey)?.takeIf(String::isNotBlank)
+            val bReg = b.aircraftReg?.let(::normalizeRegKey)?.takeIf(String::isNotBlank)
+            val aHex = a.aircraftModeS.openSkyHex()
+            val bHex = b.aircraftModeS.openSkyHex()
+            if (aReg != null && bReg != null && aReg != bReg) return false
+            if (aHex != null && bHex != null && aHex != bHex) return false
+            return (aReg != null && aReg == bReg) || (aHex != null && aHex == bHex)
+        }
+
+        internal fun applyRadarObservation(flight: TrackedFlight, observation: AdsbAircraftDto, now: Long): TrackedFlight {
+            val lat = observation.lat ?: return flight
+            val lon = observation.lon ?: return flight
+            if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return flight
+            val altitude = observation.altBaro
+            val onGround = (altitude as? String)?.equals("ground", true) == true
+            val updated = TrackedFlight(
+                id = flight.id,
+                flightNumber = flight.flightNumber,
+                aircraftReg = observation.r?.trim()?.takeIf(String::isNotBlank),
+                aircraftModeS = observation.hex?.trim()?.lowercase()?.takeIf { it.matches(Regex("[a-f0-9]{6}")) },
+                aircraftModel = observation.desc?.takeIf(String::isNotBlank) ?: observation.t,
+                live = LiveTelemetry(
+                    lat = lat,
+                    lon = lon,
+                    altitudeM = if (onGround) 0 else (altitude as? Number)?.toDouble()?.let { (it * 0.3048).roundToInt() },
+                    speedKmh = observation.gs?.let { (it * 1.852).roundToInt() },
+                    headingDeg = observation.track,
+                    squawk = observation.squawk,
+                    onGround = onGround,
+                    source = SOURCE_ADSB,
+                    fetchedAt = now,
+                ),
+            )
+            val merged = mergeFresh(flight, updated)
+            val year = observation.year?.trim()?.toIntOrNull()
+            return if (merged.ageLabel == null && ageFromYear(year) != null) {
+                merged.copy(aircraftReferenceYear = year, aircraftAgeSource = "https://airplanes.live/",
+                    aircraftMetadataUpdatedAt = now)
+            } else merged
+        }
+
+        internal fun needsAircraftDetails(flight: TrackedFlight): Boolean =
+            !flight.hasLandedAtDestination() &&
+            (!flight.aircraftReg.isNullOrBlank() || !flight.aircraftModeS.isNullOrBlank()) &&
+                (flight.ageLabel.isNullOrBlank() ||
+                    (flight.aircraftAgeSource.isNullOrBlank() && flight.aircraftDetails?.sourceUrl != null) ||
+                    (!flight.aircraftReg.isNullOrBlank() && flight.matchedPicture == null && flight.providerPhoto == null))
+
+        internal fun applyAircraftMeta(flight: TrackedFlight, meta: AircraftMeta): TrackedFlight =
+            flight.copy(
+                aircraftAgeText = meta.resolvedAge ?: flight.aircraftAgeText?.takeIf(String::isNotBlank),
+                aircraftReferenceYear = meta.referenceYear ?: flight.aircraftReferenceYear,
+                aircraftFirstFlightDate = meta.firstFlightDate ?: flight.aircraftFirstFlightDate,
+                aircraftAgeSource = meta.sourceUrl ?: flight.aircraftAgeSource,
+                aircraftMetadataUpdatedAt = meta.checkedAt ?: flight.aircraftMetadataUpdatedAt,
+                aircraftMsn = flight.aircraftMsn?.takeIf(String::isNotBlank) ?: meta.msn,
+                aircraftModel = flight.aircraftModel?.takeIf(String::isNotBlank) ?: meta.model,
+            )
+
+        private fun TrackedFlight.withAircraftFieldsOf(other: TrackedFlight): TrackedFlight = copy(
+            aircraftModel = other.aircraftModel,
+            aircraftPhotoUrl = other.aircraftPhotoUrl,
+            photoIssue = other.photoIssue,
+            aircraftPicture = other.matchedPicture,
+            aircraftAgeText = other.aircraftAgeText,
+            aircraftMsn = other.aircraftMsn,
+            aircraftReferenceYear = other.aircraftReferenceYear,
+            aircraftFirstFlightDate = other.aircraftFirstFlightDate,
+            aircraftAgeSource = other.aircraftAgeSource,
+            aircraftMetadataUpdatedAt = other.aircraftMetadataUpdatedAt,
+        )
+
+        internal fun upsertFlight(flights: List<TrackedFlight>, incoming: TrackedFlight): List<TrackedFlight> {
+            val normalizedIncoming = incoming.withNormalizedFlightIdentity()
+            val candidates = (flights.filter { it.sameFlightInstanceCandidate(normalizedIncoming) } +
+                flights.filter { it.canComplete(normalizedIncoming) || normalizedIncoming.canComplete(it) })
+                .distinctBy(TrackedFlight::id)
+            val existing = candidates.singleOrNull()
+            if (existing == null) {
+                val unique = normalizedIncoming.withUniqueInstanceId(flights.mapTo(mutableSetOf(), TrackedFlight::id))
+                return flights + unique
+            }
+            val update = mergeFresh(existing, normalizedIncoming)
+            return flights.map { saved ->
+                if (saved.id == existing.id) update.copy(
+                    pendingArrivalLookup = if (update.hasCompleteLeg) false else existing.pendingArrivalLookup,
+                ) else saved
+            }
+        }
+
+        internal fun mergeFresh(old: TrackedFlight, fresh: TrackedFlight): TrackedFlight {
+            val hasFreshIdentity = !fresh.aircraftReg.isNullOrBlank() || fresh.aircraftModeS.openSkyHex() != null
+            val hasOldIdentity = !old.aircraftReg.isNullOrBlank() || !old.aircraftModeS.isNullOrBlank()
+            val delayed = fresh.isOlderSnapshotThan(old)
+            val conflict = hasFreshIdentity && hasOldIdentity && !sameAircraftIdentity(old, fresh)
+            val aircraft = if (delayed && conflict) old else fresh
+            val replaced = conflict && !delayed
+            val previous = old.takeUnless { replaced }
+            val latestAttempt = listOfNotNull(aircraft.skyAttempt, previous?.skyAttempt).maxByOrNull { it.time }
+            val (statusObservations, winningStatus, freshStatusWins) = decideStatus(old, fresh)
+            val freshStatusCheckSucceeded = fresh.statusUpdatedAt != null &&
+                (old.statusUpdatedAt == null || fresh.statusUpdatedAt >= old.statusUpdatedAt) && fresh.statusIssue == null
+
+            fun schedulePriority(source: String?): Int = when (source?.trim()?.lowercase()) {
+                MANUAL_SCHEDULE_SOURCE.lowercase() -> 100
+                "yandex.расписания", "yandex", "oag flight info" -> 80
+                "variflight" -> 70
+                "aerodatabox" -> 60
+                "aviationstack" -> 50
+                else -> 10
+            }
+            val freshHasSchedule = fresh.scheduleSource != null || fresh.scheduleUpdatedAt != null
+            val scheduleIsNewer = when {
+                !freshHasSchedule -> false
+                old.scheduleUpdatedAt == null && fresh.scheduleUpdatedAt != null -> true
+                old.scheduleUpdatedAt != null && fresh.scheduleUpdatedAt != null && fresh.scheduleUpdatedAt != old.scheduleUpdatedAt ->
+                    fresh.scheduleUpdatedAt > old.scheduleUpdatedAt
+                else -> schedulePriority(fresh.scheduleSource) >= schedulePriority(old.scheduleSource)
+            }
+            val oldIsYandexSchedule = old.preferYandexSchedule == true || old.dataSource.orEmpty().startsWith("Яндекс")
+            val keepPublishedTimes = fresh.preferYandexSchedule != true && fresh.statusSource != null &&
+                oldIsYandexSchedule && old.sameRoute(fresh)
+            val keepManualSchedule = old.scheduleSource == MANUAL_SCHEDULE_SOURCE &&
+                fresh.scheduleSource != MANUAL_SCHEDULE_SOURCE
+            val preserveScheduledTimes = keepPublishedTimes || keepManualSchedule || (freshHasSchedule && !scheduleIsNewer)
+            fun mergeEndpoint(saved: FlightEndpoint?, incoming: FlightEndpoint?): FlightEndpoint? {
+                val registrySaved = saved.withRegistryAirportCodes()
+                val registryIncoming = incoming.withRegistryAirportCodes()
+                if (registryIncoming == null || registrySaved == null) return registryIncoming ?: registrySaved
+                if (registryIncoming.hasAirportIdentityConflict()) return registrySaved
+                if (registrySaved.hasAirportIdentityConflict()) return registryIncoming
+                val savedAirport = registrySaved.airportKey()
+                val incomingAirport = registryIncoming.airportKey()
+                if (savedAirport != null && incomingAirport != null && savedAirport != incomingAirport) return if (delayed && !scheduleIsNewer) registrySaved else registryIncoming
+                var merged = registryIncoming.mergeMissingFrom(registrySaved, protectLegacyAssignments = old.statusSource != null)
+                if (preserveScheduledTimes && (!registrySaved.scheduled.isNullOrBlank() || !registrySaved.scheduledUtc.isNullOrBlank())) {
+                    merged = merged.copy(scheduled = registrySaved.scheduled, scheduledUtc = registrySaved.scheduledUtc)
+                }
+                if (delayed) merged = merged.copy(
+                    baggageBelt = registrySaved.baggageBelt?.takeIf(String::isNotBlank) ?: merged.baggageBelt,
+                    checkInDesk = registrySaved.checkInDesk?.takeIf(String::isNotBlank) ?: merged.checkInDesk,
+                )
+                if (!freshStatusWins) {
+                    merged = merged.copy(
+                        revised = if (registrySaved.revisedInstant != null) registrySaved.revised else merged.revised,
+                        revisedUtc = if (registrySaved.revisedInstant != null) registrySaved.revisedUtc else merged.revisedUtc,
+                        actual = if (registrySaved.actualInstant != null) registrySaved.actual else merged.actual,
+                        actualUtc = if (registrySaved.actualInstant != null) registrySaved.actualUtc else merged.actualUtc,
+                        apiDelayMinutes = registrySaved.apiDelayMinutes ?: merged.apiDelayMinutes,
+                    )
+                }
+                return merged
+            }
+            return fresh.copy(
+                id = old.id,
+                flightNumber = old.flightNumber,
+                date = fresh.date ?: old.date,
+                dataSource = fresh.dataSource ?: old.dataSource,
+                lastUpdated = listOfNotNull(old.lastUpdated, fresh.lastUpdated).maxOrNull(),
+                scheduleUpdatedAt = if (preserveScheduledTimes) old.scheduleUpdatedAt ?: fresh.scheduleUpdatedAt else fresh.scheduleUpdatedAt ?: old.scheduleUpdatedAt,
+                scheduleSource = if (preserveScheduledTimes) old.scheduleSource ?: fresh.scheduleSource else fresh.scheduleSource ?: old.scheduleSource,
+                statusSource = winningStatus?.source ?: fresh.statusSource ?: old.statusSource,
+                statusUpdatedAt = winningStatus?.observedAt ?: fresh.statusUpdatedAt ?: old.statusUpdatedAt,
+                statusIssue = if (freshStatusWins || freshStatusCheckSucceeded) fresh.statusIssue else old.statusIssue ?: fresh.statusIssue,
+                statusObservations = statusObservations.takeIf { it.isNotEmpty() },
+                pendingArrivalLookup = fresh.pendingArrivalLookup ?: old.pendingArrivalLookup,
+                preferYandexSchedule = if (preserveScheduledTimes) {
+                    old.preferYandexSchedule ?: oldIsYandexSchedule
+                } else fresh.preferYandexSchedule ?: old.preferYandexSchedule ?: oldIsYandexSchedule,
+                status = winningStatus?.status ?: if (fresh.preferYandexSchedule == true) old.status ?: fresh.status else fresh.status ?: old.status,
+                statusRaw = winningStatus?.statusRaw ?: if (freshStatusWins) fresh.statusRaw ?: old.statusRaw else old.statusRaw ?: fresh.statusRaw,
+                airlineName = fresh.airlineName ?: old.airlineName,
+                operatingCarrierIata = fresh.operatingCarrierIata ?: old.operatingCarrierIata,
+                identityHistory = (old.identityHistory.orEmpty() + fresh.identityHistory.orEmpty())
+                    .distinctBy { listOf(it.rawFlightNumber, it.rawCallsign, it.operatingCarrierIata, it.source) }
+                    .takeLast(32),
+                passengerDeadlines = fresh.passengerDeadlines ?: old.passengerDeadlines,
+                aircraftReg = aircraft.aircraftReg?.takeIf(String::isNotBlank) ?: previous?.aircraftReg,
+                aircraftModel = if (aircraft.preferYandexSchedule == true) {
+                    previous?.aircraftModel ?: aircraft.aircraftModel
+                } else aircraft.aircraftModel ?: previous?.aircraftModel,
+                isPinnedForWidget = old.isPinnedForWidget,
+                history = old.history,
+                aircraftModeS = aircraft.aircraftModeS?.takeIf { it.openSkyHex() != null } ?: previous?.aircraftModeS,
+                aircraftPhotoUrl = aircraft.aircraftPhotoUrl ?: previous?.aircraftPhotoUrl,
+                locationIssue = if (aircraft.dataSource == "AeroDataBox") aircraft.locationIssue else previous?.locationIssue,
+                photoIssue = aircraft.photoIssue ?: previous?.photoIssue,
+                aircraftPicture = aircraft.matchedPicture ?: previous?.matchedPicture,
+                aircraftAgeText = aircraft.aircraftAgeText ?: previous?.aircraftAgeText,
+                aircraftMsn = aircraft.aircraftMsn ?: previous?.aircraftMsn,
+                aircraftReferenceYear = aircraft.aircraftReferenceYear ?: previous?.aircraftReferenceYear,
+                aircraftFirstFlightDate = aircraft.aircraftFirstFlightDate ?: previous?.aircraftFirstFlightDate,
+                aircraftAgeSource = aircraft.aircraftAgeSource ?: previous?.aircraftAgeSource,
+                aircraftMetadataUpdatedAt = aircraft.aircraftMetadataUpdatedAt ?: previous?.aircraftMetadataUpdatedAt,
+                operationalCallsign = aircraft.operationalCallsign ?: previous?.operationalCallsign,
+                callsign = aircraft.callsign ?: previous?.callsign,
+                live = preferredPosition(previous?.live, aircraft.live, System.currentTimeMillis()),
+                lastOpenSky = listOfNotNull(aircraft.lastOpenSky, previous?.lastOpenSky).maxByOrNull { it.fetchedAt },
+                skyRetryAt = if (latestAttempt != null && latestAttempt === previous?.skyAttempt) previous?.skyRetryAt else aircraft.skyRetryAt ?: previous?.skyRetryAt,
+                skyAttempt = latestAttempt,
+                journalOwner = old.journalOwner ?: fresh.journalOwner,
+                skyPath = combineSamples(previous?.skyPath, aircraft.skyPath,
+                    aircraft.aircraftModeS.openSkyHex() ?: previous?.aircraftModeS.openSkyHex()),
+                checks = mergeChannelChecks(old.checks, fresh.checks),
+                arrivalAnchor = old.arrivalAnchor ?: fresh.arrivalAnchor,
+                takeoffUtc = old.takeoffUtc ?: fresh.takeoffUtc,
+                touchdownUtc = old.touchdownUtc ?: fresh.touchdownUtc,
+                atGateUtc = fresh.atGateUtc ?: old.atGateUtc,
+                departure = mergeEndpoint(old.departure, fresh.departure),
+                arrival = mergeEndpoint(old.arrival, fresh.arrival),
+                depWeather = fresh.depWeather ?: old.depWeather,
+                arrWeather = fresh.arrWeather ?: old.arrWeather,
+                arrivalOutlook = fresh.arrivalOutlook ?: old.arrivalOutlook,
+                outlookEta = fresh.outlookEta ?: old.outlookEta,
+            ).let { it.copy(changes = it.revisionsSince(old)) }
+        }
+    
+        internal fun boardRouteHint(
+            airport: String,
+            boardDay: String,
+            isDeparture: Boolean,
+            row: AdbFidsItemDto,
+            requestedDepartureDay: String,
+        ): Pair<String, String>? {
+            val station = airport.trim().uppercase()
+            val movement = row.movement ?: return null
+            val otherAirport = movement.airport ?: return null
+            val other = otherAirport.iata?.trim()?.uppercase()?.takeIf(AviationRegistry::isValidIata) ?: return null
+            if (!AviationRegistry.isValidIata(station) || station == other) return null
+
+            val departureDay = if (isDeparture) {
+                val scheduled = movement.scheduledTime
+                val zone = AviationRegistry.findAirport(station)?.timeZoneId
+                airportLocalDate(scheduled?.local, scheduled?.utc, zone) ?: boardDay
+            } else {
+                val zone = AviationRegistry.findAirport(other)?.timeZoneId ?: otherAirport.timeZone
+                airportLocalDate(row.oppositeScheduledTime, null, zone)
+            }
+            if (departureDay != requestedDepartureDay) return null
+            return if (isDeparture) station to other else other to station
+        }
+
+        internal fun hasRecentPublishedSchedule(flight: TrackedFlight, now: Long): Boolean =
+            flight.scheduleSource?.startsWith("Яндекс") == true &&
+                flight.scheduleUpdatedAt?.let { now - it in 0 until FlightPolling.MANUAL_COOLDOWN } == true &&
+                flight.departure?.scheduledInstant != null && flight.arrival?.scheduledInstant != null
+
+        internal fun selectRefreshLeg(candidates: List<TrackedFlight>, original: TrackedFlight): TrackedFlight? {
+            val matches = candidates.filter {
+                it.sameRoute(original) && it.date == original.date && it.sameFlightIdentity(original)
+            }
+                .distinctBy { it.movementKey() }
+            return matches.singleOrNull() ?: selectBoardFlight(matches, original, isDeparture = true)
+        }
+
+        internal fun selectBoardFlight(
+            candidates: List<TrackedFlight>,
+            board: TrackedFlight,
+            isDeparture: Boolean,
+        ): TrackedFlight? {
+            val known = (if (isDeparture) board.departure else board.arrival) ?: return null
+            val expectedTime = known.scheduledInstant ?: return null
+            val number = normalizeFlightNumber(board.flightNumber)
+            if (number.isBlank()) return null
+
+            val matches = candidates.filter { candidate ->
+                val event = if (isDeparture) candidate.departure else candidate.arrival
+                candidate.matchesFlightNumber(number) &&
+                    AviationRegistry.isValidIata(candidate.departure?.iata) &&
+                    AviationRegistry.isValidIata(candidate.arrival?.iata) &&
+                    candidate.hasCompleteLeg &&
+                    event.airportKey() == known.airportKey() &&
+                    (board.departure.airportKey()?.let { it == candidate.departure.airportKey() } != false) &&
+                    (board.arrival.airportKey()?.let { it == candidate.arrival.airportKey() } != false) &&
+                    (board.date == null || board.date == candidate.date)
+            }.distinctBy { it.movementKey() }
+            fun event(flight: TrackedFlight) = if (isDeparture) flight.departure else flight.arrival
+
+            val exact = matches.filter { event(it)?.scheduledInstant == expectedTime }
+            if (exact.isNotEmpty()) return exact.singleOrNull()
+            if (board.departure.airportKey() == null || board.arrival.airportKey() == null) return null
+
+            return matches.filter { candidate ->
+                val endpoint = event(candidate)
+                endpoint?.scheduledDate == known.scheduledDate && endpoint?.scheduledInstant?.let {
+                    java.time.Duration.between(expectedTime, it).abs() <= java.time.Duration.ofMinutes(5)
+                } == true
+            }.singleOrNull()
+        }
+
+        /** IATA and ICAO designators map to one canonical IATA flight number. */
+        fun normalizeFlightNumber(raw: String): String = FlightIdentity.normalize(raw)
+
+        fun flightTrackingKey(id: String): String {
+            val carrierAndNumber = normalizeFlightNumber(id.substringBefore('_'))
+            return if (carrierAndNumber.isEmpty()) id else carrierAndNumber + id.substringAfter('_', "").let { "_$it" }
+        }
+
+        private fun providerFlightNumber(raw: String): String =
+            providerFlightNumberVariants(raw).firstOrNull() ?: raw
+    }
+}

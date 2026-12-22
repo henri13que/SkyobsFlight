@@ -1,0 +1,18 @@
+<resources>
+    <string name="sg_prev">Previous passenger</string>
+    <string name="sg_next">Next passenger</string>
+    <string name="sg_rain">Precipitation %1$d%%</string>
+    <string name="sg_arrival_weather">Arrival forecast at %1$s · %2$s</string>
+    <string name="sg_window_only">Only available today</string>
+    <string name="sg_low_quota">Low AeroDataBox quota</string>
+    <string name="sg_aero_error">Unable to load AeroDataBox</string>
+    <string name="sg_aero_empty">No AeroDataBox flights in this window</string>
+    <string name="sg_key">Enter your AeroDataBox RapidAPI key in settings</string>
+    <string name="sg_load_board">AeroDataBox · −2/+10 h · uses quota</string>
+    <string name="sg_back_board">−2/+10 h · Back to Yandex</string>
+    <string name="sg_loading">Loading AeroDataBox…</string>
+    <string name="sg_get_logo">Download the %1$s logo?</string>
+    <string name="sg_logo_info">The jsDelivr request URL only includes the airline code %1$s. The image will be cached in the app.</string>
+    <string name="sg_logo_error">Could not load logo</string>
+    <string name="sg_download">Download</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="skyguard_prefs.xml" />
+        <exclude domain="sharedpref" path="skyobs.personal.xml" />
+        <exclude domain="sharedpref" path="skyobs.streams.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="skyguard_prefs.xml" />
+        <exclude domain="sharedpref" path="skyobs.personal.xml" />
+        <exclude domain="sharedpref" path="skyobs.streams.xml" />
+    </device-transfer>
+</data-extraction-rules>

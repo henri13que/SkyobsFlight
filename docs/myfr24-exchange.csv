@@ -1,0 +1,6 @@
+Date,Flight number,From,To,Dep time,Arr time,Duration,Airline,Aircraft,Registration,Seat type,Flight class,Seat number,Flight reason,Note,Dep_id,Arr_id,Airline_id,Aircraft_id,SourceFrom,SourceTo,CsvMinutes
+2025-01-01,ZZ10,CDG,IST,23:45,05:45,4:00,Example (ZZ/ZZZ),Airbus A320 (A320),F-TEST,2,1,12A,3,"demo, ""window""",11,22,33,44,PARX,ISTX,245
+2025-01-01,XY21,CDG,IST,23:45,05:45,4:00,Example (ZZ/ZZZ),Airbus A320 (A320),F-TEST,2,1,12A,3,"demo, ""window""",11,22,33,44,,,
+2025-01-01,ZZ12,CDG,IST,06:00,12:00,4:00,Example (ZZ/ZZZ),Airbus A320 (A320),F-TEST,2,1,12A,3,"demo, ""window""",11,22,33,44,,,
+2025-01-03,ZZ13,ZZZZ,IST,07:00,13:00,4:00,Example (ZZ/ZZZ),Airbus A320 (A320),F-TEST,2,1,12A,3,"demo, ""window""",11,22,33,44,,,
+2032-02-03,ZZ90,CDG,IST,08:00,14:00,4:00,Example (ZZ/ZZZ),Airbus A320 (A320),F-TEST,2,1,12A,3,"demo, ""window""",11,22,33,44,,,

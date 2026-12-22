@@ -1,0 +1,20 @@
+<resources>
+    <string name="add_short">Add flight</string>
+    <string name="add_title">Add flight</string>
+    <string name="add_number">By flight number</string>
+    <string name="add_route">By route</string>
+    <string name="add_scan">Scan boarding pass</string>
+    <string name="add_pdf">Import PDF</string>
+    <string name="add_pdf_hint">Boarding pass barcode or text itinerary</string>
+    <string name="add_file_hint">Add several flights to a trip</string>
+    <string name="add_calendar">From phone calendar</string>
+    <string name="add_calendar_hint">Find flights locally over the next year</string>
+    <string name="add_manual">Enter manually</string>
+    <string name="add_denied">Calendar access denied. You can import an ICS file.</string>
+    <string name="add_empty">No flights found. Use an event title like TK1086 TGD → IST with start and end times.</string>
+    <string name="add_bad_pdf">No flight found. Use a boarding pass barcode or a line like TK1086 TGD → IST 2027-02-10. You can also enter it manually.</string>
+    <string name="add_event">From calendar</string>
+    <string name="add_choose">Choose trip</string>
+    <string name="add_error">Could not read calendar. Check permissions or import ICS.</string>
+    <string name="add_loading">Reading data…</string>
+</resources>

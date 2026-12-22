@@ -1,0 +1,14 @@
+name: skyguard-web-pilot
+services:
+  web:
+    build: .
+    environment:
+      WEB_ORIGIN: ${WEB_ORIGIN:?Set the HTTPS origin}
+      SKYGUARD_CONTAINER: "1"
+    ports:
+      - "127.0.0.1:4180:4173"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

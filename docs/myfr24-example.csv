@@ -1,0 +1,5 @@
+Date,"Flight number",From,To,"Dep time","Arr time",Duration,Note
+2025-01-02,AF188,"Paris, France (CDG/LFPG)",VHHH/HKG,21:10:00,16:00,11:30:00,"Test, no personal data"
+2025-01-02,AF0188,LFPG/CDG,HKG,21:10,16:00,11:30,
+2025-02-30,,LED,SVO,,,,
+2024-05-10,,LED,SVO,,,,

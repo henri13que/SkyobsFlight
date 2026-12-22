@@ -1,0 +1,26 @@
+<resources>
+    <string name="trip_reminders">Reminders</string>
+    <string name="trip_add_reminder">Add reminder</string>
+    <string name="trip_reminder_channel">Trip reminders</string>
+    <string name="trip_reminder_channel_summary">Personal reminders for check-in, departure, boarding and flights</string>
+    <string name="trip_reminder_checkin">Check-in</string>
+    <string name="trip_reminder_leave">Leave for the airport</string>
+    <string name="trip_reminder_board">Boarding</string>
+    <string name="trip_reminder_next">Next flight</string>
+    <string name="trip_reminder_pending">Waiting for departure time</string>
+    <string name="trip_reminder_sent">Sent</string>
+    <string name="trip_reminder_expired">Time passed</string>
+    <string name="trip_next_action">Next · %1$s</string>
+    <string name="trip_reminder_fixed">At a fixed time</string>
+    <string name="trip_reminder_schedule">Before scheduled departure</string>
+    <string name="trip_reminder_estimate">Before estimated departure</string>
+    <string name="trip_reminder_minutes">Minutes before departure</string>
+    <string name="trip_reminder_input_date">YYYY-MM-DD HH:MM</string>
+    <string name="trip_reminder_input_zone">Device time zone · %1$s</string>
+    <string name="trip_reminder_choose_leg">Choose a flight</string>
+    <string name="trip_reminder_invalid_time">Enter an unambiguous time in the future.</string>
+    <string name="trip_notifications_disabled">Notifications are disabled in Android settings.</string>
+    <string name="trip_reminder_approximate">Android may deliver reminders later in battery saver mode.</string>
+    <string name="trip_reminder_title">%1$s · %2$s</string>
+    <string name="trip_reminder_remove">Remove reminder</string>
+</resources>

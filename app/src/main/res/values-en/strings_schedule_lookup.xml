@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="schedule_key_required">Add a Yandex Schedules key in Settings.</string>
+
+    <string name="schedule_use_route">Search by route</string>
+    <string name="schedule_open_sources">Set up sources</string>
+    <string name="flight_number_format">Enter an airline code and flight number, for example TK1, S7-2039, or THY0001.</string>
+    <string name="flight_search_enable_sources">Set up AeroDataBox, AviationStack, or Yandex Schedules in source settings.</string>
+</resources>

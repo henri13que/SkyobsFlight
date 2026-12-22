@@ -1,0 +1,1364 @@
+package com.skyguard.flight.ui
+
+import kotlinx.coroutines.launch
+import com.skyguard.flight.ObservedLeg
+import com.skyguard.flight.PastPoint
+import com.skyguard.flight.Fetch
+import com.skyguard.flight.trackSecond
+
+import androidx.compose.ui.res.stringResource
+import com.skyguard.flight.R
+import com.skyguard.flight.observedDistanceKm
+
+import com.skyguard.flight.InboundAircraftUi
+import com.skyguard.flight.hasCompleteLeg
+import com.skyguard.flight.airportDisplayTime
+import com.skyguard.flight.legKey
+import com.skyguard.flight.movementKey
+import com.skyguard.flight.resolveLegs
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.material3.LocalContentColor
+import com.skyguard.flight.brandStyle
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FlightTakeoff
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.skyguard.flight.credit
+import com.skyguard.flight.commonsRegistration
+import com.skyguard.flight.matchedPicture
+import com.skyguard.flight.currentPosition
+import com.skyguard.flight.lastMatchedSignal
+import com.skyguard.flight.validObservation
+import com.skyguard.flight.routeObservation
+import com.skyguard.flight.liveWindow
+import com.skyguard.flight.hasDeparted
+import com.skyguard.flight.hasLandedAtDestination
+import com.skyguard.flight.departureClock
+import com.skyguard.flight.scheduledClock
+import com.skyguard.flight.skyChannel
+import com.skyguard.flight.countdownDuration
+import com.skyguard.flight.airportAssignmentDetails
+import com.skyguard.flight.isSavedStatus
+import com.skyguard.flight.statusSourceDetails
+import com.skyguard.flight.weatherSourceDetails
+import com.skyguard.flight.airportAssignmentQualifier
+import com.skyguard.flight.knownField
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.skyguard.flight.AirportWeatherSummary
+import com.skyguard.flight.AviationRegistry
+import com.skyguard.flight.DELAY_THRESHOLD_MIN
+import com.skyguard.flight.FlightEndpoint
+import com.skyguard.flight.FlightHistory
+import com.skyguard.flight.FlightStatus
+import com.skyguard.flight.showCheckIn
+import com.skyguard.flight.HistoryState
+import com.skyguard.flight.LiveTelemetry
+import com.skyguard.flight.MANUAL_SCHEDULE_SOURCE
+import com.skyguard.flight.PassengerDeadlineOverrides
+import com.skyguard.flight.SearchOutcome
+import com.skyguard.flight.BoardingPass
+import com.skyguard.flight.SkyGuardRepository
+import com.skyguard.flight.StatusTone
+import com.skyguard.flight.TrackedFlight
+import com.skyguard.flight.WeatherSeverity
+import com.skyguard.flight.YandexCopyright
+import com.skyguard.flight.dateOf
+import com.skyguard.flight.formatClock
+import androidx.compose.ui.platform.LocalContext
+import com.skyguard.flight.flightStatus
+import com.skyguard.flight.localizedAirline
+import com.skyguard.flight.localizedAirportCity
+import com.skyguard.flight.localizedAirportName
+import com.skyguard.flight.localizedAircraftAge
+import com.skyguard.flight.progressText
+import com.skyguard.flight.timeOf
+import com.skyguard.flight.ui.theme.Amber400
+import com.skyguard.flight.ui.theme.Green400
+import com.skyguard.flight.ui.theme.Red400
+
+// ============================ Список рейсов ============================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FlightsTab(
+    archive: List<TrackedFlight>,
+    flights: List<TrackedFlight>,
+    isRefreshing: Boolean,
+    lastRefresh: Long?,
+    onRefresh: () -> Unit,
+    onOpen: (TrackedFlight) -> Unit,
+    onDelete: (TrackedFlight) -> Unit,
+    onAdd: () -> Unit,
+    passes: List<BoardingPass>,
+    onPass: (String, Int) -> Unit,
+    onAirport: (FlightEndpoint) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    val now = sourceClock()
+    val focus = flights.focusFlight(now)
+    var finishedOpen by rememberSaveable { mutableStateOf(false) }
+    val pairs = androidx.compose.runtime.remember(flights, now, archive) {
+        com.skyguard.flight.automaticTransfers(flights,now,archive).associateBy { it.outbound.reference.id }
+    }
+    val alerts = com.skyguard.flight.automaticAlerts(flights,now,archive)
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize().padding(contentPadding),
+    ) {
+        if (flights.isEmpty()) {
+            EmptyState(
+                icon = Icons.Outlined.FlightTakeoff,
+                title = stringResource(R.string.ui_no_tracked),
+                subtitle = stringResource(R.string.ui_no_tracked_hint),
+                action = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Button(onClick = onAdd, shape = RoundedCornerShape(50)) { Text(stringResource(R.string.add_title)) }
+
+                    }
+                },
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                lastRefresh?.let {
+                    item(key = "updated") {
+                        Text(
+                            stringResource(R.string.text_pull_refresh, formatClock(it).orEmpty()),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                val activeFlights = listOfNotNull(focus)
+                activeFlights.forEach { flight ->
+                    pairs[flight.id]?.let { pair -> item { AutoTransferCard(pair,now) } }
+                        item(key = flight.id) {
+                        FlightCard(
+                            flight = flight,
+                            onClick = { onOpen(flight) },
+                            onOpenAirportInfo = onAirport,
+                            detailed = true,
+                            showRoutePreview = true,
+                            trailing = { FlightOptions(flight) { onDelete(flight) } },
+                            shortcut = {
+                                if (flight.statusSource == null && flight.status == null) Text(stringResource(R.string.plan321),
+                                    style = MaterialTheme.typography.bodySmall)
+                                BeforeBoarding(flight, alerts, now)
+                                PassengerShortcuts(flight, passes, onPass)
+                            },
+                        )
+                    }
+                }
+                val activeIds = activeFlights.mapTo(mutableSetOf(), TrackedFlight::id)
+                val remaining = flights.filterNot { it.id in activeIds }
+                val (finished, upcoming) = remaining.partition { it.status?.isFinal == true || it.hasLandedAtDestination(now) }
+                listOf(R.string.sg_upcoming to upcoming.sortedBy { it.departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE },
+                    R.string.sg_finished to finished).forEach { (label, group) ->
+                    if (group.isEmpty()) return@forEach
+                    if (label == R.string.sg_finished) {
+                        item { MetroFold(stringResource(label) + " (" + group.size + ")", finishedOpen) {
+                            finishedOpen = !finishedOpen
+                        } }
+                        if (!finishedOpen) return@forEach
+                    } else item { Text(stringResource(label), style = MaterialTheme.typography.titleSmall) }
+                    group.forEach { f ->
+                        pairs[f.id]?.let { pair -> item { AutoTransferCard(pair,now) } }
+                        item(key = f.id) {
+                            CompactFlight(f, onOpen = { onOpen(f) }, onDelete = { onDelete(f) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FlightCard(
+    flight: TrackedFlight,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable (() -> Unit)? = null,
+    bottom: @Composable (() -> Unit)? = null,
+    shortcut: @Composable (() -> Unit)? = null,
+    onOpenAirportInfo: ((FlightEndpoint) -> Unit)? = null,
+    showRoutePreview: Boolean = false,
+    showArrivalDetails: Boolean = true,
+    detailed: Boolean = false,
+) {
+    val brandAccents by AviationRegistry.airlineBrandAccents.collectAsState()
+    val brand = remember(flight.flightNumber, flight.airlineName, brandAccents) { flight.brandStyle(brandAccents) }
+    val headerBg = brand?.background ?: MaterialTheme.colorScheme.surfaceContainerHigh
+    val headerFg = brand?.foreground ?: MaterialTheme.colorScheme.onSurface
+    val headerSub = if (brand != null) headerFg.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
+    Card(
+        modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = RoundedCornerShape(0),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column {
+            // Узкая фирменная шапка в цветах авиакомпании (как на посадочном талоне).
+            CompositionLocalProvider(LocalContentColor provides headerFg) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(headerBg)
+                        .drawBehind {
+                            val stripe = brand?.accent
+                            if (stripe != null && stripe != headerFg) {
+                                drawRect(stripe, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
+                            }
+                        }
+                        .padding(start = if (brand?.accent != null && brand.accent != headerFg) 18.dp else 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (brand != null) {
+                        CarrierLogo(brand.brandCode, brand.mark, headerFg, onBrand = headerFg)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        if (!detailed || showRoutePreview) Text(flight.flightNumber, fontSize = 24.sp, fontWeight = FontWeight.Medium, color = headerFg)
+                        else Text(listOfNotNull(LocalContext.current.localizedAirportCity(flight.departure),
+                            LocalContext.current.localizedAirportCity(flight.arrival)).joinToString(" → "),
+                            style = MaterialTheme.typography.titleMedium, color = headerFg)
+                        val sub = listOfNotNull(LocalContext.current.localizedAirline(flight), uiDate(flight.date, withWeekday = true)).joinToString(" · ")
+                        if (sub.isNotBlank() && (!detailed || showRoutePreview)) {
+                            Text(sub, fontSize = 12.sp, color = headerSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    LocalContext.current.flightStatus(flight.status, flight.statusRaw)?.let {
+                        StatusPill(it, flight.status?.tone ?: StatusTone.NEUTRAL, onColor = if (brand != null) headerFg else null)
+                    }
+                    trailing?.invoke()
+                }
+            }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+
+            if (flight.archivedByEstimate == true) {
+                Text(
+                    stringResource(R.string.flight_archived_by_estimate),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (showRoutePreview) FlightRoutePreview(flight)
+            val now = sourceClock()
+            val landed = flight.hasLandedAtDestination(now)
+            val arrivalTime = flight.arrival?.actualInstant?.toEpochMilli()?.takeIf { it <= now }
+            val revised = flight.departure?.revisedInstant
+            val countdownAnchor = if (landed) arrivalTime else flight.departure?.expectedInstant?.toEpochMilli()
+            val countdownEnabled = countdownAnchor != null && flight.archivedByEstimate != true &&
+                (landed || (flight.status?.isFinal != true && !flight.hasDeparted(now) &&
+                    flight.arrival?.expectedInstant?.toEpochMilli()?.let { it > now } != false))
+            RouteRow(flight, onOpenAirportInfo, now)
+            val context = LocalContext.current
+            if (onOpenAirportInfo != null && !flight.hasDeparted(now) && !landed) {
+                val departure = flight.departure
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    departure?.displayTerminal?.let { terminal ->
+                        InfoTile(stringResource(R.string.ui_dep_terminal), terminal, modifier = Modifier.weight(1f),
+                            note = context.airportAssignmentDetails(departure.terminalEvidence, departure.effectiveTimeZoneId, now))
+                    }
+                    InfoTile(
+                        label = stringResource(R.string.ui_boarding_gate),
+                        value = departure?.displayGate ?: "—",
+                        modifier = Modifier.weight(1f),
+                        note = departure?.displayGate?.let {
+                            context.airportAssignmentDetails(departure.gateEvidence, departure.effectiveTimeZoneId, now)
+                        },
+                    )
+                }
+            }
+            shortcut?.invoke()
+            if (countdownEnabled) {
+                val delta = requireNotNull(countdownAnchor) - now
+                val minutes = (if (delta > 0) (delta + 59_999L) / 60_000L else -delta / 60_000L)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val label = when {
+                    landed -> R.string.live_since_arrival
+                    revised != null && delta > 0 -> R.string.sg_expected_in
+                    revised != null -> R.string.sg_expected_elapsed
+                    delta > 0 -> R.string.scheduled_departure_countdown
+                    else -> R.string.scheduled_departure_elapsed
+                }
+                Text(stringResource(label, LocalContext.current.countdownDuration(minutes)), style = MaterialTheme.typography.bodySmall)
+            }
+
+            if (flight.archivedByEstimate != true) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val flightProgress = com.skyguard.flight.flightProgress(flight, now)
+                LinearProgressIndicator(
+                    progress = { flightProgress.fraction },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(0)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+                Text(LocalContext.current.progressText(flightProgress), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+
+            if (!detailed) {
+            val aircraftHeader = listOfNotNull(
+                flight.effectiveAircraftModel,
+                flight.aircraftReg,
+            ).joinToString(" · ")
+            val ageText = LocalContext.current.localizedAircraftAge(flight)
+            if (aircraftHeader.isNotBlank() || ageText != null) {
+                Surface(
+                    shape = RoundedCornerShape(0),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Flight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (aircraftHeader.isNotBlank()) {
+                                Text(
+                                    text = aircraftHeader,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (ageText != null) {
+                                Text(
+                                    text = stringResource(R.string.text_aircraft_age, ageText),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            AircraftThumbnail(flight)
+            }
+            val actualDuration = flight.actualFlightMinutes.takeUnless { detailed }
+            val estimatedDuration = flight.estimatedFlightMinutes
+            val plannedDuration = flight.scheduledFlightMinutes
+
+            InfoTilesSpecRow(
+                listOfNotNull(
+                    if (!detailed && actualDuration == null) {
+                        estimatedDuration?.let { InfoTileData(stringResource(R.string.ui_flight_time_estimate), uiDuration(it)) }
+                            ?: plannedDuration?.let { InfoTileData(stringResource(R.string.ui_flight_time_scheduled), uiDuration(it)) }
+                    } else null,
+                    actualDuration?.let { act ->
+                        val diff = plannedDuration?.let { act - it }
+                        val accent = when {
+                            diff != null && diff > 0 -> Red400
+                            diff != null && diff < 0 -> Green400
+                            else -> Green400
+                        }
+                        val value = if (diff != null && diff != 0) {
+                            "${uiDuration(act)} (${formatSignedMinutes(diff)})"
+                        } else {
+                            uiDuration(act)
+                        }
+                        InfoTileData(stringResource(R.string.ui_flight_time_actual), value, accent)
+                    },
+                    flight.departure?.displayTerminal?.takeIf { onOpenAirportInfo == null }?.let {
+                        InfoTileData(stringResource(R.string.ui_terminal), it,
+                            note = context.airportAssignmentQualifier(flight.departure?.terminalEvidence, now))
+                    },
+                    flight.departure?.checkInDesk?.takeIf { flight.showCheckIn(now) }?.let { InfoTileData(stringResource(R.string.ui_checkin), it) },
+                    flight.departure?.displayGate?.takeIf { onOpenAirportInfo == null }?.let {
+                        InfoTileData(stringResource(R.string.ui_gate), it,
+                            note = context.airportAssignmentQualifier(flight.departure?.gateEvidence, now))
+                    },
+                    flight.arrival?.displayTerminal?.takeIf { showArrivalDetails && onOpenAirportInfo != null }
+                        ?.let { InfoTileData(stringResource(R.string.ui_arr_terminal), it,
+                            note = context.airportAssignmentDetails(flight.arrival?.terminalEvidence, flight.arrival?.effectiveTimeZoneId, now)) },
+                    flight.arrival?.baggageBelt?.takeIf { showArrivalDetails }?.let { InfoTileData(stringResource(R.string.ui_baggage), it) },
+                    flight.distanceKm?.takeUnless { showRoutePreview }?.let { InfoTileData(stringResource(R.string.ui_distance), stringResource(R.string.text_distance_km, it)) },
+                )
+            )
+
+            if (!detailed) {
+            flight.currentPosition(now)?.let { TelemetryLine(it) }
+
+            val statusDetails = context.statusSourceDetails(flight, now).takeIf {
+                flight.statusSource != null || flight.statusUpdatedAt != null || flight.statusIssue != null
+            }
+            val scheduleSource = flight.scheduleSource?.takeIf(String::isNotBlank) ?: flight.dataSource
+            val scheduleValue = listOfNotNull(
+                scheduleSource?.takeIf(String::isNotBlank),
+                flight.scheduleUpdatedAt?.let { formatClock(it)?.takeIf(String::isNotBlank) },
+            ).joinToString(" · ")
+            if (scheduleValue.isNotBlank() || statusDetails != null || flight.isSavedStatus(now) ||
+                flight.currentPosition(now) != null || flight.pendingArrivalLookup == true
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (scheduleValue.isNotBlank()) {
+                        FlightSourceLine(stringResource(R.string.ui_schedule), scheduleValue)
+                    }
+                    if (statusDetails != null) {
+                        FlightSourceLine(stringResource(R.string.ui_status), statusDetails)
+                    } else if (flight.isSavedStatus(now)) {
+                        FlightSourceLine(stringResource(R.string.ui_status), stringResource(R.string.source_saved))
+                    }
+                    flight.currentPosition(now)?.let { live ->
+                        FlightSourceLine(
+                            stringResource(R.string.ui_position),
+                            listOfNotNull(live.source, formatClock(live.fetchedAt)).joinToString(" · "),
+                        )
+                    }
+                    if (flight.pendingArrivalLookup == true) {
+                        Text(
+                            stringResource(R.string.ui_date_pending),
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                }
+            }
+            }
+            bottom?.invoke()
+            }
+        }
+    }
+}
+
+@Composable
+private fun FlightSourceLine(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            label,
+            modifier = Modifier.width(78.dp),
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            maxLines = 1,
+        )
+        Text(
+            value,
+            modifier = Modifier.weight(1f),
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint) -> Unit)?, now: Long) {
+    val durationLabel = flight.actualFlightMinutes?.let { uiDuration(it) }
+        ?: flight.estimatedFlightMinutes?.let { "~${uiDuration(it)}" }
+        ?: flight.scheduledFlightMinutes?.let { uiDuration(it) }
+    val departure = flight.departure
+    val arrival = flight.arrival
+    val departureTime = departure?.routeTime()
+    val arrivalTime = arrival?.routeTime()
+
+    Column {
+        RoutePair(verticalAlignment = Alignment.CenterVertically, center = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Icon(Icons.Default.Flight, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                durationLabel?.let {
+                    Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }) { isDeparture ->
+            val endpoint = if (isDeparture) departure else arrival
+            endpoint?.bestInstant?.let { moment ->
+                endpoint.effectiveTimeZoneId?.let { id ->
+                    runCatching { moment.atZone(java.time.ZoneId.of(id)).offset.id }.getOrNull()?.let {
+                        Text(if (it == "Z") "UTC" else "UTC" + it.removeSuffix(":00"), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            val code = endpoint?.iata ?: endpoint?.icao
+            if (code != null || endpoint?.effectiveName.isNullOrBlank()) {
+                Text(code ?: "—", fontSize = 32.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
+            }
+        }
+
+        RoutePair(verticalAlignment = Alignment.CenterVertically) { isDeparture ->
+            RouteAirportCity(
+                endpoint = if (isDeparture) departure else arrival,
+                alignEnd = !isDeparture,
+                onOpenAirportInfo = onOpenAirportInfo,
+            )
+        }
+
+        RoutePair { isDeparture ->
+            val endpoint = if (isDeparture) departure else arrival
+            val airport = LocalContext.current.localizedAirportName(endpoint)?.takeIf { it.isNotBlank() &&
+                    it != LocalContext.current.localizedAirportCity(endpoint) }
+            if (airport != null && !endpoint?.effectiveCity.isNullOrBlank()) {
+                Text(
+                    text = airport,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        RoutePair(verticalAlignment = Alignment.CenterVertically) { isDeparture ->
+            RouteWeather(if (isDeparture) flight.depWeather else flight.arrWeather, now)
+        }
+
+        RoutePair { isDeparture ->
+            val time = (if (isDeparture) departureTime else arrivalTime) ?: return@RoutePair
+            val day = if (isDeparture) "" else dayMark(time.raw, departure?.scheduledDate ?: flight.date)
+            Text(
+                text = time.display + day,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
+                color = when {
+                    time.actual && (time.difference ?: 0) > 0 -> Red400
+                    time.actual -> Green400
+                    (time.difference ?: 0) > 0 -> Red400
+                    (time.difference ?: 0) < 0 -> Green400
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+            )
+        }
+
+        RoutePair { isDeparture ->
+            val time = (if (isDeparture) departureTime else arrivalTime) ?: return@RoutePair
+            RouteTimeDifference(time)
+        }
+    }
+}
+
+@Composable
+private fun RoutePair(
+    verticalAlignment: Alignment.Vertical = Alignment.Top,
+    center: @Composable () -> Unit = { Spacer(Modifier.width(16.dp)) },
+    content: @Composable (isDeparture: Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = verticalAlignment) {
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) { content(true) }
+        center()
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) { content(false) }
+    }
+}
+
+@Composable
+private fun RouteAirportCity(
+    endpoint: FlightEndpoint?,
+    alignEnd: Boolean,
+    onOpenAirportInfo: ((FlightEndpoint) -> Unit)?,
+) {
+    val name = LocalContext.current.localizedAirportCity(endpoint)?.takeIf(String::isNotBlank)
+        ?: endpoint?.effectiveName?.takeIf(String::isNotBlank)
+    val canOpen = endpoint != null && onOpenAirportInfo != null &&
+        (AviationRegistry.isValidIata(endpoint.iata) ||
+            AviationRegistry.findAirport(endpoint.iata, endpoint.icao, endpoint.airportName) != null)
+    if (name == null && !canOpen) return
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = name ?: stringResource(R.string.ui_airport),
+            modifier = Modifier.weight(1f, fill = false),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (canOpen) {
+            IconButton(onClick = { onOpenAirportInfo(endpoint) }) {
+                Icon(
+                    Icons.Outlined.Info,
+                    contentDescription = stringResource(R.string.text_airport_details, name ?: endpoint.iata.orEmpty()),
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
+    if (weather == null) return
+    val metarExpired = weather.metarReading?.isExpired(now) == true
+    val forecastExpired = weather.forecastReading?.isExpired(now) == true
+    val temperatureExpired = if (weather.temperatureFromMetar == true) metarExpired else forecastExpired
+    val temperature = weather.tempC?.takeUnless { temperatureExpired }?.let { if (it > 0) "+$it°C" else "$it°C" }
+    val severity = weather.severity.takeUnless { metarExpired }
+    val glyph = weather.weatherGlyph.takeUnless { forecastExpired } ?: when (severity) {
+        WeatherSeverity.MODERATE, WeatherSeverity.SEVERE -> "⚠️"
+        else -> null
+    }
+    val warning = severity == WeatherSeverity.MODERATE || severity == WeatherSeverity.SEVERE
+    val label = listOfNotNull("⚠".takeIf { warning && glyph != "⚠️" }, glyph, temperature).joinToString(" ")
+    if (label.isBlank()) return
+    val color = if (temperature != null) temperatureInk(weather.tempC) else severity?.tone()?.color() ?: MaterialTheme.colorScheme.primary
+    Surface(
+        shape = RoundedCornerShape(0),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.padding(vertical = 2.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = color,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (weather.forecastReading != null) OpenMeteoAttribution()
+}
+
+@Composable
+internal fun flightSourceTimestamp(timestamp: Long, zoneId: String?): String {
+    val zone = zoneId?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: java.time.ZoneOffset.UTC
+    val moment = java.time.Instant.ofEpochMilli(timestamp).atZone(zone)
+    val clock = moment.toLocalTime().toString().take(5)
+    val suffix = if (zoneId == null) " UTC" else ""
+    return "${uiDate(moment.toLocalDate().toString())} $clock$suffix"
+}
+
+@Composable
+private fun FlightWeatherSources(endpoint: FlightEndpoint?, weather: AirportWeatherSummary?, now: Long, label: Int) {
+    endpoint ?: return
+    val code = endpoint.iata ?: endpoint.icao ?: return
+    val context = LocalContext.current
+    Text(stringResource(label, code), style = MaterialTheme.typography.labelLarge)
+    if (weather != null && weather.metarReading == null && weather.forecastReading == null &&
+        (weather.tempC != null || weather.weatherGlyph != null || weather.severity != null)
+    ) {
+        Text(
+            listOf(stringResource(R.string.source_saved), stringResource(R.string.source_time_unknown)).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        return
+    }
+    KeyValueRow(stringResource(R.string.source_metar), context.weatherSourceDetails(weather?.metarReading, endpoint.effectiveTimeZoneId, now))
+    KeyValueRow(stringResource(R.string.source_open_meteo), context.weatherSourceDetails(weather?.forecastReading, endpoint.effectiveTimeZoneId, now))
+    if (weather?.forecastReading != null) OpenMeteoAttribution()
+}
+
+private data class RouteTime(val raw: String, val display: String, val scheduled: String?, val difference: Int?, val actual: Boolean)
+
+private fun FlightEndpoint.routeTime(): RouteTime? {
+    val zone = effectiveTimeZoneId
+    val planned = airportDisplayTime(scheduled, scheduledInstant, zone)
+    val measured = airportDisplayTime(actual, actualInstant, zone)
+    val estimate = airportDisplayTime(revised, revisedInstant, zone)
+    val raw = measured ?: estimate ?: planned ?: return null
+    val display = departureClock() ?: return null
+    val minutes = when {
+        measured != null -> actualDiffMinutes
+        estimate != null -> revisedDiffMinutes
+        else -> delayMinutes
+    }
+    return RouteTime(raw, display, timeOf(planned), minutes, measured != null)
+}
+
+@Composable
+private fun RouteTimeDifference(time: RouteTime) {
+    val earlier = time.scheduled?.takeIf { it != time.display }
+    val difference = time.difference
+    if (earlier == null && (difference == null || difference == 0 && !time.actual)) return
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (earlier != null) {
+            Text(
+                text = earlier,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textDecoration = TextDecoration.LineThrough,
+            )
+        }
+        if (difference != null && difference != 0) {
+            Text(
+                text = formatSignedMinutes(difference),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (difference > 0) Red400 else Green400,
+            )
+        } else if (time.actual && difference == 0) {
+            Text(stringResource(R.string.ui_on_schedule_short), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Green400)
+        }
+    }
+}
+
+@Composable
+private fun formatSignedMinutes(diff: Int): String = when {
+    diff > 0 -> "+${uiDuration(diff)}"
+    diff < 0 -> "-${uiDuration(-diff)}"
+    else -> uiDuration(0)
+}
+
+/** Пометка даты, только если время относится к другому дню, чем дата рейса. */
+@Composable
+internal fun dayMark(raw: String?, flightDate: String?): String {
+    val d = dateOf(raw) ?: return ""
+    if (flightDate == null || d == flightDate) return ""
+    return " (${uiDate(d)})"
+}
+
+@Composable
+private fun TelemetryLine(live: LiveTelemetry) {
+    val parts = buildList {
+        if (live.onGround == true) add(stringResource(R.string.ui_on_ground))
+        live.altitudeM?.takeIf { live.onGround != true }?.let { add(stringResource(R.string.text_altitude_m, it)) }
+        live.speedKmh?.let { add(stringResource(R.string.text_speed, it)) }
+        live.headingDeg?.let { add(stringResource(R.string.text_course, it.toInt())) }
+    }
+    if (parts.isEmpty()) return
+    val emergency = live.squawk in setOf("7500", "7600", "7700")
+    Surface(shape = RoundedCornerShape(0), color = androidx.compose.ui.graphics.Color.Transparent) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Map, null, tint = if (emergency) Red400 else MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                parts.joinToString(" · ") + if (emergency) " · SQUAWK ${live.squawk}" else "",
+                fontSize = 13.sp,
+                color = if (emergency) Red400 else MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+// ============================ Детали рейса ============================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FlightDetailsDialog(
+    flight: TrackedFlight,
+    skyKeys: com.skyguard.flight.ApiKeys? = null,
+    onCheckAircraft: () -> Unit = {},
+    historyState: HistoryState?,
+    onDismiss: () -> Unit,
+    onTogglePin: () -> Unit,
+    onDelete: () -> Unit,
+    onLoadHistory: () -> Unit,
+    onRefreshPhoto: () -> Unit = {},
+    onPastTrack: (suspend (ObservedLeg) -> Fetch<List<List<PastPoint>>>)? = null,
+    onOpenAirportInfo: (FlightEndpoint) -> Unit,
+    onMapVisibilityChanged: (Boolean) -> Unit = {},
+    isMapActive: Boolean = true,
+    isAircraftLoading: Boolean = false,
+    archived: Boolean = false,
+    onRepairRoute: () -> Unit = {},
+
+    inboundAircraft: InboundAircraftUi? = null,
+    onLookupInbound: () -> Unit = {},
+    onSetPassengerDeadlines: ((String, PassengerDeadlineOverrides?) -> Unit)? = null,
+    yandexCopyright: YandexCopyright? = null,
+) {
+    val now = sourceClock()
+    val context = LocalContext.current
+    var aircraft by rememberSaveable(flight.id) { mutableStateOf(false) }
+    var weather by rememberSaveable(flight.id) { mutableStateOf(false) }
+    var map by rememberSaveable(flight.id) { mutableStateOf(false) }
+    var historyOpen by rememberSaveable(flight.id) { mutableStateOf(false) }
+    var sources by rememberSaveable(flight.id) { mutableStateOf(false) }
+    val observations = flight.statusObservations.orEmpty().sortedByDescending { it.observedAt }
+    val disagreement = observations.mapNotNull { it.departureForecast }.distinct().size > 1 ||
+        observations.mapNotNull { it.arrivalForecast }.distinct().size > 1 ||
+        observations.mapNotNull { it.reportedGate }.distinct().size > 1 ||
+        observations.filter { it.status.name != "UNKNOWN" }.map { it.status }.distinct().size > 1
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Scaffold(
+            topBar = {
+                    TopAppBar(
+                    title = {
+                        val sub = listOfNotNull(LocalContext.current.localizedAirline(flight),
+                            uiDate(flight.date, withWeekday = true)).joinToString(" · ")
+                        SkyGuardBrandMark(screenTitle = flight.flightNumber, subtitle = sub)
+                    },
+                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) } },
+                    actions = {
+                        if (!archived) {
+                        IconButton(onClick = onTogglePin) {
+                            Icon(
+                                if (flight.isPinnedForWidget) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                stringResource(R.string.ui_widget),
+                                tint = if (flight.isPinnedForWidget) Amber400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.ui_delete), tint = Red400) }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "routeMap") {
+                        val route = flight.copy(live = flight.routeObservation(now))
+                        routeCaption(flight, now)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                        if (route.hasMapData()) {
+                            FlightMap(route, Modifier.fillMaxWidth().height(236.dp), onMapVisibilityChanged, isMapActive)
+                        } else MessageList(listOf(stringResource(R.string.ui_no_map_data)))
+                    }
+                    item {
+                        FlightCard(
+                            flight,
+                            onOpenAirportInfo = onOpenAirportInfo,
+                            detailed = true,
+                            showArrivalDetails = !flight.hasLandedAtDestination(now),
+                            shortcut = {
+                                if (flight.statusUpdatedAt != null || flight.statusIssue != null)
+                                    Text(context.statusSourceDetails(flight, now).orEmpty(), style = MaterialTheme.typography.bodySmall)
+                            },
+                        )
+                    }
+                    if (flight.hasCompleteLeg) item { com.skyguard.flight.ClientLinks(flight) }
+                    if (!flight.hasCompleteLeg && !archived) {
+                        item { FilledTonalButton(onClick = onRepairRoute) { Text(stringResource(R.string.ui_repair_route)) } }
+                    }
+                    if (!archived && !flight.hasDeparted(now) && flight.status?.isFinal != true) {
+                        item { PassengerDeadlinesCard(flight, onSetPassengerDeadlines) }
+                    }
+                    if (flight.hasLandedAtDestination()) {
+                        val arrival = flight.arrival
+                        if (arrival != null) {
+                            item {
+                                SectionCard(title = stringResource(R.string.arriving_at, arrival.iata ?: arrival.icao.orEmpty())) {
+                                    KeyValueRow(stringResource(R.string.ui_arr_terminal), arrival.displayTerminal)
+                                    KeyValueRow(stringResource(R.string.arrival_belt), arrival.baggageBelt ?: stringResource(R.string.ui_no_data))
+                                    TextButton(onClick = { onOpenAirportInfo(arrival) }) { Text(stringResource(R.string.arrival_airport_guide)) }
+
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        val summary = flight.arrivalOutlook?.firstOrNull { it.startsWith("К прилёту") }?.takeIf { flight.outlookEta == flight.arrival?.expectedInstant?.toEpochMilli() && flight.arrWeather?.forecastReading?.isExpired(now) == false && !flight.hasLandedAtDestination(now) }
+                        MetroFold(stringResource(R.string.weather321), weather, summary.takeUnless { weather }) { weather = !weather }
+                    }
+                    if (weather) item {
+                        SectionCard {
+                            if (flight.outlookEta == flight.arrival?.expectedInstant?.toEpochMilli() &&
+                                flight.arrWeather?.forecastReading?.isExpired(now) == false && !flight.hasLandedAtDestination(now)) {
+                                flight.arrivalOutlook.orEmpty().forEach { line ->
+                                    Text(line, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            listOf(flight.departure to flight.depWeather, flight.arrival to flight.arrWeather).forEachIndexed { index, (point, report) ->
+                                FlightWeatherSources(point, report, now, if (index == 0) R.string.source_weather_departure else R.string.source_weather_arrival)
+                                report?.let {
+                                    RouteWeather(it, now)
+                                    Text(listOfNotNull(it.weatherDescription, it.phenomenaRu,
+                                        it.windMs?.let { speed -> stringResource(R.string.wind321, speed) },
+                                        it.visibilityMeters?.let { distance -> stringResource(R.string.vis321, distance) }
+                                    ).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                    item { MetroFold(stringResource(R.string.ui_aircraft), aircraft,
+                        listOfNotNull(flight.effectiveAircraftModel, flight.aircraftReg).joinToString(" · "),
+                        MaterialTheme.colorScheme.secondary) { aircraft = !aircraft } }
+                    if (aircraft) {
+                        item { AircraftSection(flight, isAircraftLoading, onRefreshPhoto, !archived && !flight.hasLandedAtDestination(now)) }
+                        flight.locationIssue?.let { issue ->
+                            item { Text("AeroDataBox · $issue", style = MaterialTheme.typography.labelSmall) }
+                        }
+                        flight.retryAt?.takeIf { it > now }?.let { until ->
+                            item { Text("Пауза источника статуса до " + flightSourceTimestamp(until, flight.departure?.effectiveTimeZoneId)) }
+                        }
+                        item { FlightDurationSection(flight) }
+                        if (!archived && flight.status?.isFinal != true) item { InboundAircraftCard(flight, inboundAircraft, onLookupInbound) }
+                    }
+                    item {
+                        val signal = flight.lastMatchedSignal(now)
+                        MetroFold(stringResource(R.string.observations322), map,
+                            signal?.let { stringResource(R.string.last321, flightSourceTimestamp(it.fetchedAt, flight.departure?.effectiveTimeZoneId)) }
+                                ?: stringResource(if (flight.hasDeparted(now)) R.string.no_signal321 else R.string.route321)) { map = !map }
+                    }
+                    if (map) {
+                        if (skyKeys != null) item {
+                            val channel = when (skyKeys.skyChannel) {
+                                com.skyguard.flight.SkyChannel.PUBLIC -> "API"
+                                com.skyguard.flight.SkyChannel.PERSONAL -> "API · OAuth"
+                                com.skyguard.flight.SkyChannel.PROXY -> "Docker"
+                                com.skyguard.flight.SkyChannel.INVALID -> "—"
+                            }
+                            SectionCard(title = "OpenSky · " + channel) {
+                                val attempt = flight.skyAttempt
+                                val address = (flight.aircraftModeS ?: attempt?.address)?.uppercase()
+                                val observedHex=(flight.lastOpenSky ?: flight.live)?.openSky?.icao24?.uppercase()
+                                Text("Ожидаемый HEX · "+(address ?: "—")+"   Сигнал · "+(observedHex ?: "—"))
+                                listOf("Расписание" to flight.scheduleUpdatedAt,"Статус" to flight.statusUpdatedAt,
+                                    "Борт" to flight.aircraftMetadataUpdatedAt,"Позиция" to flight.lastMatchedSignal(now)?.fetchedAt).forEach { (label,stamp) ->
+                                    if(stamp!=null)Text(label+" · "+((now-stamp).coerceAtLeast(0L)/60000)+" мин назад",style=MaterialTheme.typography.labelSmall)
+                                }
+                                var budgetOpen by androidx.compose.runtime.remember { mutableStateOf(false) }
+                                TextButton(onClick={budgetOpen=!budgetOpen}){Text(if(budgetOpen)"Скрыть расходы API" else "Квоты и расходы API")}
+                                if(budgetOpen)Text(androidx.compose.runtime.remember(context){com.skyguard.flight.SkyGuardRepository(context).requestStatistics()},style=MaterialTheme.typography.bodySmall)
+                                Text(listOfNotNull(flight.aircraftReg, address, flight.operationalCallsign ?: flight.callsign)
+                                    .joinToString(" · "))
+                                Text(when (attempt?.result) {
+                                    "stale" -> "Измерение старше двух минут"
+                                    "forbidden" -> "OpenSky · HTTP 403"
+                                    "wrongHex" -> stringResource(R.string.os_hex_conflict)
+                                    else -> stringResource(com.skyguard.flight.openSkyHint(skyKeys, flight, now))
+                                })
+                                flight.observedDistanceKm()?.let { Text("По наблюдаемым участкам · $it км · разрывы исключены") }
+                                flight.skyRetryAt?.takeIf { it > now }?.let {
+                                    Text("Пауза OpenSky до " + flightSourceTimestamp(it, flight.departure?.effectiveTimeZoneId))
+                                }
+                                attempt?.let { Text(flightSourceTimestamp(it.time, flight.departure?.effectiveTimeZoneId),
+                                    style = MaterialTheme.typography.labelSmall) }
+                                if (!archived && flight.status?.isFinal != true && !flight.hasLandedAtDestination(now) &&
+                                    (flight.aircraftModeS != null || flight.aircraftReg != null) && skyKeys.openSkyLicenseConfirmed &&
+                                    skyKeys.skyChannel != com.skyguard.flight.SkyChannel.INVALID) {
+                                    FilledTonalButton(onClick = onCheckAircraft,
+                                        enabled = (flight.skyRetryAt ?: 0L) <= now && (attempt == null || now - attempt.time !in 0 until 120_000L)) {
+                                        Text(stringResource(R.string.check_board321))
+                                    }
+                                }
+                                attempt?.aircraftOnly?.let { point ->
+                                    Text(stringResource(R.string.board_only321), color = MaterialTheme.colorScheme.tertiary)
+                                    val label = listOfNotNull(flight.aircraftReg, point.openSky?.callsign, point.openSky?.icao24).joinToString(" · ")
+                                    Text(label)
+                                    if (now - point.fetchedAt in 0..120_000L) {
+                                        FlightMap(TrackedFlight("aircraft", label, live = point), Modifier.fillMaxWidth().height(220.dp))
+                                    }
+                                    TelemetrySection(point, saved = now - point.fetchedAt !in 0..120_000L)
+                                }
+                            }
+                        }
+                        flight.currentPosition(now)?.let { item { TelemetrySection(it) } }
+                        flight.lastOpenSky?.takeIf { it.openSky != null && flight.validObservation(it, now) && it != flight.currentPosition(now) }
+                            ?.let { point -> item { TelemetrySection(point, saved = true) } }
+                    }
+                    item {
+                        MetroFold(stringResource(if (disagreement) R.string.conflict320 else R.string.sources320), sources,
+                            listOfNotNull(flight.scheduleSource, flight.statusSource, flight.lastOpenSky?.source).distinct().joinToString(" · "),
+                            if (disagreement) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary) { sources = !sources }
+                    }
+                    if (sources) item {
+                        SectionCard(title = stringResource(R.string.ui_sources)) {
+                            val scheduleSource = if (flight.scheduleSource == MANUAL_SCHEDULE_SOURCE) {
+                                stringResource(R.string.flight_manual_source)
+                            } else flight.scheduleUpdatedAt?.let { time ->
+                                "${flight.scheduleSource ?: flight.dataSource.orEmpty()} · ${flightSourceTimestamp(time, flight.departure?.effectiveTimeZoneId)}"
+                            }
+                            KeyValueRow(stringResource(R.string.ui_schedule), listOfNotNull(scheduleSource ?: flight.scheduleSource ?: flight.dataSource,
+                                flight.departure?.scheduledClock(), flight.arrival?.scheduledClock()).joinToString(" · "))
+                            if (flight.scheduleSource.orEmpty().let { it.contains("Яндекс", true) || it.contains("Yandex", true) }) {
+                                YandexAttribution(yandexCopyright)
+                            }
+                            KeyValueRow(stringResource(R.string.ui_status), context.statusSourceDetails(flight, now))
+
+                            KeyValueRow(stringResource(R.string.ui_position), flight.currentPosition(now)?.let { "${it.source} · ${formatClock(it.fetchedAt)}" })
+                            KeyValueRow("ICAO24 / ATC", listOfNotNull(
+                                (flight.aircraftModeS ?: flight.skyAttempt?.address)?.uppercase(),
+                                flight.operationalCallsign ?: flight.callsign).joinToString(" · "))
+                            observations.forEach { obs ->
+                                KeyValueRow(obs.source + if (obs.source == flight.statusSource) " ✓" else "",
+                                    listOfNotNull(context.flightStatus(obs.status, obs.statusRaw),
+                                    obs.departureForecast?.let { (flight.departure?.iata ?: "DEP") + " " + flightSourceTimestamp(it, flight.departure?.effectiveTimeZoneId) },
+                                    obs.arrivalForecast?.let { (flight.arrival?.iata ?: "ARR") + " " + flightSourceTimestamp(it, flight.arrival?.effectiveTimeZoneId) },
+                                    obs.reportedGate?.let { stringResource(R.string.ui_gate) + " " + it },
+                                    flightSourceTimestamp(obs.observedAt, flight.departure?.effectiveTimeZoneId)).joinToString(" · "))
+                            }
+                            flight.touchdownUtc?.let { com.skyguard.flight.sourceUtc(it, now) }?.let {
+                                KeyValueRow("Касание", flightSourceTimestamp(it, flight.arrival?.effectiveTimeZoneId))
+                            }
+                            flight.atGateUtc?.let { com.skyguard.flight.sourceUtc(it, now) }?.let {
+                                KeyValueRow("На стоянке", flightSourceTimestamp(it, flight.arrival?.effectiveTimeZoneId))
+                            }
+                            flight.changes.orEmpty().asReversed().forEach { event ->
+                                KeyValueRow(flightSourceTimestamp(event.at, flight.departure?.effectiveTimeZoneId),
+                                    listOfNotNull(event.source, when (event.field) {
+                                        "GATE" -> stringResource(R.string.ui_gate)
+                                        "T" -> stringResource(R.string.ui_dep_terminal)
+                                        "STATUS" -> stringResource(R.string.ui_status)
+                                        "BELT" -> "Лента"
+                                        "CHECKIN" -> "Регистрация"
+                                        "ARR_GATE" -> "Выход прилёта"
+                                        "PLAN" -> "План вылета"
+                                        "REG" -> stringResource(R.string.ui_aircraft)
+                                        else -> event.field
+                                    }, eventClock(event.before, if (event.field == "ARR") flight.arrival else flight.departure),
+                                        "→", eventClock(event.after, if (event.field == "ARR") flight.arrival else flight.departure)).joinToString(" "))
+                            }
+                            flight.checks.orEmpty().sortedByDescending { it.time }.forEach { check ->
+                                KeyValueRow(check.channel, listOfNotNull(
+                                    flightSourceTimestamp(check.time, flight.departure?.effectiveTimeZoneId),
+                                    check.code?.let { "HTTP $it" } ?: "Нет кода",
+                                    check.rows?.let { "кандидатов $it" }, "выбрано " + check.accepted
+                                ).joinToString(" · "))
+                            }
+                            OfficialFlightLinks(flight)
+                        }
+                    }
+                    if (flight.hasCompleteLeg && !archived) {
+                        item { MetroFold(stringResource(R.string.ui_history), historyOpen,
+                            accent = MaterialTheme.colorScheme.secondary) { historyOpen = !historyOpen } }
+                        if (historyOpen) item { HistorySection(flight, flight.historyForRoute, historyState, onLoadHistory, onPastTrack?.takeIf { skyKeys?.openSkyLicenseConfirmed == true && skyKeys.skyChannel == com.skyguard.flight.SkyChannel.PERSONAL }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FlightDurationSection(flight: TrackedFlight) {
+    val scheduled = flight.scheduledFlightMinutes
+    val estimated = flight.estimatedFlightMinutes
+    val actual = flight.actualFlightMinutes
+    if (scheduled == null && estimated == null && actual == null) return
+    SectionCard(title = stringResource(R.string.ui_flight_time)) {
+        KeyValueRow(stringResource(R.string.ui_on_schedule), scheduled?.let { uiDuration(it) })
+        if (actual == null) KeyValueRow(stringResource(R.string.ui_estimated), estimated?.let { uiDuration(it) })
+        if (actual != null) {
+            val diff = scheduled?.let { actual - it }
+            val actualLabel = when {
+                diff == null || diff == 0 -> uiDuration(actual)
+                else -> "${uiDuration(actual)} (${formatSignedMinutes(diff)})"
+            }
+            val color = if (diff != null && diff > 0) Red400 else Green400
+            KeyValueRow(stringResource(R.string.ui_actual), actualLabel, color)
+        }
+    }
+}
+
+@Composable
+internal fun AircraftThumbnail(flight: TrackedFlight) {
+    val picture = flight.matchedPicture ?: return
+    val handler = androidx.compose.ui.platform.LocalUriHandler.current
+    var failed by androidx.compose.runtime.remember(picture.url) { androidx.compose.runtime.mutableStateOf(false) }
+    if (failed) { Text("Не удалось загрузить или декодировать фото"); return }
+    Row(Modifier.fillMaxWidth().clickable { runCatching { handler.openUri(picture.page) } }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(model = picture.url, contentDescription = flight.aircraftReg,
+            contentScale = ContentScale.Fit, modifier = Modifier.width(112.dp).height(76.dp),
+            onError = { failed = true })
+        Spacer(Modifier.width(10.dp))
+        Text(listOfNotNull(picture.author.takeIf { it.isNotBlank() }?.let { "© $it" },
+            picture.credit + " ↗").joinToString("\n"), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun AircraftSection(flight: TrackedFlight, isLoading: Boolean, refreshPhoto: () -> Unit, canRefresh: Boolean) {
+    val model = flight.effectiveAircraftModel
+    val msn = flight.effectiveMsn
+    SectionCard {
+        AircraftThumbnail(flight)
+        val handler = androidx.compose.ui.platform.LocalUriHandler.current
+        flight.aircraftReg?.takeIf { it.isNotBlank() }?.let { reg ->
+            flight.photoIssue?.let { Text("Фото · $it", style = MaterialTheme.typography.labelSmall) }
+            Row {
+                if (canRefresh) TextButton(onClick = refreshPhoto) { Text("Обновить фото") }
+                TextButton(onClick = {
+                    val code = android.net.Uri.encode(commonsRegistration(reg))
+                    runCatching { handler.openUri("https://www.jetphotos.com/registration/$code") }
+                }) { Text("JetPhotos ↗") }
+            }
+        }
+        KeyValueRow(stringResource(R.string.ui_type), model)
+        KeyValueRow(stringResource(R.string.ui_aircraft_registration), knownField(flight.aircraftReg))
+        if (knownField(flight.aircraftReg) == null) {
+            Text(stringResource(R.string.live_board_not_known), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        KeyValueRow(stringResource(R.string.ui_msn), msn)
+        KeyValueRow(stringResource(R.string.ui_aircraft_age), LocalContext.current.localizedAircraftAge(flight) ?: stringResource(R.string.ui_no_data))
+        if (flight.ageLabel.isNullOrBlank() && !flight.aircraftReg.isNullOrBlank()) {
+            Text(if (isLoading) stringResource(R.string.ui_lookup_age) else stringResource(R.string.ui_lookup_age_empty),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        (flight.aircraftAgeSource ?: flight.aircraftDetails?.sourceUrl)?.let { source ->
+            KeyValueRow(stringResource(R.string.ui_age_source), runCatching { java.net.URI(source).host }.getOrNull() ?: source)
+        }
+        KeyValueRow(stringResource(R.string.ui_callsign), flight.operationalCallsign ?: flight.callsign)
+    }
+}
+
+@Composable
+private fun TelemetrySection(live: LiveTelemetry, saved: Boolean = false) {
+    SectionCard(title = stringResource(if (saved) R.string.os_saved else R.string.ui_telemetry)) {
+        KeyValueRow(stringResource(R.string.ui_coordinates), "%.3f, %.3f".format(live.lat, live.lon))
+        KeyValueRow(stringResource(R.string.ui_altitude), live.altitudeM?.let { if (live.onGround == true) stringResource(R.string.ui_on_ground) else stringResource(R.string.text_meters, it) })
+        KeyValueRow(stringResource(R.string.ui_ground_speed), live.speedKmh?.let { stringResource(R.string.text_speed, it) })
+        KeyValueRow(stringResource(R.string.ui_heading), live.headingDeg?.let { "${it.toInt()}°" })
+        KeyValueRow(stringResource(R.string.ui_squawk), live.squawk, if (live.squawk in setOf("7500", "7600", "7700")) Red400 else MaterialTheme.colorScheme.onSurface)
+        KeyValueRow(stringResource(R.string.ui_source), "${live.source}, ${formatClock(live.fetchedAt)}")
+        OpenSkyReadings(live)
+    }
+}
+
+@Composable
+private fun HistorySection(flight: TrackedFlight, history: FlightHistory?, state: HistoryState?, onLoad: () -> Unit,
+    request: (suspend (ObservedLeg) -> Fetch<List<List<PastPoint>>>)?) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var selected by androidx.compose.runtime.remember(flight.id,history?.loadedAt) { androidx.compose.runtime.mutableStateOf<ObservedLeg?>(null) }
+    var response by androidx.compose.runtime.remember(flight.id,history?.loadedAt) { androidx.compose.runtime.mutableStateOf<Fetch<List<List<PastPoint>>>?>(null) }
+    val clock = sourceClock()
+    SectionCard {
+        if (history != null && history.total > 0) {
+            val scheduleOnly = history.source == com.skyguard.flight.YANDEX_HISTORY_SOURCE
+            val openSkyObservations = history.source == com.skyguard.flight.OPEN_SKY_HISTORY_SOURCE
+            val statusUnavailable = scheduleOnly || openSkyObservations
+            Text(
+                when {
+                    scheduleOnly -> stringResource(R.string.text_yandex_history_summary, history.days)
+                    openSkyObservations -> stringResource(R.string.text_opensky_history_summary, history.days)
+                    history.delayed == 0 && history.canceled == 0 -> stringResource(R.string.text_no_delays, history.days)
+                    else -> stringResource(R.string.text_history_delays, history.delayed, history.days)
+                },
+                fontWeight = FontWeight.SemiBold,
+            )
+            InfoTilesRow(
+                if (statusUnavailable) listOf(stringResource(R.string.ui_history_flights) to history.total.toString())
+                else listOfNotNull(
+                    stringResource(R.string.ui_history_flights) to history.total.toString(),
+                    stringResource(R.string.text_delays_above, DELAY_THRESHOLD_MIN) to history.delayed.toString(),
+                    stringResource(R.string.ui_history_cancellations) to history.canceled.toString(),
+                    history.avgDelayMinutes?.let { stringResource(R.string.ui_history_delay_average) to uiDuration(it) },
+                )
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            history.entries.take(31).forEach { h ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(uiDate(h.date) ?: h.date, Modifier.width(64.dp), fontSize = 13.sp)
+                    Text(h.route ?: "", Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val delay = h.depDelayMinutes
+                    val (label, color) = when {
+                        h.status == FlightStatus.CANCELED -> stringResource(R.string.ui_cancelled_lower) to Red400
+                        delay != null && delay >= DELAY_THRESHOLD_MIN -> "+${uiDuration(delay)}" to Amber400
+                        delay != null -> stringResource(R.string.ui_on_time_lower) to Green400
+                        openSkyObservations -> stringResource(R.string.text_opensky_observed) to MaterialTheme.colorScheme.onSurfaceVariant
+                        else -> (LocalContext.current.flightStatus(h.status, h.statusRaw) ?: stringResource(R.string.ui_no_data_lower)) to MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Text(label, fontSize = 13.sp, color = color, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+                }
+                h.observation?.let { leg ->
+                    ObservedLegDetails(leg)
+                    if (request != null && openSkyObservations && leg.trackSecond(clock/1000) != null) {
+                        val loading = selected != null && response == null
+                        TextButton(enabled = !loading, onClick = {
+                            if (selected == leg) {
+                                selected = null
+                                response = null
+                            } else {
+                                selected = leg
+                                response = null
+                                scope.launch { response = request(leg) }
+                            }
+                        }) { Text(if (selected != leg) "Трек OpenSky · 1 запрос" else if (loading) "Загрузка…" else "Закрыть трек") }
+                        if (selected == leg && !loading) {
+                            val path = response?.value
+                            if (path.isNullOrEmpty()) Text(response?.error ?: "Трек недоступен")
+                            else {
+                                Text("Архив · " + h.date + " · OpenSky · " + path.sumOf { it.size } + " точек")
+                                FlightMap(TrackedFlight("past-" + leg.firstSeen, flight.flightNumber,
+                                    departure = flight.departure, arrival = flight.arrival),
+                                    Modifier.fillMaxWidth().height(220.dp), past = path)
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                stringResource(
+                    when {
+                        scheduleOnly -> R.string.text_history_updated_yandex
+                        openSkyObservations -> R.string.text_history_updated_opensky
+                        else -> R.string.text_history_updated
+                    },
+                    formatClock(history.loadedAt).orEmpty(),
+                ),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (history != null) {
+            Text(stringResource(R.string.text_no_history, history.days), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (history.source == com.skyguard.flight.OPEN_SKY_HISTORY_SOURCE) {
+                Text(
+                    stringResource(R.string.text_history_updated_opensky, formatClock(history.loadedAt).orEmpty()),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Text(stringResource(R.string.ui_history_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        }
+        state?.error?.let { MessageList(listOf(it)) }
+        FilledTonalButton(onClick = onLoad, enabled = state?.isLoading != true, modifier = Modifier.fillMaxWidth()) {
+            if (state?.isLoading == true) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.ui_loading))
+            } else {
+                Icon(Icons.Outlined.History, null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (history == null) stringResource(R.string.ui_load_history) else stringResource(R.string.ui_refresh_history))
+            }
+        }
+    }
+}
+
+// ============================ Поиск ============================
+
+internal fun LazyListScope.flightSearchResults(
+    outcome: SearchOutcome,
+    trackedIds: Set<String>,
+    onTrack: (TrackedFlight) -> Unit,
+) {
+    if (outcome.flights.isEmpty()) {
+        item {
+            Text(stringResource(R.string.ui_no_results), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+    if (outcome.messages.isNotEmpty()) item { MessageList(outcome.messages) }
+    outcome.flights.forEach { flight ->
+        val tracked = flight.legKey in trackedIds
+        val (leg, departureAt, arrivalAt) = flight.movementKey()
+        item(key = "$leg|$departureAt|$arrivalAt") {
+            FlightCard(flight, bottom = {
+                Button(onClick = { onTrack(flight) }, enabled = !tracked, modifier = Modifier.fillMaxWidth()) {
+                    Icon(if (tracked) Icons.Default.Check else Icons.Default.Add, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (tracked) stringResource(R.string.ui_already_tracking) else stringResource(R.string.ui_track))
+                }
+                if (!tracked && flight.preferYandexSchedule != true &&
+                    AviationRegistry.isValidIata(flight.departure?.iata) && AviationRegistry.isValidIata(flight.arrival?.iata)
+                ) {
+                    OutlinedButton(
+                        onClick = { onTrack(flight.copy(preferYandexSchedule = true)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.ui_track_yandex))
+                    }
+                }
+            })
+        }
+    }
+}
+
+@Composable
+private fun eventClock(value: String, endpoint: FlightEndpoint?): String {
+    val instant = runCatching { java.time.Instant.parse(value) }.getOrNull() ?: return value
+    return flightSourceTimestamp(instant.toEpochMilli(), endpoint?.effectiveTimeZoneId)
+}
+
+@Composable
+private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long) {
+    var expanded by rememberSaveable(pair.inbound.reference.id,pair.outbound.reference.id) { mutableStateOf(false) }
+    val c = pair.info
+    val mins = listOfNotNull(c.remainingMinutes,c.gateMinutes).minOrNull() ?: return
+    val place = listOfNotNull(c.arrivalAirport,c.departureAirport).distinct().joinToString(" → ")
+    val label = when {
+        mins <= 0 -> "Риск пропустить пересадку"
+        c.changesAirport -> "Смена аэропорта"
+        mins == c.gateMinutes -> "До закрытия выхода"
+        else -> "До вылета с учётом прилёта"
+    }
+    val amount = kotlin.math.abs(mins)
+    Column(Modifier.fillMaxWidth()) {
+        MetroFold("$label · $place · " + (if(mins < 0) "−" else "") + (if(amount >= 60) (amount/60).toString()+" ч " else "") + (amount%60)+" мин",expanded) { expanded = !expanded }
+        Text(pair.inbound.reference.flightNumber + " → " + pair.outbound.reference.flightNumber,
+            style = MaterialTheme.typography.labelMedium,
+            color = if(c.changesAirport || mins <= 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        if (expanded) TripConnectionCard(c,pair.inbound,pair.outbound,now,null,null,null)
+    }
+}

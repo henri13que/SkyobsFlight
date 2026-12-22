@@ -1,0 +1,17 @@
+<resources>
+    <string name="trip_baggage">Trip baggage</string>
+    <string name="trip_baggage_allowance">Included allowance</string>
+    <string name="trip_baggage_cabin">Carry-on</string>
+    <string name="trip_baggage_checked">Checked baggage</string>
+    <string name="trip_baggage_passenger">Passenger</string>
+    <string name="trip_baggage_from_booking">From the booking</string>
+    <string name="trip_baggage_from_note">Personal note</string>
+    <string name="trip_baggage_recorded">Recorded %1$s</string>
+    <string name="trip_baggage_add_photo">Add tag photo</string>
+    <string name="trip_baggage_replace_photo">Replace photo</string>
+    <string name="trip_baggage_remove_photo">Remove photo</string>
+    <string name="trip_baggage_show_photo">Open tag photo</string>
+    <string name="trip_baggage_photo_error">The tag photo could not be read.</string>
+    <string name="trip_baggage_rules">Airline baggage rules · %1$s</string>
+    <string name="trip_baggage_unknown">Add your allowance from the booking or save a photo of the tag.</string>
+</resources>

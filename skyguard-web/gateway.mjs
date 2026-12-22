@@ -1,0 +1,55 @@
+// This file is bundled with the two pure modules by pages.py. No account secrets.
+import {personalRequest,personalVersion,siteVersion,endpointNames} from './personal-api.mjs'
+
+import {agentGateway,clientBot} from './agent-api.mjs'
+const apiPrefix='/api/v1/'
+function apiReply(payload){
+  return new Response(JSON.stringify({version:personalVersion,...payload}),{
+    status:payload.status,headers:{
+      'content-type':'application/json; charset=utf-8','cache-control':'private, no-store, max-age=0',
+      'x-content-type-options':'nosniff','referrer-policy':'no-referrer',
+      'content-security-policy':"default-src 'none'; frame-ancestors 'none'"
+    }
+  })
+}
+export async function gateway(request,fetcher=fetch){
+  const url=new URL(request.url)
+  const deny=(status,error)=>apiReply({status,error})
+  if(!url.pathname.startsWith(apiPrefix)||url.search)return deny(400,'path')
+  const mode=url.pathname.slice(apiPrefix.length)
+  if(mode==='health'&&request.method==='GET')return apiReply({status:200,version:siteVersion,protocol:personalVersion,personal:true,providers:endpointNames})
+  if(!endpointNames.includes(mode))return deny(404,'endpoint')
+  if(request.method!=='POST')return deny(405,'method')
+  const h=request.headers
+  if(h.get('origin')!==url.origin||(h.has('sec-fetch-site')&&h.get('sec-fetch-site')!=='same-origin'))return deny(403,'origin')
+  if(!/^application\/json(?:\s*;|$)/i.test(h.get('content-type')||''))return deny(415,'json')
+  if(h.has('content-encoding')||Number(h.get('content-length'))>768)return deny(413,'size')
+  const auth=h.get('authorization')||''
+  const match=/^Bearer ([^\s]+)$/.exec(auth)
+  if(auth&&!match)return deny(400,'credential')
+  let args
+  try{
+    const reader=request.body?.getReader()
+    if(!reader)return deny(400,'input')
+    let size=0,text=''
+    const decoder=new TextDecoder()
+    for(;;){
+      const {done,value}=await reader.read()
+      if(done)break
+      size+=value.byteLength
+      if(size>768){await reader.cancel();return deny(413,'size')}
+      text+=decoder.decode(value,{stream:true})
+    }
+    args=JSON.parse(text+decoder.decode())
+  }catch{return deny(400,'input')}
+  try{return apiReply(await personalRequest(mode,args,match?.[1]||'',fetcher))}
+  catch{return deny(502,'gateway')}
+}
+export default {
+  async fetch(request,env,ctx){
+    if(new URL(request.url).pathname==='/api/v1/client-bot')return clientBot(request,env)
+    if(new URL(request.url).pathname==='/api/v1/agent')return agentGateway(request,{...env,wait:ctx?x=>ctx.waitUntil(x):null,AGENT_DB:env.AGENT_DB,AGENT_HASH:env.AGENT_HASH?.trim()||'44b97d542734f86edea47ec50b0271d8fb499c3cb85d912a818034741db56ed3'})
+    if(new URL(request.url).pathname.startsWith(apiPrefix))return gateway(request)
+    return env.ASSETS.fetch(request)
+  }
+}

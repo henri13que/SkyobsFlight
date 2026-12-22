@@ -1,0 +1,315 @@
+package com.skyguard.flight
+
+import android.content.Context
+import android.content.SharedPreferences
+import java.util.Collections
+import androidx.core.content.edit
+import com.google.gson.Gson
+import okhttp3.Interceptor
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
+import okhttp3.ResponseBody.Companion.toResponseBody
+import java.io.IOException
+import java.security.MessageDigest
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+internal class RequestDeferredException(message: String) : IOException(message)
+
+internal data class RequestAttemptState(
+    val attemptedAt: Long = 0,
+    val succeededAt: Long = 0,
+    val failures: Int = 0,
+    val nextAllowedAt: Long = 0,
+)
+
+internal object RequestBackoff {
+    fun delayMillis(code: Int?, retryAfter: String?, failures: Int, now: Long): Long {
+        if (code == 429) {
+            val seconds = retryAfter?.trim()?.toLongOrNull()?.coerceAtLeast(0)?.coerceAtMost(86_400)
+            val date = runCatching {
+                ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+            }.getOrNull()
+            return maxOf(30 * 60_000L, seconds?.times(1000) ?: date?.minus(now) ?: 0)
+        }
+        return if (failures <= 1) 15 * 60_000L else 30 * 60_000L
+    }
+}
+
+/** Shared request locks/cache across repository instances. Persistent attempts survive process restarts. */
+internal class RequestBudgetInterceptor(
+    private val prefs: SharedPreferences,
+    private val credentials: SharedPreferences,
+) : Interceptor {
+    constructor(context: Context) : this(
+        context.getSharedPreferences("skyguard_request_budget", Context.MODE_PRIVATE),
+        context.getSharedPreferences("skyguard_prefs", Context.MODE_PRIVATE),
+    )
+    private val gson = Gson()
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val host = request.url.host
+        // Direct OAuth and REST must never enter the generic response cache.
+        val sky = skyRequestType(host, request.url.encodedPath)
+        if (sky != null) {
+            val lock = locks[(sky.hashCode() and Int.MAX_VALUE) % locks.size]
+            synchronized(lock) {
+                val now = System.currentTimeMillis()
+                if (prefs.getLong("sky_pause", 0) > now) {
+                    count(sky, "blocked")
+                    throw RequestDeferredException("OpenSky 429")
+                }
+                count(sky, "network")
+                return chain.proceed(request).also { response ->
+                    if (response.code == 429) prefs.edit {
+                        putLong("sky_pause", now + RequestBackoff.delayMillis(429, response.header("Retry-After"), 1, now))
+                    }
+                }
+            }
+        }
+        if (host !in sources || request.method != "GET") return chain.proceed(request)
+        val providerKey = when (host) {
+            OAG_HOST -> request.header("Subscription-Key").orEmpty()
+            AERODATABOX_HOST -> credentials.getString("key_rapidapi", "").orEmpty()
+            else -> request.url.queryParameter("apikey").orEmpty()
+        }
+        val key = digest(request.url.toString() + providerKey)
+        val lock = locks[(key.hashCode() and Int.MAX_VALUE) % locks.size]
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val cached = cache.get(key)
+            if (cached != null && now - cached.at in 0 until cached.ttl) {
+                count(host, "cache")
+                return cached.response.newBuilder().request(request)
+                    .body(cached.bytes.toResponseBody(cached.response.body?.contentType())).build()
+            }
+            val stateKey = "state_$key"
+            val previous = prefs.getString(stateKey, null)?.let {
+                runCatching { gson.fromJson(it, RequestAttemptState::class.java) }.getOrNull()
+            } ?: RequestAttemptState()
+            val hostKey = "host_" + digest(host + providerKey)
+            val hostUntil = prefs.getLong(hostKey, 0)
+            if (now < maxOf(previous.nextAllowedAt, hostUntil)) {
+                count(host, "blocked")
+                throw RequestDeferredException("Источник временно на паузе после ошибки или ограничения запросов")
+            }
+            if (host == OAG_HOST && !reserveOag(providerKey, now)) {
+                count(host, "blocked")
+                throw RequestDeferredException("Исчерпана бесплатная квота OAG Flight Info")
+            }
+            prefs.edit { putString(stateKey, gson.toJson(previous.copy(attemptedAt = now))) }
+            count(host, "network")
+            val response = try {
+                chain.proceed(request)
+            } catch (error: IOException) {
+                recordNetworkFailure(stateKey, previous, now)
+                throw error
+            }
+            if (host == AERODATABOX_HOST && request.url.pathSegments.let {
+                    it.size == 4 && it[0] == "flights" && (it[1] == "number" || it[1] == "airports")
+                }
+            ) {
+                val apiKey = response.request.header("X-RapidAPI-Key").orEmpty()
+                recordAeroDataBoxQuota(apiKey, response, System.currentTimeMillis())
+            }
+            val code = response.code
+            if (code == 429 || code == 401 || code == 403 || code >= 500) {
+                val failures = previous.failures + 1
+                val until = now + RequestBackoff.delayMillis(code, response.header("Retry-After"), failures, now)
+                prefs.edit {
+                    putString(stateKey, gson.toJson(previous.copy(attemptedAt = now, failures = failures, nextAllowedAt = until)))
+                    if (code in setOf(401, 403, 429)) putLong(hostKey, until)
+                }
+            } else {
+                prefs.edit { putString(stateKey, gson.toJson(RequestAttemptState(now, if (response.isSuccessful) now else previous.succeededAt))) }
+            }
+            val body = response.body?.let { original ->
+                object : ResponseBody() {
+                    private val guardedSource = object : ForwardingSource(original.source()) {
+                        override fun read(sink: Buffer, byteCount: Long): Long = try {
+                            super.read(sink, byteCount)
+                        } catch (error: IOException) {
+                            runCatching { close() }
+                            recordNetworkFailure(stateKey, previous, now)
+                            throw error
+                        }
+                    }.buffer()
+                    override fun contentType() = original.contentType()
+                    override fun contentLength() = original.contentLength()
+                    override fun source() = guardedSource
+                }
+            }
+            val guardedResponse = response.newBuilder().body(body).build()
+            if ((response.isSuccessful || code == 404) && body != null && !body.source().request(1_048_577)) {
+                val bytes = body.bytes()
+                val ttl = when {
+                    host.contains("airplanes") || host.contains("adsb") -> 60_000L
+                    host == "api.planespotters.net" -> 3_600_000L
+                    host == "commons.wikimedia.org" || host.contains("planespotters") || host.contains("airfleets") || request.url.encodedPath.startsWith("/aircrafts/") -> 86_400_000L
+                    host == AERODATABOX_HOST && request.url.encodedPath.startsWith("/flights/number/") -> 30_000L
+                    else -> 120_000L
+                }
+                val rebuilt = guardedResponse.newBuilder().body(bytes.toResponseBody(body.contentType())).build()
+                cache.put(key, CachedResponse(rebuilt, bytes, now, ttl))
+                return rebuilt
+            }
+            return guardedResponse
+        }
+    }
+
+    private fun reserveOag(key: String, now: Long): Boolean = synchronized(oagLock) {
+        val quotaKey = "oag_flight_info_" + digest(key)
+        val cutoff = now - 30L * 86_400_000L
+        val active = prefs.getString(quotaKey, "").orEmpty().split(',')
+            .mapNotNull(String::toLongOrNull).filter { it > cutoff }
+        active.size < 1000 && prefs.edit().putString(quotaKey, (active + now).joinToString(",")).commit()
+    }
+
+    private fun recordNetworkFailure(key: String, previous: RequestAttemptState, now: Long) {
+        val failures = previous.failures + 1
+        prefs.edit { putString(key, gson.toJson(previous.copy(
+            attemptedAt = now, failures = failures,
+            nextAllowedAt = now + RequestBackoff.delayMillis(null, null, failures, now),
+        ))) }
+    }
+
+    private fun recordAeroDataBoxQuota(apiKey: String, response: Response, now: Long) {
+        if (apiKey.isBlank()) return
+        val observation = ProviderQuotaObservation.fromHeaders(
+            response.header("X-RapidAPI-API-Units-Limit"),
+            response.header("X-RapidAPI-API-Units-Remaining"),
+            now,
+        ) ?: ProviderQuotaObservation.fromHeaders(
+            response.header("X-RapidAPI-Requests-Limit"),
+            response.header("X-RapidAPI-Requests-Remaining"),
+            now,
+        ) ?: ProviderQuotaObservation.fromHeaders(
+            response.header("X-RateLimit-Requests-Limit"),
+            response.header("X-RateLimit-Requests-Remaining"),
+            now,
+        ) ?: return
+        prefs.edit { putString(quotaKey(apiKey), gson.toJson(observation)) }
+    }
+
+    fun aeroDataBoxQuota(apiKey: String, now: Long): ProviderQuota {
+        if (apiKey.isBlank()) return ProviderQuota.UNKNOWN
+        return prefs.getString(quotaKey(apiKey), null)?.let { value ->
+            runCatching { gson.fromJson(value, ProviderQuotaObservation::class.java) }.getOrNull()
+        }?.level(now) ?: ProviderQuota.UNKNOWN
+    }
+
+    fun skyPause() = prefs.getLong("sky_pause", 0L).takeIf { it > System.currentTimeMillis() }
+
+    fun statusPause(rapid: String, oag: String, now: Long): Long? {
+        val quota = prefs.getString(quotaKey(rapid), null)?.let {
+            runCatching { gson.fromJson(it, ProviderQuotaObservation::class.java) }.getOrNull()
+        }
+        val exhausted = quota?.takeIf { it.level(now) == ProviderQuota.EXHAUSTED }?.observedAt?.plus(21_600_000L)
+        val oagCalls = prefs.getString("oag_flight_info_" + digest(oag), "").orEmpty().split(',')
+            .mapNotNull(String::toLongOrNull).filter { it > now - 30L * 86_400_000L }
+        return listOfNotNull(
+            if (rapid.isNotBlank()) maxOf(exhausted ?: 0L, prefs.getLong("host_" + digest(AERODATABOX_HOST + rapid), 0L)) else null,
+            if (oag.isNotBlank()) maxOf(prefs.getLong("host_" + digest(OAG_HOST + oag), 0L),
+                if (oagCalls.size >= 1000) oagCalls.min() + 30L * 86_400_000L else 0L) else null
+        ).filter { it > now }.minOrNull()
+    }
+
+    private fun quotaKey(apiKey: String) = "quota_aerodatabox_" + digest(apiKey)
+
+    fun proxyPause(kind: String) = prefs.getLong("proxy_pause_$kind", 0L).takeIf { it > System.currentTimeMillis() }
+
+    fun proxyRequest(kind: String, chain: Interceptor.Chain): Response {
+        if (proxyPause(kind) != null) {
+            count(kind, "blocked")
+            throw RequestDeferredException("HTTP 429")
+        }
+        recordExternalRequest(kind)
+        return chain.proceed(chain.request()).also { response ->
+            if (response.code == 429) {
+                val now = System.currentTimeMillis()
+                val until = now + RequestBackoff.delayMillis(429, response.header("Retry-After"), 1, now)
+                prefs.edit { putLong("proxy_pause_$kind", until) }
+            }
+        }
+    }
+
+    fun recordExternalRequest(host: String) { count(host, "network") }
+
+    private fun count(host: String, kind: String) = synchronized(counterLock) {
+        val day = System.currentTimeMillis() / 86_400_000L
+        prefs.edit {
+            if (prefs.getLong("counter_day", -1) != day) {
+                sources.keys.forEach { source ->
+                    listOf("network", "cache", "blocked").forEach { putLong("$source:$it", 0) }
+                }
+                putLong("counter_day", day)
+            }
+            val key = "$host:$kind"
+            putLong(key, if (prefs.getLong("counter_day", -1) == day) prefs.getLong(key, 0) + 1 else 1)
+        }
+    }
+
+    fun summary(): String = synchronized(counterLock) {
+        if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return "Сегодня запросов ещё нет"
+        sources.entries.joinToString("\n") { (host, label) ->
+            "$label — сеть ${prefs.getLong("$host:network", 0)}, кэш ${prefs.getLong("$host:cache", 0)}, пауза ${prefs.getLong("$host:blocked", 0)}"
+        }
+    }
+
+    private data class CachedResponse(val response: Response, val bytes: ByteArray, val at: Long, val ttl: Long)
+    companion object {
+        private val locks = Array(64) { Any() }
+        private val counterLock = Any()
+        private val oagLock = Any()
+        private const val OAG_HOST = "api.oag.com"
+        private val cache = Collections.synchronizedMap(
+            object : LinkedHashMap<String, CachedResponse>(16, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedResponse>?): Boolean =
+                    size > 32
+            }
+        )
+        private const val AERODATABOX_HOST = "aerodatabox.p.rapidapi.com"
+        private val sources = linkedMapOf(
+            AERODATABOX_HOST to "AeroDataBox",
+            OAG_HOST to "OAG Flight Info",
+            "api.rasp.yandex.net" to "Яндекс",
+            "api.rasp.yandex-net.ru" to "Яндекс",
+            "api.airplanes.live" to "airplanes.live",
+            "variflight_search" to "VariFlight: поиск через прокси",
+            "variflight_status" to "VariFlight: обновление карточки через прокси",
+            "board_proxy" to "Табло · Docker",
+            "oag_status" to "OAG Flight Info: статус через прокси",
+            "variflight_health" to "VariFlight: проверка подключения",
+            "opensky_tracks" to "OpenSky · история траектории",
+            "opensky_states" to "OpenSky · API /states",
+            "opensky_flights" to "OpenSky · API /flights",
+            "opensky_oauth" to "OpenSky · OAuth",
+            SkyGuardRepository.OPEN_SKY_STATISTICS to "OpenSky · Docker",
+            "opensky_health" to "OpenSky · Docker /health",
+            "api.adsb.lol" to "adsb.lol",
+            "airport-data.com" to "Airport-Data · фото",
+            "commons.wikimedia.org" to "Wikimedia Commons",
+            "api.planespotters.net" to "Planespotters Photo",
+            "www.planespotters.net" to "Planespotters Registry",
+            "www.airfleets.fr" to "Airfleets FR",
+            "www.airfleets.es" to "Airfleets ES",
+            "aviationweather.gov" to "METAR",
+            "api.open-meteo.com" to "Open-Meteo",
+            "t.me" to "Росавиация",
+        )
+        private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+}
+
+internal fun skyRequestType(host: String, path: String): String? = when {
+    host == "auth.opensky-network.org" && path.endsWith("/token") -> "opensky_oauth"
+    host == "opensky-network.org" && path.startsWith("/api/states/") -> "opensky_states"
+    host == "opensky-network.org" && path.startsWith("/api/tracks/") -> "opensky_tracks"
+    host == "opensky-network.org" && path.startsWith("/api/flights/") -> "opensky_flights"
+    else -> null
+}

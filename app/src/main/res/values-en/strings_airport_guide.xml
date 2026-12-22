@@ -1,0 +1,16 @@
+<resources>
+    <string name="airport_guide">Passenger guide</string>
+    <string name="airport_link_official">Official website</string>
+    <string name="airport_link_transport">Transport and parking</string>
+    <string name="airport_link_map">Terminal map</string>
+    <string name="airport_link_saved">Saved</string>
+    <string name="airport_link_source">Links checked %1$s</string>
+    <string name="airport_link_unavailable">Could not open the page. Check your connection and browser.</string>
+    <string name="airport_note">Airport note</string>
+    <string name="airport_edit_note">Edit note</string>
+    <string name="arriving_at">On arrival · %1$s</string>
+    <string name="arrival_belt">Baggage belt</string>
+    <string name="arrival_airport_guide">Open airport guide</string>
+    <string name="arrival_open_trip">Trip plan</string>
+    <string name="trip_after_arrival">After arrival</string>
+</resources>

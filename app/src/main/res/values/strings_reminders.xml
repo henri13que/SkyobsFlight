@@ -1,0 +1,26 @@
+<resources>
+    <string name="trip_reminders">Напоминания</string>
+    <string name="trip_add_reminder">Добавить напоминание</string>
+    <string name="trip_reminder_channel">Напоминания поездок</string>
+    <string name="trip_reminder_channel_summary">Личные напоминания о регистрации, выезде, посадке и перелётах</string>
+    <string name="trip_reminder_checkin">Регистрация</string>
+    <string name="trip_reminder_leave">Выезд в аэропорт</string>
+    <string name="trip_reminder_board">Посадка</string>
+    <string name="trip_reminder_next">Следующий перелёт</string>
+    <string name="trip_reminder_pending">Ожидается время вылета</string>
+    <string name="trip_reminder_sent">Отправлено</string>
+    <string name="trip_reminder_expired">Время прошло</string>
+    <string name="trip_next_action">Дальше · %1$s</string>
+    <string name="trip_reminder_fixed">В заданное время</string>
+    <string name="trip_reminder_schedule">До вылета по расписанию</string>
+    <string name="trip_reminder_estimate">До расчётного вылета</string>
+    <string name="trip_reminder_minutes">За сколько минут напомнить</string>
+    <string name="trip_reminder_input_date">ГГГГ-ММ-ДД ЧЧ:ММ</string>
+    <string name="trip_reminder_input_zone">Часовой пояс устройства · %1$s</string>
+    <string name="trip_reminder_choose_leg">Выберите рейс</string>
+    <string name="trip_reminder_invalid_time">Укажите однозначное время в будущем.</string>
+    <string name="trip_notifications_disabled">Уведомления отключены в настройках Android.</string>
+    <string name="trip_reminder_approximate">Android может доставить напоминание позже при энергосбережении.</string>
+    <string name="trip_reminder_title">%1$s · %2$s</string>
+    <string name="trip_reminder_remove">Удалить напоминание</string>
+</resources>

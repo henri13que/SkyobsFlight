@@ -1,0 +1,15 @@
+<resources>
+    <string name="flight_widget_name">SkyObs · Flight</string>
+    <string name="transfer_widget_name">SkyObs · Connection</string>
+    <string name="transfer_empty">No upcoming connections</string>
+    <string name="w_dep">Departure in %1$s</string>
+    <string name="w_arr">Arrival in %1$s</string>
+    <string name="w_left">Transfer time left · %1$s</string>
+    <string name="w_gate">Until gate closes · %1$s</string>
+    <string name="w_buffer">Below your transfer buffer</string>
+    <string name="w_change">Change airports</string>
+    <string name="w_check">Check your connection</string>
+    <string name="w_belt">Belt · %1$s</string>
+    <string name="w_asof">As of %1$s</string>
+    <string name="w_interval">Interval · %1$s</string>
+</resources>

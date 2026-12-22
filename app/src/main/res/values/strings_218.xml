@@ -1,0 +1,18 @@
+<resources>
+    <string name="sg_prev">Предыдущий пассажир</string>
+    <string name="sg_next">Следующий пассажир</string>
+    <string name="sg_rain">Осадки %1$d%%</string>
+    <string name="sg_arrival_weather">Прогноз к прилёту в %1$s · %2$s</string>
+    <string name="sg_window_only">Доступно только на сегодня</string>
+    <string name="sg_low_quota">Недостаточно квоты AeroDataBox</string>
+    <string name="sg_aero_error">Не удалось загрузить AeroDataBox</string>
+    <string name="sg_aero_empty">У AeroDataBox нет рейсов в этом интервале</string>
+    <string name="sg_key">Укажите ключ RapidAPI для AeroDataBox в настройках</string>
+    <string name="sg_load_board">AeroDataBox · −2/+10 ч · расход квоты</string>
+    <string name="sg_back_board">−2/+10 ч · Вернуться к Яндексу</string>
+    <string name="sg_loading">Загрузка AeroDataBox…</string>
+    <string name="sg_get_logo">Загрузить логотип %1$s?</string>
+    <string name="sg_logo_info">В адресе запроса к jsDelivr будет только код перевозчика %1$s. Изображение сохранится в кэше приложения.</string>
+    <string name="sg_logo_error">Не удалось загрузить логотип</string>
+    <string name="sg_download">Загрузить</string>
+</resources>

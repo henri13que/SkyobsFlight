@@ -1,0 +1,15 @@
+<resources>
+    <string name="flight_widget_name">SkyObs · Рейс</string>
+    <string name="transfer_widget_name">SkyObs · Пересадка</string>
+    <string name="transfer_empty">Нет предстоящих пересадок</string>
+    <string name="w_dep">До вылета · %1$s</string>
+    <string name="w_arr">До прилёта · %1$s</string>
+    <string name="w_left">На пересадку · %1$s</string>
+    <string name="w_gate">До закрытия выхода · %1$s</string>
+    <string name="w_buffer">Времени меньше заданного запаса</string>
+    <string name="w_change">Смена аэропорта</string>
+    <string name="w_check">Проверьте стыковку</string>
+    <string name="w_belt">Багаж · %1$s</string>
+    <string name="w_asof">На %1$s</string>
+    <string name="w_interval">Интервал · %1$s</string>
+</resources>

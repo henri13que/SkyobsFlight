@@ -1,0 +1,17 @@
+<resources>
+    <string name="os_invalid322">Complete both fields for the selected connection</string>
+    <string name="os_docker322">Use Docker for OpenSky</string>
+    <string name="os_public322">Direct API without credentials · current position only</string>
+    <string name="os_proxy_hint322">OpenSky uses your HTTPS proxy. Access to the home network is required for docker.lan.</string>
+    <string name="os_direct_hint322">Direct internet connection. Enter both fields for personal API access. Leave both empty for current positions via the public API.</string>
+    <string name="os_guide322">The direct API check requests an observation. A successful request may return no aircraft. The Docker check verifies proxy authentication. Automated use requires written permission from OpenSky.</string>
+    <string name="os_network322">Service unavailable. Check your connection.</string>
+    <string name="os_probe322">Direct API reachable. No observation for the tested address.</string>
+    <string name="os_probe_position322">Direct API reachable. Aircraft observation received.</string>
+    <string name="observations322">Observations and aircraft check</string>
+    <string name="until_arrival322">%1$s to arrival</string>
+    <string name="approx322">Estimated ≈ %1$d km left</string>
+    <string name="to_airport322">%1$d km to airport</string>
+    <string name="access322">Fast Track and lounge</string>
+    <string name="sequence322">Check-in sequence</string>
+</resources>

@@ -1,0 +1,199 @@
+// Only the Pages worker imports this file. No airline API calls here.
+const agentDay=86400000
+export async function agentDigest(value){
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
+}
+export function publicFlight(raw,now){
+  if(!raw||!/^([A-Z0-9]{2,3})\d{1,5}[A-Z]?$/.test(raw.number)||!(/^[A-Z]{3,4}$/.test(raw.from)&&/^[A-Z]{3,4}$/.test(raw.to))||raw.from===raw.to)throw Error()
+  const out={}
+  for(const key of ['number','from','to','status','gate','checkIn','departureTerminal','arrivalTerminal','baggage','registration','model','age','airline','operatingCarrier','originWeather','destinationWeather','zone','destinationZone']){
+    const v=raw[key]
+    if(typeof v==='string'&&v.trim())out[key]=v.trim().slice(0,80)
+  }
+  for(const key of ['departure','arrival','updated','depEstimate','arrEstimate','depActual','arrActual','signal']){
+    const v=raw[key]
+    if(Number.isSafeInteger(v)&&v>0&&v<4102444800000)out[key]=v
+  }
+  if(!out.number||!out.from||!out.to||!out.departure||!out.arrival||out.arrival<=out.departure||out.arrival-out.departure>2*agentDay||out.updated>now+300000||out.arrActual>now+300000)throw Error()
+  for(const z of [out.zone,out.destinationZone])if(z)new Intl.DateTimeFormat('en',{timeZone:z})
+  if(out.signal&&out.signal<=now+60000&&Number.isFinite(raw.lat)&&Number.isFinite(raw.lon)&&Math.abs(raw.lat)<=90&&Math.abs(raw.lon)<=180){
+    out.lat=raw.lat;out.lon=raw.lon
+  }else delete out.signal
+  for(const k of ['originWeatherAt','destinationWeatherAt'])if(Number.isSafeInteger(raw[k])&&raw[k]>0&&raw[k]<=now+60000)out[k]=raw[k]
+  if(out.signal&&raw.airborne===true)out.airborne=true
+  if(out.signal&&Number.isFinite(raw.heading)&&raw.heading>=0&&raw.heading<360)out.heading=raw.heading
+  if(out.registration&&/^https:\/\/(?:cdn\.planespotters\.net|t\.planespotters\.net|airport-data\.com|thumb\.wikimedia\.org|upload\.wikimedia\.org)\/[A-Za-z0-9._/%(),:-]+$/i.test(raw.photo)&&/^https:\/\/(?:www\.planespotters\.net|airport-data\.com|commons\.wikimedia\.org)\/[A-Za-z0-9._/%(),:-]+$/i.test(raw.photoPage)&&typeof raw.credit==='string'&&raw.credit.trim()){
+    out.photo=raw.photo;out.photoPage=raw.photoPage;out.credit=raw.credit.trim().slice(0,90)
+    if(typeof raw.license==='string'&&raw.license.trim())out.license=raw.license.trim().slice(0,40)
+  }
+  return out
+}
+export async function agentGateway(request,env,now=Date.now()){
+  const reply=(status,obj={})=>new Response(JSON.stringify(obj),{status,headers:{'Content-Type':'application/json','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}})
+  const db=env.AGENT_DB
+  if(!db)return reply(503)
+  if(request.method!=='POST'||!request.headers.get('content-type')?.startsWith('application/json'))return reply(405)
+  if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)return reply(403)
+  const size=Number(request.headers.get('content-length'))
+  if(!size||size>32768)return reply(413)
+  let x
+  try{x=await request.json()}catch{return reply(400)}
+  const valid=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
+  if(!x||!['read','create','publish','add','revoke','inspect','edit','subscribe'].includes(x.op))return reply(400)
+  if(x.op!=='publish'&&!valid(x.token))return reply(400)
+  const token=x.token&&await agentDigest(x.token)
+  const sql=(query,...args)=>db.prepare(query).bind(...args)
+  try{
+    if(x.op==='read'||x.op==='subscribe'){
+      await viewerSchema(db)
+      const row=await sql('SELECT card,revision,expires,signature,published,message,contact,coalesce(edited,0) edited FROM viewers JOIN streams ON viewers.stream=streams.id LEFT JOIN notes ON viewers.id=notes.viewer WHERE viewers.id=? AND expires>?',token,now).first()
+      if(!row)return reply(410)
+      if(x.op==='subscribe'){
+        if(!botReady(env))return reply(503)
+        const ticket=crypto.randomUUID().replaceAll('-','')
+        await sql('INSERT INTO notes(viewer,ticket,untilMs) VALUES(?,?,?) ON CONFLICT(viewer) DO UPDATE SET ticket=excluded.ticket,untilMs=excluded.untilMs',token,await agentDigest(ticket),now+300000).run()
+        return reply(200,{url:'https://t.me/'+env.BOT_USERNAME.trim()+'?start='+ticket,command:'/start '+ticket})
+      }
+      if(x.open===true)await sql('INSERT INTO notes(viewer,opens) VALUES(?,1) ON CONFLICT(viewer) DO UPDATE SET opens=opens+1',token).run()
+      if(x.revision===row.revision&&(x.edited||0)===row.edited)return reply(200,{same:true,expires:row.expires})
+      return reply(200,{...row,telegram:botReady(env),card:JSON.parse(row.card)})
+    }
+    if(!valid(x.owner))return reply(403)
+    const owner=await agentDigest(x.owner)
+    if(x.op==='create'){
+      if(typeof x.code!=='string'||!env.AGENT_HASH||await agentDigest(x.code)!==env.AGENT_HASH)return reply(403)
+      await viewerSchema(db)
+    }
+    const current=await sql('SELECT * FROM streams WHERE id=?',owner).first()
+    if(x.op!=='create'&&(!current||current.expires<=now))return reply(410)
+    if(x.op==='inspect'||x.op==='edit'){
+      await viewerSchema(db)
+      if(!await sql('SELECT id FROM viewers WHERE id=? AND stream=?',token,owner).first())return reply(403)
+      if(x.op==='edit'){
+        const message=String(x.message||'').trim(),contact=String(x.contact||'').trim()
+        if(message.length>480||contact&&!/^https:\/\/(?:t\.me\/[a-zA-Z][a-zA-Z0-9_]{4,31}|wa\.me\/[1-9]\d{6,14})$/.test(contact))return reply(400)
+        await sql('INSERT INTO notes(viewer,message,contact,edited) VALUES(?,?,?,?) ON CONFLICT(viewer) DO UPDATE SET message=excluded.message,contact=excluded.contact,edited=max(edited+1,excluded.edited)',token,message,contact,now).run()
+      }
+      return reply(200,await sql('SELECT message,contact,opens,edited FROM notes WHERE viewer=?',token).first()||{message:'',contact:'',opens:0,edited:0})
+    }
+    if(x.op==='revoke'){
+      let subscriber=null
+      if(botReady(env)){
+        await viewerSchema(db)
+        subscriber=await sql('SELECT chat FROM notes JOIN viewers ON viewer=id WHERE viewers.id=? AND stream=? AND chat IS NOT NULL',token,owner).first()
+      }
+      const [removed]=await db.batch([sql('DELETE FROM viewers WHERE id=? AND stream=?',token,owner),
+        sql('DELETE FROM streams WHERE id=? AND NOT EXISTS (SELECT 1 FROM viewers WHERE stream=?)',owner,owner)])
+      if(removed?.meta?.changes&&subscriber?.chat){
+        const send=telegramSend(env,subscriber.chat,'Ссылка на отслеживание рейса отозвана. Уведомления остановлены.').catch(()=>false)
+        if(env.wait)env.wait(send);else await send
+      }
+      return reply(200,{ok:true})
+    }
+    if(x.op==='add'){
+      await sql('INSERT OR IGNORE INTO viewers VALUES (?,?)',token,owner).run()
+      return reply(200,{expires:current.expires,revision:current.revision})
+    }
+    let card
+    try{card=publicFlight(x.card,now)}catch{return reply(400)}
+    let legs=[card]
+    if(x.card.legs!=null){
+      if(!Array.isArray(x.card.legs)||x.card.legs.length>3)return reply(400)
+      try{card.legs=x.card.legs.map(leg=>publicFlight(leg,now))}catch{return reply(400)}
+      legs=legs.concat(card.legs)
+      if(legs.some((v,i)=>i&&v.departure<legs[i-1].arrival))return reply(400)
+    }
+    const last=legs.at(-1)
+    const identity=legs.map(v=>[v.number,v.from,v.to,v.departure].join('/')).join('|')
+    const expires=Math.min(current?.expires??now+31*agentDay,(last.arrActual||last.arrEstimate||last.arrival)+agentDay)
+    if(expires<=now)return reply(410)
+    if(x.op==='create'){
+      if(current)return reply(409)
+      const name=typeof x.signature==='string'?x.signature.trim().slice(0,48):''
+      await db.batch([sql('DELETE FROM streams WHERE expires<=?',now),
+        sql('INSERT INTO streams VALUES (?,?,?,?,1,?,?)',owner,identity,name,JSON.stringify(card),expires,now),
+        sql('INSERT INTO viewers VALUES (?,?)',token,owner)])
+      return reply(200,{expires,revision:1,published:now})
+    }
+    const previous=JSON.parse(current.card)
+    const history=previous.history||[]
+    delete previous.history
+    const old=[previous,...(previous.legs||[])]
+    // A retry after a lost response is safe only for the exact same normalized payload.
+    if(current.identity===identity&&x.revision===current.revision-1&&JSON.stringify(previous)===JSON.stringify(card))
+      return reply(200,{revision:current.revision,expires:current.expires,published:current.published})
+    if(current.identity!==identity||current.revision!==x.revision|| legs.some((leg,i)=>(old[i]?.updated||0)>(leg.updated||0)))return reply(409,{revision:current.revision})
+    const changes=[]
+    legs.forEach((leg,i)=>{
+      for(const field of ['gate','status','depEstimate','arrEstimate','departureTerminal','arrivalTerminal']){
+        const before=old[i]?.[field]??history.find(e=>e.i===i&&e.field===field)?.to
+        if(before&&leg[field]&&before!==leg[field])changes.push({i,field,from:before,to:leg[field],at:now})
+      }
+    })
+    card.history=[...changes,...history].slice(0,40)
+    const result=await sql('UPDATE streams SET card=?,revision=revision+1,published=?,expires=? WHERE id=? AND revision=?',JSON.stringify(card),now,expires,owner,current.revision).run()
+    if(!result.meta.changes)return reply(409)
+    if(changes.length&&botReady(env)){
+      const send=notifyChats(db,owner,changes,legs,env).catch(()=>{})
+      if(env.wait)env.wait(send);else await send
+    }
+    return reply(200,{revision:current.revision+1,expires,published:now})
+  }catch{return reply(503)}
+}
+
+const readyStores=new WeakSet()
+async function viewerSchema(db){
+  if(readyStores.has(db))return
+  await db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS streams(id TEXT PRIMARY KEY,identity TEXT,signature TEXT,card TEXT,revision INTEGER,expires INTEGER,published INTEGER)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS viewers(id TEXT PRIMARY KEY,stream TEXT REFERENCES streams(id) ON DELETE CASCADE)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS by_stream ON viewers(stream)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS expiry ON streams(expires)'),
+    db.prepare("CREATE TABLE IF NOT EXISTS notes(viewer TEXT PRIMARY KEY REFERENCES viewers(id) ON DELETE CASCADE,message TEXT DEFAULT '',contact TEXT DEFAULT '',edited INTEGER DEFAULT 0,opens INTEGER DEFAULT 0,ticket TEXT,untilMs INTEGER,chat TEXT)")])
+  readyStores.add(db)
+}
+function botReady(env){
+  return !!(env.BOT_TOKEN?.trim()&&env.HOOK_SECRET?.trim()&&/^[A-Za-z0-9_]{5,32}$/.test(env.BOT_USERNAME?.trim()||''))
+}
+async function telegramSend(env,id,text){
+  const res=await fetch('https://api.telegram.org/bot'+env.BOT_TOKEN.trim()+'/sendMessage',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:id,text})})
+  if(res.type==='opaqueredirect'||res.status>=300&&res.status<400)return false
+  return res.ok
+}
+async function notifyChats(db,owner,changes,legs,env){
+  const {results}=await db.prepare('SELECT DISTINCT chat FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(owner).all()
+  const labels={gate:'Выход',status:'Статус',departureTerminal:'Терминал вылета',arrivalTerminal:'Терминал прилёта',depEstimate:'Вылет',arrEstimate:'Прилёт'}
+  const text=changes.map(e=>{
+    const leg=legs[e.i]
+    const value=v=>typeof v==='number'?new Date(v).toLocaleString('ru',{timeZone:leg.zone||'UTC'})+' '+(leg.zone||'UTC'):v
+    return leg.number+' · '+labels[e.field]+' · '+value(e.from)+' → '+value(e.to)
+  }).join('\n')
+  const outcomes=await Promise.allSettled(results.map(r=>telegramSend(env,r.chat,text)))
+  return outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
+}
+export async function clientBot(request,env){
+  if(!botReady(env)||request.method!=='POST'||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.HOOK_SECRET.trim())return new Response(null,{status:403})
+  if(!env.AGENT_DB)return new Response(null,{status:503})
+  let payload
+  try{payload=await request.json()}catch{return new Response('ok')}
+  const m=payload?.message
+  if(m?.chat?.type==='private'&&m.from?.id===m.chat.id){
+    const id=String(m.chat.id),db=env.AGENT_DB,text=typeof m.text==='string'?m.text.trim():''
+    await viewerSchema(db)
+    if(text==='/stop'){
+      await db.prepare('UPDATE notes SET chat=NULL WHERE chat=?').bind(id).run()
+      await telegramSend(env,id,'Подписки на рейсы отключены.')
+    }else if(text==='/start'||text==='/help'){
+      await telegramSend(env,id,'Чтобы включить уведомления о рейсе, откройте ссылку отслеживания SkyObs и нажмите «Включить уведомления Telegram» (если Telegram не отправил код автоматически, вставьте команду /start <код>). Отключить все — /stop')
+    }else{
+      const ticket=/^\/start ([a-f0-9]{32})$/.exec(text)
+      if(ticket){
+        const now=Date.now()
+        const result=await db.prepare('UPDATE notes SET chat=?,ticket=NULL WHERE ticket=? AND untilMs>? AND viewer IN (SELECT viewers.id FROM viewers JOIN streams ON stream=streams.id WHERE expires>?) AND (chat IS NULL OR chat=?)').bind(id,await agentDigest(ticket[1]),now,now,id).run()
+        await telegramSend(env,id,result.meta.changes?'Уведомления о рейсе включены. Отключить все — /stop':'Ссылка недействительна или подписка уже занята.')
+      }
+    }
+  }
+  return new Response('ok')
+}

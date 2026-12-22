@@ -1,0 +1,20 @@
+<resources>
+    <string name="imp_open">Импорт CSV / ICS</string>
+    <string name="imp_template">Шаблон CSV</string>
+    <string name="imp_error">Проверьте файл UTF-8 до 512 КБ, доступ и лимит поездки.</string>
+    <string name="imp_preview">Добавить в поездку</string>
+    <string name="imp_hint">Выберите до 64 рейсов. Время местное. Пересадки появятся автоматически.</string>
+    <string name="imp_duplicate">Строка %1$d · повтор</string>
+    <string name="imp_invalid">Строка %1$d · проверьте рейс, дату и аэропорты</string>
+    <string name="imp_linked">Уже сохранён</string>
+    <string name="imp_saved">Связать с сохранённым</string>
+    <string name="imp_file">Из файла</string>
+    <string name="imp_search">Проверить в сети · расход квоты</string>
+    <string name="imp_none">Подтверждения нет. Можно сохранить из файла.</string>
+    <string name="imp_save">Добавить (%1$d)</string>
+    <string name="conn_risk">Риск пересадки на %1$s · запас %2$d мин</string>
+    <string name="conn_check">Регистрация до %1$s</string>
+    <string name="conn_gate">Посадка до %1$s</string>
+    <string name="conn_route">Табло по маршруту %1$s → %2$s</string>
+    <string name="confirm_airport">Нажмите на аэропорт для выбора</string>
+</resources>
