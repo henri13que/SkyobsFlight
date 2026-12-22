@@ -4,4 +4,14 @@
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
 <title>Рейс · SkyObs</title><link rel="stylesheet" href="/style.css">
 <script type="module" src="/track.mjs"></script></head>
-<body class="reader"><main><div class="clientBrand">S K Y O B S</div><div id="tracking">Проверяем доступ…</div></main></body></html>
+<body class="reader"><main><div class="clientBrand">S K Y O B S</div><div id="tracking">Проверяем доступ…</div>
+<dialog id="airportInfo" aria-labelledby="airportTitle">
+<div class="bar keyTitle"><h2 id="airportTitle">Аэропорт</h2><button type="button" id="closeAirport" class="quiet" aria-label="Закрыть">×</button></div>
+<p id="airportSubtitle"></p>
+<p id="airportCountryTip" class="muted"></p>
+<div class="actions" id="airportActions"></div>
+<div class="airportTiles" id="airportTiles"></div>
+<section id="airportWeatherExtra" hidden><h3>Погода, воздух и световой день</h3><div class="airportTiles" id="airportWeatherTiles"></div></section>
+<section id="airportForecastWrap" hidden><h3>Прогноз на 5 дней</h3><div class="forecastRow" id="airportForecast"></div><small class="muted">Open-Meteo · CC BY 4.0 · NOAA SWPC</small></section>
+</dialog>
+</main></body></html>

@@ -103,6 +103,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.skyguard.flight.OpenMeteoAirQualityClient
+import com.skyguard.flight.OpenMeteoClient
+import com.skyguard.flight.WuWeatherUtils
 import com.skyguard.flight.AirportSunCalculator
 import com.skyguard.flight.R
 import kotlinx.coroutines.delay
@@ -1004,9 +1007,86 @@ fun AirportDetailsDialog(
                             KeyValueRow(stringResource(R.string.source_open_meteo), context.weatherSourceDetails(airport.forecastReading, airport.timeZoneId, weatherNow))
                             airport.apparentTempC?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_feels_like), "$it°C") }
                             airport.humidityPercent?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_humidity), "$it%") }
-                            airport.pressureHpa?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_pressure), stringResource(R.string.text_hpa, it)) }
-                            airport.windMs?.takeUnless { metarExpired || forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_wind), stringResource(R.string.text_meters_per_second, it)) }
+                            airport.pressureHpa?.takeUnless { forecastExpired }?.let { hpa ->
+                                val mmHg = WuWeatherUtils.hpaToMmHg(hpa.toDouble())
+                                val text = if (mmHg != null) "${stringResource(R.string.text_hpa, hpa)} · $mmHg мм рт. ст." else stringResource(R.string.text_hpa, hpa)
+                                KeyValueRow(stringResource(R.string.ui_pressure), text)
+                            }
+                            airport.windMs?.takeUnless { metarExpired || forecastExpired }?.let { wind ->
+                                val parts = buildList {
+                                    add(stringResource(R.string.text_meters_per_second, wind))
+                                    airport.gustMs?.takeIf { it > wind }?.let { add("порывы до $it м/с") }
+                                }
+                                KeyValueRow(stringResource(R.string.ui_wind), parts.joinToString(" · "))
+                            }
                             airport.visibilityMeters?.takeUnless { metarExpired }?.let { KeyValueRow(stringResource(R.string.ui_visibility), stringResource(R.string.text_meters, it)) }
+
+                            // Расширенные показатели в стиле WuDailyForecast (облачность, порывы, UV, осадки, световой день, AQI / PM2.5 / пыльца).
+                            var extraWeather by remember(airport.iata) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+                            LaunchedEffect(airport.iata, airport.latitude, airport.longitude) {
+                                val lat = airport.latitude ?: return@LaunchedEffect
+                                val lon = airport.longitude ?: return@LaunchedEffect
+                                val items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    buildList {
+                                        runCatching {
+                                            val fc = OpenMeteoClient.api.getForecast(latitude = lat, longitude = lon)
+                                            val cur = fc.current
+                                            val day0 = fc.daily
+                                            cur?.cloudCover?.let { add("Облачность" to "$it%") }
+                                            cur?.windGusts?.let { g ->
+                                                val dir = WuWeatherUtils.windCompassRu(cur.windDirection)
+                                                add("Порывы ветра" to listOfNotNull("${g.toInt()} м/с", dir).joinToString(" · "))
+                                            }
+                                            day0?.uvIndexMax?.firstOrNull()?.let { uv ->
+                                                add("UV максимум" to String.format(Locale.US, "%.1f", uv))
+                                            }
+                                            val rain = day0?.rainSum?.firstOrNull() ?: 0.0
+                                            val snow = day0?.snowfallSum?.firstOrNull() ?: 0.0
+                                            if (rain >= 0.5 || snow >= 0.5) {
+                                                val pText = listOfNotNull(
+                                                    if (rain >= 0.5) "дождь ${String.format(Locale.US, "%.1f", rain)} мм" else null,
+                                                    if (snow >= 0.5) "снег ${String.format(Locale.US, "%.1f", snow)} см" else null,
+                                                ).joinToString(" · ")
+                                                add("Осадки за сутки" to pText)
+                                            }
+                                            val sr = day0?.sunrise?.firstOrNull()
+                                            val ss = day0?.sunset?.firstOrNull()
+                                            val srClock = WuWeatherUtils.parseClockTime(sr)
+                                            val ssClock = WuWeatherUtils.parseClockTime(ss)
+                                            val dayLen = WuWeatherUtils.calculateDaylightHours(sr, ss)
+                                            if (srClock != null && ssClock != null) {
+                                                add("Световой день" to "$srClock — $ssClock" + (dayLen?.let { " ($it)" } ?: ""))
+                                            }
+                                        }
+                                        runCatching {
+                                            val aq = OpenMeteoAirQualityClient.api.getAirQuality(latitude = lat, longitude = lon).current
+                                            val aqi = aq?.europeanAqi?.toInt()
+                                            val label = WuWeatherUtils.aqiLabelRu(aqi)
+                                            if (aqi != null) {
+                                                val pm = aq.pm25?.let { " · PM2.5 ${String.format(Locale.US, "%.1f", it)}" }.orEmpty()
+                                                add("Качество воздуха" to "AQI $aqi" + (label?.let { " · $it" } ?: "") + pm)
+                                            }
+                                            val pollenPeak = listOfNotNull(aq?.birchPollen, aq?.grassPollen, aq?.ragweedPollen).maxOrNull() ?: 0.0
+                                            if (pollenPeak >= 10.0) {
+                                                add("Пыльца" to "пик ${pollenPeak.toInt()} зёр./м³")
+                                            }
+                                        }
+                                    }
+                                }
+                                extraWeather = items
+                            }
+                            if (extraWeather.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    extraWeather.chunked(2).forEach { pair ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            pair.forEach { (lbl, valText) ->
+                                                InfoTile(label = lbl, value = valText, modifier = Modifier.weight(1f))
+                                            }
+                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
                             if (airport.timeZoneId != null || airport.sunrise != null || airport.sunset != null) {
                                 DaylightTimeline(airport)
                             }

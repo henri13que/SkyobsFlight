@@ -341,8 +341,8 @@ body[data-tab="stats"] #journal{display:block!important}
 .clientRoute .routeLabel{margin-bottom:2px}
 .clientRoute .routeCode{display:block;font-size:clamp(32px,7vw,52px);letter-spacing:.03em;font-weight:350;line-height:1.08}
 .clientRoute button.codeBtn{background:none;border:0;color:inherit;padding:0;cursor:pointer;text-align:inherit;font-family:inherit;display:inline-flex;align-items:center;gap:6px;min-height:0}
-.clientRoute button.codeBtn .infoDot{font-size:16px;line-height:1;color:#78dcff;opacity:.85;font-weight:500;transform:translateY(1px)}
-.clientRoute button.codeBtn:hover .infoDot,.clientRoute button.codeBtn:focus-visible .infoDot{opacity:1;color:#a8e9ff}
+.clientRoute button.codeBtn .infoDot{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-size:13px;line-height:1;color:#8ae0ff;background:rgba(82,196,255,.14);border:1px solid rgba(82,196,255,.35);font-weight:700;transform:translateY(-2px);transition:background .15s,border-color .15s}
+.clientRoute button.codeBtn:hover .infoDot,.clientRoute button.codeBtn:focus-visible .infoDot,.clientRoute button.codeBtn:active .infoDot{background:rgba(82,196,255,.3);border-color:#78dcff;color:#fff}
 .clientRoute button.codeBtn:hover,.clientRoute button.codeBtn:focus-visible{color:#78dcff;outline:none}
 .clientRoute button.codeBtn:nth-child(even){justify-self:end}
 .cardActionGroups{display:flex;flex-direction:column;gap:10px;width:100%;margin-top:6px}

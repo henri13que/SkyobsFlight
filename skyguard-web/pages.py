@@ -8,7 +8,7 @@ output = web.parent / "build" / "skyobs-pages.zip"
 output.parent.mkdir(exist_ok=True)
 assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","favt.mjs","wallet.mjs","country-info.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
 assert (web / 'normalize.mjs').read_bytes() == (web.parent / 'backend/flight/normalize.mjs').read_bytes()
-assert 'TEST 0.10.2' in (web / 'index.html').read_text('utf8')
+assert 'TEST 0.10.3' in (web / 'index.html').read_text('utf8')
 # Pages Direct Upload accepts a single Worker module. Bundle only local pure source files.
 def bundle(name):
     text = (web / name).read_text(encoding="utf8")
@@ -18,7 +18,7 @@ def bundle(name):
 
 worker = "\n".join(bundle(n) for n in ("normalize.mjs","personal-api.mjs","country-info.mjs","agent-api.mjs","favt.mjs","gateway.mjs"))
 assert worker.count('export default') == 1
-assert "siteVersion='0.10.2'" in worker
+assert "siteVersion='0.10.3'" in worker
 assert "personalVersion='0.7.5'" in worker
 with ZipFile(output, "w", ZIP_DEFLATED) as archive:
     archive.writestr("_worker.js",worker)
@@ -41,7 +41,7 @@ print(output)
 
 # Portable BYOK site for users preferring a gateway on the same computer.
 # Keep the file list explicit. Neither provider secrets nor bot configuration are included.
-portable = output.with_name("SkyObs-Web-0.10.2-local.zip")
+portable = output.with_name("SkyObs-Web-0.10.3-local.zip")
 with ZipFile(output) as site, ZipFile(portable, "w", ZIP_DEFLATED) as archive:
     for name in assets:
         archive.writestr(name, site.read(name))

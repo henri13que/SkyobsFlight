@@ -471,16 +471,75 @@ fun FlightCard(
                 renderFactsGrid(factItems)
             }
 
-            if (flight.archivedByEstimate != true) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (flight.archivedByEstimate != true) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val flightProgress = com.skyguard.flight.flightProgress(flight, now)
+                val arrBestMs = flight.arrival?.expectedInstant?.toEpochMilli()
+                val arrPort = flight.arrival
+                val livePos = flight.routeObservation(now)
+                val remKm = if (livePos != null && arrPort?.lat != null && arrPort.lon != null && !landed) {
+                    val res = FloatArray(1)
+                    android.location.Location.distanceBetween(livePos.lat, livePos.lon, arrPort.lat, arrPort.lon, res)
+                    (res[0] / 1000.0).toInt().coerceAtLeast(1)
+                } else null
+                val touchdownPending = departed && !landed && livePos?.onGround == true && remKm != null && remKm <= 25
+                if (touchdownPending) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Amber400.copy(alpha = 0.14f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Amber400.copy(alpha = 0.45f)),
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text("БОРТ НА ЗЕМЛЕ", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
+                            Text("Ждём подтверждения прилёта", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
+                        }
+                    }
+                } else if (departed && !landed && arrBestMs != null && arrBestMs > now) {
+                    val remMin = ((arrBestMs - now + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+                    val arrCode = arrPort?.iata ?: arrPort?.icao ?: ""
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column {
+                                Text("ДО ПРИЛЁТА", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+                                Text(
+                                    LocalContext.current.countdownDuration(remMin),
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                                )
+                            }
+                            if (remKm != null && arrCode.isNotBlank()) {
+                                Text(
+                                    "~$remKm км до $arrCode",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                )
+                            }
+                        }
+                    }
+                }
                 LinearProgressIndicator(
                     progress = { flightProgress.fraction },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(0)),
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 )
-                Text(LocalContext.current.progressText(flightProgress), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary)
+                if (!(departed && !landed)) {
+                    Text(LocalContext.current.progressText(flightProgress), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary)
+                }
             }
 
             if (!detailed) {

@@ -1,5 +1,6 @@
 import {wall,duration,draw,km,friendlyTimeZone} from './routes.mjs'
-import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
+import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger,fetchAirportForecast,fetchAirportAirQuality,fetchAuroraChance} from './live-extras.mjs'
+import {formatCountryTip} from './country-info.mjs'
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
@@ -426,6 +427,85 @@ export function dashboard(rows,catalog){
   }
   render();dialog.showModal()
 }
+function openClientAirportInfo(code,catalog,en){
+  const p=catalog?.airports?.[code]
+  const dlg=document.getElementById('airportInfo')
+  if(!p||!dlg)return
+  const ru=catalog?.ru?.[code]
+  const city=en?(p[0]||code):(ru?.[0]||p[0]||code)
+  const name=en?(p[1]||''):(ru?.[1]||p[1]||'')
+  const z=p[2]||'UTC',lat=p[3],lon=p[4],icao=p[5]||'—',country=p[6]||'—'
+  document.getElementById('airportTitle').textContent=city+' ('+code+')'
+  document.getElementById('airportSubtitle').textContent=name&&name!==city?name+(p[1]&&p[1]!==name?' · '+p[1]:''):(p[1]||'')
+  const tipEl=document.getElementById('airportCountryTip')
+  if(tipEl){const tip=formatCountryTip(code,country);tipEl.textContent=tip;tipEl.hidden=!tip}
+  const acts=document.getElementById('airportActions');acts.replaceChildren()
+  if(Number.isFinite(lat)&&Number.isFinite(lon)){
+    const a=document.createElement('a')
+    a.href='https://www.google.com/maps/search/?api=1&query='+lat+','+lon
+    a.target='_blank';a.rel='noreferrer'
+    a.className='quiet'
+    a.style.cssText='display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;border:1px solid rgba(120,220,255,.28);text-decoration:none;font-size:13px'
+    a.textContent='Google Maps ↗'
+    acts.append(a)
+  }
+  const tiles=document.getElementById('airportTiles');tiles.replaceChildren()
+  const clock=wall(Date.now(),z).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2 · ')
+  for(const [lbl,val] of [
+    ['IATA / ICAO',code+' / '+icao],
+    [en?'Country':'Страна',country],
+    [en?'Timezone':'Часовой пояс',friendlyTimeZone(z,Date.now(),en)],
+    [en?'Local time':'Местное время',clock],
+    [en?'Coordinates':'Координаты',Number.isFinite(lat)&&Number.isFinite(lon)?lat.toFixed(3)+', '+lon.toFixed(3):'—'],
+    [en?'Region':'Регион',p[7]||'—'],
+  ]){
+    const cell=document.createElement('div')
+    element(cell,'small',lbl)
+    element(cell,'strong',val)
+    tiles.append(cell)
+  }
+  document.getElementById('closeAirport').onclick=()=>dlg.close()
+  const wxExtra=document.getElementById('airportWeatherExtra'),wxTiles=document.getElementById('airportWeatherTiles')
+  const wrap=document.getElementById('airportForecastWrap'),row=document.getElementById('airportForecast')
+  wxExtra.hidden=true;wxTiles.replaceChildren();wrap.hidden=true;row.replaceChildren()
+  const wmo=c=>c===0?'☀️':c===1||c===2?'🌤':c===3?'☁️':c===45||c===48?'🌫':c>=51&&c<=57?'🌦':c>=61&&c<=67||c>=80&&c<=82?'🌧':c>=71&&c<=77||c>=85&&c<=86?'🌨':c>=95?'⛈':'·'
+  if(Number.isFinite(lat)&&Number.isFinite(lon)){
+    Promise.all([
+      fetchAirportForecast(lat,lon),
+      fetchAirportAirQuality(lat,lon),
+      Math.abs(lat)>=55?fetchAuroraChance(lat,lon):Promise.resolve(null),
+    ]).then(([days,aqi,aurora])=>{
+      if(!dlg.open)return
+      const cur=days?.current,dl=days?.daylight
+      const extras=[]
+      if(cur){
+        if(cur.feelsLike!=null)extras.push([en?'Feels like':'Ощущается как',(cur.feelsLike>0?'+':'')+cur.feelsLike+' °C'])
+        if(cur.windMs!=null)extras.push([en?'Wind / gusts':'Ветер / порывы',cur.windMs+(cur.gustMs!=null?' (≤'+cur.gustMs+')':'')+' m/s'+(cur.windDir?' · '+cur.windDir:'')])
+        if(cur.pressureMmHg!=null)extras.push([en?'Pressure':'Давление',cur.pressureMmHg+' mmHg'])
+        if(cur.humidity!=null||cur.cloudCover!=null)extras.push([en?'Humidity / clouds':'Влажность / облака',[cur.humidity!=null?cur.humidity+'%':null,cur.cloudCover!=null?cur.cloudCover+'%':null].filter(Boolean).join(' · ')])
+      }
+      if(dl)extras.push([en?'Daylight':'Световой день',dl.sunrise+' — '+dl.sunset+(dl.length?' ('+dl.length+')':'')])
+      if(aqi?.aqi!=null)extras.push([en?'Air quality':'Качество воздуха','AQI '+aqi.aqi+' · '+aqi.label+(aqi.pm25!=null?' · PM2.5 '+aqi.pm25:'')])
+      if(aurora!=null)extras.push([en?'Aurora chance':'Северное сияние','~'+aurora+'% (NOAA)'])
+      if(extras.length){
+        for(const [lbl,val] of extras){const cell=document.createElement('div');element(cell,'small',lbl);element(cell,'strong',val);wxTiles.append(cell)}
+        wxExtra.hidden=false
+      }
+      if(days?.length){
+        for(const d of days){
+          const box=document.createElement('div');box.className='forecastDay'
+          element(box,'span',new Date(d.date+'T12:00:00Z').toLocaleDateString(en?'en-GB':'ru',{day:'numeric',month:'short'}))
+          const gl=element(box,'div',wmo(d.code),'fGlyph');gl.textContent=wmo(d.code)
+          element(box,'strong',(d.max!=null?d.max+'°':'—')+' / '+(d.min!=null?d.min+'°':'—'))
+          element(box,'span',d.precip!=null?d.precip+'%':'—')
+          row.append(box)
+        }
+        wrap.hidden=false
+      }
+    })
+  }
+  dlg.showModal()
+}
 export function startViewer(target){
   const token=location.hash.slice(1)
   let last,busy=false,expiration,opened=false,en=false,zone='departure',stale=false
@@ -461,7 +541,7 @@ export function startViewer(target){
         const gap=(delta<0?'−':'')+(en?[d?d+'d':'',hr?hr+'h':'',mn||(!d&&!hr)?mn+'m':''].filter(Boolean):[d?d+' д':'',hr?hr+' ч':'',mn||(!d&&!hr)?mn+' мин':''].filter(Boolean)).join(' ')
         element(target,'div',title+' · '+prev.to+(cross?' → '+leg.from:'')+(cancelled?'':' · '+gap),cross||delta<=0||cancelled?'gateNotice':'clientNote')
       }
-      showTracking(target,leg,data,last.signature,false,{en,zone,history:(last.card.history||[]).filter(e=>e.i===i)})
+      showTracking(target,leg,data,last.signature,false,{en,zone,history:(last.card.history||[]).filter(e=>e.i===i),onAirport:code=>openClientAirportInfo(code,data,en)})
     })
     if(last.telegram){
       const subWrap=element(target,'div','','tgSubscribe')
