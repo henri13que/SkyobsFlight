@@ -133,6 +133,11 @@ internal fun normalizedAirportLabel(value: String?): String? = value?.let {
 }
 
 private val airlinePrefix = Regex("^([A-Z]{3}|[A-Z0-9]{2})(?=\\d)")
+private val displayFlightZeros = Regex("^([A-Z]{3}|[A-Z]\\d|\\d[A-Z]|[A-Z]{2})0+(?=\\d)")
+
+internal fun displayFlightNumber(raw: String?): String =
+    raw.orEmpty().replace(airportLabelWhitespace, "").uppercase(Locale.ROOT)
+        .replace(displayFlightZeros, "$1")
 
 internal fun internationalName(vararg candidates: String?): String? =
     candidates.asSequence().mapNotNull(::normalizedAirportLabel).firstOrNull { it.none { ch -> Character.UnicodeScript.of(ch.code) == Character.UnicodeScript.CYRILLIC } }
@@ -190,7 +195,24 @@ internal fun FlightEndpoint.scheduledClock(): String? =
     airportClock(scheduled, scheduledUtc, effectiveTimeZoneId)
 
 internal fun Context.localizedAirportCity(point: FlightEndpoint?): String? =
-    point?.let { AviationRegistry.findAirport(it.iata, it.icao, it.airportName)?.displayCity(uiLocale()) ?: it.city }
+    point?.let {
+        val locale = uiLocale()
+        val found = AviationRegistry.findAirport(it.iata, it.icao, it.airportName)
+        if (found != null) {
+            val city = found.displayCity(locale)
+            if (locale.language != "en" && city.equals(found.cityEn, ignoreCase = true)) {
+                AviationRegistry.russianCity(found.iata) ?: city
+            } else city
+        } else {
+            (if (locale.language != "en") AviationRegistry.russianCity(it.iata) else null) ?: it.city
+        }
+    }
+
+internal fun Context.flightHeaderRoute(flight: TrackedFlight): String? =
+    listOfNotNull(
+        localizedAirportCity(flight.departure)?.takeIf(String::isNotBlank) ?: flight.departure.airportKey()?.takeIf(String::isNotBlank),
+        localizedAirportCity(flight.arrival)?.takeIf(String::isNotBlank) ?: flight.arrival.airportKey()?.takeIf(String::isNotBlank),
+    ).takeIf { it.isNotEmpty() }?.joinToString(" → ")
 
 internal fun Context.localizedAirportName(point: FlightEndpoint?): String? =
     point?.let { AviationRegistry.findAirport(it.iata, it.icao, it.airportName)?.displayName(uiLocale()) ?: internationalName(it.airportName, it.iata, it.icao) }

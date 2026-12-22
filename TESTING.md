@@ -1,6 +1,21 @@
 # Тестирование SkyObs
 
-## Android 3.6.2 (353) и Web TEST 0.8.12
+## Android 3.6.4 (355) и Web TEST 0.8.12
+
+- **Android 3.6.4 (355) — позиционирование в небе (по борту, позывному и вручную)**:
+  - Подключён `adsb.lol/v2/callsign/{callsign}` (без ключа, ODbL 1.0, `SOURCE_ADSB_LOL`) как резерв к OpenSky и для рейсов, у которых ещё не назначен борт (`hex` → `reg` → `callsign` с учётом `operatingCarrierIata` и ручного позывного).
+  - Добавлены поля `manualModeS` / `manualCallsign` на `TrackedFlight` (переживают автообновления API) и диалог **«ICAO24 / позывной»** прямо в карточке рейса с валидацией, подсказкой автопозывных и кнопкой **«Сбросить»**.
+  - Кнопка **«Найти в небе»** доступна для активных рейсов даже без ключа OpenSky и без известного борта.
+  - Обновлены `RouteProgress.kt` и `SkySample.kt` на `effectiveModeS`.
+  - **`320/320` unit-тестов pass** (`52` набора, 0 ошибок, включая новые `LivePositioningTest.kt` и `CarrierLogoTest.kt`).
+  - Универсальный APK: `app/build/outputs/apk/debug/SkyObs-v3.6.4-debug.apk` (`163 675 575` байт, SHA-256 `4601EE07B670EEE30FDE735166DE07674FEE9EF05E0BAEA0C3F1F5E84919F56E`).
+  - ARM64 APK: `app/build/arm64/outputs/apk/debug/SkyObs-v3.6.4-arm64-debug.apk` (`118 143 168` байт, SHA-256 `C2DFDC76E33870532D10A77EE2CCD09D5A6B4031993AD1B30B3C2E58B60AE030`).
+- **Android 3.6.3 (354) — логотипы и русские названия в шапке карточек**:
+  - `CarrierLogo.kt`: проверка прозрачности PNG (`shouldTintCarrierMark`) — из 927 локальных иконок 86 непрозрачных/залитых (`UA`, `AS`, `AZ`, `DY`, `CM`, `JU` и др.) больше не заливаются в белый квадрат, а выводятся в оригинальных цветах с `RoundedCornerShape(6.dp)` и тонкой рамкой; 817 прозрачных логотипов (`FJ`, `DL`, `VS` и др.) остаются контрастными силуэтами.
+  - `AviationRegistry.kt` + `FlightPresentation.kt`: добавлены русские названия ~180 международных и тихоокеанских хабов (`HNL` Гонолулу, `NAN` Нади, `CXI` Киритимати, `SFO`, `LAX`, `EWR`/`JFK`, `DCA`/`IAD`, `LHR` и др.), `displayFlightNumber` (без лишних ведущих нулей) и `flightHeaderRoute` в `CompactFlight`, `FlightCard` и верхней панели карточки рейса.
+  - **`315/315` unit-тестов pass** (`51` набор); ARM64 APK (`SkyObs-v3.6.3-arm64-debug.apk`, `118 094 016` байт, SHA-256 `6BB2EF172D5B21ED14288BFE1FE5541530BA8DC8AB28A43763AF3F98FABF440A`) проверен на Motorola (`PID 29089`).
+
+### Android 3.6.2 (353) и Web TEST 0.8.12
 
 - **Полировка и безопасность (пункт 2)**:
   - `StatusPill` получил параметр `onColor` (полупрозрачная контрастная плашка и текст в цвет заголовка на фирменных цветных шапках Android — решает слияние красной плашки «По расписанию» на красной шапке Turkish Airlines).

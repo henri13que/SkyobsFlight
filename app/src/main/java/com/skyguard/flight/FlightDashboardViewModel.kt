@@ -500,6 +500,14 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         _ui.update { it.copy(flights = sort(repo.togglePin(id))) }
     }
 
+    fun setManualTracking(flightId: String, modeS: String?, callsign: String?, checkNow: Boolean = true) {
+        viewModelScope.launch {
+            val updated = repo.setManualTracking(flightId, modeS, callsign)
+            _ui.update { it.copy(flights = sort(updated)) }
+            if (checkNow) checkAssignedAircraft(flightId)
+        }
+    }
+
     fun checkAssignedAircraft(id: String) {
         if (aircraftCheck?.isActive == true) return
         aircraftCheck = viewModelScope.launch {

@@ -189,6 +189,9 @@ interface AdsbLolApi {
 
     @GET("v2/hex/{hex}")
     suspend fun byHex(@Path("hex") hex: String): Response<AirplanesLiveResponse>
+
+    @GET("v2/callsign/{callsign}")
+    suspend fun byCallsign(@Path("callsign") callsign: String): Response<AirplanesLiveResponse>
 }
 
 // ===================== Яндекс.Расписания =====================

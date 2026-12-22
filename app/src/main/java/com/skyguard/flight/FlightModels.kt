@@ -340,7 +340,16 @@ data class TrackedFlight(
     val atGateUtc: String? = null,
     val changes: List<FlightRevision>? = null,
     val checks: List<ChannelCheck>? = null,
+    val manualModeS: String? = null,
+    val manualCallsign: String? = null,
 ) {
+    val effectiveModeS: String?
+        get() = manualModeS.openSkyHex() ?: aircraftModeS.openSkyHex()
+
+    val effectiveCallsign: String?
+        get() = manualCallsign?.trim()?.uppercase()?.takeIf(String::isNotEmpty)
+            ?: operationalCallsign ?: callsign
+
     val historyForRoute: FlightHistory?
         get() = history?.takeIf { it.routeKey != null && it.routeKey == routeKey }
 

@@ -10,14 +10,14 @@ internal fun combineSamples(old: List<SkySample>?, fresh: List<SkySample>?, hex:
 }
 
 internal fun TrackedFlight.appendSample(point: LiveTelemetry): List<SkySample>? {
-    val hex = aircraftModeS.openSkyHex() ?: return null
+    val hex = effectiveModeS ?: return null
     val info = point.openSky ?: return skyPath
     if (info.icao24.openSkyHex() != hex || info.callsign.isNullOrBlank() || !acceptsSkyCallsign(info.callsign)) return skyPath
     return combineSamples(skyPath,listOf(SkySample(hex,point.fetchedAt,point.lat,point.lon)),hex)
 }
 
 internal fun TrackedFlight.observedSections(): List<List<SkySample>> {
-    val points = combineSamples(null, skyPath, aircraftModeS.openSkyHex()) ?: return emptyList()
+    val points = combineSamples(null, skyPath, effectiveModeS) ?: return emptyList()
     val sections = mutableListOf<MutableList<SkySample>>()
     var previous: SkySample? = null
     for (point in points) {

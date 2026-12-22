@@ -338,6 +338,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             flight = flight,
             skyKeys = state.keys,
             onCheckAircraft = { viewModel.checkAssignedAircraft(flight.id) },
+            onSetManualTracking = { hex, cs -> viewModel.setManualTracking(flight.id, hex, cs) },
             historyState = state.history[flight.id],
             isAircraftLoading = flight.id in state.aircraftDetailsLoading,
             yandexCopyright = state.yandexCopyright,

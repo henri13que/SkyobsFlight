@@ -17,6 +17,7 @@ import kotlin.math.roundToInt
 internal const val OPEN_SKY_LAN_URL = "https://docker.lan"
 internal const val OPEN_SKY_SOURCE = "OpenSky Network"
 internal const val OPEN_SKY_HISTORY_SOURCE = "opensky"
+internal const val SOURCE_ADSB_LOL = "ADSB.lol (ODbL)"
 
 internal fun requiresLocalNetworkPermission(host: String): Boolean {
     val normalized = host.trim().trimEnd('.').lowercase()
@@ -172,7 +173,7 @@ internal data class OpenSkyProxyState(
 ) {
     fun telemetryFor(flight: TrackedFlight, now: Long): LiveTelemetry? {
         if (!flight.acceptsSkyCallsign(callsign)) return null
-        return aircraftObservation(flight.aircraftModeS, now)
+        return aircraftObservation(flight.effectiveModeS, now)
     }
 
     fun aircraftObservation(address: String?, now: Long): LiveTelemetry? {
@@ -322,11 +323,62 @@ internal fun preferredPosition(previous: LiveTelemetry?, fresh: LiveTelemetry?, 
     fun rank(point: LiveTelemetry): Int = when {
         now - point.fetchedAt !in 0..120000 -> 0
         point.source == OPEN_SKY_SOURCE -> 3
-        point.source.contains("airplanes.live", true) || point.source.contains("ADS-B", true) -> 2
+        point.source.contains("airplanes.live", true) || point.source.contains("adsb.lol", true) ||
+            point.source.contains("ADS-B", true) -> 2
         else -> 1
     }
     val diff = rank(previous) - rank(fresh)
     return if (diff > 0 || (diff == 0 && previous.fetchedAt > fresh.fetchedAt)) previous else fresh
+}
+
+internal fun cleanManualCallsign(raw: String?): String? =
+    raw?.trim()?.uppercase()?.replace(Regex("[^A-Z0-9]"), "")?.takeIf { it.matches(Regex("[A-Z0-9]{2,8}")) }
+
+internal fun TrackedFlight.candidateSkyCallsigns(): List<String> = buildList {
+    cleanManualCallsign(manualCallsign)?.let(::add)
+    FlightIdentity.callsign(operationalCallsign)?.let(::add)
+    FlightIdentity.callsign(callsign)?.let(::add)
+    if (!operatingCarrierIata.isNullOrBlank()) {
+        FlightIdentity.withCarrier(flightNumber, operatingCarrierIata)?.let(FlightIdentity::icaoCallsign)?.let(::add)
+    }
+    FlightIdentity.icaoCallsign(flightNumber)?.let(::add)
+}.map { it.trim().uppercase() }.filter { it.matches(Regex("[A-Z0-9]{2,8}")) }.distinct().take(4)
+
+internal fun AdsbAircraftDto.toAdsbLolTelemetry(now: Long): LiveTelemetry? {
+    val latitude = lat?.takeIf { it.isFinite() && it in -90.0..90.0 } ?: return null
+    val longitude = lon?.takeIf { it.isFinite() && it in -180.0..180.0 } ?: return null
+    val onGround = (altBaro as? String)?.equals("ground", true) == true
+    val altitudeFeet = (altBaro as? Number)?.toDouble()
+    val altitudeMeters = if (onGround) 0 else altitudeFeet?.takeIf { it in -2000.0..100000.0 }?.let { (it * 0.3048).roundToInt() }
+    val cleanHex = hex.openSkyHex()
+    val cleanCallsign = flight?.trim()?.takeIf(String::isNotEmpty)
+    return LiveTelemetry(
+        lat = latitude,
+        lon = longitude,
+        altitudeM = altitudeMeters,
+        speedKmh = gs?.takeIf { it.isFinite() && it in 0.0..2000.0 }?.let { (it * 1.852).roundToInt() },
+        headingDeg = track?.takeIf { it.isFinite() && it in 0.0..360.0 }?.let { if (it == 360.0) 0.0 else it },
+        squawk = squawk?.trim()?.takeIf { it.matches(Regex("[0-7]{4}")) },
+        onGround = onGround,
+        source = SOURCE_ADSB_LOL,
+        fetchedAt = now,
+        openSky = if (cleanHex != null || cleanCallsign != null) {
+            OpenSkyDetails(
+                icao24 = cleanHex,
+                callsign = cleanCallsign,
+                originCountry = null,
+                lastContact = now / 1000,
+                barometricMeters = altitudeMeters?.toDouble(),
+                geometricMeters = null,
+                verticalRate = null,
+                spi = null,
+                positionSource = 0,
+                category = null,
+                sensors = null,
+                snapshotAt = now / 1000,
+            )
+        } else null,
+    )
 }
 
 // Accept equivalent formats and an assigned ATC identifier, never a carrier prefix alone.
@@ -335,8 +387,12 @@ internal fun TrackedFlight.acceptsSkyCallsign(raw: String?): Boolean {
     val reg = aircraftReg?.let { SkyGuardRepository.normalizeRegKey(it) }
     if (reg != null && reg.length in 4..10 && SkyGuardRepository.normalizeRegKey(raw) == reg) return true
     val expected = listOfNotNull(
+        cleanManualCallsign(manualCallsign),
         FlightIdentity.callsign(operationalCallsign),
         FlightIdentity.callsign(callsign),
+        if (!operatingCarrierIata.isNullOrBlank()) {
+            FlightIdentity.withCarrier(flightNumber, operatingCarrierIata)?.let(FlightIdentity::icaoCallsign)
+        } else null,
         FlightIdentity.icaoCallsign(flightNumber),
         FlightIdentity.normalize(flightNumber).takeIf { it.isNotEmpty() }
     )

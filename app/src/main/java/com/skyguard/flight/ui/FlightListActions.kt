@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.skyguard.flight.*
 import com.skyguard.flight.R
@@ -77,8 +78,9 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
     val brand = remember(flight.flightNumber, flight.airlineName, accents) { flight.brandStyle(accents) }
     val headerBg = brand?.background ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val headerFg = brand?.foreground ?: MaterialTheme.colorScheme.onSurface
-    val route = listOfNotNull(flight.departure.airportKey(), flight.arrival.airportKey())
-        .filter(String::isNotBlank).joinToString(" → ")
+    val context = LocalContext.current
+    val number = displayFlightNumber(flight.flightNumber)
+    val route = context.flightHeaderRoute(flight)
     Card(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Column {
             CompositionLocalProvider(LocalContentColor provides headerFg) {
@@ -99,10 +101,12 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
                         CarrierLogo(brand.brandCode, brand.mark, headerFg, onBrand = headerFg)
                     }
                     Text(
-                        listOf(flight.flightNumber, route).filter(String::isNotBlank).joinToString("   "),
+                        listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
                         color = headerFg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (onDelete != null) FlightOptions(flight, onDelete)
                 }
