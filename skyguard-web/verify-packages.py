@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 build = Path(__file__).resolve().parents[1] / 'build'
-with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.0.1-local.zip') as local:
+with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.0.2-local.zip') as local:
     for archive in (pages, local):
         files = set(archive.namelist())
         assert archive.testzip() is None
@@ -23,7 +23,10 @@ with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.0.1
                 assert not re.search(r'\b[0-9]{8,12}:[a-zA-Z0-9_-]{30,}\b',data)
                 for imported in re.findall(r"from ['\"]\./([^'\"]+)['\"]",data):
                     assert imported in files,(name,imported)
-        assert b'1.0.1' in archive.read('index.html')
+        assert b'1.0.2' in archive.read('index.html')
+    headers_text = pages.read('_headers').decode('utf8')
+    assert 'https://opendata.adsb.fi' in headers_text, 'Missing opendata.adsb.fi in CSP connect-src'
+    assert 'https://api.adsb.lol' in headers_text, 'Missing api.adsb.lol in CSP connect-src'
     assert not {'server.mjs','setup.mjs','gateway.mjs'}.intersection(pages.namelist())
     assert json.loads(pages.read('_routes.json'))=={'version':1,'include':['/api/v1/*'],'exclude':[]}
     for name in set(local.namelist()).intersection(pages.namelist()):
@@ -44,7 +47,7 @@ const check=async response=>{
   assert.equal(response.status,200)
   assert.match(response.headers.get('cache-control'),/no-store/)
   const body=await response.json()
-  assert.equal(body.version,'1.0.1')
+  assert.equal(body.version,'1.0.2')
   assert.equal(body.protocol,'0.7.5')
   assert.equal(body.personal,true)
   assert.deepEqual(body.providers,['oag','rapid','yandex','sky','adsb'])
@@ -63,7 +66,7 @@ try {
  const url='http://127.0.0.1:'+s.address().port
  await check(await fetch(url+'/api/v1/health'))
  const html=await (await fetch(url+'/')).text()
- assert.match(html,/1\.0\.1/)
+ assert.match(html,/1\.0\.2/)
  for(const asset of ['app.mjs','stats.mjs','sources.mjs','personal-api.mjs','normalize.mjs','style.css','catalog.json']){
     assert.equal((await fetch(url+'/'+asset)).status,200)
  }

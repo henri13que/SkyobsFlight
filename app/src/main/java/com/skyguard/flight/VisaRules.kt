@@ -1,6 +1,7 @@
 package com.skyguard.flight
 
 import android.content.Context
+import androidx.annotation.Keep
 import com.google.gson.Gson
 import java.time.Instant
 import java.time.LocalDate
@@ -20,6 +21,7 @@ enum class VisaCheckLevel {
     ERROR,
 }
 
+@Keep
 data class DocsProfile(
     val citizenships: Set<String> = setOf("RU"),
     val ruPassportType: RuPassportType = RuPassportType.UNKNOWN,
@@ -36,13 +38,18 @@ data class DocsProfile(
     }
 }
 
+@Keep
 data class VisaRuleEntry(
     val entry: String = "caution",
     val maxStayDays: Int? = null,
     val passportMonthsMin: Int = 0,
+    val passportMonthsFrom: String? = null,
+    val acceptsNonBiometric5yEntry: Boolean? = null,
+    val acceptsNonBiometric5yTransit: Boolean? = null,
     val transitAirside: String? = null,
     val schengen: Boolean = false,
     val exemptByVisas: List<String> = emptyList(),
+    val electronicForms: List<String> = emptyList(),
     val passportTypeNote: String? = null,
     val landsideNotes: String? = null,
     val notesRu: String? = null,
@@ -51,6 +58,7 @@ data class VisaRuleEntry(
     val sourceUrl: String? = null,
 )
 
+@Keep
 data class VisaRulesCatalog(
     val schemaVersion: Int = 1,
     val updatedAt: String = "",
@@ -90,7 +98,7 @@ object VisaBenefits {
             title = "Что даёт виза / ВНЖ США",
             points = listOf(
                 "Въезд и любой транзит через США (без визы транзита в США нет).",
-                "По действующей многократной визе / грин-карте часто доступен безвизовый въезд: Черногория (до 30 дн.), Албания (до 90 дн.), Мексика (до 180 дн.), Коста-Рика, Панама, Колумбия, Филиппины (до 14 дн.), Северная Македония.",
+                "По действующей многократной визе / грин-карте часто доступен безвизовый въезд: Черногория (до 30 дн. — критично после отмены безвиза с 01.11.2026!), Албания (до 90 дн., если виза уже использована), Мексика (до 180 дн.), Коста-Рика, Панама, Колумбия, Филиппины (до 14 дн.), Северная Македония.",
                 "Транзит: освобождает от британской DATV при едином airside-билете через UK и подходит для VFTF в Сингапуре (до 96 ч).",
                 "По Аланье (Турция): для граждан РФ въезд в Турцию до 60 дн. уже безвизовый по паспорту; виза США полезна на сложных стыковках.",
             ),
@@ -193,11 +201,18 @@ object VisaRules {
         val stale = isStale(rule.verifiedAt, today)
         val expiryWarning = checkExpiry(p.expiryMonth, flightDateIso, rule.passportMonthsMin, today)
         val hasMatchingVisa = rule.exemptByVisas.any { it.uppercase() in p.visas } || dst in p.visas
-        val fiveYrSchengenRisk = rule.schengen && p.ruPassportType == RuPassportType.NON_BIOMETRIC
+        val fiveYrSchengenRisk = (rule.schengen || rule.acceptsNonBiometric5yEntry == false) && p.ruPassportType == RuPassportType.NON_BIOMETRIC
 
         val extra = mutableListOf<String>()
         if (fiveYrSchengenRisk) {
-            extra += "Внимание: указан 5-летний небиометрический паспорт РФ — ряд стран ЕС/Шенгена не принимает его для въезда и транзита!"
+            extra += if (rule.acceptsNonBiometric5yEntry == false) {
+                "Внимание: указан 5-летний небиометрический паспорт РФ — эта страна НЕ ПРИНИМАЕТ его для въезда и транзита!"
+            } else {
+                "Внимание: указан 5-летний небиометрический паспорт РФ — ряд стран ЕС/Шенгена не принимает его для въезда и транзита!"
+            }
+        }
+        if (rule.electronicForms.isNotEmpty()) {
+            extra += "Обязательные электронные формы: ${rule.electronicForms.joinToString(", ")}."
         }
         if (stale) extra += "Правило проверено ${rule.verifiedAt ?: "давно"} (> 6 мес. назад) — сверьте в IATA."
         rule.passportTypeNote?.takeIf(String::isNotBlank)?.let(extra::add)
@@ -224,8 +239,14 @@ object VisaRules {
                 badge = "Виза по прилёту"
             }
             "evisa" -> {
-                level = VisaCheckLevel.WARN
-                badge = "Нужна e-Visa / ETA"
+                if (hasMatchingVisa && !fiveYrSchengenRisk) {
+                    level = VisaCheckLevel.WARN
+                    badge = "По вашей визе*"
+                    extra.add(0, "В профиле отмечена подходящая виза — перепроверьте срок, кратность (мульти) и условие предварительного использования.")
+                } else {
+                    level = VisaCheckLevel.WARN
+                    badge = "Нужна e-Visa / ETA"
+                }
             }
             "caution" -> {
                 level = VisaCheckLevel.WARN

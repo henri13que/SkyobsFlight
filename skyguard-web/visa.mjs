@@ -28,7 +28,7 @@ export const VISA_BENEFITS_RU = {
     title: 'Что даёт виза / ВНЖ США',
     points: [
       'Въезд и любой транзит через США (без визы транзита в США нет).',
-      'По действующей многократной визе / грин-карте часто доступен безвизовый въезд: Черногория (до 30 дн.), Албания (до 90 дн.), Мексика (до 180 дн.), Коста-Рика, Панама, Колумбия, Филиппины (до 14 дн.), Северная Македония.',
+      'По действующей многократной визе / грин-карте часто доступен безвизовый въезд: Черногория (до 30 дн. — критично после отмены безвиза с 01.11.2026!), Албания (до 90 дн., если виза уже использована), Мексика (до 180 дн.), Коста-Рика, Панама, Колумбия, Филиппины (до 14 дн.), Северная Македония.',
       'Транзит: освобождает от британской DATV при едином airside-билете через UK и подходит для VFTF в Сингапуре (до 96 ч).',
       'Примечание по Аланье (Турция): для граждан РФ въезд в Турцию до 60 дн. уже безвизовый по паспорту; виза США полезна на сложных стыковках.',
     ],
@@ -210,13 +210,19 @@ export function evaluateDestination({ profile, destCountry, flightDateIso = '', 
     || (dst === 'NZ' && visas.has('NZ'))
 
   const extra = []
+  if (Array.isArray(rule.electronicForms) && rule.electronicForms.length) {
+    extra.push(`Обязательные электронные формы: ${rule.electronicForms.join(', ')}.`)
+  }
   if (stale) extra.push(`Правило проверено ${rule.verifiedAt || 'давно'} (> 6 мес. назад) — сверьте в IATA.`)
   if (rule.passportTypeNote) extra.push(rule.passportTypeNote)
   if (expiryWarn) extra.push(expiryWarn.text)
 
-  const fiveYrSchengenRisk = Boolean(rule.schengen && p.ruPassportType === 'non_biometric')
-  if (fiveYrSchengenRisk) {
-    extra.unshift('Внимание: указан 5-летний небиометрический паспорт РФ — ряд стран ЕС/Шенгена не принимает его для въезда и транзита!')
+  const fiveYrBlocked = Boolean((rule.schengen || rule.acceptsNonBiometric5yEntry === false) && p.ruPassportType === 'non_biometric')
+  const fiveYrSchengenRisk = fiveYrBlocked
+  if (fiveYrBlocked) {
+    extra.unshift(rule.acceptsNonBiometric5yEntry === false
+      ? 'Внимание: указан 5-летний небиометрический паспорт РФ — эта страна НЕ ПРИНИМАЕТ его для въезда и транзита!'
+      : 'Внимание: указан 5-летний небиометрический паспорт РФ — ряд стран ЕС/Шенгена не принимает его для въезда и транзита!')
   }
 
   if (rule.entry === 'domestic') {
@@ -237,8 +243,14 @@ export function evaluateDestination({ profile, destCountry, flightDateIso = '', 
     level = 'warn'
     badge = 'Виза по прилёту'
   } else if (rule.entry === 'evisa') {
-    level = 'warn'
-    badge = 'Нужна e-Visa / ETA'
+    if (hasMatchingVisa && !fiveYrSchengenRisk) {
+      level = 'warn'
+      badge = 'По вашей визе*'
+      extra.unshift('В профиле отмечена подходящая виза — перепроверьте срок, кратность (мульти) и условие предварительного использования.')
+    } else {
+      level = 'warn'
+      badge = 'Нужна e-Visa / ETA'
+    }
   } else if (rule.entry === 'caution') {
     level = 'warn'
     badge = 'Условия · Timatic'

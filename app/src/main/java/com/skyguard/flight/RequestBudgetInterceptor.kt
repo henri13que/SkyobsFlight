@@ -283,6 +283,7 @@ internal class RequestBudgetInterceptor(
         private val positioningSources = setOf(
             "api.airplanes.live",
             "api.adsb.lol",
+            "opendata.adsb.fi",
             "opensky_tracks",
             "opensky_states",
             "opensky_flights",
@@ -308,6 +309,7 @@ internal class RequestBudgetInterceptor(
             SkyGuardRepository.OPEN_SKY_STATISTICS to "OpenSky · Docker",
             "opensky_health" to "OpenSky · Docker /health",
             "api.adsb.lol" to "adsb.lol",
+            "opendata.adsb.fi" to "adsb.fi",
             "airport-data.com" to "Airport-Data · фото",
             "commons.wikimedia.org" to "Wikimedia Commons",
             "api.planespotters.net" to "Planespotters Photo",

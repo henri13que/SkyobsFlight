@@ -47,3 +47,7 @@ Data license: Creative Commons Attribution 4.0 International (CC BY 4.0), https:
 Generator code license: MIT, https://github.com/benct/iata-utils/blob/master/LICENSE
 Coverage: the merged registry contains at least 1,000 unique carrier/code records and at least 800 complete IATA↔ICAO pairs in the checked snapshot; not every record has both codes. Changes: rows outside the airline namespace and records outside their validity dates are discarded; malformed codes and empty names are discarded; curated Russian names take precedence. The source supplies IATA and ICAO operator designators, not a guaranteed radio-telephony callsign for every carrier.
 
+
+Bundled offline barcode decoders (self-hosted, zero runtime CDN):
+- jsQR (jsqr.js): https://github.com/cozmo/jsQR — Apache License 2.0
+- ZXing-JS / @zxing/library (zxing.js): https://github.com/zxing-js/library — Apache License 2.0

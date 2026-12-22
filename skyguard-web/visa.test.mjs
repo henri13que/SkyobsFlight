@@ -5,15 +5,69 @@ import { evaluateDestination, evaluateTransit, normalizeDocsProfile } from './vi
 
 const rulesData = JSON.parse(readFileSync(new URL('./visa-rules.json', import.meta.url), 'utf8'))
 
-test('visa-rules.json covers 47 countries and carries required Option A metadata', () => {
+test('visa-rules.json covers 67 verified 2026 rules and carries required metadata', () => {
   const keys = Object.keys(rulesData.rules)
-  assert.ok(keys.length >= 47)
+  assert.ok(keys.length >= 67)
   for (const [k, r] of Object.entries(rulesData.rules)) {
     assert.match(k, /^RU->[A-Z]{2}$/)
     assert.ok(r.verifiedAt)
     assert.ok(r.sourceUrl.startsWith('https://'))
     assert.ok(['high', 'caution'].includes(r.confidence))
   }
+})
+
+test('new Balkan, Caribbean and Oceania rules handle 5y RO/SI, XK caution, PF no auto-exempt, PG PNGDAC', () => {
+  const ruBio = normalizeDocsProfile({ citizenships: ['RU'], ruPassportType: 'biometric', expiryMonth: '2030-05', visas: [] })
+  const nowMs = Date.parse('2026-12-22T00:00:00Z')
+
+  const ro5y = evaluateDestination({ profile: { ...ruBio, ruPassportType: 'non_biometric', visas: ['SCHENGEN'] }, destCountry: 'RO', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(ro5y.level, 'error')
+  assert.match(ro5y.detail, /5-летний/i)
+
+  const xk = evaluateDestination({ profile: ruBio, destCountry: 'XK', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(xk.level, 'warn')
+
+  const pfWithSchengen = evaluateDestination({ profile: { ...ruBio, visas: ['SCHENGEN'] }, destCountry: 'PF', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(pfWithSchengen.level, 'error')
+
+  const pg = evaluateDestination({ profile: ruBio, destCountry: 'PG', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(pg.level, 'warn')
+  assert.match(pg.detail, /PNGDAC/)
+
+  const cu = evaluateDestination({ profile: ruBio, destCountry: 'CU', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(cu.level, 'ok')
+  assert.match(cu.detail, /D'Viajeros/)
+})
+
+test('2026 verified border updates: ME visa required, TH 30d + TDAC, CN visa-free, AL e-Visa, DE rejects 5y', () => {
+  const ruBio = normalizeDocsProfile({ citizenships: ['RU'], ruPassportType: 'biometric', expiryMonth: '2030-05', visas: [] })
+  const nowMs = Date.parse('2026-12-22T00:00:00Z')
+
+  const meNoVisa = evaluateDestination({ profile: ruBio, destCountry: 'ME', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(meNoVisa.level, 'error')
+  const meWithUs = evaluateDestination({ profile: { ...ruBio, visas: ['US'] }, destCountry: 'ME', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(meWithUs.level, 'warn')
+  assert.equal(meWithUs.badge, 'По вашей визе*')
+
+  const th = evaluateDestination({ profile: ruBio, destCountry: 'TH', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(th.level, 'ok')
+  assert.match(th.badge, /30 дн\./)
+  assert.match(th.detail, /TDAC/)
+
+  const cn = evaluateDestination({ profile: ruBio, destCountry: 'CN', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(cn.level, 'ok')
+  assert.match(cn.badge, /30 дн\./)
+
+  const alNoVisa = evaluateDestination({ profile: ruBio, destCountry: 'AL', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(alNoVisa.level, 'warn')
+  assert.equal(alNoVisa.badge, 'Нужна e-Visa / ETA')
+  const alWithSchengen = evaluateDestination({ profile: { ...ruBio, visas: ['SCHENGEN'] }, destCountry: 'AL', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(alWithSchengen.level, 'warn')
+  assert.equal(alWithSchengen.badge, 'По вашей визе*')
+
+  const de5y = evaluateDestination({ profile: { ...ruBio, ruPassportType: 'non_biometric', visas: ['SCHENGEN'] }, destCountry: 'DE', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(de5y.level, 'error')
+  assert.match(de5y.detail, /5-летний/i)
 })
 
 test('evaluateDestination applies RU conservative policy, 5-yr passport warning, and expiry check', () => {
