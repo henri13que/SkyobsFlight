@@ -77,4 +77,14 @@ class ConnectionMctTest {
         val decoded = JournalBackup.decode(encoded, "ПарольДляSkyObs2026!")
         assertEquals(legs, decoded)
     }
+
+    @Test
+    fun formatsFriendlyTimeZonesInRussian() {
+        val sample = Instant.parse("2026-12-22T12:00:00Z")
+        assertTrue(friendlyTimeZoneLabel("Europe/London", sample)!!.startsWith("Гринвич"))
+        assertTrue(friendlyTimeZoneLabel("Europe/Paris", sample)!!.startsWith("Центральноевропейское"))
+        assertTrue(friendlyTimeZoneLabel("America/Los_Angeles", sample)!!.startsWith("Тихоокеанское время"))
+        assertTrue(friendlyTimeZoneLabel("Pacific/Honolulu", sample)!!.startsWith("Гавайское время"))
+        assertTrue(friendlyTimeZoneLabel("Europe/Moscow", sample)!!.startsWith("Московское время"))
+    }
 }

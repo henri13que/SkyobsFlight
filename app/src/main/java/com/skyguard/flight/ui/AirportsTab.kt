@@ -7,8 +7,10 @@ import com.skyguard.flight.isTrackedOnBoard
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.Check
 import com.skyguard.flight.FlightIdentity
+import com.skyguard.flight.friendlyTimeZoneLabel
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,19 +38,26 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.LocalAirport
+import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.FlightLand
 import androidx.compose.material.icons.outlined.FlightTakeoff
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Terrain
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -63,6 +72,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import com.skyguard.flight.sourceReceipt
 import com.skyguard.flight.weatherSourceDetails
 import androidx.compose.ui.platform.LocalConfiguration
@@ -831,22 +841,137 @@ fun AirportDetailsDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilledTonalButton(
+                                onClick = { onOpenFids(airport) },
+                                modifier = Modifier.weight(1f).height(42.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            ) {
+                                Icon(Icons.Outlined.Schedule, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.ui_open_flight_board), maxLines = 1)
+                            }
+                            if (airport.latitude != null && airport.longitude != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val name = AviationRegistry.findAirport(airport.iata)?.nameEn
+                                        val destination = name?.let { "$it (${airport.iata})" } ?: "${airport.latitude},${airport.longitude}"
+                                        val route = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
+                                            .appendQueryParameter("api", "1")
+                                            .appendQueryParameter("destination", destination)
+                                            .build()
+                                        val maps = Intent(Intent.ACTION_VIEW, route).setPackage("com.google.android.apps.maps")
+                                        mapsFailed = runCatching { context.startActivity(maps) }.isFailure &&
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, route)) }.isFailure
+                                    },
+                                    modifier = Modifier.height(42.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                ) {
+                                    Image(
+                                        painter = painterResource(R.drawable.ic_google_maps_pin),
+                                        contentDescription = stringResource(R.string.airport_route_button),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Maps", maxLines = 1)
+                                }
+                            }
+                        }
+                        if (mapsFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                item {
                     Card(
-                        shape = RoundedCornerShape(0),
+                        shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(stringResource(R.string.ui_airport_information), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            KeyValueRow(stringResource(R.string.ui_iata_icao), "${airport.iata} / ${airport.icao}")
-                            KeyValueRow(stringResource(R.string.ui_city), airport.displayCity(context.uiLocale()))
-                            airport.countryCode?.let { KeyValueRow(stringResource(R.string.airport_country_label), airportCountryLabel(it)) }
-                            if (airport.timeZoneId != null) AirportLocalClock(airport)
-                            if (airport.latitude != null && airport.longitude != null) {
-                                KeyValueRow(stringResource(R.string.ui_coordinates), "%.4f, %.4f".format(airport.latitude, airport.longitude))
+                        val locale = context.uiLocale()
+                        val tzHuman = friendlyTimeZoneLabel(airport.timeZoneId, locale = locale)
+                        val infoTiles = buildList {
+                            add(Triple(Icons.Outlined.ConfirmationNumber, stringResource(R.string.ui_iata_icao), "${airport.iata} / ${airport.icao}"))
+                            airport.countryCode?.let {
+                                add(Triple(Icons.Outlined.Public, stringResource(R.string.airport_country_label), airportCountryLabel(it)))
                             }
-                            airport.runwaysCount?.let { KeyValueRow(stringResource(R.string.ui_runways), "$it") }
-                            airport.elevationMeters?.let { KeyValueRow(stringResource(R.string.ui_elevation), stringResource(R.string.text_meters, it)) }
-                            airport.timeZoneId?.let { KeyValueRow(stringResource(R.string.ui_time_zone), it) }
+                            airport.runwaysCount?.let {
+                                add(Triple(Icons.Outlined.FlightTakeoff, stringResource(R.string.ui_runways), "$it"))
+                            }
+                            airport.elevationMeters?.let {
+                                add(Triple(Icons.Outlined.Terrain, stringResource(R.string.ui_elevation), stringResource(R.string.text_meters, it)))
+                            }
+                            if (airport.latitude != null && airport.longitude != null) {
+                                add(Triple(Icons.Outlined.LocationOn, stringResource(R.string.ui_coordinates), "%.3f, %.3f".format(airport.latitude, airport.longitude)))
+                            }
+                            tzHuman?.let {
+                                add(Triple(Icons.Outlined.Schedule, stringResource(R.string.ui_time_zone), it))
+                            }
+                        }
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(stringResource(R.string.ui_airport_information), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    airport.displayCity(locale),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (airport.timeZoneId != null) AirportLocalClock(airport)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                infoTiles.chunked(2).forEach { pair ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pair.forEach { (icon, label, value) ->
+                                            Surface(
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            ) {
+                                                Column(
+                                                    Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Icon(
+                                                            icon,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp),
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                        Text(
+                                                            label.uppercase(),
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        value,
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -877,7 +1002,6 @@ fun AirportDetailsDialog(
                             }
                             KeyValueRow(stringResource(R.string.source_metar), context.weatherSourceDetails(airport.metarReading, airport.timeZoneId, weatherNow))
                             KeyValueRow(stringResource(R.string.source_open_meteo), context.weatherSourceDetails(airport.forecastReading, airport.timeZoneId, weatherNow))
-                            if (airport.forecastReading != null) OpenMeteoAttribution()
                             airport.apparentTempC?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_feels_like), "$it°C") }
                             airport.humidityPercent?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_humidity), "$it%") }
                             airport.pressureHpa?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_pressure), stringResource(R.string.text_hpa, it)) }
@@ -925,42 +1049,8 @@ fun AirportDetailsDialog(
                             airport.metarRaw?.takeUnless { metarExpired }?.let {
                                 Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            if (airport.forecastReading != null) OpenMeteoAttribution()
                         }
-                    }
-                }
-
-                if (airport.latitude != null && airport.longitude != null) {
-                    item {
-                        Button(
-                            onClick = {
-                                val name = AviationRegistry.findAirport(airport.iata)?.nameEn
-                                val destination = name?.let { "$it (${airport.iata})" } ?: "${airport.latitude},${airport.longitude}"
-                                val route = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
-                                    .appendQueryParameter("api", "1")
-                                    .appendQueryParameter("destination", destination)
-                                    .build()
-                                val maps = Intent(Intent.ACTION_VIEW, route).setPackage("com.google.android.apps.maps")
-                                mapsFailed = runCatching { context.startActivity(maps) }.isFailure &&
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, route)) }.isFailure
-                            },
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                        ) {
-                            Icon(Icons.Outlined.LocalAirport, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.airport_route_button))
-                        }
-                        if (mapsFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-
-                item {
-                    Button(
-                        onClick = { onOpenFids(airport) },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                    ) {
-                        Icon(Icons.Outlined.LocalAirport, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.ui_open_flight_board))
                     }
                 }
             }
@@ -998,7 +1088,8 @@ private fun DaylightTimeline(airport: AirportMonitorState) {
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.text_day_cycle, airport.timeZoneId ?: stringResource(R.string.text_local_time)), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Text(stringResource(R.string.text_day_cycle, friendlyTimeZoneLabel(airport.timeZoneId, locale = LocalContext.current.uiLocale()) ?: stringResource(R.string.text_local_time)), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             airportNow?.let { Text(stringResource(R.string.text_time_now, it.toLocalTime().toString().take(5)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Canvas(Modifier.fillMaxWidth().height(18.dp)) {

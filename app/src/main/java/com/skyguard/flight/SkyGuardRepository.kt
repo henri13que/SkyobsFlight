@@ -156,6 +156,7 @@ class SkyGuardRepository(context: Context) {
 
     private val requestBudget = RequestBudgetInterceptor(appContext)
     fun requestStatistics(): String = requestBudget.summary()
+    fun positioningStatistics(): String = requestBudget.positioningSummary()
 
     private val baseClient = OkHttpClient.Builder()
         .addInterceptor(requestBudget)
@@ -924,42 +925,65 @@ class SkyGuardRepository(context: Context) {
         now: Long,
     ): TrackedFlight? {
         val reg = flight.aircraftReg?.let(::normalizeRegKey)?.takeIf { it.matches(Regex("[A-Z0-9]{3,10}")) }
-        val candidates = mutableListOf<AdsbAircraftDto>()
-        var searchedByCallsign = false
+        val manualHex = flight.manualModeS.openSkyHex()
+        var foundBy = ""
+        var candidates = emptyList<AdsbAircraftDto>()
+        var lastError: String? = null
         if (knownHex != null) {
-            call("adsb.lol (hex)") { adsbLolApi.byHex(knownHex) }.value?.ac?.let {
-                candidates += it.filterNotNull()
-            }
+            val res = call("adsb.lol (hex)") { adsbLolApi.byHex(knownHex) }
+            if (res.error != null && res.value == null) lastError = "network"
+            val rows = res.value?.ac.orEmpty().filterNotNull().filter { it.lat != null && it.lon != null }
+            if (rows.isNotEmpty()) { candidates = rows; foundBy = "hex" }
         }
-        if (candidates.isEmpty() && reg != null && knownHex == null) {
-            call("adsb.lol (reg)") { adsbLolApi.byRegistration(reg) }.value?.ac?.let {
-                candidates += it.filterNotNull()
-            }
+        if (candidates.isEmpty() && reg != null && manualHex == null) {
+            val res = call("adsb.lol (reg)") { adsbLolApi.byRegistration(reg) }
+            if (res.error != null && res.value == null) lastError = "network"
+            val rows = res.value?.ac.orEmpty().filterNotNull().filter { it.lat != null && it.lon != null }
+            if (rows.isNotEmpty()) { candidates = rows; foundBy = "reg" }
         }
         if (candidates.isEmpty()) {
             for (cs in flight.candidateSkyCallsigns()) {
-                searchedByCallsign = true
-                val rows = call("adsb.lol (callsign)") { adsbLolApi.byCallsign(cs) }.value?.ac.orEmpty().filterNotNull()
-                if (rows.isNotEmpty()) {
-                    candidates += rows
-                    break
-                }
+                val res = call("adsb.lol (callsign)") { adsbLolApi.byCallsign(cs) }
+                if (res.error != null && res.value == null) lastError = "network"
+                val rows = res.value?.ac.orEmpty().filterNotNull().filter { it.lat != null && it.lon != null }
+                if (rows.isNotEmpty()) { candidates = rows; foundBy = "callsign"; break }
             }
         }
-        if (candidates.isEmpty()) return null
-        val matched = candidates.filter { ac ->
-            val acHex = ac.hex.openSkyHex()
-            val hexOk = knownHex == null || acHex == knownHex
-            val regOk = reg == null || ac.r.isNullOrBlank() || normalizeRegKey(ac.r.orEmpty()) == reg
-            val callsignOk = aircraftLookup || ac.flight.isNullOrBlank() || flight.acceptsSkyCallsign(ac.flight)
-            hexOk && regOk && callsignOk && ac.lat != null && ac.lon != null
+        if (candidates.isEmpty()) {
+            if (lastError == "network") {
+                return flight.copy(
+                    live = freshLive(flight),
+                    skyRetryAt = now + 30_000L,
+                    skyAttempt = SkyAttempt(now, "network", knownHex),
+                )
+            }
+            return null
         }
-        val chosen = if (searchedByCallsign) {
-            matched.distinctBy { it.hex.openSkyHex() ?: it.flight?.trim()?.uppercase() }.singleOrNull()
-        } else matched.firstOrNull()
-        val observation = chosen?.toAdsbLolTelemetry(now) ?: return null
+        val chosen = when (foundBy) {
+            "hex" -> candidates.firstOrNull { it.hex.openSkyHex() == knownHex } ?: candidates.first()
+            "reg" -> candidates.firstOrNull { it.r.isNullOrBlank() || normalizeRegKey(it.r.orEmpty()) == reg } ?: candidates.first()
+            else -> candidates
+                .filter { it.flight.isNullOrBlank() || flight.acceptsSkyCallsign(it.flight) }
+                .distinctBy { it.hex.openSkyHex() ?: it.flight?.trim()?.uppercase() }
+                .singleOrNull()
+        } ?: return null
+        val observation = chosen.toAdsbLolTelemetry(now) ?: return null
         val foundHex = chosen.hex.openSkyHex() ?: knownHex
-        val updated = flight.copy(
+        val callsignMatches = chosen.flight.isNullOrBlank() || flight.acceptsSkyCallsign(chosen.flight)
+        // If looking up a specific aircraft (by HEX/REG or manual override) and it's airborne on
+        // another callsign or before departure, surface it as aircraftOnly so the user sees it!
+        if (!callsignMatches || (aircraftLookup && foundBy != "callsign")) {
+            return flight.copy(
+                aircraftModeS = flight.aircraftModeS.openSkyHex() ?: foundHex,
+                aircraftReg = flight.aircraftReg?.takeIf(String::isNotBlank) ?: chosen.r?.trim()?.takeIf(String::isNotBlank),
+                aircraftModel = flight.aircraftModel?.takeIf(String::isNotBlank)
+                    ?: chosen.desc?.takeIf(String::isNotBlank) ?: chosen.t?.takeIf(String::isNotBlank),
+                live = freshLive(flight),
+                skyRetryAt = now + 30_000L,
+                skyAttempt = SkyAttempt(now, if (!callsignMatches) "callsign" else "unverified", foundHex, observation),
+            )
+        }
+        return flight.copy(
             aircraftModeS = flight.aircraftModeS.openSkyHex() ?: foundHex,
             aircraftReg = flight.aircraftReg?.takeIf(String::isNotBlank) ?: chosen.r?.trim()?.takeIf(String::isNotBlank),
             aircraftModel = flight.aircraftModel?.takeIf(String::isNotBlank)
@@ -970,7 +994,6 @@ class SkyGuardRepository(context: Context) {
             skyRetryAt = null,
             skyAttempt = SkyAttempt(now, "ok", foundHex),
         )
-        return updated
     }
 
     private suspend fun locateAirborne(flight: TrackedFlight, aircraftLookup: Boolean = false): TrackedFlight {
@@ -1015,8 +1038,8 @@ class SkyGuardRepository(context: Context) {
             }
         }
         // Fallback to ADSB.lol (no key, ODbL 1.0): searches by HEX, REG, or ATC callsign.
-        // Skip fallback only if OpenSky actively flagged a manual HEX conflict.
-        if (openSkyReason != "wrongHex" && openSkyReason != "callsign") {
+        // Skip fallback only if OpenSky actively flagged a HEX conflict.
+        if (openSkyReason != "wrongHex") {
             lookupViaAdsbLol(flight, hex, aircraftLookup, time)?.let { return it }
         }
         val reason = openSkyReason ?: if (hex == null) "empty" else "empty"

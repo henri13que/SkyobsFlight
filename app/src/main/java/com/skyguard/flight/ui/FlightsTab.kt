@@ -144,7 +144,9 @@ import com.skyguard.flight.cleanManualCallsign
 import com.skyguard.flight.displayFlightNumber
 import com.skyguard.flight.flightHeaderRoute
 import com.skyguard.flight.flightStatus
+import com.skyguard.flight.friendlyTimeZoneLabel
 import com.skyguard.flight.openSkyHex
+import com.skyguard.flight.uiLocale
 import com.skyguard.flight.localizedAirline
 import com.skyguard.flight.localizedAirportCity
 import com.skyguard.flight.localizedAirportName
@@ -640,15 +642,50 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
             val endpoint = if (isDeparture) departure else arrival
             endpoint?.bestInstant?.let { moment ->
                 endpoint.effectiveTimeZoneId?.let { id ->
-                    runCatching { moment.atZone(java.time.ZoneId.of(id)).offset.id }.getOrNull()?.let {
-                        Text(if (it == "Z") "UTC" else "UTC" + it.removeSuffix(":00"), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
+                    friendlyTimeZoneLabel(id, moment, LocalContext.current.uiLocale())?.let { label ->
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
+                        )
                     }
                 }
             }
             val code = endpoint?.iata ?: endpoint?.icao
+            val canOpenAirport = endpoint != null && onOpenAirportInfo != null &&
+                (AviationRegistry.isValidIata(endpoint.iata) ||
+                    AviationRegistry.findAirport(endpoint.iata, endpoint.icao, endpoint.airportName) != null)
             if (code != null || endpoint?.effectiveName.isNullOrBlank()) {
-                Text(code ?: "—", fontSize = 36.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
+                Row(
+                    modifier = if (canOpenAirport) Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onOpenAirportInfo!!(endpoint!!) }
+                        .padding(vertical = 1.dp)
+                    else Modifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (!isDeparture && canOpenAirport) {
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = stringResource(R.string.text_airport_details, code ?: endpoint?.iata.orEmpty()),
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        )
+                    }
+                    Text(code ?: "—", fontSize = 36.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
+                    if (isDeparture && canOpenAirport) {
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = stringResource(R.string.text_airport_details, code ?: endpoint?.iata.orEmpty()),
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        )
+                    }
+                }
             }
         }
 
@@ -680,11 +717,19 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
         Spacer(Modifier.height(4.dp))
 
         RoutePair(verticalAlignment = Alignment.CenterVertically) { isDeparture ->
-            RouteAirportCity(
-                endpoint = if (isDeparture) departure else arrival,
-                alignEnd = !isDeparture,
-                onOpenAirportInfo = onOpenAirportInfo,
-            )
+            val endpoint = if (isDeparture) departure else arrival
+            val city = LocalContext.current.localizedAirportCity(endpoint)?.takeIf(String::isNotBlank)
+                ?: endpoint?.effectiveName?.takeIf(String::isNotBlank)
+            if (city != null) {
+                Text(
+                    text = city,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
+                )
+            }
         }
 
         RoutePair { isDeparture ->
@@ -1106,8 +1151,8 @@ fun FlightDetailsDialog(
                                 }
                                 if (skyKeys != null) {
                                     var budgetOpen by remember { mutableStateOf(false) }
-                                    TextButton(onClick={budgetOpen=!budgetOpen}){Text(if(budgetOpen)"Скрыть расходы API" else "Квоты и расходы API")}
-                                    if(budgetOpen)Text(remember(context){com.skyguard.flight.SkyGuardRepository(context).requestStatistics()},style=MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick={budgetOpen=!budgetOpen}){Text(if(budgetOpen)"Скрыть квоты позиционирования" else "Квоты позиционирования")}
+                                    if(budgetOpen)Text(remember(context){com.skyguard.flight.SkyGuardRepository(context).positioningStatistics()},style=MaterialTheme.typography.bodySmall)
                                 }
                                 Text(listOfNotNull(flight.aircraftReg, address, flight.effectiveCallsign ?: autoCallsigns.firstOrNull())
                                     .joinToString(" · "))
@@ -1123,6 +1168,9 @@ fun FlightDetailsDialog(
                                     attempt?.result == "stale" -> "Измерение старше двух минут"
                                     attempt?.result == "forbidden" -> "OpenSky · HTTP 403"
                                     attempt?.result == "wrongHex" -> stringResource(R.string.os_hex_conflict)
+                                    attempt?.result == "callsign" && attempt.aircraftOnly != null -> "Борт найден · другой позывной: ${attempt.aircraftOnly.openSky?.callsign ?: "—"}"
+                                    attempt?.result == "unverified" && attempt.aircraftOnly != null -> "Борт найден · рейс ещё не подтверждён"
+                                    attempt?.result == "network" -> "Не удалось связаться с источником позиции"
                                     attempt?.result == "empty" -> "Свежий сигнал не найден ни по борту, ни по позывному"
                                     skyKeys != null && openSkyReady -> stringResource(com.skyguard.flight.openSkyHint(skyKeys, flight, now))
                                     else -> "Поиск работает через ADSB.lol (без ключа) по HEX, борту и позывному рейса."

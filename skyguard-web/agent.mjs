@@ -1,4 +1,4 @@
-import {wall,duration,draw,km,interactive} from './routes.mjs'
+import {wall,duration,draw,km,interactive,friendlyTimeZone} from './routes.mjs'
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
@@ -92,7 +92,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const route=element(card,'div','','clientRoute')
   for(const [port,code,v,plan,actual,side] of [[a,r.from,dep,r.departure,r.depActual,'origin'],[b,r.to,arr,r.arrival,r.arrActual,'destination']]){
     const col=element(route,'div'),first=side==='origin',z=opts.zone==='local'&&!first?dest:zone
-    element(col,'small',(first?t('Вылет','Departure'):t('Прилёт','Arrival'))+' · '+z.replaceAll('_',' '))
+    element(col,'small',(first?t('Вылет','Departure'):t('Прилёт','Arrival'))+' · '+friendlyTimeZone(z,v,en))
     element(col,'b',code)
     const shift=Math.round((v-plan)/60000)
     const changed=shift!==0

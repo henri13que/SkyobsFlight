@@ -260,6 +260,13 @@ internal class RequestBudgetInterceptor(
         }
     }
 
+    fun positioningSummary(): String = synchronized(counterLock) {
+        if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return "Сегодня запросов позиционирования ещё нет"
+        sources.entries.filter { (host, _) -> host in positioningSources }.joinToString("\n") { (host, label) ->
+            "$label — сеть ${prefs.getLong("$host:network", 0)}, кэш ${prefs.getLong("$host:cache", 0)}, пауза ${prefs.getLong("$host:blocked", 0)}"
+        }
+    }
+
     private data class CachedResponse(val response: Response, val bytes: ByteArray, val at: Long, val ttl: Long)
     companion object {
         private val locks = Array(64) { Any() }
@@ -273,6 +280,16 @@ internal class RequestBudgetInterceptor(
             }
         )
         private const val AERODATABOX_HOST = "aerodatabox.p.rapidapi.com"
+        private val positioningSources = setOf(
+            "api.airplanes.live",
+            "api.adsb.lol",
+            "opensky_tracks",
+            "opensky_states",
+            "opensky_flights",
+            "opensky_oauth",
+            SkyGuardRepository.OPEN_SKY_STATISTICS,
+            "opensky_health",
+        )
         private val sources = linkedMapOf(
             AERODATABOX_HOST to "AeroDataBox",
             OAG_HOST to "OAG Flight Info",

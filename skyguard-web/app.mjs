@@ -7,7 +7,7 @@ import {setupJournal} from './journal.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
 import {calendar,flight,timeline,shareText} from './model.mjs'
-import {wall,instant,km,duration,connection,draw} from './routes.mjs'
+import {wall,instant,km,duration,connection,draw,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 const $=s=>document.querySelector(s)
@@ -23,7 +23,7 @@ const notice=text=>$('#notice').textContent=text
 let catalog={airports:{},airlines:{},lines:[]}
 const port=code=>catalog.airports[code]
 const tz=code=>port(code)?.[2]||'UTC'
-const local=(t,code)=>wall(t,tz(code)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2.$1 ')+'\n'+tz(code)
+const local=(t,code)=>wall(t,tz(code)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2.$1 ')+'\n'+friendlyTimeZone(tz(code),t)
 const describe='Местное время аэропортов'
 $('#zone').textContent=describe
 $('#formZone').textContent='Для неизвестных аэропортов выберите UTC или время устройства.'

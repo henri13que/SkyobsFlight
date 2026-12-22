@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { estimateMct, connection } from './routes.mjs'
+import { estimateMct, connection, friendlyTimeZone } from './routes.mjs'
 import { calendar } from './model.mjs'
 import { parseIcsFlights } from './ics.mjs'
 import { encodeSkyobs, decodeSkyobs } from './skyobs-backup.mjs'
@@ -85,4 +85,13 @@ test('shared golden CSV fixture parses consistently across platforms', () => {
   assert.equal(parsed.rows.length + parsed.skipped + parsed.repeats, 5)
   assert.ok(parsed.rows.some(r => r.number === 'ZZ90' && r.future))
   assert.ok(parsed.skipped >= 1 || parsed.rows.some(r => r.from === 'ZZZZ'))
+})
+
+test('friendlyTimeZone returns human-readable Russian names', () => {
+  const sample = Date.UTC(2026, 11, 22, 12, 0, 0)
+  assert.match(friendlyTimeZone('Europe/London', sample), /Гринвич/)
+  assert.match(friendlyTimeZone('Europe/Paris', sample), /Центральноевропейское/)
+  assert.match(friendlyTimeZone('America/Los_Angeles', sample), /Тихоокеанское время/)
+  assert.match(friendlyTimeZone('Pacific/Honolulu', sample), /Гавайское время/)
+  assert.match(friendlyTimeZone('Europe/Moscow', sample), /Московское время/)
 })

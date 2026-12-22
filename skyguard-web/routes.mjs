@@ -25,6 +25,56 @@ export function duration(ms){
   const m=Math.ceil(Math.abs(ms)/60000)
   return [m>=1440?Math.floor(m/1440)+' д':'',m>=60?Math.floor(m/60)%24+' ч':'',m%60||!m?m%60+' мин':''].filter(Boolean).join(' ')
 }
+const tzNamesRu={
+  'Europe/London':'Гринвич','Europe/Dublin':'Гринвич','Atlantic/Reykjavik':'Гринвич','GMT':'Гринвич',
+  'UTC':'Всемирное (UTC)','Etc/UTC':'Всемирное (UTC)','Europe/Lisbon':'Западноевропейское',
+  'Europe/Moscow':'Московское время','Europe/Istanbul':'Турецкое время','Europe/Minsk':'Минское время',
+  'Europe/Kyiv':'Восточноевропейское','Europe/Kiev':'Восточноевропейское','Europe/Athens':'Восточноевропейское',
+  'Europe/Helsinki':'Восточноевропейское','Europe/Bucharest':'Восточноевропейское','Europe/Sofia':'Восточноевропейское',
+  'Europe/Riga':'Восточноевропейское','Europe/Tallinn':'Восточноевропейское','Europe/Vilnius':'Восточноевропейское','Asia/Nicosia':'Восточноевропейское',
+  'Asia/Dubai':'Персидский залив','Asia/Muscat':'Персидский залив','Asia/Doha':'Аравийское время','Asia/Riyadh':'Аравийское время',
+  'Asia/Bahrain':'Аравийское время','Asia/Kuwait':'Аравийское время','Asia/Jerusalem':'Израильское время',
+  'Asia/Tokyo':'Японское время','Asia/Seoul':'Корейское время','Asia/Singapore':'Сингапурское время',
+  'Asia/Hong_Kong':'Гонконгское время','Asia/Shanghai':'Китайское время','Asia/Taipei':'Тайбэйское время',
+  'Asia/Bangkok':'Индокитайское время','Asia/Ho_Chi_Minh':'Индокитайское время','Asia/Kolkata':'Индийское время','Asia/Calcutta':'Индийское время',
+  'Asia/Tashkent':'Узбекистанское время','Asia/Almaty':'Казахстанское время','Asia/Baku':'Азербайджанское время','Asia/Yerevan':'Армянское время','Asia/Tbilisi':'Грузинское время',
+  'America/New_York':'Восточное время США','America/Toronto':'Восточное время','America/Montreal':'Восточное время','America/Detroit':'Восточное время США',
+  'America/Chicago':'Центральное время США','America/Dallas':'Центральное время США','America/Denver':'Горное время США','America/Phoenix':'Аризонское время',
+  'America/Los_Angeles':'Тихоокеанское время','America/Vancouver':'Тихоокеанское время','America/Anchorage':'Аляскинское время',
+  'Pacific/Honolulu':'Гавайское время','Pacific/Fiji':'Время Фиджи','Pacific/Kiritimati':'Острова Лайн',
+  'Pacific/Auckland':'Новозеландское время','Pacific/Tahiti':'Время Таити','Pacific/Guam':'Чаморро (Гуам)',
+  'Australia/Sydney':'Восточная Австралия','Australia/Melbourne':'Восточная Австралия','Australia/Brisbane':'Восточная Австралия','Australia/Perth':'Западная Австралия',
+  'America/Sao_Paulo':'Бразильское время','America/Argentina/Buenos_Aires':'Аргентинское время','America/Mexico_City':'Центральное Мексики',
+}
+const cetZones=new Set(['Europe/Paris','Europe/Berlin','Europe/Madrid','Europe/Rome','Europe/Amsterdam','Europe/Brussels','Europe/Vienna','Europe/Zurich','Europe/Prague','Europe/Warsaw','Europe/Budapest','Europe/Belgrade','Europe/Zagreb','Europe/Ljubljana','Europe/Podgorica','Europe/Sarajevo','Europe/Skopje','Europe/Tirane','Europe/Stockholm','Europe/Oslo','Europe/Copenhagen','Europe/Malta','Europe/Luxembourg','Europe/Monaco'])
+export function friendlyTimeZone(zoneId,at=Date.now(),english=false){
+  if(!zoneId)return ''
+  const clean=String(zoneId).trim()
+  let offset=''
+  try{
+    const parts=new Intl.DateTimeFormat('en-US',{timeZone:clean,timeZoneName:'shortOffset'}).formatToParts(at)
+    offset=parts.find(p=>p.type==='timeZoneName')?.value||''
+    if(offset==='GMT')offset='GMT+0'
+  }catch{}
+  let label=''
+  if(english){
+    try{
+      const parts=new Intl.DateTimeFormat('en-US',{timeZone:clean,timeZoneName:'longGeneric'}).formatToParts(at)
+      label=parts.find(p=>p.type==='timeZoneName')?.value||''
+    }catch{}
+  }else{
+    label=tzNamesRu[clean]||(cetZones.has(clean)?'Центральноевропейское':'')
+    if(!label){
+      try{
+        const parts=new Intl.DateTimeFormat('ru-RU',{timeZone:clean,timeZoneName:'longGeneric'}).formatToParts(at)
+        const cand=parts.find(p=>p.type==='timeZoneName')?.value||''
+        if(cand&&!cand.includes('/'))label=cand
+      }catch{}
+    }
+  }
+  if(!label)label=clean.split('/').pop().replaceAll('_',' ')
+  return offset?label+' · '+offset:label
+}
 export function estimateMct(a,b,airports={}){
   if(!a||!b)return null
   const source='Оценка SkyObs · эвристика'
