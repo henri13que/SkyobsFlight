@@ -1164,8 +1164,24 @@ fun AirportDetailsDialog(
                                 }
                             }
 
-                            airport.metarRaw?.takeUnless { metarExpired }?.let {
-                                Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!metarExpired && (airport.weatherSeverity == com.skyguard.flight.WeatherSeverity.SEVERE || airport.weatherSeverity == com.skyguard.flight.WeatherSeverity.MODERATE)) {
+                                val accent = if (airport.weatherSeverity == com.skyguard.flight.WeatherSeverity.SEVERE) Color(0xFFFFABA1) else Color(0xFFFFD580)
+                                val bg = if (airport.weatherSeverity == com.skyguard.flight.WeatherSeverity.SEVERE) Color(0xFF38191E) else Color(0xFF302612)
+                                Surface(shape = RoundedCornerShape(10.dp), color = bg, modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        com.skyguard.flight.formatSevereWeatherNoticeRu(airport),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        fontSize = 12.sp,
+                                        color = accent,
+                                    )
+                                }
+                            }
+                            airport.metarRaw?.takeUnless { metarExpired }?.let { raw ->
+                                var rawMetarOpen by remember(airport.iata) { mutableStateOf(false) }
+                                MetroFold("Сырой METAR (для знающих)", rawMetarOpen) { rawMetarOpen = !rawMetarOpen }
+                                if (rawMetarOpen) {
+                                    Text(raw, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                             if (airport.forecastReading != null) OpenMeteoAttribution()
                         }

@@ -504,31 +504,100 @@ fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Int {
 fun decodeMetarPhenomenaRu(wx: String?): String? {
     if (wx.isNullOrBlank()) return null
     val parts = wx.trim().split("\\s+".toRegex())
-    val decoded = parts.mapNotNull { code ->
+    val decoded = parts.mapNotNull { rawCode ->
+        val code = rawCode.uppercase()
         when {
+            code.contains("FC") -> "смерч / воронка"
+            code.contains("VA") -> "вулканический пепел"
+            code.contains("DS") || code.contains("SS") -> "пыльная / песчаная буря"
+            code.contains("SQ") -> "шквал"
+            code.contains("TS") && code.contains("GR") -> "гроза с градом"
+            code.contains("TS") && code.contains("SN") -> "гроза со снегом"
+            code.contains("TS") && code.contains("RA") -> "гроза с дождём"
             code.contains("TS") -> "гроза"
             code.contains("FZRA") -> "замерзающий дождь / гололёд"
+            code.contains("FZDZ") -> "замерзающая морось / гололёд"
+            code.contains("FZFG") -> "ледяной туман"
             code.contains("FZ") -> "замерзающие осадки"
-            code.contains("+SN") -> "сильный снег"
-            code.contains("-SN") -> "небольшой снег"
-            code.contains("SN") -> "снег"
-            code.contains("+RA") -> "сильный дождь"
-            code.contains("-RA") -> "небольшой дождь"
+            code.contains("BLSN") -> "метель"
+            code.contains("DRSN") -> "поземок"
+            code.contains("PL") || code.contains("PE") -> "ледяной дождь"
+            code.contains("+SN") || code.contains("+SHSN") -> "сильный снег"
+            code.contains("-SN") || code.contains("-SHSN") -> "небольшой снег"
+            code.contains("SHSN") -> "снегопад (ливневый снег)"
+            code.contains("SN") || code.contains("SG") -> "снег"
+            code.contains("+RA") || code.contains("+SHRA") -> "сильный дождь / ливень"
+            code.contains("-RA") || code.contains("-SHRA") -> "небольшой дождь"
             code.contains("SHRA") -> "ливневый дождь"
             code.contains("RA") -> "дождь"
+            code.contains("GR") || code.contains("GS") -> "град"
             code.contains("FG") -> "туман"
             code.contains("BR") -> "дымка"
             code.contains("HZ") -> "мгла"
-            code.contains("BLSN") -> "метель"
-            code.contains("DRSN") -> "поземок"
-            code.contains("GR") || code.contains("GS") -> "град"
             code.contains("DZ") -> "морось"
-            code.contains("SQ") -> "шквал"
             else -> null
         }
     }.distinct()
-    if (decoded.isEmpty()) return wx
+    if (decoded.isEmpty()) return null
     return decoded.joinToString(", ").replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+}
+
+/**
+ * Человекопонятное описание опасной погоды для уведомлений (без сырого METAR).
+ * Показывает, ЧТО именно опасно: явления, ветер/порывы, видимость и низкую облачность.
+ */
+fun formatSevereWeatherNoticeRu(ap: AirportMonitorState): String {
+    val hazards = mutableListOf<String>()
+    val details = mutableListOf<String>()
+
+    val wxDecoded = decodeMetarPhenomenaRu(ap.phenomena)
+        ?: ap.phenomenaRu?.takeIf { it.isNotBlank() && !it.matches(Regex("""[+\-A-Z0-9\s]{1,12}""")) }
+    val wxRaw = ap.phenomena?.uppercase().orEmpty()
+    if (!wxDecoded.isNullOrBlank()) {
+        hazards += wxDecoded
+    } else if (wxRaw.contains("TS")) {
+        hazards += "Гроза"
+    } else if (wxRaw.contains("FZ")) {
+        hazards += "Замерзающие осадки / гололёд"
+    }
+
+    val wind = ap.windMs
+    val gust = ap.gustMs
+    when {
+        gust != null && gust >= 18 -> hazards += if (wind != null && wind > 0) "Сильный ветер $wind м/с, порывы до $gust м/с" else "Порывы ветра до $gust м/с"
+        wind != null && wind >= 18 -> hazards += "Штормовой ветер $wind м/с"
+        gust != null && gust >= 12 -> details += if (wind != null && wind > 0) "ветер $wind м/с, порывы до $gust м/с" else "порывы до $gust м/с"
+        wind != null && wind > 0 -> details += "ветер $wind м/с"
+    }
+
+    ap.visibilityMeters?.let { vis ->
+        val visText = if (vis >= 1000) "${"%.1f".format(java.util.Locale.forLanguageTag("ru"), vis / 1000.0).replace(",0", "")} км" else "$vis м"
+        when {
+            vis < 1000 -> hazards += "Очень низкая видимость ($visText)"
+            vis < 3000 -> details += "видимость $visText"
+        }
+    }
+
+    ap.cloudCeilingMeters?.let { ceil ->
+        when {
+            ceil < 100 -> hazards += "Низкая облачность (~$ceil м)"
+            ceil < 200 -> details += "низкая облачность (~$ceil м)"
+        }
+    }
+
+    ap.temperatureC?.let { details += "${if (it > 0) "+$it" else "$it"} °C" }
+
+    val mainLine = when {
+        hazards.isNotEmpty() -> hazards.joinToString(" · ")
+        else -> "Опасные метеоусловия в районе аэропорта"
+    }
+    val extraLine = details.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    val tip = if (wxRaw.contains("FZ") || wxRaw.contains("SN") || (ap.temperatureC != null && ap.temperatureC <= 1 && (wxRaw.contains("RA") || wxRaw.contains("DZ") || wxRaw.contains("FG")))) {
+        "Возможны задержки, противообледенительная обработка и уходы на запасной."
+    } else {
+        "Возможны задержки вылетов и прилётов."
+    }
+    return listOfNotNull(mainLine, extraLine, tip).joinToString("\n")
 }
 
 data class FlightRevision(val at: Long, val source: String?, val field: String, val before: String, val after: String)

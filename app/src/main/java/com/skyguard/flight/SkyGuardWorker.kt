@@ -72,7 +72,7 @@ class SkyGuardWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 SkyGuardNotifications.notifyAirport(
                     applicationContext, ap.iata.hashCode() + 1,
                     applicationContext.getString(R.string.severe_weather_title, ap.cityName, ap.iata),
-                    ap.metarRaw ?: applicationContext.getString(R.string.severe_weather),
+                    formatSevereWeatherNoticeRu(ap),
                 )
             }
         }

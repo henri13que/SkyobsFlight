@@ -7,6 +7,7 @@ import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
 import {renderWalletView} from './wallet.mjs'
+import {qrSvgElement} from './qr.mjs'
 import {VISA_OPTIONS,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit} from './visa.mjs'
 import {setupJournal} from './journal.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
@@ -1015,23 +1016,49 @@ function openPassViewer(pass){
   if(!dlg||!body||!pass)return
   $('#passViewerTitle').textContent=pass.number+' · '+(pass.from||'—')+' → '+(pass.to||'—')
   body.replaceChildren()
-  if(pass.image){
-    const img=new Image();img.src=pass.image;img.alt='Посадочный талон '+pass.number
-    body.append(img)
-  }else if(pass.pdf){
-    const link=document.createElement('a')
-    link.href=pass.pdf;link.download='BoardingPass-'+pass.number+'.pdf'
-    link.style.cssText='display:inline-block;padding:10px 16px;border-radius:999px;background:#0b1221;color:#fff;text-decoration:none;font-weight:600;margin:8px 0'
-    link.textContent='Открыть / скачать PDF талона'
-    const embed=document.createElement('object')
-    embed.data=pass.pdf;embed.type='application/pdf'
-    embed.style.cssText='width:100%;height:55dvh;border-radius:6px;display:block;margin-bottom:8px'
-    body.append(embed,link)
+  const card=document.createElement('div')
+  card.className='scannerCard'
+  const route=document.createElement('div')
+  route.className='scannerRoute'
+  const f=document.createElement('b');f.textContent=pass.from||'—'
+  const arr=document.createElement('span');arr.textContent='✈︎'
+  const t=document.createElement('b');t.textContent=pass.to||'—'
+  route.append(f,arr,t)
+  card.append(route)
+  const grid=document.createElement('div')
+  grid.className='scannerGrid'
+  for(const [lbl,val] of [
+    ['Рейс',pass.number||'—'],
+    ['Дата',pass.date?pass.date.split('-').reverse().join('.'):'—'],
+    ['Место',pass.seat||'—'],
+    ['Выход',pass.gate||'—'],
+    ['Посадка',pass.boarding||'—'],
+    ['Терминал',pass.terminal||'—'],
+    ['PNR',pass.pnr||'—'],
+    ['Группа',pass.boardingGroup||'—'],
+  ]){
+    if(val==='—'&&(lbl==='Группа'||lbl==='Терминал'))continue
+    const cell=document.createElement('div')
+    const sm=document.createElement('small');sm.textContent=lbl
+    const st=document.createElement('strong');st.textContent=val
+    cell.append(sm,st)
+    grid.append(cell)
   }
-  const meta=document.createElement('p')
-  meta.style.cssText='color:#12253a;margin:4px 0;font-weight:600;font-size:14px'
-  meta.textContent=[pass.seat?'Место '+pass.seat:'',pass.gate?'Выход '+pass.gate:'',pass.pnr?'PNR '+pass.pnr:''].filter(Boolean).join(' · ')
-  body.append(meta)
+  card.append(grid)
+  if(pass.passenger){
+    const pax=document.createElement('p')
+    pax.className='scannerPax'
+    pax.textContent=pass.passenger
+    card.append(pax)
+  }
+  if(pass.raw){
+    const qrBox=document.createElement('div')
+    qrBox.className='scannerQrBox'
+    const svg=qrSvgElement(pass.raw,250)
+    if(svg)qrBox.append(svg)
+    card.append(qrBox)
+  }
+  body.append(card)
   $('#closePassViewer').onclick=()=>dlg.close()
   dlg.showModal()
 }

@@ -80,13 +80,14 @@ test('parseBcbp extracts passenger, PNR, route, normalized flight number, seat a
   assert.equal(parseBcbp('not-a-bcbp'), null)
 })
 
-test('normalizePass drops unsafe image strings and normalizes flight fields', () => {
-  const good = normalizePass({ number: 'tk 0414', from: 'vko', to: 'ist', seat: '12c', image: 'data:image/png;base64,AAAA' })
+test('normalizePass drops raw uploaded images/PDFs and normalizes flight fields', () => {
+  const good = normalizePass({ number: 'tk 0414', from: 'vko', to: 'ist', seat: '12c', image: 'data:image/png;base64,AAAA', pdf: 'data:application/pdf;base64,BBBB' })
   assert.equal(good.number, 'TK414')
   assert.equal(good.from, 'VKO')
   assert.equal(good.to, 'IST')
   assert.equal(good.seat, '12C')
-  assert.equal(good.image, 'data:image/png;base64,AAAA')
+  assert.equal(good.image, undefined)
+  assert.equal(good.pdf, undefined)
 
   const badImg = normalizePass({ number: 'SU100', from: 'SVO', to: 'LED', image: 'javascript:alert(1)' })
   assert.equal(badImg.image, undefined)

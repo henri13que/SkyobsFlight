@@ -10,9 +10,9 @@ import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
 import { loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
 import { isRuAirportCode } from './country-info.mjs'
 import { airlineByNumericCode, parsePassText, describeSeat, extractPdfTextBestEffort } from './pass-enrich.mjs'
+import { qrSvgElement } from './qr.mjs'
 
 const PASS_STORE = 'skyobs_passes_v1'
-const MAX_IMAGE_CHARS = 1200000
 const MAX_LOGO_BYTES = 140 * 1024
 const MAX_PKPASS_BYTES = 8 * 1024 * 1024
 const MAX_PASS_JSON_BYTES = 256 * 1024
@@ -327,12 +327,6 @@ export function normalizePass(input) {
   const from = String(input.from || '').trim().toUpperCase().slice(0, 3)
   const to = String(input.to || '').trim().toUpperCase().slice(0, 3)
   if (!number && !(from && to)) return null
-  const img = typeof input.image === 'string' && input.image.startsWith('data:image/') && input.image.length <= MAX_IMAGE_CHARS
-    ? input.image
-    : undefined
-  const pdf = typeof input.pdf === 'string' && input.pdf.startsWith('data:application/pdf') && input.pdf.length <= MAX_IMAGE_CHARS
-    ? input.pdf
-    : undefined
   const passLogo = typeof input.passLogo === 'string' && input.passLogo.startsWith('data:image/png;base64,') && input.passLogo.length <= 200000
     ? input.passLogo
     : undefined
@@ -394,8 +388,6 @@ export function normalizePass(input) {
     source: String(input.source || '').trim().slice(0, 16),
     barcodeFormat: String(input.barcodeFormat || '').trim().slice(0, 24),
     raw: String(input.raw || '').trim().slice(0, 520),
-    image: img,
-    pdf,
     createdAt: Number.isFinite(input.createdAt) ? input.createdAt : Date.now(),
   }
 }
@@ -455,7 +447,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       onNotice?.(msg)
     }
 
-    const formWrap = el(container, 'details', '', 'walletFormFold')
+    const formWrap = el(container, 'details', '', 'walletFormFold walletImportCard')
     const formSum = el(formWrap, 'summary', 'Добавить посадочный талон')
     addBtn.onclick = () => {
       formWrap.open = true
@@ -463,48 +455,89 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     }
 
     const bcbpRow = el(formWrap, 'div', '', 'walletBcbp')
-    const bcbpLabel = el(bcbpRow, 'label', 'Вставьте строку IATA BCBP (M1… / M2…) или выберите файл .pkpass, .pdf, фото/скриншот')
-    const bcbpInput = document.createElement('input')
-    bcbpInput.type = 'text'
-    bcbpInput.placeholder = 'M1IVANOV/IVAN         EABC123 SVOISTTK 0414 ...'
-    bcbpInput.autocomplete = 'off'
-    bcbpLabel.append(bcbpInput)
+    el(bcbpRow, 'small', 'Сырые фото и PDF не сохраняются и не открываются: код автоматически преобразуется в карточку талона SkyObs с чистым QR-кодом (как в APK).', 'muted')
 
     const toolsRow = el(bcbpRow, 'div', '', 'actions')
-    const parseBtn = el(toolsRow, 'button', 'Распознать BCBP', 'quiet')
-    parseBtn.type = 'button'
-
-    const pkLabel = el(toolsRow, 'label', 'Импорт .pkpass', 'quiet fileBtn')
+    const pkLabel = el(toolsRow, 'label', 'Импорт .pkpass', 'fileBtn')
     const pkInput = document.createElement('input')
     pkInput.type = 'file'
     pkInput.accept = '.pkpass,application/vnd.apple.pkpass,application/zip'
     pkInput.hidden = true
     pkLabel.append(pkInput)
 
-    const fileLabel = el(toolsRow, 'label', 'Фото / PDF талона', 'quiet fileBtn')
+    const fileLabel = el(toolsRow, 'label', 'Фото / PDF с QR', 'quiet fileBtn')
     const fileInput = document.createElement('input')
     fileInput.type = 'file'
     fileInput.accept = 'image/*,application/pdf,.pdf'
     fileInput.hidden = true
     fileLabel.append(fileInput)
 
-    // Collapsible email/PDF text extractor
+    const bcbpLabel = el(bcbpRow, 'label', 'Или вставьте строку IATA BCBP (M1… / M2…)')
+    const bcbpInput = document.createElement('input')
+    bcbpInput.type = 'text'
+    bcbpInput.placeholder = 'M1IVANOV/IVAN         EABC123 SVOISTTK 0414 ...'
+    bcbpInput.autocomplete = 'off'
+    bcbpLabel.append(bcbpInput)
+
+    const addBcbpRow = el(bcbpRow, 'div', '', 'actions')
+    const parseBtn = el(addBcbpRow, 'button', 'Добавить из BCBP', '')
+    parseBtn.type = 'button'
+
     const txtFold = el(bcbpRow, 'details', '', 'walletTextFold')
-    el(txtFold, 'summary', 'Обогатить из текста PDF / письма (багаж, e-ticket, self-transfer)')
+    el(txtFold, 'summary', 'Дополнить из текста письма / PDF (багаж, e-ticket, self-transfer)')
     const txtArea = document.createElement('textarea')
     txtArea.rows = 3
     txtArea.className = 'mrzInput'
-    txtArea.placeholder = 'Вставьте текст маршрутной квитанции / письма авиакомпании или PDF...'
+    txtArea.placeholder = 'Вставьте текст маршрутной квитанции или письма авиакомпании...'
     txtFold.append(txtArea)
-    const parseTxtBtn = el(txtFold, 'button', 'Извлечь детали', 'quiet')
+    const parseTxtBtn = el(txtFold, 'button', 'Применить к следующему импорту', 'quiet')
     parseTxtBtn.type = 'button'
 
-    let pendingImage = undefined
-    let pendingPdf = undefined
-    let pendingSource = ''
-    let pendingFormat = ''
     let pendingMeta = {}
     const imgStatus = el(bcbpRow, 'small', '', 'muted')
+
+    const commitPass = (pass, label) => {
+      if (!pass) {
+        report('Не удалось распознать посадочный талон.', 'error')
+        return false
+      }
+      const next = [pass, ...passes]
+      if (!savePasses(next)) {
+        report('Недостаточно места в памяти браузера.', 'error')
+        return false
+      }
+      passes = next
+      pendingMeta = {}
+      formWrap.open = false
+      report(`${label}: ${pass.number}${pass.from && pass.to ? ' · ' + pass.from + ' → ' + pass.to : ''}${pass.segments?.length > 1 ? ` (${pass.segments.length} сегм.)` : ''}`, 'ok')
+      paint()
+      return true
+    }
+
+    parseTxtBtn.onclick = () => {
+      const extra = parsePassText(txtArea.value)
+      if (!extra) {
+        report('В тексте не найдены поля билета, багажа или посадки.', 'info')
+        return
+      }
+      pendingMeta = {
+        boarding: extra.boarding || pendingMeta.boarding,
+        boardingGroup: extra.boardingGroup || pendingMeta.boardingGroup,
+        baggageInfo: extra.baggage || pendingMeta.baggageInfo,
+        carryOn: extra.carryOn || pendingMeta.carryOn,
+        fareClass: extra.fareCode || pendingMeta.fareClass,
+        gate: extra.gate || pendingMeta.gate,
+        terminal: extra.terminal || pendingMeta.terminal,
+        pnr: extra.pnr || pendingMeta.pnr,
+        eTicket: extra.eTicket || pendingMeta.eTicket,
+        airlineNumericCode: extra.airlineNumericCode || pendingMeta.airlineNumericCode,
+        validatingCarrier: extra.validatingCarrier || pendingMeta.validatingCarrier,
+        ticketLinkType: extra.ticketLinkType || pendingMeta.ticketLinkType,
+        securityScreening: extra.securityScreening || pendingMeta.securityScreening,
+      }
+      imgStatus.textContent = 'Детали из текста готовы — теперь импортируйте .pkpass, фото/PDF или BCBP.'
+      report('Детали из текста сохранены для следующего импорта.', 'ok')
+    }
 
     pkInput.onchange = async () => {
       const file = pkInput.files?.[0]
@@ -512,15 +545,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (!file) return
       try {
         const parsed = await parsePkPassFile(new Uint8Array(await file.arrayBuffer()))
-        const next = [parsed, ...passes]
-        if (!savePasses(next)) {
-          report('Недостаточно места в памяти браузера.', 'error')
-          return
-        }
-        passes = next
-        formWrap.open = false
-        report('PKPass импортирован: ' + parsed.number + (parsed.from && parsed.to ? ' · ' + parsed.from + ' → ' + parsed.to : '') + (parsed.segments?.length > 1 ? ` (${parsed.segments.length} сегм.)` : ''), 'ok')
-        paint()
+        const merged = normalizePass({ ...pendingMeta, ...parsed })
+        commitPass(merged, 'PKPass добавлен')
       } catch (err) {
         const detail = err?.message === 'size' ? ' (файл слишком большой)'
           : err?.message === 'missing_pass_json' ? ' (в архиве нет pass.json)'
@@ -532,111 +558,15 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
     }
 
-    const form = el(formWrap, 'form', '', 'walletForm')
-    const mkField = (label, name, placeholder = '', required = false, type = 'text') => {
-      const l = el(form, 'label', label)
-      const inp = document.createElement('input')
-      inp.name = name
-      inp.type = type
-      inp.placeholder = placeholder
-      inp.required = required
-      inp.autocomplete = 'off'
-      l.append(inp)
-      return inp
-    }
-    const g1 = el(form, 'div', '', 'fields')
-    const fNum = mkField('Рейс', 'number', 'TK414', true)
-    const fDate = mkField('Дата', 'date', '', false, 'date')
-    g1.append(fNum.parentElement, fDate.parentElement)
-
-    const g2 = el(form, 'div', '', 'fields')
-    const fFrom = mkField('Откуда', 'from', 'VKO')
-    const fTo = mkField('Куда', 'to', 'IST')
-    g2.append(fFrom.parentElement, fTo.parentElement)
-
-    const g3 = el(form, 'div', '', 'fields')
-    const fSeat = mkField('Место', 'seat', '14A')
-    const fGate = mkField('Выход', 'gate', 'A5')
-    g3.append(fSeat.parentElement, fGate.parentElement)
-
-    const g4 = el(form, 'div', '', 'fields')
-    const fBoard = mkField('Посадка', 'boarding', '', false, 'time')
-    const fPnr = mkField('Бронь (PNR)', 'pnr', 'ABC123')
-    g4.append(fBoard.parentElement, fPnr.parentElement)
-
-    const g5 = el(form, 'div', '', 'fields')
-    const fPax = mkField('Пассажир', 'passenger', 'IVANOV IVAN')
-    const fTerm = mkField('Терминал', 'terminal', 'A')
-    g5.append(fPax.parentElement, fTerm.parentElement)
-
-    const g6 = el(form, 'div', '', 'fields')
-    const fGroup = mkField('Группа / зона', 'boardingGroup', 'B')
-    const fBag = mkField('Багаж', 'baggageInfo', '23 кг / 1PC')
-    g6.append(fGroup.parentElement, fBag.parentElement)
-
-    const applyParsedText = (raw, label) => {
-      const extra = parsePassText(raw)
-      if (!extra) {
-        report(`В ${label} не найдены поля билета или багажа.`, 'info')
-        return
-      }
-      if (extra.boarding && !fBoard.value) fBoard.value = extra.boarding
-      if (extra.boardingGroup && !fGroup.value) fGroup.value = extra.boardingGroup
-      if (extra.baggage && !fBag.value) fBag.value = extra.baggage
-      if (extra.gate && !fGate.value) fGate.value = extra.gate
-      if (extra.terminal && !fTerm.value) fTerm.value = extra.terminal
-      if (extra.pnr && !fPnr.value) fPnr.value = extra.pnr
-      pendingMeta = {
-        ...pendingMeta,
-        eTicket: extra.eTicket || pendingMeta.eTicket,
-        carryOn: extra.carryOn || pendingMeta.carryOn,
-        fareClass: extra.fareCode || pendingMeta.fareClass,
-        airlineNumericCode: extra.airlineNumericCode || pendingMeta.airlineNumericCode,
-        validatingCarrier: extra.validatingCarrier || pendingMeta.validatingCarrier,
-        ticketLinkType: extra.ticketLinkType || pendingMeta.ticketLinkType,
-        securityScreening: extra.securityScreening || pendingMeta.securityScreening,
-      }
-      const found = [
-        extra.eTicket ? 'e-ticket ' + extra.eTicket : '',
-        extra.baggage ? 'багаж ' + extra.baggage : '',
-        extra.carryOn ? 'ручная кладь ' + extra.carryOn : '',
-        extra.ticketLinkType === 'self_transfer' ? 'SELF-TRANSFER' : extra.ticketLinkType === 'single' ? 'единый билет' : '',
-      ].filter(Boolean)
-      imgStatus.textContent = `Из ${label}: ${found.join(' · ') || 'поля обновлены'}`
-      report(`Детали извлечены из ${label}.`, 'ok')
-    }
-
-    parseTxtBtn.onclick = () => applyParsedText(txtArea.value, 'текста')
-
     parseBtn.onclick = () => {
       const parsed = parseBcbp(bcbpInput.value)
       if (!parsed) {
-        imgStatus.textContent = 'Строка не похожа на IATA BCBP (начинается с M1...).'
-        report('Строка не похожа на IATA BCBP (начинается с M1...).', 'error')
+        imgStatus.textContent = 'Строка не похожа на IATA BCBP (начинается с M1… / M2…).'
+        report('Строка не похожа на IATA BCBP (начинается с M1… / M2…).', 'error')
         return
       }
-      fNum.value = parsed.number
-      fFrom.value = parsed.from
-      fTo.value = parsed.to
-      if (parsed.date) fDate.value = parsed.date
-      fSeat.value = parsed.seat
-      fPnr.value = parsed.pnr
-      fPax.value = parsed.passenger
-      if (parsed.baggageInfo) fBag.value = parsed.baggageInfo
-      pendingMeta = {
-        ...pendingMeta,
-        cabin: parsed.cabin,
-        airlineNumericCode: parsed.airlineNumericCode,
-        validatingCarrier: parsed.validatingCarrier,
-        docCheckStatus: parsed.docCheckStatus,
-        segments: parsed.segments,
-      }
-      const extraInfo = [
-        parsed.validatingCarrier ? `билет: ${parsed.validatingCarrier}` : '',
-        parsed.segments?.length > 1 ? `${parsed.segments.length} сегмента` : '',
-      ].filter(Boolean).join(' · ')
-      imgStatus.textContent = 'BCBP распознан: ' + parsed.number + ' · ' + parsed.from + ' → ' + parsed.to + (extraInfo ? ' · ' + extraInfo : '')
-      report('BCBP распознан: ' + parsed.number + ' · ' + parsed.from + ' → ' + parsed.to, 'ok')
+      const pass = normalizePass({ ...pendingMeta, ...parsed, source: 'BCBP', barcodeFormat: 'QR' })
+      commitPass(pass, 'Талон добавлен из BCBP')
     }
 
     fileInput.onchange = async () => {
@@ -646,118 +576,67 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (/\.pkpass$/i.test(file.name)) {
         try {
           const parsed = await parsePkPassFile(new Uint8Array(await file.arrayBuffer()))
-          const next = [parsed, ...passes]
-          if (!savePasses(next)) { report('Недостаточно места в памяти браузера.', 'error'); return }
-          passes = next
-          formWrap.open = false
-          report('PKPass импортирован: ' + parsed.number, 'ok')
-          paint()
+          commitPass(normalizePass({ ...pendingMeta, ...parsed }), 'PKPass добавлен')
         } catch {
           report('Не удалось прочитать .pkpass.', 'error')
         }
-        return
-      }
-      if (file.size > 900 * 1024) {
-        imgStatus.textContent = 'Файл больше 900 КБ — сожмите скриншот или PDF.'
-        report('Файл больше 900 КБ — сожмите скриншот или PDF.', 'error')
         return
       }
       const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
       if (isPdf) {
         try {
           const pdfText = await extractPdfTextBestEffort(new Uint8Array(await file.arrayBuffer()))
-          if (pdfText) applyParsedText(pdfText, 'PDF')
-        } catch {}
+          const bcbpHit = /(M[1-9][A-Z /]{20}[A-Z0-9 ]{30,})/i.exec(pdfText || '')
+          const extra = parsePassText(pdfText) || {}
+          if (bcbpHit) {
+            const parsed = parseBcbp(bcbpHit[1])
+            if (parsed) {
+              commitPass(normalizePass({ ...extra, ...pendingMeta, ...parsed, source: 'PDF', barcodeFormat: 'QR' }), 'Талон распознан из PDF')
+              return
+            }
+          }
+          const msg = extra.eTicket || extra.pnr
+            ? 'В PDF найден текст билета, но нет строки BCBP — импортируйте .pkpass или вставьте QR-код / строку M1….'
+            : 'Не удалось распознать QR/BCBP внутри PDF. В браузере загрузите скриншот QR-кода, .pkpass или строку M1….'
+          imgStatus.textContent = msg
+          report(msg, 'error')
+        } catch {
+          report('Не удалось прочитать PDF.', 'error')
+        }
+        return
       }
-      const reader = new FileReader()
-      reader.onload = async () => {
-        if (isPdf) {
-          pendingPdf = String(reader.result || '')
-          pendingImage = undefined
-          pendingSource = 'PDF'
-          if (!imgStatus.textContent) imgStatus.textContent = 'PDF прикреплён: ' + file.name
+      if (!('BarcodeDetector' in window)) {
+        const msg = 'Ваш браузер не поддерживает авточтение QR с фото. Загрузите .pkpass или вставьте строку BCBP (M1…).'
+        imgStatus.textContent = msg
+        report(msg, 'error')
+        return
+      }
+      try {
+        const det = new window.BarcodeDetector()
+        const bmp = await createImageBitmap(file)
+        const codes = await det.detect(bmp)
+        bmp.close?.()
+        const val = codes?.[0]?.rawValue?.trim()
+        const fmt = codes?.[0]?.format || 'QR'
+        if (!val) {
+          const msg = 'На фото не найден QR / PDF417 / Aztec код. Попробуйте более чёткий скриншот или .pkpass.'
+          imgStatus.textContent = msg
+          report(msg, 'error')
           return
         }
-        pendingImage = String(reader.result || '')
-        pendingPdf = undefined
-        pendingSource = 'Image'
-        imgStatus.textContent = 'Изображение прикреплено: ' + file.name
-        if ('BarcodeDetector' in window) {
-          try {
-            const det = new window.BarcodeDetector()
-            const bmp = await createImageBitmap(file)
-            const codes = await det.detect(bmp)
-            bmp.close?.()
-            const val = codes?.[0]?.rawValue
-            if (val) {
-              bcbpInput.value = val
-              pendingFormat = codes?.[0]?.format || ''
-              const parsed = parseBcbp(val)
-              if (parsed) {
-                fNum.value = parsed.number
-                fFrom.value = parsed.from
-                fTo.value = parsed.to
-                if (parsed.date) fDate.value = parsed.date
-                fSeat.value = parsed.seat
-                fPnr.value = parsed.pnr
-                fPax.value = parsed.passenger
-                if (parsed.baggageInfo) fBag.value = parsed.baggageInfo
-                pendingMeta = {
-                  ...pendingMeta,
-                  cabin: parsed.cabin,
-                  airlineNumericCode: parsed.airlineNumericCode,
-                  validatingCarrier: parsed.validatingCarrier,
-                  docCheckStatus: parsed.docCheckStatus,
-                  segments: parsed.segments,
-                }
-                imgStatus.textContent += ' · QR/PDF417 распознан автоматически!'
-              }
-            }
-          } catch {}
+        const parsed = parseBcbp(val)
+        if (!parsed) {
+          const msg = 'Код считан, но это не стандартный IATA BCBP (M1…). Для нестандартного QR используйте .pkpass.'
+          imgStatus.textContent = msg
+          report(msg, 'error')
+          return
         }
+        commitPass(normalizePass({ ...pendingMeta, ...parsed, source: 'QR', barcodeFormat: fmt }), 'Талон создан из QR-кода')
+      } catch {
+        const msg = 'Не удалось распознать код на изображении. Попробуйте .pkpass или вставьте строку BCBP.'
+        imgStatus.textContent = msg
+        report(msg, 'error')
       }
-      reader.readAsDataURL(file)
-    }
-
-    const submitRow = el(form, 'div', '', 'actions')
-    const saveBtn = el(submitRow, 'button', 'Сохранить талон', '')
-    saveBtn.type = 'submit'
-
-    form.onsubmit = e => {
-      e.preventDefault()
-      const pass = normalizePass({
-        ...pendingMeta,
-        number: fNum.value,
-        from: fFrom.value,
-        to: fTo.value,
-        date: fDate.value,
-        seat: fSeat.value,
-        gate: fGate.value,
-        boarding: fBoard.value,
-        boardingGroup: fGroup.value,
-        baggageInfo: fBag.value,
-        pnr: fPnr.value,
-        passenger: fPax.value,
-        terminal: fTerm.value,
-        source: pendingSource || undefined,
-        barcodeFormat: pendingFormat || undefined,
-        raw: bcbpInput.value,
-        image: pendingImage,
-        pdf: pendingPdf,
-      })
-      if (!pass) {
-        report('Укажите номер рейса или маршрут (Откуда → Куда).', 'error')
-        return
-      }
-      const next = [pass, ...passes]
-      if (!savePasses(next)) {
-        report('Недостаточно места в памяти браузера. Попробуйте без фото или удалите старые талоны.', 'error')
-        return
-      }
-      passes = next
-      formWrap.open = false
-      report('Талон сохранён локально: ' + pass.number, 'ok')
-      paint()
     }
 
     if (!passes.length) {
@@ -931,14 +810,25 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         iata.href = check.iataUrl || IATA_TIMATIC_URL; iata.target = '_blank'; iata.rel = 'noreferrer'
       }
 
+      // Crisp regenerated QR code right on the boarding pass card (no raw scanned images!)
+      if (pass.raw) {
+        const qrWrap = el(card, 'div', '', 'passQrFrame')
+        qrWrap.title = 'Нажмите, чтобы открыть талон для сканера на весь экран'
+        const svg = qrSvgElement(pass.raw, 132)
+        if (svg) {
+          qrWrap.append(svg)
+          qrWrap.onclick = () => onOpenPassViewer?.(view)
+        }
+      }
+
       el(card, 'div', '', 'passPerf')
       const foot = el(card, 'div', '', 'actions passActions')
-      if (pass.image || pass.pdf) {
-        const showBtn = el(foot, 'button', pass.pdf ? 'Открыть PDF' : 'Показать для сканера', '')
+      if (pass.raw) {
+        const showBtn = el(foot, 'button', 'Открыть для сканера', '')
         showBtn.type = 'button'
-        showBtn.onclick = () => onOpenPassViewer?.(pass)
+        showBtn.onclick = () => onOpenPassViewer?.(view)
       } else {
-        el(foot, 'small', (pass.source === 'PKPass' ? 'PKPass · ' : '') + 'Для сканера прикрепите скриншот QR/PDF417.', 'muted')
+        el(foot, 'small', 'Для показа на сканере импортируйте .pkpass или QR/BCBP.', 'muted')
       }
       const delBtn = el(foot, 'button', 'Удалить', 'quiet danger')
       delBtn.type = 'button'
