@@ -225,27 +225,139 @@ export function detectLandingTrigger(flight, arrivalPort, now = Date.now()) {
   return false
 }
 
+export function windCompassRu(deg) {
+  if (!Number.isFinite(deg)) return ''
+  const dirs = ['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ']
+  const idx = Math.round(((deg % 360) + 360) % 360 / 45) % 8
+  return dirs[idx]
+}
+
+export function hpaToMmHg(hpa) {
+  if (!Number.isFinite(hpa)) return null
+  return Math.round(hpa * 0.75006)
+}
+
+export function aqiLabelRu(aqi) {
+  if (!Number.isFinite(aqi)) return ''
+  if (aqi <= 20) return 'Хороший'
+  if (aqi <= 40) return 'Удовлетв.'
+  if (aqi <= 60) return 'Средний'
+  if (aqi <= 80) return 'Плохой'
+  return 'Очень плохой'
+}
+
+export function daylightSummary(sunriseIso, sunsetIso) {
+  const timeOf = iso => {
+    const s = String(iso || '')
+    const i = s.indexOf('T')
+    return i >= 0 && s.length >= i + 6 ? s.slice(i + 1, i + 6) : ''
+  }
+  const sr = timeOf(sunriseIso), ss = timeOf(sunsetIso)
+  if (!sr || !ss) return null
+  const toMin = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+  const diff = toMin(ss) - toMin(sr)
+  if (!Number.isFinite(diff) || diff <= 0) return { sunrise: sr, sunset: ss, length: '' }
+  return { sunrise: sr, sunset: ss, length: `${Math.floor(diff / 60)} ч ${diff % 60} мин` }
+}
+
 export async function fetchAirportForecast(lat, lon, fetcher = fetch) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
   const params = new URLSearchParams({
     latitude: String(lat),
     longitude: String(lon),
-    daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code',
+    current: 'temperature_2m,apparent_temperature,relative_humidity_2m,surface_pressure,cloud_cover,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,precipitation',
+    daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,rain_sum,snowfall_sum,wind_gusts_10m_max,uv_index_max,sunrise,sunset,weather_code',
+    wind_speed_unit: 'ms',
     timezone: 'auto',
     forecast_days: '5',
   })
   try {
     const res = await fetcher('https://api.open-meteo.com/v1/forecast?' + params, { signal: AbortSignal.timeout(9000) })
     if (!res.ok) return null
-    const d = (await res.json())?.daily
+    const data = await res.json()
+    const d = data?.daily
     if (!Array.isArray(d?.time)) return null
-    return d.time.map((date, i) => ({
+    const days = d.time.map((date, i) => ({
       date,
       max: Number.isFinite(d.temperature_2m_max?.[i]) ? Math.round(d.temperature_2m_max[i]) : null,
       min: Number.isFinite(d.temperature_2m_min?.[i]) ? Math.round(d.temperature_2m_min[i]) : null,
       precip: Number.isFinite(d.precipitation_probability_max?.[i]) ? Math.round(d.precipitation_probability_max[i]) : null,
+      rainMm: Number.isFinite(d.rain_sum?.[i]) ? Math.round(d.rain_sum[i] * 10) / 10 : null,
+      snowCm: Number.isFinite(d.snowfall_sum?.[i]) ? Math.round(d.snowfall_sum[i] * 10) / 10 : null,
+      gustMs: Number.isFinite(d.wind_gusts_10m_max?.[i]) ? Math.round(d.wind_gusts_10m_max[i]) : null,
+      uvMax: Number.isFinite(d.uv_index_max?.[i]) ? Math.round(d.uv_index_max[i] * 10) / 10 : null,
+      sunrise: d.sunrise?.[i] || null,
+      sunset: d.sunset?.[i] || null,
       code: d.weather_code?.[i],
     }))
+    const c = data?.current
+    if (c) {
+      days.current = {
+        temp: Number.isFinite(c.temperature_2m) ? Math.round(c.temperature_2m) : null,
+        feelsLike: Number.isFinite(c.apparent_temperature) ? Math.round(c.apparent_temperature) : null,
+        humidity: Number.isFinite(c.relative_humidity_2m) ? Math.round(c.relative_humidity_2m) : null,
+        pressureMmHg: hpaToMmHg(c.surface_pressure),
+        cloudCover: Number.isFinite(c.cloud_cover) ? Math.round(c.cloud_cover) : null,
+        windMs: Number.isFinite(c.wind_speed_10m) ? Math.round(c.wind_speed_10m) : null,
+        gustMs: Number.isFinite(c.wind_gusts_10m) ? Math.round(c.wind_gusts_10m) : null,
+        windDir: windCompassRu(c.wind_direction_10m),
+        precipMm: Number.isFinite(c.precipitation) ? Math.round(c.precipitation * 10) / 10 : null,
+        code: c.weather_code ?? null,
+      }
+    }
+    days.daylight = daylightSummary(days[0]?.sunrise, days[0]?.sunset)
+    return days
+  } catch {
+    return null
+  }
+}
+
+export async function fetchAirportAirQuality(lat, lon, fetcher = fetch) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
+  const params = new URLSearchParams({
+    latitude: String(lat),
+    longitude: String(lon),
+    current: 'european_aqi,pm2_5,pm10,birch_pollen,grass_pollen,ragweed_pollen',
+    timezone: 'auto',
+  })
+  try {
+    const res = await fetcher('https://air-quality-api.open-meteo.com/v1/air-quality?' + params, { signal: AbortSignal.timeout(7000) })
+    if (!res.ok) return null
+    const c = (await res.json())?.current
+    if (!c) return null
+    const aqi = Number.isFinite(c.european_aqi) ? Math.round(c.european_aqi) : null
+    const pm25 = Number.isFinite(c.pm2_5) ? Math.round(c.pm2_5 * 10) / 10 : null
+    const pm10 = Number.isFinite(c.pm10) ? Math.round(c.pm10 * 10) / 10 : null
+    const pollenPeak = Math.max(
+      Number.isFinite(c.birch_pollen) ? c.birch_pollen : 0,
+      Number.isFinite(c.grass_pollen) ? c.grass_pollen : 0,
+      Number.isFinite(c.ragweed_pollen) ? c.ragweed_pollen : 0,
+    )
+    if (aqi == null && pm25 == null && pm10 == null) return null
+    return { aqi, label: aqiLabelRu(aqi), pm25, pm10, pollenPeak: pollenPeak >= 10 ? Math.round(pollenPeak) : null }
+  } catch {
+    return null
+  }
+}
+
+export async function fetchAuroraChance(lat, lon, fetcher = fetch) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) < 55) return null
+  try {
+    const res = await fetcher('https://services.swpc.noaa.gov/json/ovation_aurora/latest_ovation_aurora.json', { signal: AbortSignal.timeout(7000) })
+    if (!res.ok) return null
+    const coords = (await res.json())?.coordinates
+    if (!Array.isArray(coords)) return null
+    const targetLon = ((Math.round(lon) % 360) + 360) % 360
+    const targetLat = Math.round(lat)
+    let best = 0
+    for (const entry of coords) {
+      if (!Array.isArray(entry) || entry.length < 3) continue
+      const [cLon, cLat, prob] = entry
+      if (Math.abs(cLat - targetLat) <= 1 && Math.abs(((cLon - targetLon + 540) % 360) - 180) <= 2) {
+        if (prob > best) best = prob
+      }
+    }
+    return best >= 15 ? Math.round(best) : null
   } catch {
     return null
   }

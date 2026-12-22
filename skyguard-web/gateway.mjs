@@ -1,7 +1,8 @@
 // This file is bundled with the two pure modules by pages.py. No account secrets.
 import {personalRequest,personalVersion,siteVersion,endpointNames} from './personal-api.mjs'
 
-import {agentGateway,clientBot} from './agent-api.mjs'
+import {agentGateway,clientBot,checkAndNotifyFavtDepartures} from './agent-api.mjs'
+import {fetchFavtFeed} from './favt.mjs'
 const apiPrefix='/api/v1/'
 function apiReply(payload){
   return new Response(JSON.stringify({version:personalVersion,...payload}),{
@@ -18,6 +19,13 @@ export async function gateway(request,fetcher=fetch){
   if(!url.pathname.startsWith(apiPrefix)||url.search)return deny(400,'path')
   const mode=url.pathname.slice(apiPrefix.length)
   if(mode==='health'&&request.method==='GET')return apiReply({status:200,version:siteVersion,protocol:personalVersion,personal:true,providers:endpointNames})
+  if(mode==='favt'){
+    if(request.method!=='GET')return deny(405,'method')
+    const sfs=request.headers.get('sec-fetch-site')
+    if(sfs&&sfs!=='same-origin'&&sfs!=='none')return deny(403,'origin')
+    try{return apiReply({status:200,...await fetchFavtFeed(fetcher)})}
+    catch{return deny(502,'gateway')}
+  }
   if(!endpointNames.includes(mode))return deny(404,'endpoint')
   if(request.method!=='POST')return deny(405,'method')
   const h=request.headers
@@ -47,9 +55,18 @@ export async function gateway(request,fetcher=fetch){
 }
 export default {
   async fetch(request,env,ctx){
-    if(new URL(request.url).pathname==='/api/v1/client-bot')return clientBot(request,env)
-    if(new URL(request.url).pathname==='/api/v1/agent')return agentGateway(request,{...env,wait:ctx?x=>ctx.waitUntil(x):null,AGENT_DB:env.AGENT_DB,AGENT_HASH:env.AGENT_HASH?.trim()||'44b97d542734f86edea47ec50b0271d8fb499c3cb85d912a818034741db56ed3'})
-    if(new URL(request.url).pathname.startsWith(apiPrefix))return gateway(request)
+    const p=new URL(request.url).pathname
+    if(p==='/api/v1/client-bot')return clientBot(request,env)
+    if(p==='/api/v1/favt'&&request.method==='GET'){
+      const data=await fetchFavtFeed(fetch)
+      if(data.ok&&env.AGENT_DB){
+        const task=checkAndNotifyFavtDepartures(env.AGENT_DB,env,data).catch(()=>{})
+        if(ctx?.waitUntil)ctx.waitUntil(task);else await task
+      }
+      return apiReply({status:200,...data})
+    }
+    if(p==='/api/v1/agent')return agentGateway(request,{...env,wait:ctx?x=>ctx.waitUntil(x):null,AGENT_DB:env.AGENT_DB,AGENT_HASH:env.AGENT_HASH?.trim()||'44b97d542734f86edea47ec50b0271d8fb499c3cb85d912a818034741db56ed3'})
+    if(p.startsWith(apiPrefix))return gateway(request)
     return env.ASSETS.fetch(request)
   }
 }

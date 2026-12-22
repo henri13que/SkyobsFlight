@@ -36,8 +36,10 @@ data class OpenMeteoCurrent(
     @SerializedName("apparent_temperature") val apparentTemperature: Double? = null,
     @SerializedName("relative_humidity_2m") val humidity: Int? = null,
     @SerializedName("surface_pressure") val pressure: Double? = null,
+    @SerializedName("cloud_cover") val cloudCover: Int? = null,
     @SerializedName("weather_code") val weatherCode: Int? = null,
     @SerializedName("wind_speed_10m") val windSpeed: Double? = null,
+    @SerializedName("wind_gusts_10m") val windGusts: Double? = null,
     @SerializedName("wind_direction_10m") val windDirection: Double? = null,
 )
 
@@ -58,6 +60,10 @@ data class OpenMeteoDaily(
     @SerializedName("sunset") val sunset: List<String?>? = null,
     @SerializedName("weather_code") val weatherCode: List<Int?>? = null,
     @SerializedName("precipitation_probability_max") val precipitationProbabilityMax: List<Double?>? = null,
+    @SerializedName("rain_sum") val rainSum: List<Double?>? = null,
+    @SerializedName("snowfall_sum") val snowfallSum: List<Double?>? = null,
+    @SerializedName("wind_gusts_10m_max") val windGustsMax: List<Double?>? = null,
+    @SerializedName("uv_index_max") val uvIndexMax: List<Double?>? = null,
 )
 
 data class DailyForecastItem(
@@ -93,8 +99,8 @@ interface OpenMeteoApiService {
         @Query("latitude") latitude: Double,
         @Query("longitude") longitude: Double,
         @Query("hourly") hourly: String = "temperature_2m,precipitation_probability,wind_speed_10m",
-        @Query("daily") daily: String = "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max",
-        @Query("current") current: String = "temperature_2m,apparent_temperature,relative_humidity_2m,surface_pressure,weather_code,precipitation,wind_speed_10m,wind_direction_10m",
+        @Query("daily") daily: String = "temperature_2m_max,temperature_2m_min,sunrise,sunset,weather_code,precipitation_probability_max,rain_sum,snowfall_sum,wind_gusts_10m_max,uv_index_max",
+        @Query("current") current: String = "temperature_2m,apparent_temperature,relative_humidity_2m,surface_pressure,cloud_cover,weather_code,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m",
         @Query("timezone") timezone: String = "auto",
         @Query("forecast_days") forecastDays: Int = 5,
         @Query("temperature_unit") temperatureUnit: String = "celsius",
@@ -168,5 +174,57 @@ object WuWeatherUtils {
         95 -> "Гроза"
         96, 99 -> "Гроза с градом"
         else -> "Переменная облачность"
+    }
+
+    fun windCompassRu(deg: Double?): String? {
+        val d = deg?.takeIf(Double::isFinite) ?: return null
+        val dirs = arrayOf("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")
+        val idx = ((((d % 360.0) + 360.0) % 360.0) / 45.0).roundToInt() % 8
+        return dirs[idx]
+    }
+
+    fun hpaToMmHg(hpa: Double?): Int? =
+        hpa?.takeIf(Double::isFinite)?.let { (it * 0.75006).roundToInt() }
+
+    fun aqiLabelRu(aqi: Int?): String? = when {
+        aqi == null -> null
+        aqi <= 20 -> "Хороший"
+        aqi <= 40 -> "Удовлетв."
+        aqi <= 60 -> "Средний"
+        aqi <= 80 -> "Плохой"
+        else -> "Очень плохой"
+    }
+}
+
+data class AirQualityResponse(
+    val current: AirQualityCurrent? = null,
+)
+
+data class AirQualityCurrent(
+    @SerializedName("european_aqi") val europeanAqi: Double? = null,
+    @SerializedName("pm2_5") val pm25: Double? = null,
+    @SerializedName("pm10") val pm10: Double? = null,
+    @SerializedName("birch_pollen") val birchPollen: Double? = null,
+    @SerializedName("grass_pollen") val grassPollen: Double? = null,
+    @SerializedName("ragweed_pollen") val ragweedPollen: Double? = null,
+)
+
+interface OpenMeteoAirQualityService {
+    @GET("v1/air-quality")
+    suspend fun getAirQuality(
+        @Query("latitude") latitude: Double,
+        @Query("longitude") longitude: Double,
+        @Query("current") current: String = "european_aqi,pm2_5,pm10,birch_pollen,grass_pollen,ragweed_pollen",
+        @Query("timezone") timezone: String = "auto",
+    ): AirQualityResponse
+}
+
+object OpenMeteoAirQualityClient {
+    val api: OpenMeteoAirQualityService by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://air-quality-api.open-meteo.com/")
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(OpenMeteoAirQualityService::class.java)
     }
 }

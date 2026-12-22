@@ -37,7 +37,7 @@ export function createApp({clock=Date.now, botToken='', origin='', bot=null,prov
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://api.oag.com https://api.rasp.yandex-net.ru https://opensky-network.org https://aerodatabox.p.rapidapi.com https://api.adsb.lol; frame-src https://yandex.st https://yastatic.net https://rasp.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'self'")
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org https://airport-data.com https://cdn.planespotters.net https://t.planespotters.net https://thumb.wikimedia.org https://upload.wikimedia.org https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://air-quality-api.open-meteo.com https://services.swpc.noaa.gov https://api.oag.com https://api.rasp.yandex-net.ru https://opensky-network.org https://aerodatabox.p.rapidapi.com https://api.adsb.lol https://api.planespotters.net; frame-src https://yandex.st https://yastatic.net https://rasp.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'self'")
     function reply(status,data={}) {
       res.writeHead(status,{'Content-Type':'application/json'})
       res.end(JSON.stringify(data))
@@ -62,7 +62,7 @@ export function createApp({clock=Date.now, botToken='', origin='', bot=null,prov
     }
     let filePath = path === '/' ? '/index.html' : path
     const fullPath = new URL('.' + filePath, import.meta.url)
-    if (req.method === 'GET' && ['/index.html','/style.css','/icon.svg','/manifest.webmanifest','/catalog.json','/credits.txt',...['app','agent','model','builder','journal','stats','routes','sources','normalize','api-client','personal-api'].map(n=>'/'+n+'.mjs')].includes(filePath) && existsSync(fullPath)) {
+    if (req.method === 'GET' && ['/index.html','/style.css','/icon.svg','/manifest.webmanifest','/catalog.json','/credits.txt',...['app','agent','model','builder','journal','stats','routes','sources','normalize','api-client','personal-api','live-extras','ics','skyobs-backup','favt','wallet','country-info'].map(n=>'/'+n+'.mjs')].includes(filePath) && existsSync(fullPath)) {
       const ext = filePath.slice(filePath.lastIndexOf('.'))
       const mime = mimeTypes[ext] || (filePath.endsWith('.mjs') ? 'text/javascript' : 'text/plain')
       res.writeHead(200, {'Content-Type': mime + '; charset=utf-8', 'Cache-Control': 'no-store'})

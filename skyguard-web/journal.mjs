@@ -518,15 +518,19 @@ export function setupJournal(catalog,flights,save,zone){
   function page(open){
     dialog.hidden=!open
     document.body.classList.toggle('statsOpen',open)
-    $('flightPage').setAttribute('aria-pressed',String(!open))
-    $('stats').setAttribute('aria-pressed',String(open))
-    document.title='SkyObs · '+(open?'Статистика':'Рейсы')
+    if(typeof window.skyobsTabSync==='function')window.skyobsTabSync(open?'stats':'flights')
+    else{
+      $('flightPage').setAttribute('aria-pressed',String(!open))
+      $('stats').setAttribute('aria-pressed',String(open))
+      document.title='SkyObs · '+(open?'Статистика':'Рейсы')
+    }
     window.scrollTo(0,0)
   }
   $('flightPage').onclick=()=>{
-    if(dialog.hidden)return
-    preview=null;$('review').hidden=true;$('resultsPanel').hidden=false;$('choose').replaceChildren()
-    page(false)
+    if(!dialog.hidden){
+      preview=null;$('review').hidden=true;$('resultsPanel').hidden=false;$('choose').replaceChildren()
+      page(false)
+    }else if(typeof window.skyobsTabSync==='function')window.skyobsTabSync('flights')
   }
   $('restorePart').onclick=()=>{
     if(!undo)return

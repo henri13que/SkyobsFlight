@@ -1157,7 +1157,7 @@ fun FlightDetailsDialog(
                             item { Text("Пауза источника статуса до " + flightSourceTimestamp(until, flight.departure?.effectiveTimeZoneId)) }
                         }
                         item { FlightDurationSection(flight) }
-                        if (!archived && flight.status?.isFinal != true) item { InboundAircraftCard(flight, inboundAircraft, onLookupInbound) }
+                        // InboundAircraftCard intentionally removed: flightNumber-1 is kept only as a silent enrichment hint.
                     }
                     item {
                         val signal = flight.lastMatchedSignal(now)

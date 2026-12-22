@@ -4,6 +4,11 @@ import java.time.Duration
 import java.time.ZoneId
 import java.time.ZoneOffset
 
+/**
+ * Логика поиска предыдущего рейса того же борта.
+ * Отдельная UI-карточка InboundAircraftCard убрана из FlightDetailsDialog;
+ * при необходимости номер рейса (N-1) и этот модуль можно использовать только как тихий источник обогащения данных о борте.
+ */
 internal data class InboundAircraftLeg(
     val number: String?,
     val from: String?,

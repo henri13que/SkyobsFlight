@@ -1,4 +1,5 @@
 // Only the Pages worker imports this file. No airline API calls here.
+import {formatCountryTip,formatCountryShortTip,isRuAirportCode} from './country-info.mjs'
 const agentDay=86400000
 export async function agentDigest(value){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
@@ -151,7 +152,8 @@ async function viewerSchema(db){
     db.prepare('CREATE TABLE IF NOT EXISTS viewers(id TEXT PRIMARY KEY,stream TEXT REFERENCES streams(id) ON DELETE CASCADE)'),
     db.prepare('CREATE INDEX IF NOT EXISTS by_stream ON viewers(stream)'),
     db.prepare('CREATE INDEX IF NOT EXISTS expiry ON streams(expires)'),
-    db.prepare("CREATE TABLE IF NOT EXISTS notes(viewer TEXT PRIMARY KEY REFERENCES viewers(id) ON DELETE CASCADE,message TEXT DEFAULT '',contact TEXT DEFAULT '',edited INTEGER DEFAULT 0,opens INTEGER DEFAULT 0,ticket TEXT,untilMs INTEGER,chat TEXT)")])
+    db.prepare("CREATE TABLE IF NOT EXISTS notes(viewer TEXT PRIMARY KEY REFERENCES viewers(id) ON DELETE CASCADE,message TEXT DEFAULT '',contact TEXT DEFAULT '',edited INTEGER DEFAULT 0,opens INTEGER DEFAULT 0,ticket TEXT,untilMs INTEGER,chat TEXT)"),
+    db.prepare('CREATE TABLE IF NOT EXISTS favt_sent(stream TEXT,airport TEXT,fingerprint TEXT,sent_at INTEGER,PRIMARY KEY(stream,airport,fingerprint))')])
   readyStores.add(db)
 }
 function botReady(env){
@@ -204,14 +206,21 @@ function formatAlertText(changes,legs){
       const arrAt=leg.arrActual||arrT
       const extras=[leg.arrivalTerminal?'терм. '+leg.arrivalTerminal:null,leg.baggage?'багаж '+leg.baggage:null].filter(Boolean).join(' · ')
       lines.push('🛬 '+num+' прибыл в '+fmtTime(arrAt,arrZone)+(extras?' · '+extras:''))
+      if(leg.destinationWeather)lines.push('Погода в '+leg.to+': '+leg.destinationWeather)
+      const tip=formatCountryShortTip(leg.to)
+      if(tip)lines.push(tip)
       headerShown=true
     }else if(takeoffEvent){
       const depAt=leg.depActual||depT
       const durText=arrT>depAt?' · в пути ~'+durRu(arrT-depAt):''
       const etaText=arrT>depAt?' · прилёт около '+fmtTime(arrT,arrZone):''
       lines.push('🛫 '+num+' вылетел в '+fmtTime(depAt,depZone)+durText+etaText)
+      if(leg.destinationWeather)lines.push('Погода в '+leg.to+': '+leg.destinationWeather)
+      const tip=formatCountryTip(leg.to)
+      if(tip)lines.push(tip)
       headerShown=true
     }
+    const wxHazard=raw=>raw&&/дожд|снег|туман|гроз|град|метел|ливень|шторм|rain|snow|fog|storm|thunder/i.test(String(raw))
     for(const e of items){
       if(e.field==='arrActual'||e.field==='depActual')continue
       if(e.field==='status'&&(landedEvent||takeoffEvent))continue
@@ -230,11 +239,56 @@ function formatAlertText(changes,legs){
         lines.push('Прилёт расч.: '+fmtTime(e.from,arrZone)+' → '+fmtTime(e.to,arrZone)+(d?' ('+(d>0?'+':'')+d+' мин)':''))
       }
     }
+    if(!landedEvent&&!takeoffEvent&&wxHazard(leg.originWeather)){
+      lines.push('Погода в '+leg.from+': '+leg.originWeather)
+    }
     if(lines.length){
       blocks.push(headerShown?lines.join('\n'):'✈️ '+num+'\n'+lines.join('\n'))
     }
   }
   return blocks.join('\n\n')
+}
+export function formatFavtDepartureAlert(flightNumber,airport,notice){
+  const num=displayNo(flightNumber)
+  const code=String(airport||'').toUpperCase()
+  const excerpt=String(notice?.text||'').trim().slice(0,220)
+  const head=notice?.state==='lifted'
+    ?'✅ Росавиация · '+code+': ограничения сняты, аэропорт возобновляет работу'
+    :'⚠️ Росавиация · '+code+': введены ограничения на приём и выпуск ВС'
+  return [head,'Рейс вылета: '+num,excerpt].filter(Boolean).join('\n')
+}
+export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(),sendFn=telegramSend){
+  if(!db||!favtData?.ok||!favtData?.byAirport)return 0
+  if(!botReady(env)&&sendFn===telegramSend)return 0
+  await viewerSchema(db)
+  const {results:streams}=await db.prepare('SELECT id,card FROM streams WHERE expires>?').bind(now).all()
+  let sent=0
+  for(const s of streams||[]){
+    let card
+    try{card=JSON.parse(s.card)}catch{continue}
+    const legs=[card,...(Array.isArray(card.legs)?card.legs:[])]
+    for(const leg of legs){
+      const from=String(leg?.from||'').toUpperCase()
+      // Only departure airports in Russia trigger Rosaviatsia alerts; arrival is not relevant.
+      if(!from||!isRuAirportCode(from))continue
+      if(leg.depActual||leg.arrActual)continue
+      const notice=favtData.byAirport[from]
+      if(!notice||(notice.state!=='restricted'&&notice.state!=='lifted'))continue
+      const fp=notice.state+'|'+String(notice.text||'').slice(0,80)
+      const dup=await db.prepare('SELECT 1 ok FROM favt_sent WHERE stream=? AND airport=? AND fingerprint=?').bind(s.id,from,fp).first()
+      if(dup)continue
+      const {results:chats}=await db.prepare('SELECT DISTINCT chat FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(s.id).all()
+      if(!chats?.length)continue
+      const msg=formatFavtDepartureAlert(leg.number,from,notice)
+      const outcomes=await Promise.allSettled(chats.map(c=>sendFn(env,c.chat,msg)))
+      const delivered=outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
+      if(delivered>0){
+        await db.prepare('INSERT OR IGNORE INTO favt_sent(stream,airport,fingerprint,sent_at) VALUES(?,?,?,?)').bind(s.id,from,fp,now).run()
+        sent+=delivered
+      }
+    }
+  }
+  return sent
 }
 async function notifyChats(db,owner,changes,legs,env){
   const {results}=await db.prepare('SELECT DISTINCT chat FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(owner).all()

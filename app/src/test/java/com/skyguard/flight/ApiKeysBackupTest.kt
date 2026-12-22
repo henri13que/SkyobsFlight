@@ -26,4 +26,26 @@ class ApiKeysBackupTest {
 
         assertThrows(Exception::class.java) { ApiKeysBackup.decode(encoded, "НеверныйПароль2026!") }
     }
+
+    @Test fun encodesPlainJsonMatchingWebSchemaAndWeatherHelpersWork() {
+        val keys = ApiKeys(
+            rapidApi = "rapid-demo-key-123456",
+            yandex = "",
+            oagKey = "oag-demo-key-123456",
+            openSkyClientSecret = "must-not-be-exported",
+        )
+        val json = ApiKeysBackup.encodePlainJson(keys).toString(Charsets.UTF_8)
+        assertEquals(true, json.contains("\"format\":\"skyobs-keys-plain-1\""))
+        assertEquals(true, json.contains("\"oag-demo-key-123456\""))
+        assertEquals(true, json.contains("\"rapid-demo-key-123456\""))
+        assertFalse(json.contains("must-not-be-exported"))
+
+        assertEquals("С", WuWeatherUtils.windCompassRu(0.0))
+        assertEquals("В", WuWeatherUtils.windCompassRu(90.0))
+        assertEquals("ЮЗ", WuWeatherUtils.windCompassRu(225.0))
+        assertEquals(760, WuWeatherUtils.hpaToMmHg(1013.25))
+        assertEquals("Хороший", WuWeatherUtils.aqiLabelRu(18))
+        assertEquals("Средний", WuWeatherUtils.aqiLabelRu(50))
+        assertEquals("Очень плохой", WuWeatherUtils.aqiLabelRu(85))
+    }
 }

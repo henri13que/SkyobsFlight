@@ -88,7 +88,7 @@ test('fetchAirportForecast parses 5-day Open-Meteo summary', async () => {
     }),
   }))
   assert.equal(days?.length, 2)
-  assert.deepEqual(days[0], { date: '2026-12-22', max: 2, min: -3, precip: 20, code: 3 })
+  assert.deepEqual(days[0], { date: '2026-12-22', max: 2, min: -3, precip: 20, rainMm: null, snowCm: null, gustMs: null, uvMax: null, sunrise: null, sunset: null, code: 3 })
 })
 
 test('landingSkyIntervalMs and detectLandingTrigger escalate free ADS-B near touchdown', () => {

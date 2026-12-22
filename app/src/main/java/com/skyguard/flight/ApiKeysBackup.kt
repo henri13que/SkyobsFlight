@@ -79,6 +79,16 @@ internal object ApiKeysBackup {
         return header + salt + iv + cipher(Cipher.ENCRYPT_MODE, password, salt, iv).doFinal(payload)
     }
 
+    fun encodePlainJson(keys: ApiKeys): ByteArray {
+        val map = exportMap(keys)
+        require(map.isNotEmpty())
+        val payload = linkedMapOf(
+            "format" to "skyobs-keys-plain-1",
+            "keys" to map,
+        )
+        return Gson().toJson(payload).toByteArray(Charsets.UTF_8)
+    }
+
     fun decode(bytes: ByteArray, password: String): Map<String, KeyEntry> {
         require(bytes.size in 53..limit && bytes.copyOfRange(0, 8).contentEquals(header))
         val plain = cipher(Cipher.DECRYPT_MODE, password, bytes.copyOfRange(8, 24), bytes.copyOfRange(24, 36))
@@ -96,6 +106,7 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
     val scope = rememberCoroutineScope()
     val exportable = remember(keys) { ApiKeysBackup.exportMap(keys) }
     var dialogOpen by remember { mutableStateOf(false) }
+    var plainDialogOpen by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
@@ -136,6 +147,30 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
         }
     }
 
+    val plainCreateLauncher = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
+        plainDialogOpen = false
+        if (uri == null) {
+            status = "Экспорт открытого JSON отменён."
+            return@rememberLauncherForActivityResult
+        }
+        working = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val data = ApiKeysBackup.encodePlainJson(keys)
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
+                }
+                status = "Открытый JSON сохранён (ключей: ${exportable.size}). Удалите файл после передачи клиенту."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                status = "Не удалось сохранить JSON-файл ключей."
+            } finally {
+                working = false
+            }
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -155,6 +190,12 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
                 Text(if (working) "Шифрование…" else "Выгрузить .skyobs-keys (${exportable.size})")
             }
         }
+        TextButton(
+            enabled = !working && exportable.isNotEmpty(),
+            onClick = { plainDialogOpen = true },
+        ) {
+            Text("Выдать клиенту (JSON без пароля)")
+        }
         if (status.isNotBlank()) {
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
@@ -165,7 +206,31 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
             onDismissRequest = { reset() },
             title = { Text("Экспорт ключей (.skyobs-keys)") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val plainCreateLauncher = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
+        plainDialogOpen = false
+        if (uri == null) {
+            status = "Экспорт открытого JSON отменён."
+            return@rememberLauncherForActivityResult
+        }
+        working = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val data = ApiKeysBackup.encodePlainJson(keys)
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
+                }
+                status = "Открытый JSON сохранён (ключей: ${exportable.size}). Удалите файл после передачи клиенту."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                status = "Не удалось сохранить JSON-файл ключей."
+            } finally {
+                working = false
+            }
+        }
+    }
+
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "В файл попадут: ${exportable.keys.joinToString(", ") { it.uppercase() }}. Придумайте пароль от 12 символов — без него файл не расшифровать.",
                         style = MaterialTheme.typography.bodySmall,
@@ -196,6 +261,27 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
             },
             dismissButton = {
                 TextButton(onClick = { reset() }) { Text("Отмена") }
+            },
+        )
+    }
+
+    if (plainDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { plainDialogOpen = false },
+            title = { Text("Экспорт JSON без пароля") },
+            text = {
+                Text(
+                    "Внимание: ключи (${exportable.keys.joinToString(", ") { it.uppercase() }}) будут сохранены В ОТКРЫТОМ ВИДЕ без шифрования!\n\nНе отправляйте файл в открытых чатах и удалите его после импорта клиентом. Для личного хранения используйте .skyobs-keys.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { plainCreateLauncher.launch("SkyObs-client-keys.json") }) {
+                    Text("Сохранить JSON")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { plainDialogOpen = false }) { Text("Отмена") }
             },
         )
     }

@@ -1,0 +1,114 @@
+// Zero-network open reference facts about destination countries and airports.
+// Used in Telegram notifications and airport info cards without extra API calls.
+
+export const COUNTRIES = {
+  RU: { flag: '🇷🇺', name: 'Россия', currency: 'RUB', plug: 'C/F', emergency: '112' },
+  TR: { flag: '🇹🇷', name: 'Турция', currency: 'TRY', plug: 'C/F', emergency: '112' },
+  AE: { flag: '🇦🇪', name: 'ОАЭ', currency: 'AED', plug: 'G', emergency: '999' },
+  QA: { flag: '🇶🇦', name: 'Катар', currency: 'QAR', plug: 'G', emergency: '999' },
+  GB: { flag: '🇬🇧', name: 'Великобритания', currency: 'GBP', plug: 'G', emergency: '999' },
+  FR: { flag: '🇫🇷', name: 'Франция', currency: 'EUR', plug: 'C/E', emergency: '112' },
+  DE: { flag: '🇩🇪', name: 'Германия', currency: 'EUR', plug: 'C/F', emergency: '112' },
+  NL: { flag: '🇳🇱', name: 'Нидерланды', currency: 'EUR', plug: 'C/F', emergency: '112' },
+  ES: { flag: '🇪🇸', name: 'Испания', currency: 'EUR', plug: 'C/F', emergency: '112' },
+  IT: { flag: '🇮🇹', name: 'Италия', currency: 'EUR', plug: 'C/F/L', emergency: '112' },
+  GR: { flag: '🇬🇷', name: 'Греция', currency: 'EUR', plug: 'C/F', emergency: '112' },
+  AT: { flag: '🇦🇹', name: 'Австрия', currency: 'EUR', plug: 'C/F', emergency: '112' },
+  CH: { flag: '🇨🇭', name: 'Швейцария', currency: 'CHF', plug: 'C/J', emergency: '112' },
+  PT: { flag: '🇵🇹', name: 'Португалия', currency: 'EUR', plug: 'C/F', emergency: '112' },
+  CY: { flag: '🇨🇾', name: 'Кипр', currency: 'EUR', plug: 'G', emergency: '112' },
+  RS: { flag: '🇷🇸', name: 'Сербия', currency: 'RSD', plug: 'C/F', emergency: '112' },
+  ME: { flag: '🇲🇪', name: 'Черногория', currency: 'EUR', plug: 'C/F', emergency: '112' },
+  GE: { flag: '🇬🇪', name: 'Грузия', currency: 'GEL', plug: 'C/F', emergency: '112' },
+  AM: { flag: '🇦🇲', name: 'Армения', currency: 'AMD', plug: 'C/F', emergency: '112' },
+  AZ: { flag: '🇦🇿', name: 'Азербайджан', currency: 'AZN', plug: 'C/F', emergency: '112' },
+  KZ: { flag: '🇰🇿', name: 'Казахстан', currency: 'KZT', plug: 'C/F', emergency: '112' },
+  UZ: { flag: '🇺🇿', name: 'Узбекистан', currency: 'UZS', plug: 'C/F', emergency: '112' },
+  BY: { flag: '🇧🇾', name: 'Беларусь', currency: 'BYN', plug: 'C/F', emergency: '112' },
+  EG: { flag: '🇪🇬', name: 'Египет', currency: 'EGP', plug: 'C/F', emergency: '122' },
+  IL: { flag: '🇮🇱', name: 'Израиль', currency: 'ILS', plug: 'C/H', emergency: '100' },
+  US: { flag: '🇺🇸', name: 'США', currency: 'USD', plug: 'A/B', emergency: '911' },
+  CA: { flag: '🇨🇦', name: 'Канада', currency: 'CAD', plug: 'A/B', emergency: '911' },
+  TH: { flag: '🇹🇭', name: 'Таиланд', currency: 'THB', plug: 'A/B/C', emergency: '191' },
+  SG: { flag: '🇸🇬', name: 'Сингапур', currency: 'SGD', plug: 'G', emergency: '999' },
+  HK: { flag: '🇭🇰', name: 'Гонконг', currency: 'HKD', plug: 'G', emergency: '999' },
+  JP: { flag: '🇯🇵', name: 'Япония', currency: 'JPY', plug: 'A/B', emergency: '110' },
+  KR: { flag: '🇰🇷', name: 'Южная Корея', currency: 'KRW', plug: 'C/F', emergency: '112' },
+  CN: { flag: '🇨🇳', name: 'Китай', currency: 'CNY', plug: 'A/C/I', emergency: '110' },
+  VN: { flag: '🇻🇳', name: 'Вьетнам', currency: 'VND', plug: 'A/C/F', emergency: '113' },
+  ID: { flag: '🇮🇩', name: 'Индонезия', currency: 'IDR', plug: 'C/F', emergency: '112' },
+  MV: { flag: '🇲🇻', name: 'Мальдивы', currency: 'MVR', plug: 'G', emergency: '119' },
+  LK: { flag: '🇱🇰', name: 'Шри-Ланка', currency: 'LKR', plug: 'D/G', emergency: '119' },
+  IN: { flag: '🇮🇳', name: 'Индия', currency: 'INR', plug: 'C/D/M', emergency: '112' },
+  AU: { flag: '🇦🇺', name: 'Австралия', currency: 'AUD', plug: 'I', emergency: '000' },
+  NZ: { flag: '🇳🇿', name: 'Новая Зеландия', currency: 'NZD', plug: 'I', emergency: '111' },
+  FJ: { flag: '🇫🇯', name: 'Фиджи', currency: 'FJD', plug: 'I', emergency: '911' },
+  BR: { flag: '🇧🇷', name: 'Бразилия', currency: 'BRL', plug: 'C/N', emergency: '190' },
+  MX: { flag: '🇲🇽', name: 'Мексика', currency: 'MXN', plug: 'A/B', emergency: '911' },
+  FI: { flag: '🇫🇮', name: 'Финляндия', currency: 'EUR', plug: 'C/F', emergency: '112' },
+  NO: { flag: '🇳🇴', name: 'Норвегия', currency: 'NOK', plug: 'C/F', emergency: '112' },
+  SE: { flag: '🇸🇪', name: 'Швеция', currency: 'SEK', plug: 'C/F', emergency: '112' },
+  IS: { flag: '🇮🇸', name: 'Исландия', currency: 'ISK', plug: 'C/F', emergency: '112' },
+}
+
+const AIRPORT_TO_COUNTRY = {
+  // Russia
+  SVO: 'RU', DME: 'RU', VKO: 'RU', ZIA: 'RU', LED: 'RU', AER: 'RU', KZN: 'RU', SVX: 'RU', OVB: 'RU',
+  KRR: 'RU', ROV: 'RU', UFA: 'RU', KUF: 'RU', MRV: 'RU', GOJ: 'RU', KGD: 'RU', VOG: 'RU', RTW: 'RU',
+  GRV: 'RU', MCX: 'RU', OGZ: 'RU', NAL: 'RU', STW: 'RU', ASF: 'RU', CEK: 'RU', PEE: 'RU', TJM: 'RU',
+  OMS: 'RU', KJA: 'RU', IKT: 'RU', KHV: 'RU', VVO: 'RU', YKS: 'RU', MMK: 'RU', ARH: 'RU', SCW: 'RU',
+  IJK: 'RU', NBC: 'RU', ULV: 'RU', CSY: 'RU', SKX: 'RU', KLF: 'RU', IAR: 'RU', VOZ: 'RU', EGO: 'RU',
+  PKV: 'RU', PES: 'RU', SGC: 'RU', NJC: 'RU', NUX: 'RU', TOF: 'RU', KEJ: 'RU', BAX: 'RU', REN: 'RU',
+  OSW: 'RU', ESL: 'RU', GDZ: 'RU', AAQ: 'RU', TBW: 'RU', PEZ: 'RU',
+  // Turkey, UAE, Qatar
+  IST: 'TR', SAW: 'TR', AYT: 'TR', DLM: 'TR', BJV: 'TR', ADB: 'TR', ESB: 'TR',
+  DXB: 'AE', DWC: 'AE', AUH: 'AE', SHJ: 'AE', DOH: 'QA',
+  // Europe
+  LHR: 'GB', LGW: 'GB', STN: 'GB', MAN: 'GB', EDI: 'GB',
+  CDG: 'FR', ORY: 'FR', NCE: 'FR', LYS: 'FR',
+  FRA: 'DE', MUC: 'DE', BER: 'DE', DUS: 'DE', HAM: 'DE',
+  AMS: 'NL', MAD: 'ES', BCN: 'ES', PMI: 'ES', AGP: 'ES',
+  FCO: 'IT', MXP: 'IT', VCE: 'IT', NAP: 'IT',
+  ATH: 'GR', SKG: 'GR', HER: 'GR', VIE: 'AT', ZRH: 'CH', GVA: 'CH',
+  LIS: 'PT', OPO: 'PT', LCA: 'CY', PFO: 'CY',
+  BEG: 'RS', TGD: 'ME', TIV: 'ME',
+  HEL: 'FI', OSL: 'NO', TOS: 'NO', ARN: 'SE', KEF: 'IS',
+  // CIS / Caucasus / Central Asia
+  TBS: 'GE', BUS: 'GE', KUT: 'GE', EVN: 'AM', GYD: 'AZ',
+  NQZ: 'KZ', ALA: 'KZ', SCO: 'KZ', CIT: 'KZ', TAS: 'UZ', SKD: 'UZ', MSQ: 'BY',
+  // MENA
+  CAI: 'EG', SSH: 'EG', HRG: 'EG', TLV: 'IL',
+  // Americas
+  JFK: 'US', EWR: 'US', LGA: 'US', LAX: 'US', SFO: 'US', ORD: 'US', MIA: 'US',
+  IAD: 'US', DCA: 'US', SEA: 'US', HNL: 'US', OGG: 'US', ANC: 'US', BOS: 'US', ATL: 'US',
+  YYZ: 'CA', YVR: 'CA', GRU: 'BR', GIG: 'BR', MEX: 'MX', CUN: 'MX',
+  // Asia & Oceania
+  BKK: 'TH', HKT: 'TH', SIN: 'SG', HKG: 'HK', HND: 'JP', NRT: 'JP', KIX: 'JP',
+  ICN: 'KR', GMP: 'KR', PEK: 'CN', PKX: 'CN', PVG: 'CN', CAN: 'CN', SZX: 'CN',
+  SGN: 'VN', HAN: 'VN', CXR: 'VN', DPS: 'ID', CGK: 'ID',
+  MLE: 'MV', CMB: 'LK', DEL: 'IN', BOM: 'IN',
+  SYD: 'AU', MEL: 'AU', AKL: 'NZ', NAN: 'FJ',
+}
+
+export function countryForAirport(iata, fallbackIso) {
+  const code = String(iata || '').trim().toUpperCase()
+  const iso = AIRPORT_TO_COUNTRY[code] || String(fallbackIso || '').trim().toUpperCase()
+  return COUNTRIES[iso] ? { iso, ...COUNTRIES[iso] } : null
+}
+
+export function formatCountryTip(iata, fallbackIso) {
+  const c = countryForAirport(iata, fallbackIso)
+  if (!c) return ''
+  return `${c.flag} ${c.name} · ${c.currency} · розетки ${c.plug} · экстр. ${c.emergency}`
+}
+
+export function formatCountryShortTip(iata, fallbackIso) {
+  const c = countryForAirport(iata, fallbackIso)
+  if (!c) return ''
+  return `${c.flag} ${c.currency} · экстр. ${c.emergency}`
+}
+
+export function isRuAirportCode(iata) {
+  const code = String(iata || '').trim().toUpperCase()
+  return AIRPORT_TO_COUNTRY[code] === 'RU'
+}
