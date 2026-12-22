@@ -285,6 +285,57 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       show(e?.message==='format'?'Файл не похож на архив ключей .skyobs-keys.':'Не удалось расшифровать ключи. Проверьте пароль.')
     }
   }
+  const collectKeys=()=>{
+    const saved=readLocalKeys()
+    const payload={}
+    for(const src of PERSIST_SOURCES){
+      const key=client.has(src)?client.forDevice(src):saved[src]?.key
+      if(key&&validKey(src,key))payload[src]={key,mode:client.has(src)?client.mode(src):(saved[src]?.mode||'gateway')}
+    }
+    return payload
+  }
+  const applyImportedKeys=imported=>{
+    const sec=store()
+    const rememberBox=$('#rememberKey')
+    const shouldPersist=!rememberBox||rememberBox.checked
+    const loaded=[]
+    for(const [src,entry] of Object.entries(imported||{})){
+      if(!PERSIST_SOURCES.includes(src)||!entry?.key||!validKey(src,entry.key))continue
+      const mode=entry.mode==='direct'?'direct':'gateway'
+      client.replace(src,entry.key,mode)
+      if(shouldPersist){
+        saveLocalKey(src,entry.key,mode)
+        if(sec)sec('setItem',src,entry.key).catch(()=>{})
+      }
+      onChange(src)
+      loaded.push(providerLabels[src]||src)
+    }
+    if(!loaded.length)return show('В файле не найдено подходящих ключей.')
+    if(dialog.open)display()
+    show('Загружено ключей: '+loaded.length+' ('+loaded.join(', ')+')'+(shouldPersist?' · сохранено на устройстве.':'.'))
+  }
+  if($('#exportKeysPlain'))$('#exportKeysPlain').onclick=()=>{
+    const payload=collectKeys()
+    const count=Object.keys(payload).length
+    if(!count)return show('Нет ключей для выгрузки. Сначала примените хотя бы один ключ.')
+    if(!confirm('Внимание: ключи будут сохранены в открытом виде (JSON без пароля)!\nНе пересылайте файл в открытых чатах и удалите его после импорта клиентом.\n\nВыгрузить ключей: '+count+'?'))return
+    const link=document.createElement('a')
+    link.download='SkyObs-client-keys.json'
+    link.href=URL.createObjectURL(new Blob([JSON.stringify({format:'skyobs-keys-plain-1',keys:payload},null,2)],{type:'application/json'}))
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+    show('Открытый JSON ключей сохранён ('+count+'). Удалите файл после передачи клиенту.')
+  }
+  if($('#keysPlainFile'))$('#keysPlainFile').onchange=async()=>{
+    const file=$('#keysPlainFile').files?.[0];$('#keysPlainFile').value=''
+    if(!file)return
+    if(file.size>65536)return show('Файл слишком большой для архива ключей.')
+    try{
+      const data=JSON.parse(await file.text())
+      const map=data?.format==='skyobs-keys-plain-1'&&data?.keys?data.keys:data
+      applyImportedKeys(map)
+    }catch{show('Не удалось прочитать JSON-файл ключей.')}
+  }
   run('#checkSource',async(k,report,valid)=>{
     if(k==='sky'&&!$('#skyRights').checked)return report('Проверьте условия использования OpenSky. Для публичного наблюдения выберите ADSB.lol.')
     if(field.value&&!accept(k,report))return

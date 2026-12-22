@@ -561,9 +561,13 @@ export function setupJournal(catalog,flights,save,zone){
       msg('Расшифровка .skyobs…')
       const imported=await decodeSkyobs(new Uint8Array(await file.arrayBuffer()),pass)
       const added=imported.filter(row=>!saved.some(existing=>same(existing,row)))
-      if(!added.length)return msg('Новых перелётов в копии не найдено.')
+      if(!added.length)return msg('Новых перелётов в копии не найдено (всего строк: '+imported.length+').')
+      const pastCount=added.filter(r=>!r.future).length
+      const futureCount=added.filter(r=>r.future).length
+      const dups=imported.length-added.length
+      if(!confirm('Импорт из .skyobs\nНайдено перелётов: '+imported.length+'\nНовых: '+added.length+' (прошлых: '+pastCount+', будущих планов: '+futureCount+')\nПропущено дублей: '+dups+'\n\nДобавить новые записи в журнал?'))return msg('Импорт .skyobs отменён.')
       commit([...saved,...added],true,false)
-      msg('Импортировано из .skyobs: +'+added.length+' (пропущено дублей: '+(imported.length-added.length)+').')
+      msg('Импортировано из .skyobs: +'+added.length+' (прошлых: '+pastCount+', будущих: '+futureCount+', дублей: '+dups+').')
     }catch(e){
       msg(e?.message==='format'?'Файл не похож на резервную копию SkyObs (.skyobs).':'Не удалось расшифровать копию. Проверьте пароль.')
     }

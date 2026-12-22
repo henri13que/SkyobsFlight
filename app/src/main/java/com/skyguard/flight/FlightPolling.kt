@@ -84,6 +84,9 @@ internal fun TrackedFlight.shouldArchiveAfterLanding(now: Long): Boolean {
 
 internal object FlightPolling {
     const val MANUAL_COOLDOWN = 120_000L
+    const val LANDING_TRIGGER_COOLDOWN = 180_000L
+    const val APPROACH_WINDOW_BEFORE_ETA_MS = 5 * 60_000L
+    const val APPROACH_WINDOW_AFTER_ETA_MS = 20 * 60_000L
     val DISTANT_INTERVAL = TimeUnit.HOURS.toMillis(6)
 
     fun intervalMillis(flight: TrackedFlight, now: Long, manual: Boolean = false): Long? {
@@ -94,6 +97,10 @@ internal object FlightPolling {
         if (manual) return MANUAL_COOLDOWN
         val toDeparture = departure?.minus(now)
         if (flight.hasDeparted(now)) {
+            if (detectLandingTrigger(flight, now)) return LANDING_TRIGGER_COOLDOWN
+            if (arrival != null && now in (arrival - APPROACH_WINDOW_BEFORE_ETA_MS)..(arrival + APPROACH_WINDOW_AFTER_ETA_MS)) {
+                return TimeUnit.MINUTES.toMillis(5)
+            }
             return TimeUnit.MINUTES.toMillis(if (arrival != null && arrival - now <= TimeUnit.HOURS.toMillis(1)) 10 else 30)
         }
         if (isDistant(flight, now)) return DISTANT_INTERVAL
@@ -142,6 +149,46 @@ internal object FlightPolling {
     }
 
     const val OPEN_SKY_INTERVAL = 180_000L
+    const val APPROACH_SKY_INTERVAL = 90_000L
+    const val FINAL_SKY_INTERVAL = 45_000L
+
+    fun openSkyIntervalMillis(flight: TrackedFlight, now: Long): Long {
+        val arrival = flight.arrival?.expectedInstant?.toEpochMilli() ?: return OPEN_SKY_INTERVAL
+        val remaining = arrival - now
+        return when {
+            remaining <= TimeUnit.MINUTES.toMillis(15) -> FINAL_SKY_INTERVAL
+            remaining <= TimeUnit.HOURS.toMillis(1) -> APPROACH_SKY_INTERVAL
+            else -> OPEN_SKY_INTERVAL
+        }
+    }
+
+    /**
+     * Двухступенчатый триггер посадки: бесплатный ADS-B замечает касание/снижение
+     * рядом с аэропортом прилёта и запрашивает 1 подтверждающий вызов к OAG/AeroDataBox.
+     */
+    fun detectLandingTrigger(flight: TrackedFlight, now: Long): Boolean {
+        if (!flight.hasDeparted(now) || flight.hasLandedAtDestination(now)) return false
+        val arrLat = flight.arrival?.effectiveLat ?: return false
+        val arrLon = flight.arrival?.effectiveLon ?: return false
+        val obs = flight.routeObservation(now) ?: return false
+        val distKm = haversineKm(obs.lat, obs.lon, arrLat, arrLon)
+        if (obs.onGround == true && distKm <= 25.0) return true
+        val alt = obs.altitudeM
+        val speed = obs.speedKmh
+        if (alt != null && alt <= 300 && speed != null && speed <= 120 && distKm <= 25.0) return true
+        if (now - obs.fetchedAt > 45_000L && alt != null && alt <= 1000 && distKm <= 15.0) return true
+        return false
+    }
+
+    private fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2)
+        return 2 * r * Math.asin(Math.sqrt(a.coerceIn(0.0, 1.0)))
+    }
 
     fun nextOpenSky(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {
         if (flight.status?.isFinal == true || flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null
@@ -154,7 +201,7 @@ internal object FlightPolling {
         }
         val last = maxOf(state.openSkyAttemptedAt,
             flight.live?.takeIf { it.source == OPEN_SKY_SOURCE }?.fetchedAt ?: 0L)
-        return if (last <= 0 || last > now) now else last + OPEN_SKY_INTERVAL
+        return if (last <= 0 || last > now) now else last + openSkyIntervalMillis(flight, now)
     }
 
     fun openSkyDue(flight: TrackedFlight, state: FlightPollState, now: Long, manual: Boolean): Boolean {

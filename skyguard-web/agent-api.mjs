@@ -126,9 +126,10 @@ export async function agentGateway(request,env,now=Date.now()){
     if(current.identity!==identity||current.revision!==x.revision|| legs.some((leg,i)=>(old[i]?.updated||0)>(leg.updated||0)))return reply(409,{revision:current.revision})
     const changes=[]
     legs.forEach((leg,i)=>{
-      for(const field of ['gate','status','depEstimate','arrEstimate','departureTerminal','arrivalTerminal']){
+      for(const field of ['gate','status','depEstimate','arrEstimate','depActual','arrActual','departureTerminal','arrivalTerminal','baggage']){
         const before=old[i]?.[field]??history.find(e=>e.i===i&&e.field===field)?.to
-        if(before&&leg[field]&&before!==leg[field])changes.push({i,field,from:before,to:leg[field],at:now})
+        if((field==='depActual'||field==='arrActual'||field==='baggage')&&!before&&leg[field])changes.push({i,field,from:null,to:leg[field],at:now})
+        else if(before&&leg[field]&&before!==leg[field])changes.push({i,field,from:before,to:leg[field],at:now})
       }
     })
     card.history=[...changes,...history].slice(0,40)
@@ -161,14 +162,84 @@ async function telegramSend(env,id,text){
   if(res.type==='opaqueredirect'||res.status>=300&&res.status<400)return false
   return res.ok
 }
+function displayNo(n){
+  return String(n||'').replace(/\s/g,'').toUpperCase().replace(/^([A-Z]{3}|[A-Z]\d|\d[A-Z]|[A-Z]{2})0+(?=\d)/,'$1')
+}
+function hm(ms,zone){
+  return new Intl.DateTimeFormat('ru-RU',{timeZone:zone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ms)
+}
+function dayKey(ms,zone){
+  return new Intl.DateTimeFormat('sv-SE',{timeZone:zone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(ms)
+}
+function shortDay(ms,zone){
+  return new Intl.DateTimeFormat('ru-RU',{timeZone:zone||'UTC',day:'numeric',month:'short'}).format(ms)
+}
+function durRu(ms){
+  const m=Math.max(1,Math.round(Math.abs(ms)/60000))
+  const h=Math.floor(m/60),min=m%60
+  return [h?h+' ч':'',min||!h?min+' мин':''].filter(Boolean).join(' ')
+}
+function formatAlertText(changes,legs){
+  const byLeg=new Map()
+  for(const e of changes){
+    if(!byLeg.has(e.i))byLeg.set(e.i,[])
+    byLeg.get(e.i).push(e)
+  }
+  const blocks=[]
+  for(const [idx,items] of byLeg.entries()){
+    const leg=legs[idx]
+    if(!leg)continue
+    const num=displayNo(leg.number)
+    const depZone=leg.zone||'UTC'
+    const arrZone=leg.destinationZone||depZone
+    const baseDay=dayKey(leg.depActual||leg.depEstimate||leg.departure,depZone)
+    const fmtTime=(ms,z)=>hm(ms,z)+(dayKey(ms,z)!==baseDay?' ('+shortDay(ms,z)+')':'')
+    const depT=leg.depActual||leg.depEstimate||leg.departure
+    const arrT=leg.arrActual||leg.arrEstimate||leg.arrival
+    const landedEvent=items.find(e=>e.field==='arrActual')||items.find(e=>e.field==='status'&&/прибыл|приземлился|arrived|landed/i.test(String(e.to)))
+    const takeoffEvent=items.find(e=>e.field==='depActual')||items.find(e=>e.field==='status'&&/в полёте|вылетел|in flight|departed/i.test(String(e.to)))
+    const lines=[]
+    let headerShown=false
+    if(landedEvent){
+      const arrAt=leg.arrActual||arrT
+      const extras=[leg.arrivalTerminal?'терм. '+leg.arrivalTerminal:null,leg.baggage?'багаж '+leg.baggage:null].filter(Boolean).join(' · ')
+      lines.push('🛬 '+num+' прибыл в '+fmtTime(arrAt,arrZone)+(extras?' · '+extras:''))
+      headerShown=true
+    }else if(takeoffEvent){
+      const depAt=leg.depActual||depT
+      const durText=arrT>depAt?' · в пути ~'+durRu(arrT-depAt):''
+      const etaText=arrT>depAt?' · прилёт около '+fmtTime(arrT,arrZone):''
+      lines.push('🛫 '+num+' вылетел в '+fmtTime(depAt,depZone)+durText+etaText)
+      headerShown=true
+    }
+    for(const e of items){
+      if(e.field==='arrActual'||e.field==='depActual')continue
+      if(e.field==='status'&&(landedEvent||takeoffEvent))continue
+      if(e.field==='arrEstimate'&&landedEvent)continue
+      if(e.field==='baggage'&&landedEvent&&e.to===leg.baggage)continue
+      if(e.field==='gate')lines.push('Выход: '+e.from+' → '+e.to)
+      else if(e.field==='departureTerminal')lines.push('Терминал вылета: '+e.from+' → '+e.to)
+      else if(e.field==='arrivalTerminal')lines.push('Терминал прилёта: '+e.from+' → '+e.to)
+      else if(e.field==='baggage')lines.push(e.from?'Багаж: '+e.from+' → '+e.to:'Багаж: лента '+e.to)
+      else if(e.field==='status')lines.push('Статус: '+e.from+' → '+e.to)
+      else if(e.field==='depEstimate'){
+        const d=Math.round((e.to-e.from)/60000)
+        lines.push('Вылет: '+fmtTime(e.from,depZone)+' → '+fmtTime(e.to,depZone)+(d?' ('+(d>0?'+':'')+d+' мин)':''))
+      }else if(e.field==='arrEstimate'){
+        const d=Math.round((e.to-e.from)/60000)
+        lines.push('Прилёт расч.: '+fmtTime(e.from,arrZone)+' → '+fmtTime(e.to,arrZone)+(d?' ('+(d>0?'+':'')+d+' мин)':''))
+      }
+    }
+    if(lines.length){
+      blocks.push(headerShown?lines.join('\n'):'✈️ '+num+'\n'+lines.join('\n'))
+    }
+  }
+  return blocks.join('\n\n')
+}
 async function notifyChats(db,owner,changes,legs,env){
   const {results}=await db.prepare('SELECT DISTINCT chat FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(owner).all()
-  const labels={gate:'Выход',status:'Статус',departureTerminal:'Терминал вылета',arrivalTerminal:'Терминал прилёта',depEstimate:'Вылет',arrEstimate:'Прилёт'}
-  const text=changes.map(e=>{
-    const leg=legs[e.i]
-    const value=v=>typeof v==='number'?new Date(v).toLocaleString('ru',{timeZone:leg.zone||'UTC'})+' '+(leg.zone||'UTC'):v
-    return leg.number+' · '+labels[e.field]+' · '+value(e.from)+' → '+value(e.to)
-  }).join('\n')
+  const text=formatAlertText(changes,legs)
+  if(!text)return 0
   const outcomes=await Promise.allSettled(results.map(r=>telegramSend(env,r.chat,text)))
   return outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
 }
@@ -185,7 +256,16 @@ export async function clientBot(request,env){
       await db.prepare('UPDATE notes SET chat=NULL WHERE chat=?').bind(id).run()
       await telegramSend(env,id,'Подписки на рейсы отключены.')
     }else if(text==='/start'||text==='/help'){
-      await telegramSend(env,id,'Чтобы включить уведомления о рейсе, откройте ссылку отслеживания SkyObs и нажмите «Включить уведомления Telegram» (если Telegram не отправил код автоматически, вставьте команду /start <код>). Отключить все — /stop')
+      await telegramSend(env,id,
+        '✈️ SkyObs — личный трекер рейсов и пересадок\n\n'+
+        '• Статус, выходы, стойки, терминалы и багаж\n'+
+        '• Живая позиция борта (Ту-204), телеметрия и отсчёт до прилёта\n'+
+        '• Погода в аэропортах и прогноз на 5 дней\n'+
+        '• Пересадки (MCT), история полётов и статистика\n'+
+        '• Уведомления об изменениях и фактической посадке\n\n'+
+        'Чтобы включить уведомления по рейсу, откройте ссылку отслеживания SkyObs и нажмите «Включить уведомления Telegram» (если код не отправился автоматически — вставьте /start <код>).\n\n'+
+        'Открыть веб-приложение — кнопка «Открыть SkyObs» внизу экрана.\n'+
+        'Отключить все уведомления — /stop')
     }else{
       const ticket=/^\/start ([a-f0-9]{32})$/.exec(text)
       if(ticket){

@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/style.css"><title>SkyObs · Рейсы</title>
 <script type="module" src="/app.mjs"></script></head>
 <body><main>
-<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.9.9</small><small id="host">WEB</small></header>
+<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.9.16</small><small id="host">WEB</small></header>
 <nav id="mainTabs" aria-label="Разделы"><button id="flightPage" aria-pressed="true">Рейсы</button><button id="stats" aria-pressed="false">Статистика</button></nav>
 <div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
 <p id="zone"></p><p role="status" id="notice"></p>
@@ -75,7 +75,7 @@
 <p id="cost"></p><button id="checkSource">Проверить</button></section>
 <p id="keyState" role="status"></p><div id="probeCredit" hidden></div>
 <p id="adsbCredit" hidden>Данные <a href="https://www.adsb.lol/docs/open-data/api/" rel="noreferrer" target="_blank">ADSB.lol</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noreferrer" target="_blank">ODbL 1.0</a></p>
-<section id="keyBackup"><p>Зашифрованный перенос ключей (.skyobs-keys) — один файл можно загружать сколько угодно раз в браузер и Telegram.</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><label class="quiet fileBtn">Загрузить из файла<input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden></label></div></section>
+<section id="keyBackup"><p>Зашифрованный перенос ключей (.skyobs-keys) — один файл можно загружать сколько угодно раз в браузер и Telegram.</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><label class="quiet fileBtn">Загрузить из файла<input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden></label></div><details class="plainKeyFold"><summary>Выдать клиенту (JSON без пароля)</summary><p class="plainWarn">Внимание: файл сохраняется <strong>без шифрования</strong>! Не отправляйте в открытых чатах и удалите после импорта. Для личного хранения используйте <code>.skyobs-keys</code>.</p><div class="actions"><button id="exportKeysPlain" type="button" class="quiet danger">Экспорт JSON (открытый)</button><label class="quiet fileBtn">Импорт JSON<input id="keysPlainFile" type="file" accept=".json,application/json" hidden></label></div></details></section>
 <button id="closeKeys">Применить и закрыть</button></dialog>
 <dialog id="finder"><form id="find"><h2>Поиск и табло</h2>
 <label>Источник<select id="findProvider" autocomplete="off"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="yandex">Яндекс Расписания · табло</option></select></label>
@@ -104,7 +104,7 @@
 <details><summary>Карта, аэропорты и авиакомпании<small>Встроенные данные и логотипы</small></summary><p>Веб рисует схему Natural Earth. В Android карта OpenStreetMap. Справочники airportsdata, OurAirports и OpenTravelData дают коды, часовые пояса и координаты. Логотипы веба загружаются из airlines-logo через jsDelivr.</p><a href="/credits.txt" target="_blank" rel="noopener noreferrer">Источники и лицензии ↗</a></details>
 <details><summary>Фотографии самолётов<small>Android · автоматически</small></summary><p>Откройте «Воздушное судно». По регистрации проверяется Planespotters, по HEX — Airport-Data. Резервные варианты — уже полученная ссылка AeroDataBox и Wikimedia Commons. JetPhotos открывается вручную. Для неизвестного борта фотография может отсутствовать.</p></details>
 <details><summary>Личная статистика · myFlightradar24<small>Импорт CSV без API</small></summary><p>Войдите в свой профиль, <a href="https://my.flightradar24.com/settings/export" target="_blank" rel="noopener noreferrer">скачайте CSV ↗</a> и откройте «Статистика» → «Данные». Проверьте историю и планы отдельно. Замена затрагивает импортированные записи выбранного раздела.</p></details>
-<details><summary>Telegram и Encore<small>Хранение и подключение</small></summary><p>В браузере ключ действует до перезагрузки. В поддерживаемом Telegram можно отдельно сохранить его на устройстве через SecureStorage. Для удаления выберите «Удалить с устройства». Выключение модуля не удаляет копию. Токен бота вводить не нужно. По умолчанию через Cloudflare на этом сайте обрабатывается один запрос к выбранному источнику с вашим ключом. Сервер не хранит ваши ключи. Общей платной подписки нет. Уведомления бота отключены.</p></details>
+<details><summary>Telegram и ключи<small>Хранение и перенос</small></summary><p>В браузере ключи сохраняются в <code>localStorage</code>, а в поддерживаемом Telegram — также в <code>Telegram.SecureStorage</code> (если включено «Запомнить на этом устройстве»). Для многоразового переноса между устройствами используйте зашифрованный файл <code>.skyobs-keys</code> в «Мои API». Сервер не хранит ваши ключи. Уведомления клиентского бота работают через webhook <code>/api/v1/client-bot</code>.</p></details>
 <details><summary>Ошибки подключения<small>401 · 403 · 429 · CORS</small></summary><p>401 — проверьте ключ или срок токена. 403 — проверьте доступ к продукту. 429 — дождитесь восстановления лимита. Рекомендуем «Через SkyObs». Для прямого запроса поставщик должен разрешить сайту читать ответ. Без такого разрешения браузер блокирует доступ по правилам CORS даже с верным ключом. Если поставщик не отвечает, проверьте его доступность позднее. Не повторяйте платную проверку подряд.</p></details>
 <p hidden id="noSource">Совпадений нет. Попробуйте название сервиса.</p></dialog>
 <footer><button id="allSources" class="quiet">Справочник источников</button></footer>
@@ -119,6 +119,23 @@
 <label>Терминал прилёта<input name="terminal" placeholder="Необязательно" maxlength="6"></label>
 <p id="error" role="alert"></p><div class="actions"><button type="submit">Сохранить</button>
 <button type="button" id="cancel" class="quiet">Отмена</button></div>
+</form></dialog>
+<dialog id="airportInfo" aria-labelledby="airportTitle">
+<div class="bar keyTitle"><h2 id="airportTitle">Аэропорт</h2><button type="button" id="closeAirport" class="quiet" aria-label="Закрыть">×</button></div>
+<p id="airportSubtitle"></p>
+<div class="actions" id="airportActions"></div>
+<div class="airportTiles" id="airportTiles"></div>
+<section id="airportForecastWrap" hidden><h3>Прогноз на 5 дней</h3><div class="forecastRow" id="airportForecast"></div><small class="muted">Open-Meteo · CC BY 4.0</small></section>
+</dialog>
+<dialog id="skyOverride" aria-labelledby="skyOverrideTitle"><form id="skyOverrideForm">
+<div class="bar keyTitle"><h2 id="skyOverrideTitle">Борт и ICAO24</h2><button type="button" id="closeSkyOverride" class="quiet" aria-label="Закрыть">×</button></div>
+<p>Задайте <strong>один</strong> параметр вручную (<code>ICAO24</code> или позывной) — поиск в небе через <code>adsb.lol</code> выполнится без двойной проверки.</p>
+<label>ICAO24 (HEX, 6 символов)<input name="manualModeS" placeholder="4BA9C4" maxlength="8" autocomplete="off"></label>
+<label>Позывной рейса (Callsign)<input name="manualCallsign" placeholder="THY414" maxlength="8" autocomplete="off"></label>
+<label>Регистрация борта<input name="registration" placeholder="TC-JOD" maxlength="12" autocomplete="off"></label>
+<label>Год выпуска или дата первого полёта<input name="firstFlight" placeholder="2014 или 2014-05-01" maxlength="10" autocomplete="off"></label>
+<p id="skyOverrideMsg" role="status"></p>
+<div class="actions"><button type="submit">Сохранить и найти</button><button type="button" id="clearSkyOverride" class="quiet">Сбросить</button></div>
 </form></dialog>
 <dialog id="share" aria-labelledby="shareTitle">
 <h2 id="shareTitle">Поделиться рейсом</h2>

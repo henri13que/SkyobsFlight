@@ -46,15 +46,40 @@ class FlightPollingTest {
         assertTrue(FlightPolling.openSkyDue(airborne, passengerStatusJustChecked, now, manual = false))
 
         val openSkyJustChecked = passengerStatusJustChecked.copy(openSkyAttemptedAt = now)
-        assertFalse(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 2 * 60_000L, manual = false))
-        assertTrue(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 3 * 60_000L, manual = false))
+        assertFalse(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 89_000L, manual = false))
+        assertTrue(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 90_000L, manual = false))
     }
 
     @Test fun enRouteUsesArrivalAndDelayedFlightNeverExpiresBySchedule() {
         assertEquals(30 * 60_000L, FlightPolling.intervalMillis(flight(-30, FlightStatus.EN_ROUTE), now))
         assertEquals(10 * 60_000L, FlightPolling.intervalMillis(flight(-60, FlightStatus.EN_ROUTE), now))
+        assertEquals(5 * 60_000L, FlightPolling.intervalMillis(flight(-118, FlightStatus.EN_ROUTE), now))
         assertEquals(7 * 60_000L, FlightPolling.intervalMillis(flight(-600, FlightStatus.DELAYED), now))
         assertNotNull(FlightPolling.intervalMillis(flight(-600, FlightStatus.DIVERTED), now))
+    }
+
+    @Test fun adaptiveSkyPollingAndTouchdownTriggerSaveQuota() {
+        assertEquals(180_000L, FlightPolling.openSkyIntervalMillis(flight(-30, FlightStatus.EN_ROUTE), now))
+        assertEquals(90_000L, FlightPolling.openSkyIntervalMillis(flight(-70, FlightStatus.EN_ROUTE), now))
+        assertEquals(45_000L, FlightPolling.openSkyIntervalMillis(flight(-110, FlightStatus.EN_ROUTE), now))
+
+        val approaching = flight(-115, FlightStatus.EN_ROUTE).copy(
+            arrival = FlightEndpoint(
+                iata = "LHR",
+                lat = 51.47,
+                lon = -0.454,
+                scheduled = Instant.ofEpochMilli(now + 5 * 60_000).toString(),
+            ),
+            live = LiveTelemetry(lat = 51.475, lon = -0.46, onGround = true, source = "adsb.lol", fetchedAt = now - 5_000L),
+        )
+        assertTrue(FlightPolling.detectLandingTrigger(approaching, now))
+        assertEquals(180_000L, FlightPolling.intervalMillis(approaching, now))
+        assertFalse(FlightPolling.detectLandingTrigger(approaching.copy(
+            live = approaching.live!!.copy(lat = 50.0, lon = 2.0),
+        ), now))
+        assertFalse(FlightPolling.detectLandingTrigger(approaching.copy(
+            live = approaching.live!!.copy(onGround = false, altitudeM = 9500, speedKmh = 820),
+        ), now))
     }
 
     @Test fun variFlightControlAndFollowUpRunAtTenAndFifteenMinuteBoundaries() {

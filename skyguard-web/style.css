@@ -221,10 +221,14 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 #keyBadge.failed #accessState,#findStatus.failed{color:#ffbe73}
 #keyBadge.failed{border-left-color:#ffbe73}
 
-#keys .keyTitle{position:sticky;top:0;z-index:2;background:#141f35;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;padding:6px 0 10px;border-bottom:1px solid rgba(120,220,255,.12)}
-#keys .keyTitle h2{margin:0;line-height:1.2}
-#cancelKeys{display:inline-flex;align-items:center;justify-content:center;font-size:22px;line-height:1;padding:0;width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;flex-shrink:0}
+#keys .keyTitle,.keyTitle{position:sticky;top:0;z-index:2;background:#141f35;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;padding:6px 0 10px;border-bottom:1px solid rgba(120,220,255,.12)}
+#keys .keyTitle h2,.keyTitle h2{margin:0;line-height:1.2}
+#cancelKeys,#closeAirport,#closeSkyOverride{display:inline-flex;align-items:center;justify-content:center;font-size:22px;line-height:1;padding:0;width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;flex-shrink:0}
 #keyBackup{margin-top:14px;padding-top:12px;border-top:1px solid rgba(120,220,255,.12)}
+.plainKeyFold{margin-top:10px;font-size:12px}
+.plainKeyFold summary{cursor:pointer;color:#ffca75}
+.plainWarn{color:#ffca75;font-size:12px;line-height:1.4;margin:6px 0}
+.clientCopyLink{display:block;width:100%;text-align:left;background:rgba(9,22,40,.55);border:1px solid rgba(120,220,255,.2);border-radius:8px;color:#78dcff;font-size:12px;padding:7px 10px;margin:8px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-decoration:underline}
 #closeKeys{margin-top:10px}
 #csvText{width:100%;background:#091426;color:#def;border:1px solid #426280}
 #profileSearch{color:#79dcff;margin:12px 0 16px;display:block}
@@ -237,6 +241,8 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .clientBrand{font-size:13px;letter-spacing:4px;color:#68d1ff;margin:12px 0 20px;font-weight:700}
 .clientDialog{width:min(630px,96%);overflow:auto}
 .clientCard{--card-pad:clamp(14px,3vw,26px);padding:var(--card-pad);background:linear-gradient(145deg,#112e47,#141e36 60%);color:#f0f6ff;overflow-wrap:anywhere;margin:15px 0;border-top:3px solid #55caff;border-radius:12px;overflow:hidden}
+.clientCard.warn{border:1px solid rgba(255,196,92,.48);border-top:3px solid #ffca75}
+.clientCard.alert{border:1px solid rgba(255,122,122,.52);border-top:3px solid #ff7e7e}
 .clientCard h2{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:clamp(18px,3.2vw,24px);font-weight:600;margin:12px calc(-1 * var(--card-pad)) 16px;padding:10px var(--card-pad);background:linear-gradient(135deg,#cddbeb 0%,#e7eff7 55%,#d5e2f0 100%);color:#0c2138;border-top:1px solid rgba(255,255,255,0.45);border-bottom:1px solid rgba(82,196,255,0.32)}
 .clientCard h2.branded{background:var(--brand-bg);color:var(--brand-fg);border-top:0;border-bottom:1px solid rgba(255,255,255,0.16);border-left:5px solid var(--brand-accent,var(--brand-bg));padding-left:calc(var(--card-pad) - 5px)}
 .clientCard h2 .carrierMark{width:30px;height:30px;flex-shrink:0;fill:currentColor}
@@ -258,6 +264,28 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .clientRoute>:nth-child(even){text-align:right}
 .clientRoute .routeLabel{margin-bottom:2px}
 .clientRoute .routeCode{display:block;font-size:clamp(32px,7vw,52px);letter-spacing:.03em;font-weight:350;line-height:1.08}
+.clientRoute button.codeBtn{background:none;border:0;color:inherit;padding:0;cursor:pointer;text-align:inherit;font-family:inherit;display:inline-flex;align-items:center;gap:6px;min-height:0}
+.clientRoute button.codeBtn .infoDot{font-size:16px;line-height:1;color:#78dcff;opacity:.85;font-weight:500;transform:translateY(1px)}
+.clientRoute button.codeBtn:hover .infoDot,.clientRoute button.codeBtn:focus-visible .infoDot{opacity:1;color:#a8e9ff}
+.clientRoute button.codeBtn:hover,.clientRoute button.codeBtn:focus-visible{color:#78dcff;outline:none}
+.clientRoute button.codeBtn:nth-child(even){justify-self:end}
+.cardActionGroups{display:flex;flex-direction:column;gap:10px;width:100%;margin-top:6px}
+.actionSection{display:flex;flex-direction:column;gap:5px}
+.actionLabel{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:#8ba9c4;padding-left:2px}
+.actionGroup{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.actionGroup button{padding:7px 12px;font-size:13px;min-height:36px}
+.actionGroup button.tonal{background:rgba(84,202,255,.16);color:#bde8ff;border:1px solid rgba(84,202,255,.28)}
+.actionGroup.manageGroup{padding-top:6px;border-top:1px solid rgba(120,220,255,.1)}
+.telemetryLine{color:#9fd8f8!important;font-variant-numeric:tabular-nums;margin-top:2px}
+.airportTiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.airportTiles>div{background:rgba(9,22,40,.65);border:1px solid rgba(120,220,255,.14);border-radius:10px;padding:10px 12px}
+.airportTiles small{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#9ebbd6}
+.airportTiles strong{display:block;font-size:14px;font-weight:600;margin-top:3px;color:#eaf4ff;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.forecastRow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}
+.forecastDay{background:rgba(9,22,40,.65);border:1px solid rgba(120,220,255,.12);border-radius:8px;padding:8px 4px;text-align:center;font-size:11px;font-variant-numeric:tabular-nums}
+.forecastDay .fGlyph{font-size:18px;line-height:1.3}
+.forecastDay strong{display:block;font-size:12px;color:#eaf4ff;margin-top:2px}
+.forecastDay span{display:block;color:#8bb4d6;font-size:10px;margin-top:2px}
 .clientRoute .routeTime{display:block;font-size:clamp(22px,4vw,29px);font-weight:700;margin-top:4px;line-height:1.15}
 .clientRoute .routeMeta{display:flex;flex-direction:column;gap:1px;margin-top:2px}
 .clientRoute .airportName{margin-top:8px;color:#c9dced;font-size:12px}
@@ -268,6 +296,12 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .cardFooter small{font-size:11px;color:#9ab2ca;opacity:.75;letter-spacing:0}
 .clientCard progress{width:100%;height:8px;accent-color:#54caff;margin:6px 0 2px}
 .clientCard .mapEta{color:#d8ecff;font-size:12px;margin-top:2px;font-variant-numeric:tabular-nums}
+.clientCard .etaBig{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin:8px 0 4px;padding:10px 14px;border-radius:10px;background:rgba(84,202,255,.13);border:1px solid rgba(84,202,255,.28)}
+.clientCard .etaBig small{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:#9ed4f5;display:block}
+.clientCard .etaBig strong{font-size:clamp(24px,6vw,32px);font-weight:750;line-height:1.1;color:#78dcff;font-variant-numeric:tabular-nums;display:block;margin-top:2px}
+.clientCard .etaBig .etaDist{font-size:14px;font-weight:600;color:#d6f1ff;font-variant-numeric:tabular-nums}
+.clientCard .etaBig.touch{background:rgba(255,196,92,.14);border-color:rgba(255,196,92,.36)}
+.clientCard .etaBig.touch strong{font-size:16px;color:#ffca75}
 .clientCard canvas{margin:14px 0 6px}
 .clientCard>small:last-child{margin-top:18px}
 .clientFacts .delayFlag{color:#ffca75}
@@ -320,7 +354,7 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .statPanel .rankBar{display:block;height:4px;background:#1e3148;margin-top:4px}
 .statPanel .rankBar i{display:block;height:100%;background:#52c4ff}
 .mapWindow canvas{cursor:pointer}
-@media(min-width:800px){.reader .clientCard{display:grid;grid-template-columns:1fr 1fr;column-gap:25px}.reader .clientCard>*{grid-column:1}.reader .clientCard canvas{grid-column:2;grid-row:3/7;align-self:center}.reader .clientCard canvas+small{grid-column:2;grid-row:7}.reader .clientCard .mapEta{grid-column:2;grid-row:8}.reader .clientCard .mapProgress{grid-column:2;grid-row:9}.reader .clientCard .clientHead,.reader .clientCard h2{grid-column:1/-1}}
+@media(min-width:800px){.reader .clientCard{display:grid;grid-template-columns:1fr 1fr;column-gap:25px}.reader .clientCard>*{grid-column:1}.reader .clientCard canvas{grid-column:2;grid-row:3/7;align-self:center}.reader .clientCard canvas+small{grid-column:2;grid-row:7}.reader .clientCard .mapEta,.reader .clientCard .etaBig{grid-column:2;grid-row:8}.reader .clientCard .mapProgress{grid-column:2;grid-row:9}.reader .clientCard .clientHead,.reader .clientCard h2{grid-column:1/-1}}
 
 .archiveFold{margin-top:22px;padding:10px 14px;background:#0e192c;border:1px solid #263954;border-radius:10px}
 .archiveFold>summary{color:#9ebbd6;font-weight:600;padding:6px 0;cursor:pointer}

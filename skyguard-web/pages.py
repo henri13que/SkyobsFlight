@@ -6,9 +6,9 @@ from zipfile import ZipFile, ZIP_DEFLATED
 web = Path(__file__).resolve().parent
 output = web.parent / "build" / "skyobs-pages.zip"
 output.parent.mkdir(exist_ok=True)
-assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
+assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
 assert (web / 'normalize.mjs').read_bytes() == (web.parent / 'backend/flight/normalize.mjs').read_bytes()
-assert 'TEST 0.9.9' in (web / 'index.html').read_text('utf8')
+assert 'TEST 0.9.16' in (web / 'index.html').read_text('utf8')
 # Pages Direct Upload accepts a single Worker module. Bundle only local pure source files.
 def bundle(name):
     text = (web / name).read_text(encoding="utf8")
@@ -18,7 +18,7 @@ def bundle(name):
 
 worker = "\n".join(bundle(n) for n in ("normalize.mjs","personal-api.mjs","agent-api.mjs","gateway.mjs"))
 assert worker.count('export default') == 1
-assert "siteVersion='0.9.9'" in worker
+assert "siteVersion='0.9.16'" in worker
 assert "personalVersion='0.7.5'" in worker
 with ZipFile(output, "w", ZIP_DEFLATED) as archive:
     archive.writestr("_worker.js",worker)
@@ -34,14 +34,14 @@ with ZipFile(output, "w", ZIP_DEFLATED) as archive:
     archive.writestr("_headers", """/*
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' https://tile.openstreetmap.org https://airport-data.com https://cdn.planespotters.net https://t.planespotters.net https://thumb.wikimedia.org https://upload.wikimedia.org https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://api.oag.com https://api.rasp.yandex-net.ru https://opensky-network.org https://aerodatabox.p.rapidapi.com https://api.adsb.lol; frame-src https://yandex.st https://yastatic.net https://rasp.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' https://tile.openstreetmap.org https://airport-data.com https://cdn.planespotters.net https://t.planespotters.net https://thumb.wikimedia.org https://upload.wikimedia.org https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://api.oag.com https://api.rasp.yandex-net.ru https://opensky-network.org https://aerodatabox.p.rapidapi.com https://api.adsb.lol https://api.planespotters.net; frame-src https://yandex.st https://yastatic.net https://rasp.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'self'
   Cache-Control: no-cache
 """)
 print(output)
 
 # Portable BYOK site for users preferring a gateway on the same computer.
 # Keep the file list explicit. Neither provider secrets nor bot configuration are included.
-portable = output.with_name("SkyObs-Web-0.9.9-local.zip")
+portable = output.with_name("SkyObs-Web-0.9.16-local.zip")
 with ZipFile(output) as site, ZipFile(portable, "w", ZIP_DEFLATED) as archive:
     for name in assets:
         archive.writestr(name, site.read(name))

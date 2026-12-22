@@ -1,7 +1,8 @@
-import {dashboard,agentDialog,syncPublication,forClient,showTracking} from './agent.mjs'
+import {dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
 const canPublish=location.origin==='https://skyobs.pages.dev'
 const checksByFlight=new Map()
 import {chains,estimateMct} from './routes.mjs'
+import {locateAircraft,fetchAircraftPhoto,fetchAirportForecast,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs} from './live-extras.mjs'
 import {parseIcsFlights} from './ics.mjs'
 import {setupJournal} from './journal.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
@@ -234,6 +235,22 @@ function show(row){
   put('remaining',label+(minutes?' · '+duration(minutes*60000):''))
   const actions=card.querySelector('.actions')
   let detail=null
+  const actionWrap=document.createElement('div')
+  actionWrap.className='cardActionGroups'
+  const gPrimary=document.createElement('div');gPrimary.className='actionGroup primaryGroup'
+  const gShare=document.createElement('div');gShare.className='actionGroup secondaryGroup'
+  const gManage=document.createElement('div');gManage.className='actionGroup manageGroup'
+  const btnTo=(group,text,fn,cls='')=>{
+    const b=document.createElement('button')
+    b.type='button';b.textContent=text;b.className=cls
+    b.onclick=async()=>{
+      b.disabled=true
+      try{await fn()}catch{notice('Не удалось выполнить действие. Проверьте подключение.')}
+      finally{b.disabled=false}
+    }
+    group.append(b)
+    return b
+  }
   if(!viewKey&&!row.demo){
     detail=document.createElement('details')
     detail.className='flightExtra'
@@ -244,75 +261,84 @@ function show(row){
       if(detail.open&&detail.children.length===1)renderFlightExtras(detail,row)
     })
     actions.before(detail)
-    if(canPublish)action(actions,'Отслеживание для клиента',async()=>{
+    if(canPublish)btnTo(gPrimary,'Отслеживание для клиента',async()=>{
       if(active('weather'))await Promise.allSettled([row.from,row.to].filter(port).map(weather))
       agentDialog(clientRow(row),catalog,rows.map(clientRow))
     },'')
+    if(canPublish&&hasActiveStream(row))btnTo(gPrimary,'Передать изменения',async()=>{
+      const state=await pushStreamUpdate(clientRow(row),catalog,rows.map(clientRow))
+      notice(state==='sent'?'Данные переданы клиенту.':state==='same'?'У клиента уже актуальные данные.':'Не удалось передать изменения.')
+    },'tonal')
   }
   if(!viewKey){
-    action(actions,'Поделиться',()=>preview(row),'')
+    btnTo(gShare,'Поделиться',()=>preview(row),'quiet')
     if(a&&b&&enabled.has('weather')){
       const toggle=document.createElement('button')
       toggle.className='quiet'
       const paint=active=>{
-        toggle.textContent=active?'Скрыть погоду':'Погода'
+        toggle.textContent=active?'Скрыть погоду':'Обновить погоду'
         toggle.setAttribute('aria-expanded',String(active))
       }
       paint(open)
       toggle.onclick=async()=>{
         if(expandedWeather.delete(weatherId)){render();return}
         expandedWeather.add(weatherId);paint(true)
-        const weatherEl=card.querySelector('.weather')
-        if(weatherEl)weatherEl.textContent='Запрашиваю текущую погоду…'
-        else{
-          const loading=document.createElement('small')
-          loading.className='weather'
-          loading.textContent='Запрашиваю текущую погоду…'
-          (detail||actions).before(loading)
-        }
         await Promise.allSettled([weather(row.from),weather(row.to)])
         if(canPublish&&!viewKey)syncPublication(clientRow(row),catalog,rows.map(clientRow))
         if(expandedWeather.has(weatherId))render()
       }
-      actions.append(toggle)
+      gShare.append(toggle)
     }
-    if(!row.demo&&enabled.has('calendar'))action(actions,'В календарь',()=>exportCalendar([row]))
-    if(!row.demo&&standalone&&enabled.has('guest'))action(actions,'Для встречи',()=>guest(row))
+    if(!row.demo&&enabled.has('calendar'))btnTo(gShare,'В календарь',()=>exportCalendar([row]),'quiet')
+    if(!row.demo&&standalone&&enabled.has('guest'))btnTo(gShare,'Для встречи',()=>guest(row),'quiet')
   }
   if(viewKey){
     put('meta','Создан '+format(row.updated)+' · доступ до '+format(row.expires))
   }else if(!standalone && row.grant?.expires>Date.now()){
     const url=location.origin+'/#flight='+row.grant.key
     put('meta','Снимок доступен до '+format(row.grant.expires)+'. Для правки отзовите ссылку.')
-    action(actions,'Копировать ссылку',async()=>{
+    btnTo(gShare,'Копировать ссылку',async()=>{
       try{await navigator.clipboard.writeText(url);notice('Ссылка скопирована.')}
       catch{prompt('Скопируйте ссылку',url)}
-    })
-    action(actions,'Отозвать',()=>revoke(row),'quiet danger')
+    },'quiet')
+    btnTo(gManage,'Отозвать',()=>revoke(row),'quiet danger')
   }else{
     if(!row.demo){
-      if(!standalone&&enabled.has('alerts'))action(actions,'Подписаться',()=>subscribe(row))
+      if(!standalone&&enabled.has('alerts'))btnTo(gShare,'Подписаться',()=>subscribe(row),'quiet')
       const available=enabled.has('oag')
       const channel=standalone?'Уведомления · только в открытом окне':enabled.has('alerts')?'Подписка · Telegram':'Подписка выключена'
       const reason=!available?'Модуль поиска выключен':!client.has('oag')&&!client.has('rapid')?'Для статуса подключите OAG или AeroDataBox':!row.updated?'Статус ещё не запрашивался':''
       put('meta',[checksByFlight.get(checkKey(row)),reason,channel].filter(Boolean).join(' · '))
-      if(available)action(actions,'Обновить статус',()=>update(row))
-      action(actions,'Изменить',()=>edit(row))
-      if(!standalone&&enabled.has('guest'))action(actions,'Ссылка на сутки',()=>issue(row),'')
+      if(available)btnTo(gPrimary,'Обновить статус',()=>update(row),'tonal')
+      btnTo(gPrimary,'Найти в небе',()=>findInSky(row),'tonal')
+      btnTo(gShare,'Борт / ICAO',()=>openSkyOverride(row),'quiet')
+      btnTo(gManage,'Изменить',()=>edit(row),'quiet')
+      if(!standalone&&enabled.has('guest'))btnTo(gShare,'Ссылка на сутки',()=>issue(row),'quiet')
     }
-    action(actions,'Удалить',()=>{if(row.demo||confirm('Удалить рейс '+row.number+'?'))save(rows.filter(r=>r!==row))},'quiet danger')
+    btnTo(gManage,'Удалить',()=>{if(row.demo||confirm('Удалить рейс '+row.number+'?'))save(rows.filter(r=>r!==row))},'quiet danger')
   }
+  const addGroup=(g,title)=>{
+    if(!g.children.length)return
+    if(title){
+      const wrap=document.createElement('div');wrap.className='actionSection'
+      const lbl=document.createElement('small');lbl.className='actionLabel';lbl.textContent=title
+      wrap.append(lbl,g);actionWrap.append(wrap)
+    }else actionWrap.append(g)
+  }
+  addGroup(gPrimary,'Отслеживание и обновление')
+  addGroup(gShare,'Поделиться и инструменты')
+  addGroup(gManage,'Управление')
+  actions.replaceChildren(actionWrap)
   if(!viewKey&&!row.demo){
     const meta=card.querySelector('.meta')
     card.replaceChildren()
     card.className='trackedCard'
     const host=showTarget||$('#cards')
     host.append(card)
-    const data=forClient(open?clientRow(row):row,catalog)
-    showTracking(card,data,catalog,'',false,{map:enabled.has('map'),logos:enabled.has('logos'),zone:'local'})
-    if(open&&!data.originWeather&&!data.destinationWeather){
-      const note=document.createElement('small');note.className='weather';note.textContent='Погода пока недоступна';card.append(note)
-    }
+    const data=forClient(clientRow(row),catalog)
+    showTracking(card,data,catalog,'',false,{map:enabled.has('map'),logos:enabled.has('logos'),zone:'local',history:Array.isArray(row.history)?row.history:[],onAirport:openAirportInfo})
+    if(active('weather'))queueWeather(row)
+    queueAircraftPhoto(row)
     card.append(detail,actions,meta)
     return
   }
@@ -454,6 +480,7 @@ async function start(){
       document.addEventListener('visibilitychange',retry)
       retry()
     }
+    if(!viewKey&&enabled.has('oag')&&(client.has('oag')||client.has('rapid')))autoRefreshStatuses()
   }catch{notice('Справочник недоступен. Время неизвестных аэропортов в UTC.')}
   refresh()
 }
@@ -466,15 +493,188 @@ function live(r){
   parts.push((r.source||'OAG')+' · '+(r.imported?'импорт ':'получено ')+format(r.updated)+' · '+zone)
   return parts.filter(Boolean).join(' · ')
 }
+const wxPending=new Set()
+const photoTried=new Set()
+const forecastCache=new Map()
+function queueAircraftPhoto(row){
+  if(row.photo)return
+  const key=(normalizeReg(row.registration)||'')+'|'+(normalizeHex(row.manualModeS||row.hex)||'')
+  if(key==='|'||photoTried.has(key))return
+  photoTried.add(key)
+  fetchAircraftPhoto({registration:row.registration,hex:row.manualModeS||row.hex}).then(pic=>{
+    if(!pic)return
+    if(rows.includes(row))save(rows.map(r=>r===row?{...r,...pic}:r))
+  }).catch(()=>{})
+}
+async function findInSky(row){
+  notice('Ищу '+row.number+' в небе (adsb.lol)…')
+  const {position,error}=await locateAircraft(row)
+  if(!position){
+    const hint=error==='network'?'Ошибка сети при опросе adsb.lol. Повторите позже.':'Сигнала в небе пока нет. Задайте ICAO24 или позывной через «Борт / ICAO».'
+    checksByFlight.set(checkKey(row),'adsb.lol · '+format(Date.now())+' · '+hint)
+    render();notice(hint);return
+  }
+  const cur=curatedAircraftInfo(position.registration||row.registration)
+  const firstFlight=row.firstFlight||cur?.firstFlight||undefined
+  const year=row.year||position.year||(cur?.year?String(cur.year):undefined)
+  const next={
+    ...row,
+    hex:position.hex||row.hex,
+    lat:position.lat,
+    lon:position.lon,
+    heading:position.heading??row.heading,
+    altitudeM:position.altitudeM??row.altitudeM,
+    speedKmh:position.speedKmh??row.speedKmh,
+    onGround:position.onGround,
+    signal:position.fetchedAt,
+    airborne:!position.onGround,
+    registration:row.registration||position.registration,
+    model:row.model||position.model||cur?.model,
+    year,
+    firstFlight,
+    age:formatAircraftAge(firstFlight||year)||row.age,
+  }
+  checksByFlight.set(checkKey(row),'adsb.lol · '+format(Date.now())+' · '+[position.hex?.toUpperCase(),position.callsign].filter(Boolean).join(' · '))
+  save(rows.map(r=>r===row?next:r))
+  notice('Борт найден: '+[next.registration,next.model,next.altitudeM!=null?next.altitudeM+' м':null].filter(Boolean).join(' · '))
+  queueAircraftPhoto(next)
+}
+function openSkyOverride(row){
+  const dlg=$('#skyOverride'),form=$('#skyOverrideForm'),msg=$('#skyOverrideMsg')
+  if(!dlg||!form)return
+  msg.textContent=''
+  form.elements.manualModeS.value=row.manualModeS||row.hex||''
+  form.elements.manualCallsign.value=row.manualCallsign||''
+  form.elements.registration.value=row.registration||''
+  form.elements.firstFlight.value=row.firstFlight||row.year||''
+  $('#closeSkyOverride').onclick=()=>dlg.close()
+  $('#clearSkyOverride').onclick=()=>{
+    const clean={...row,manualModeS:undefined,manualCallsign:undefined}
+    save(rows.map(r=>r===row?clean:r))
+    dlg.close();notice('Ручное переопределение сброшено.')
+  }
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    const rawHex=form.elements.manualModeS.value.trim()
+    const manualModeS=rawHex?normalizeHex(rawHex):undefined
+    if(rawHex&&!manualModeS){msg.textContent='ICAO24 должен содержать ровно 6 шестнадцатеричных символов.';return}
+    const manualCallsign=normalizeCallsign(form.elements.manualCallsign.value)||undefined
+    const registration=form.elements.registration.value.trim().toUpperCase()||undefined
+    const rawDate=form.elements.firstFlight.value.trim()
+    if(rawDate&&!/^(?:\d{4}|\d{4}-\d{2}-\d{2})$/.test(rawDate)){msg.textContent='Введите год (2014) или дату (2014-05-01).';return}
+    const isFull=/^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+    const updated={
+      ...row,
+      manualModeS,
+      manualCallsign,
+      registration,
+      firstFlight:isFull?rawDate:row.firstFlight,
+      year:rawDate&&!isFull?rawDate:row.year,
+      age:rawDate?formatAircraftAge(rawDate):row.age,
+    }
+    save(rows.map(r=>r===row?updated:r))
+    dlg.close()
+    await findInSky(updated)
+  }
+  dlg.showModal()
+}
+function openAirportInfo(code){
+  const p=port(code)
+  const dlg=$('#airportInfo')
+  if(!p||!dlg)return
+  const ru=catalog.ru?.[code]
+  const city=ru?.[0]||p[0]||code
+  const name=ru?.[1]||p[1]||''
+  const z=p[2]||'UTC',lat=p[3],lon=p[4],icao=p[5]||'—',country=p[6]||'—'
+  $('#airportTitle').textContent=city+' ('+code+')'
+  $('#airportSubtitle').textContent=name&&name!==city?name+(p[1]&&p[1]!==name?' · '+p[1]:''):(p[1]||'')
+  const actions=$('#airportActions');actions.replaceChildren()
+  if(Number.isFinite(lat)&&Number.isFinite(lon)){
+    const gmaps=document.createElement('a')
+    gmaps.href='https://www.google.com/maps/search/?api=1&query='+lat+','+lon
+    gmaps.target='_blank';gmaps.rel='noreferrer'
+    gmaps.className='quiet'
+    gmaps.style.cssText='display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;border:1px solid rgba(120,220,255,.28);text-decoration:none;font-size:13px'
+    gmaps.textContent='Google Maps ↗'
+    actions.append(gmaps)
+  }
+  const tiles=$('#airportTiles');tiles.replaceChildren()
+  const localClock=wall(Date.now(),z).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2 · ')
+  for(const [label,val] of [
+    ['IATA / ICAO',code+' / '+icao],
+    ['Страна',country],
+    ['Часовой пояс',friendlyTimeZone(z,Date.now())],
+    ['Местное время',localClock],
+    ['Координаты',Number.isFinite(lat)&&Number.isFinite(lon)?lat.toFixed(3)+', '+lon.toFixed(3):'—'],
+    ['Регион',p[7]||'—'],
+  ]){
+    const cell=document.createElement('div')
+    const sm=document.createElement('small');sm.textContent=label
+    const st=document.createElement('strong');st.textContent=val
+    cell.append(sm,st);tiles.append(cell)
+  }
+  $('#closeAirport').onclick=()=>dlg.close()
+  const wrap=$('#airportForecastWrap'),row=$('#airportForecast')
+  wrap.hidden=true;row.replaceChildren()
+  const paintForecast=days=>{
+    if(!days?.length)return
+    row.replaceChildren()
+    for(const d of days){
+      const [g]=wmoWeather(d.code)
+      const box=document.createElement('div');box.className='forecastDay'
+      const dt=new Date(d.date+'T12:00:00Z').toLocaleDateString('ru',{day:'numeric',month:'short'})
+      const dateEl=document.createElement('span');dateEl.textContent=dt
+      const glEl=document.createElement('div');glEl.className='fGlyph';glEl.textContent=g||'·'
+      const tEl=document.createElement('strong');tEl.textContent=(d.max!=null?d.max+'°':'—')+' / '+(d.min!=null?d.min+'°':'—')
+      const pEl=document.createElement('span');pEl.textContent=d.precip!=null?d.precip+'%':'—'
+      box.append(dateEl,glEl,tEl,pEl);row.append(box)
+    }
+    wrap.hidden=false
+  }
+  const cached=forecastCache.get(code)
+  if(cached?.until>Date.now())paintForecast(cached.days)
+  else if(Number.isFinite(lat)&&Number.isFinite(lon)){
+    fetchAirportForecast(lat,lon).then(days=>{
+      if(!days)return
+      forecastCache.set(code,{days,until:Date.now()+1800000})
+      if(dlg.open)paintForecast(days)
+    })
+  }
+  dlg.showModal()
+}
+function wmoWeather(code){
+  if(code===0)return ['☀️','Ясно']
+  if(code===1||code===2)return ['🌤','Малооблачно']
+  if(code===3)return ['☁️','Пасмурно']
+  if(code===45||code===48)return ['🌫','Туман']
+  if(code>=51&&code<=57)return ['🌦','Морось']
+  if(code>=61&&code<=67||code>=80&&code<=82)return ['🌧','Дождь']
+  if(code>=71&&code<=77||code>=85&&code<=86)return ['🌨','Снег']
+  if(code>=95)return ['⛈','Гроза']
+  return ['','']
+}
+function queueWeather(row){
+  const need=[row.from,row.to].filter(code=>port(code)&&!wxPending.has(code)&&!(forecasts.get(code)?.until>Date.now()))
+  if(!need.length)return
+  for(const code of need)wxPending.add(code)
+  Promise.allSettled(need.map(weather)).then(res=>{
+    for(const code of need)wxPending.delete(code)
+    if(res.some(r=>r.status==='fulfilled'))render()
+  })
+}
 async function weather(code){
   if(forecasts.get(code)?.until>Date.now())return
   const [,,,latitude,longitude]=port(code)
-  const params=new URLSearchParams({latitude,longitude,current:'temperature_2m,wind_speed_10m',timeformat:'unixtime'})
+  const params=new URLSearchParams({latitude,longitude,current:'temperature_2m,wind_speed_10m,weather_code',timeformat:'unixtime'})
   const r=await fetch('https://api.open-meteo.com/v1/forecast?'+params,{signal:AbortSignal.timeout(10000)})
   if(!r.ok)return
   const {current:c}=await r.json()
-  if([c.temperature_2m,c.wind_speed_10m,c.time].every(Number.isFinite))
-    forecasts.set(code,{at:c.time*1000,until:Date.now()+900000,text:code+' '+wall(c.time*1000,tz(code)).slice(-5)+' · '+c.temperature_2m+' °C · ветер '+c.wind_speed_10m+' км/ч'})
+  if([c.temperature_2m,c.wind_speed_10m,c.time].every(Number.isFinite)){
+    const [glyph,desc]=wmoWeather(c.weather_code)
+    const windMs=Math.round(c.wind_speed_10m/3.6)
+    const chip=[glyph,Math.round(c.temperature_2m)+' °C',desc,windMs+' м/с'].filter(Boolean).join(' ')
+    forecasts.set(code,{at:c.time*1000,until:Date.now()+900000,text:code+' '+chip})
+  }
 }
 function clientRow(row){
   const report=code=>{
@@ -651,6 +851,46 @@ $('#find').onsubmit=async e=>{
     if(finder.open&&selectProvider.value===k)showAccess(k)
   }
 }
+let autoRefreshRan=false
+async function autoRefreshStatuses(){
+  if(autoRefreshRan||viewKey)return
+  autoRefreshRan=true
+  const now=Date.now()
+  const due=rows.filter(r=>{
+    if(r.demo)return false
+    if(/отмен|прибыл|приземлился|cancel|arrived|landed/i.test(r.status||''))return false
+    const dep=r.dep?.time??r.departure,arr=r.arr?.time??r.arrival
+    if(!dep||!arr||dep-now>86400000||now-arr>10800000)return false
+    const minPause=(dep-now<=7200000||now>=dep)?600000:1800000
+    return !r.updated||now-r.updated>=minPause
+  }).slice(0,3)
+  for(const row of due){
+    const preferred=row.source==='AeroDataBox'?'rapid':'oag'
+    const other=preferred==='rapid'?'oag':'rapid'
+    const k=client.has(preferred)||!client.has(other)?preferred:other
+    if(!client.has(k))continue
+    try{
+      const data=await client.run(k,flightArgs(k,{number:row.number,from:row.from,to:row.to,date:wall(row.departure,tz(row.from)).slice(0,10)}))
+      if(data.error){if(data.status===429||data.status===401||data.status===403)break;continue}
+      const matches=data.data.rows.filter(r=>r.from===row.from&&r.to===row.to&&canonical(r.number)===canonical(row.number)&&r.departure===row.departure)
+      if(matches.length===1&&rows.includes(row)){
+        const merged=mergeFacts(row,{...matches[0],imported:false})
+        const changes=[]
+        const at=Date.now()
+        for(const [field,oldVal,newVal] of [
+          ['status',row.status,merged.status],
+          ['gate',row.gate,merged.gate],
+          ['departureTerminal',row.departureTerminal,merged.departureTerminal],
+          ['arrivalTerminal',row.terminal,merged.terminal],
+          ['depEstimate',row.dep?.time,merged.dep?.time],
+          ['arrEstimate',row.arr?.time,merged.arr?.time],
+        ]){if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})}
+        if(changes.length)merged.history=[...changes,...(Array.isArray(row.history)?row.history:[])].slice(0,20)
+        save(rows.map(r=>r===row?merged:r))
+      }
+    }catch{break}
+  }
+}
 async function update(row){
   const {number,from,to}=row
   const preferred=row.source==='AeroDataBox'?'rapid':'oag'
@@ -667,9 +907,52 @@ async function update(row){
   const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&r.departure===row.departure)
   if(matches.length!==1||!rows.includes(row))return checked('Нет однозначного совпадения. Выберите участок через поиск.')
   const item=matches[0]
-  if(save(rows.map(r=>r===row?mergeFacts(r,{...item,imported:false}):r)))checked((data.cached?'Из памяти · ':'Обновлено · ')+number+' · '+providerLabels[k])
+  const prev=row
+  const merged=mergeFacts(row,{...item,imported:false})
+  const changes=[]
+  const at=Date.now()
+  for(const [field,oldVal,newVal] of [
+    ['status',prev.status,merged.status],
+    ['gate',prev.gate,merged.gate],
+    ['departureTerminal',prev.departureTerminal,merged.departureTerminal],
+    ['arrivalTerminal',prev.terminal,merged.terminal],
+    ['depEstimate',prev.dep?.time,merged.dep?.time],
+    ['arrEstimate',prev.arr?.time,merged.arr?.time],
+  ]){
+    if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})
+  }
+  if(changes.length)merged.history=[...changes,...(Array.isArray(prev.history)?prev.history:[])].slice(0,20)
+  if(save(rows.map(r=>r===row?merged:r)))checked((data.cached?'Из памяти · ':'Обновлено · ')+number+' · '+providerLabels[k])
 }
 if(!viewKey)setupJournal(()=>catalog,()=>rows,save,zone)
+const lastSkyPoll=new Map()
+const lastTouchdownConfirm=new Map()
+async function pollApproachingFlights(){
+  if(document.hidden||viewKey)return
+  const now=Date.now()
+  for(const row of rows){
+    if(row.demo||/отмен|прибыл|приземлился|cancel|arrived|landed/i.test(row.status||''))continue
+    if(row.arr?.actual)continue
+    const departed=Boolean(row.dep?.actual||row.airborne||/в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status||''))
+    if(!departed)continue
+    const arr=row.arr?.time??row.arrival
+    const skyInterval=landingSkyIntervalMs(arr,now)
+    const key=checkKey(row)
+    if(now-(lastSkyPoll.get(key)||0)>=skyInterval){
+      lastSkyPoll.set(key,now)
+      const {position}=await locateAircraft(row)
+      if(position&&rows.includes(row)){
+        const next={...row,hex:position.hex||row.hex,lat:position.lat,lon:position.lon,heading:position.heading??row.heading,altitudeM:position.altitudeM??row.altitudeM,speedKmh:position.speedKmh??row.speedKmh,onGround:position.onGround,signal:position.fetchedAt,airborne:!position.onGround}
+        save(rows.map(r=>r===row?next:r))
+        const arrPort=port(next.to)
+        if(detectLandingTrigger(next,arrPort,now)&&(client.has('oag')||client.has('rapid'))&&now-(lastTouchdownConfirm.get(key)||0)>=180000){
+          lastTouchdownConfirm.set(key,now)
+          await update(next).catch(()=>{})
+        }
+      }
+    }
+  }
+}
 start()
-setInterval(()=>{if(!document.hidden&&!document.querySelector('#cards .osmDetails[open]'))refresh()},30000)
+setInterval(()=>{if(!document.hidden){refresh();pollApproachingFlights()}},30000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})

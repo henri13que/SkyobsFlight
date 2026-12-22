@@ -1,0 +1,104 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  candidateCallsigns,
+  curatedAircraftInfo,
+  detectLandingTrigger,
+  fetchAircraftPhoto,
+  fetchAirportForecast,
+  formatAircraftAge,
+  landingSkyIntervalMs,
+  locateAircraft,
+  russianYearPlural,
+} from './live-extras.mjs'
+
+test('russianYearPlural and formatAircraftAge format Russian ages accurately', () => {
+  assert.equal(russianYearPlural(1), '1 год')
+  assert.equal(russianYearPlural(2), '2 года')
+  assert.equal(russianYearPlural(5), '5 лет')
+  assert.equal(russianYearPlural(11), '11 лет')
+  assert.equal(russianYearPlural(21), '21 год')
+  const today = new Date('2026-12-22T12:00:00Z')
+  assert.equal(formatAircraftAge('2014-05-01', today), '12 лет (первый полёт в 2014 г.)')
+  assert.equal(formatAircraftAge('2018', today), '8 лет (выпущен в 2018 г.)')
+  assert.equal(curatedAircraftInfo('TC-JOD')?.year, 2014)
+})
+
+test('candidateCallsigns maps IATA to ICAO without leading zeros', () => {
+  const list = candidateCallsigns('TK0414', null, null)
+  assert.ok(list.includes('THY414'))
+  assert.ok(list.includes('TK414'))
+  assert.equal(candidateCallsigns('TK0414', null, 'THY7AB')[0], 'THY7AB')
+})
+
+test('locateAircraft trusts single manual ICAO24 or callsign and converts telemetry', async () => {
+  const seen = []
+  const mockFetch = async url => {
+    seen.push(url)
+    return {
+      ok: true,
+      json: async () => ({
+        ac: [{ hex: '4ba9c4', flight: 'THY9XY ', r: 'TC-JOD', desc: 'AIRBUS A-330-300', year: '2014', lat: 46.5, lon: 31.2, track: 185, alt_baro: 35000, gs: 460, seen_pos: 12 }],
+      }),
+    }
+  }
+  const now = 1800000000000
+  const res = await locateAircraft({ number: 'TK414', manualModeS: '0x4BA9C4' }, mockFetch, now)
+  assert.equal(seen[0], 'https://api.adsb.lol/v2/hex/4ba9c4')
+  assert.equal(res.foundBy, 'hex')
+  assert.equal(res.position.altitudeM, 10668)
+  assert.equal(res.position.speedKmh, 852)
+  assert.equal(res.position.heading, 185)
+  assert.equal(res.position.year, '2014')
+  assert.equal(res.position.fetchedAt, now - 12000)
+})
+
+test('fetchAircraftPhoto accepts Planespotters HTTPS and drops untrusted URLs', async () => {
+  const okPic = await fetchAircraftPhoto({ registration: 'TC-JOD' }, async () => ({
+    ok: true,
+    json: async () => ({
+      photos: [{
+        thumbnail_large: { src: 'https://t.planespotters.net/photo/123.jpg' },
+        link: 'https://www.planespotters.net/photo/123',
+        photographer: 'Spotter',
+      }],
+    }),
+  }))
+  assert.equal(okPic?.credit, 'Spotter')
+  const badPic = await fetchAircraftPhoto({ registration: 'TC-JOD' }, async () => ({
+    ok: true,
+    json: async () => ({
+      photos: [{ thumbnail_large: { src: 'https://evil.example/a.jpg' }, link: 'https://evil.example/p' }],
+    }),
+  }))
+  assert.equal(badPic, null)
+})
+
+test('fetchAirportForecast parses 5-day Open-Meteo summary', async () => {
+  const days = await fetchAirportForecast(55.59, 37.26, async () => ({
+    ok: true,
+    json: async () => ({
+      daily: {
+        time: ['2026-12-22', '2026-12-23'],
+        temperature_2m_max: [2.4, 1.1],
+        temperature_2m_min: [-3.2, -4.8],
+        precipitation_probability_max: [20, 65],
+        weather_code: [3, 71],
+      },
+    }),
+  }))
+  assert.equal(days?.length, 2)
+  assert.deepEqual(days[0], { date: '2026-12-22', max: 2, min: -3, precip: 20, code: 3 })
+})
+
+test('landingSkyIntervalMs and detectLandingTrigger escalate free ADS-B near touchdown', () => {
+  const now = 1800000000000
+  assert.equal(landingSkyIntervalMs(now + 90 * 60000, now), 180000)
+  assert.equal(landingSkyIntervalMs(now + 40 * 60000, now), 90000)
+  assert.equal(landingSkyIntervalMs(now + 10 * 60000, now), 45000)
+  const ist = ['Istanbul', 'IST', 'Europe/Istanbul', 41.275, 28.752]
+  assert.equal(detectLandingTrigger({ lat: 41.28, lon: 28.76, onGround: true, signal: now }, ist, now), true)
+  assert.equal(detectLandingTrigger({ lat: 41.28, lon: 28.76, onGround: false, altitudeM: 220, speedKmh: 95, signal: now }, ist, now), true)
+  assert.equal(detectLandingTrigger({ lat: 41.28, lon: 28.76, onGround: false, altitudeM: 9000, speedKmh: 820, signal: now }, ist, now), false)
+  assert.equal(detectLandingTrigger({ lat: 45.0, lon: 31.0, onGround: true, signal: now }, ist, now), false)
+})

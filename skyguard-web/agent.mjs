@@ -1,4 +1,5 @@
 import {wall,duration,draw,km,friendlyTimeZone} from './routes.mjs'
+import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
@@ -16,11 +17,12 @@ function button(parent,txt,fn,cls='quiet'){
   const b=element(parent,'button',txt,cls);b.type='button';b.onclick=fn;return b
 }
 export function forClient(r,catalog){
-  const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated}=r
-  return {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,arrivalTerminal:terminal,registration,model,baggage,updated,operatingCarrier:r.operatingCarrier||r.operatingCarrierIata||undefined,
+  const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated,age,year,firstFlight,signal,lat,lon,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license}=r
+  const derivedAge=age||formatAircraftAge(firstFlight||year||curatedAircraftInfo(registration)?.firstFlight||curatedAircraftInfo(registration)?.year)||undefined
+  return {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,arrivalTerminal:terminal||r.arrivalTerminal,registration,model,baggage,updated,age:derivedAge,signal,lat,lon,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,operatingCarrier:r.operatingCarrier||r.operatingCarrierIata||undefined,
     originWeatherAt:r.originWeatherAt,destinationWeatherAt:r.destinationWeatherAt,originWeather:r.originWeather,destinationWeather:r.destinationWeather,
     airline:catalog.airlines[number.slice(0,2)],zone:catalog.airports[from]?.[2],destinationZone:catalog.airports[to]?.[2],
-    [r.dep?.actual?'depActual':'depEstimate']:r.dep?.time,[r.arr?.actual?'arrActual':'arrEstimate']:r.arr?.time}
+    [r.dep?.actual?'depActual':'depEstimate']:r.dep?.time??r.depActual??r.depEstimate,[r.arr?.actual?'arrActual':'arrEstimate']:r.arr?.time??r.arrActual??r.arrEstimate}
 }
 function colorLuminance(hex){
   const v=/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex||'')
@@ -38,6 +40,25 @@ export function airlineBrand(number,airlineName,catalog){
   return {primary:pair[0],accent:pair[1]||null,mark:pair[2]||null,foreground:light?'#0c1b2c':'#ffffff',light}
 }
 const translations={'Прибыл':'Arrived','В полёте':'In flight','Вылетел':'Departed','По расписанию':'Scheduled','Задержан':'Delayed','Отменён':'Cancelled','Приземлился':'Landed','Ожидается':'Expected','Регистрация':'Check-in','У гейта':'At gate','Посадка':'Boarding','Изменён маршрут':'Diverted','Статус не получен':'Status unavailable','На подлёте':'Approaching','Приближается':'Approaching'}
+const significantWxRe=/дожд|снег|туман|дым|мгл|гроз|град|метел|ливень|шторм|пыль|rain|snow|fog|haze|mist|storm|drizzle|sleet|thunder/i
+function compactWeather(raw){
+  if(!raw)return ''
+  const s=String(raw).trim()
+  const windMs=Number(s.match(/(\d+(?:\.\d+)?)\s*(?:м\/с|m\/s)/i)?.[1]||0)
+  const tempMatch=s.match(/(-?\d+(?:\.\d+)?)\s*°\s*C?/i)
+  const glyphMatch=s.match(/^([^\d\w+\-°\s]+(?:\ufe0f)?)/u)
+  const isSig=significantWxRe.test(s)||windMs>=15
+  if(isSig){
+    // Keep concise text without trailing verbose calm wind if already has hazard word
+    return windMs>=15?s:(s.replace(/\s*\d+(?:\.\d+)?\s*(?:м\/с|m\/s)$/i,'').trim()||s)
+  }
+  if(tempMatch){
+    const val=Math.round(Number(tempMatch[1]))
+    const tStr=(val>0?'+':'')+val+'°C'
+    return [glyphMatch?.[1]||'',tStr].filter(Boolean).join(' ')
+  }
+  return s
+}
 export function showTracking(parent,r,catalog,signature='',preview=false,opts={}){
   const en=opts.en,t=(ru,eng)=>en?eng:ru
   const a=catalog.airports[r.from],b=catalog.airports[r.to],now=Date.now()
@@ -50,7 +71,15 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const dep=r.depActual||r.depEstimate||r.departure,arr=r.arrActual||r.arrEstimate||r.arrival
   const depDay=dayOf(dep,zone)
   const timeIfSameDay=(v,z=zone)=>timeOnly(v,z)+(dayOf(v,z)!==depDay?' · '+shortDate(v,z):'')
-  const card=element(parent,'section','','clientCard')
+  const history=opts.history||[]
+  const gate=history.find(e=>e.field==='gate')
+  const statusStr=String(r.status||'')
+  const depShiftMin=Math.round((dep-r.departure)/60000)
+  const isAlert=/отмен|изменён маршрут|cancel|divert/i.test(statusStr)
+  const isWarn=!isAlert&&(depShiftMin>=15||/задерж|delay/i.test(statusStr)||Boolean(gate&&r.gate===gate.to))
+  const departed=Boolean(r.depActual||r.airborne||/в полёте|вылетел|на подлёте|приземлился|прибыл|in flight|departed|approaching|landed|arrived/i.test(statusStr))
+  const landed=Boolean(r.arrActual||/приземлился|прибыл|landed|arrived/i.test(statusStr))
+  const card=element(parent,'section','','clientCard'+(isAlert?' alert':isWarn?' warn':''))
   const head=element(card,'div','','clientHead')
   element(head,'small',signature||t('ОТСЛЕЖИВАНИЕ РЕЙСА','FLIGHT TRACKING'))
   element(head,'strong',(en?translations[r.status]:null)||r.status||t('По плану','Scheduled'))
@@ -69,7 +98,9 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const opCode=r.operatingCarrier?.trim()?.toUpperCase()
   const flightCode=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
   const opName=opCode&&opCode!==flightCode?(catalog?.airlines?.[opCode]||opCode):null
-  const subParts=[shortDate(dep,zone),r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
+  const flightDur=arr>dep?(en?Math.floor((arr-dep)/3600000)+'h '+Math.round(((arr-dep)%3600000)/60000)+'m':duration(arr-dep)):null
+  const routeKm=a&&b?km(a,b)+t(' км',' km'):null
+  const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
   if(!preview&&opts.logos!==false&&/^[A-Z0-9]{2}\d/.test(r.number)){
     const markPath=brand?.mark&&catalog?.marks?.[brand.mark]
@@ -84,8 +115,6 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       img.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+r.number.slice(0,2)+'.png';h.prepend(img)
     }
   }
-  const history=opts.history||[]
-  const gate=history.find(e=>e.field==='gate')
   if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')
   const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000]:null
   if(a&&b&&!preview&&opts.map!==false){
@@ -94,23 +123,54 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     const ageMin=point?Math.max(0,Math.floor((now-r.signal)/60000)):0
     const ageTxt=ageMin===0?t('<1 мин назад','<1 min ago'):ageMin>=60?Math.floor(ageMin/60)+t(' ч ','h ')+(ageMin%60?ageMin%60+t(' мин назад','m ago'):t('назад','ago')):ageMin+t(' мин назад',' min ago')
     element(card,'small',(point?(now-r.signal>300000?t('Местоположение получено · ','Location received · '):t('Сигнал · ','Signal · '))+ageTxt:t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
+    if(point&&(Number.isFinite(r.altitudeM)||Number.isFinite(r.speedKmh)||r.onGround)){
+      const parts=[]
+      if(r.onGround)parts.push(t('На земле','On ground'))
+      else if(Number.isFinite(r.altitudeM))parts.push(r.altitudeM.toLocaleString('ru')+t(' м',' m'))
+      if(Number.isFinite(r.speedKmh))parts.push(r.speedKmh+t(' км/ч',' km/h'))
+      if(Number.isFinite(r.heading))parts.push(Math.round(r.heading)+'°')
+      if(parts.length)element(card,'small',parts.join(' · '),'telemetryLine')
+    }
   }
   if(!/отмен|изменён маршрут/i.test(r.status||'')&&arr>dep){
     const dur=ms=>en?Math.ceil(ms/60000)+' min':duration(ms)
     const remKm=point&&b&&!r.arrActual?km(point,b):null
-    const etaText=r.arrActual?t('Прибытие подтверждено','Arrival confirmed')
-      :now<dep?t('До вылета ','Departs in ')+dur(dep-now)
-      :now<arr?t('До прилёта по времени ','Estimated arrival in ')+dur(arr-now)+(remKm!=null?' · ~'+remKm+t(' км до ',' km to ')+r.to:'')
-      :t('Ожидаем подтверждения прилёта','Awaiting arrival confirmation')
-    element(card,'small',etaText,'mapEta')
+    const groundTouchdown=departed&&!landed&&detectLandingTrigger(r,b,now)
+    if(groundTouchdown){
+      const etaBox=element(card,'div','','etaBig touch')
+      const left=element(etaBox,'div')
+      element(left,'small',t('Борт на земле','Aircraft on ground'))
+      element(left,'strong',t('Ждём подтверждения прилёта','Awaiting arrival confirmation'))
+    }else if(departed&&!landed&&now<arr){
+      const etaBox=element(card,'div','','etaBig')
+      const left=element(etaBox,'div')
+      element(left,'small',t('До прилёта','Time to arrival'))
+      element(left,'strong',dur(arr-now))
+      if(remKm!=null)element(etaBox,'span','~'+remKm+t(' км до ',' km to ')+r.to,'etaDist')
+    }else{
+      const etaText=r.arrActual?t('Прибытие подтверждено','Arrival confirmed')
+        :now<dep?t('До вылета ','Departs in ')+dur(dep-now)
+        :now<arr?t('До прилёта по времени ','Estimated arrival in ')+dur(arr-now)+(remKm!=null?' · ~'+remKm+t(' км до ',' km to ')+r.to:'')
+        :t('Ожидаем подтверждения прилёта','Awaiting arrival confirmation')
+      element(card,'small',etaText,'mapEta')
+    }
     const bar=element(card,'progress','','mapProgress');bar.max=1;bar.value=Math.min(1,Math.max(0,(now-dep)/(arr-dep)))
   }
   const route=element(card,'div','','clientRoute')
   const sides=[[a,r.from,dep,r.departure,r.depActual,'origin',true,zone],[b,r.to,arr,r.arrival,r.arrActual,'destination',false,opts.zone==='local'?dest:zone]]
   for(const [port,code,v,plan,actual,side,first,z] of sides)
     element(route,'small',(first?t('Вылет','Departure'):t('Прилёт','Arrival'))+' · '+friendlyTimeZone(z,v,en),'routeLabel')
-  for(const [port,code] of sides)
-    element(route,'b',code,'routeCode')
+  for(const [port,code,v,plan,actual,side,first] of sides){
+    if(opts.onAirport&&port){
+      const bEl=element(route,'button','','routeCode codeBtn')
+      bEl.type='button'
+      bEl.ariaLabel=t('Информация об аэропорте ','Airport info ')+code
+      bEl.onclick=()=>opts.onAirport(code)
+      const codeSpan=element(bEl,'span',code,'codeText')
+      const dot=element(bEl,'span','ⓘ','infoDot')
+      if(!first){bEl.replaceChildren(dot,codeSpan)}
+    }else element(route,'b',code,'routeCode')
+  }
   for(const [port,code,v,plan,actual,side,first,z] of sides){
     const shift=Math.round((v-plan)/60000)
     element(route,'strong',timeIfSameDay(v,z),'routeTime '+(shift>0?'late':shift<0?'early':''))
@@ -129,7 +189,8 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       const weather=r[side+'Weather']
       if(weather){
         const temp=Number(weather.match(/(-?\d+(?:\.\d+)?)\s*°/)?.[1])
-        element(route,'div',weather,'wx '+(temp<0?'frost':temp>28?'hot':''))
+        const chip=element(route,'div',compactWeather(weather),'wx '+(temp<0?'frost':temp>28?'hot':''))
+        chip.title=weather
       }else element(route,'span','','wxEmpty')
     }
   }
@@ -140,13 +201,17 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       else element(route,'span','','wxEmpty')
     }
   }
+  const factDefs=departed
+    ?[['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]
+    :[['departureTerminal',t('Терминал вылета','Departure terminal')],['checkIn',t('Стойки регистрации','Check-in')],['gate',t('Выход на посадку','Gate')],['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]
   const change=element(card,'div','','clientFacts')
-  for(const [k,title] of [['departureTerminal',t('Терминал вылета','Departure terminal')],['checkIn',t('Стойки регистрации','Check-in')],['gate',t('Выход на посадку','Gate')],['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]){
+  for(const [k,title] of factDefs){
     const field=element(change,'div')
     element(field,'small',title)
     element(field,'strong',r[k]||'—',r[k]?'':'unknown')
   }
-  const info=[r.model,r.registration,r.age].filter(Boolean).join(' · ')
+  const aircraftAge=r.age||formatAircraftAge(curatedAircraftInfo(r.registration)?.firstFlight||curatedAircraftInfo(r.registration)?.year)
+  const info=[r.model,r.registration,aircraftAge].filter(Boolean).join(' · ')
   if(info)element(card,'p',t('Борт · ','Aircraft · ')+info)
   if(r.photo&&r.credit&&!preview){
     const link=element(card,'a','© '+r.credit+(r.license?' · '+r.license:''));link.href=r.photoPage;link.rel='noreferrer';link.target='_blank'
@@ -189,6 +254,22 @@ export async function syncPublication(row,catalog,rows=[]){
     if(e.status===410)localStorage.removeItem(key)
     else if(e.status===409&&e.revision>saved.revision)localStorage.setItem(key,JSON.stringify({...actual,revision:Math.max(actual.revision,e.revision)}))
   }finally{publishing.delete(key)}
+}
+export function hasActiveStream(row){
+  return Boolean(loadStream(row))
+}
+export async function pushStreamUpdate(row,catalog,rows=[]){
+  const saved=loadStream(row)
+  if(!saved)return 'none'
+  const card=forClient(row,catalog)
+  if(saved.following?.length){
+    const extra=saved.following.map(k=>rows.find(r=>storeKey(r)===k))
+    if(extra.some(r=>!r))return 'missing'
+    card.legs=extra.map(r=>forClient(r,catalog))
+  }
+  if(saved.previous===JSON.stringify(card))return 'same'
+  await syncPublication(row,catalog,rows)
+  return loadStream(row)?.previous===JSON.stringify(card)?'sent':'error'
 }
 export function agentDialog(row,catalog,rows=[]){
   const modal=element(document.body,'dialog','','clientDialog')
@@ -249,17 +330,22 @@ export function agentDialog(row,catalog,rows=[]){
       }),'')
     }else{
       element(box,'small','Опубликовано '+label(saved.published)+' · доступ до '+label(saved.expires))
-      if(saved.previous!==JSON.stringify(card)){
-        element(box,'strong','Последние изменения ещё не опубликованы')
-        button(box,'Передать изменения',()=>run(async()=>{
-          await syncPublication(row,catalog,rows)
-          if(loadStream(row)?.previous!==JSON.stringify(card))throw Error('Не удалось подтвердить передачу. Обновите рейс и повторите.')
-        }))
-      }
+      const dirty=saved.previous!==JSON.stringify(card)
+      if(dirty)element(box,'strong','Последние изменения ещё не опубликованы')
+      button(box,'Передать изменения',()=>run(async()=>{
+        const state=await pushStreamUpdate(row,catalog,rows)
+        if(state==='same')error.textContent='У клиента уже актуальные данные'
+        else if(state==='sent')error.textContent='Данные переданы клиенту'
+        else if(state==='missing')throw Error('Участок недоступен. Проверьте маршрут.')
+        else throw Error('Не удалось подтвердить передачу. Обновите рейс и повторите.')
+      }))
       for(const [i,token] of saved.links.entries()){
+        const url=location.origin+'/track#'+token
+        const linkBtn=element(box,'button',url,'clientCopyLink')
+        linkBtn.type='button'
+        linkBtn.onclick=async()=>{try{await navigator.clipboard.writeText(url);error.textContent='Ссылка скопирована'}catch{prompt('Скопируйте ссылку',url)}}
         const line=element(box,'div','','actions')
         editLink(box,saved.owner,token,run)
-        const url=location.origin+'/track#'+token
         element(line,'span','№ '+(i+1)+' · '+token.slice(-5))
         button(line,'Копировать',async()=>{try{await navigator.clipboard.writeText(url);error.textContent='Ссылка скопирована'}catch{prompt('Скопируйте ссылку',url)}})
         if(navigator.share)button(line,'Поделиться',()=>navigator.share({url}).catch(()=>{}))
