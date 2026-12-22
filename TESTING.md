@@ -1,6 +1,38 @@
 # Тестирование SkyObs
 
-## Android 3.7.5 (362) и Web TEST 0.9.6
+## Android 3.7.7 (364) и Web TEST 0.9.9
+
+- **Web `TEST 0.9.9`** (`81/81` Node.js pass, `verify-packages.py` OK — `24` / `29` файлов):
+  - **Блокировка прокрутки фона и аккуратная кнопка `×`** (`style.css`): `body:has(dialog[open]){overflow:hidden}` + `overscroll-behavior:contain` на `dialog`; в `#keys .keyTitle` выровнены заголовок и круглая кнопка `#cancelKeys` (`36×36px`, `inline-flex`, по центру), добавлен разделитель над `#keyBackup`.
+  - Пакет Cloudflare Pages: `build/skyobs-pages.zip` (`435 277` байт, SHA-256 `554C8259EA8885662D0E1A76BE6D35E0A6A8418D73F4024FE9D72CF75E0BE4B1`).
+  - Локальный Node-пакет: `build/SkyObs-Web-0.9.9-local.zip` (`441 054` байт, SHA-256 `C1850C97A1535A4EA582338DB628FFFD756ADC9F98845D10004A66141DA1A929`).
+
+### Android 3.7.7 (364) и Web TEST 0.9.8
+
+- **Web `TEST 0.9.8`** (`81/81` Node.js pass, `verify-packages.py` OK — `24` / `29` файлов):
+  - **Многоразовый зашифрованный перенос API-ключей `.skyobs-keys`** (`skyobs-backup.mjs`, `sources.mjs`, `index.html`): отдельный заголовок `SkyKey01`, `PBKDF2-SHA256` 600k + `AES-256-GCM` под паролем ≥ 12 символов (совместимость с кириллицей, полная изоляция от `.skyobs` журнала). Кнопки **«Выгрузить ключи»** и **«Загрузить из файла»** в диалоге «Мои API» автоматически применяют ключи в сессию, `localStorage` и `Telegram.SecureStorage`. Переносятся `OAG`, `AeroDataBox`, `Яндекс` (и в вебе — временный токен `OpenSky`); `openSkyClientSecret` и Android-only прокси/OAG-продукты не включаются. Новый тест в `v09.test.mjs`.
+  - **Обновлённый силуэт Ту-204** (`routes.mjs`): двухпроходная отрисовка (тонкий внешний ореол `3.0` px + чистая белая заливка поверх), двигатели ПС-90А разнесены (`x = ±7.8`, просвет `4.4` px) — больше не прилипают к фюзеляжу.
+  - Пакет Cloudflare Pages: `build/skyobs-pages.zip` (`435 173` байт, SHA-256 `AB6E1AFEFF81B511395B19677B1945CEDD46F0BD72227EF2629B3FD4951D2DFE`).
+  - Локальный Node-пакет: `build/SkyObs-Web-0.9.8-local.zip` (`440 950` байт, SHA-256 `99D8F52E5768F1FA3A9ECAE2BFBC6A5A86822A4E6DA5B983FD740BE85D5396A3`).
+- **Android `3.7.7 (364)`** (`325/325` unit-тестов pass, `54` набора, `0` ошибок):
+  - **Экспорт API-ключей `.skyobs-keys`** (`ApiKeysBackup.kt`, `DashboardScreen.kt`): кнопка **«Выгрузить .skyobs-keys»** в Настройках → «Источники» (`SkyKey01`, `PBKDF2-SHA256` 600k + `AES-256-GCM`, пароль ≥ 12 символов, совместим с Web `TEST 0.9.8`). Выгружаются `OAG`, `AeroDataBox` и `Яндекс`; `openSkyClientSecret` и Android-only прокси/OAG-продукты не включаются. Новый тест `ApiKeysBackupTest.kt`.
+  - **Кликабельная ссылка для клиента** (`ClientLinks.kt`): в диалоге «Доступ к рейсу» и в списке «Клиентские ссылки» над кнопками **«Поделиться» / «Отозвать»** выведен URL (`https://skyobs.pages.dev/track#…`); по нажатию копируется полная ссылка в буфер обмена (`«Ссылка скопирована»`).
+  - **Обновлённый силуэт Ту-204** (`ic_map_plane.xml`, `FlightRoutePreview.kt`): двухпроходная отрисовка с разнесёнными двигателями ПС-90А (`x = ±7.8`, чистый просвет `4.4` px).
+  - Универсальный APK: `app/build/outputs/apk/debug/SkyObs-v3.7.7-debug.apk` (`163 807 900` байт, SHA-256 `CBB31518CDADEE7FFF9FEF811ADB612AAFFC270B49C0703CAFF93D11BBB442F4`).
+  - ARM64 APK: `app/build/arm64/outputs/apk/debug/SkyObs-v3.7.7-arm64-debug.apk` (`118 275 493` байт, SHA-256 `B7790869518921668B921FB399B0326AE26739D0C7B35DF1AA7E6E6D48928BE6`). Установлен на Motorola Razr 70 Ultra (`versionCode=364`, `versionName=3.7.7`, PID `7467`).
+
+### Android 3.7.6 (363) и Web TEST 0.9.7
+
+- **Android `3.7.6 (363)`** (`324/324` unit-тестов pass, `53` набора, `0` ошибок):
+  - **Белый векторный силуэт Ту-204** (`ic_map_plane.xml`, `FlightRoutePreview.kt`): заменил прежнюю иконку на карте (`osmdroid`) и глиф `✈︎` на миниатюре на узкофюзеляжный Ту-204 (вынесенные вперёд гондолы ПС-90А, стреловидное крыло с винглетами, узкий хвост, тёмная обводка, поворот по курсу).
+  - Универсальный APK: `app/build/outputs/apk/debug/SkyObs-v3.7.6-debug.apk` (`163 758 788` байт, SHA-256 `E4F07E43C912CF97C5B455E1E25ED02D9A0DAE9E43BEB725458BF957E9AE882E`).
+  - ARM64 APK: `app/build/arm64/outputs/apk/debug/SkyObs-v3.7.6-arm64-debug.apk` (`118 226 381` байт, SHA-256 `C7C5110B30BD98069FDCC2ADB22DFE77008FD6C77DB992FDB65933CFFCAF74CA`). Установлен на Motorola Razr 70 Ultra (`versionCode=363`, `versionName=3.7.6`, PID `28597`).
+- **Web `TEST 0.9.7`** (`80/80` Node.js pass, `verify-packages.py` OK — `24` / `29` файлов):
+  - **UI зашифрованной копии `.skyobs`** (`index.html`, `journal.mjs`): в разделе «Статистика» → «Данные» добавлены кнопки **«Экспорт .skyobs»** (пароль ≥ 12 символов с повтором) и **«Импорт .skyobs»** (с дедупликацией и поддержкой отмены `rollback`) поверх совместимого с Android `JournalBackup.kt` WebCrypto-модуля `skyobs-backup.mjs`.
+  - Пакет Cloudflare Pages: `build/skyobs-pages.zip` (`433 876` байт, SHA-256 `5276DFE7B796EDAF9DF7216C65B7E2BCA22BA8E37576BE2E001761EEDC0C660B`).
+  - Локальный Node-пакет: `build/SkyObs-Web-0.9.7-local.zip` (`439 652` байт, SHA-256 `AF5F63480E1BECF97A09F541C32DBFF6D9BE1E97FADA975244119792B0961D00`).
+
+### Android 3.7.5 (362) и Web TEST 0.9.6
 
 - **Web `TEST 0.9.6`** (`80/80` Node.js pass, `verify-packages.py` OK — `24` / `29` файлов):
   - **Без лишней интерактивной карты** (`agent.mjs`): убрана раскрывающаяся вкладка «Интерактивная карта» (и очищен код `.osmDetails`/`openedMaps`).

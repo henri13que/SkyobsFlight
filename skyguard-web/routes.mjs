@@ -109,41 +109,38 @@ export function chains(rows,now){
 function drawTu204(ctx,color,stale=false){
   const outline='#0a1729'
   const fill=stale?'#ffbd58':color
-  ctx.lineJoin='round';ctx.lineCap='round'
-  // Crisp outer silhouette stroke helper so white plane pops cleanly against dark map
-  const poly=(pts,doFill=true)=>{
+  const wings=[
+    [1.8,-6.2],[20.2,3.6],[21.2,5.8],[19.6,6.2],[10.6,2.7],[5.2,2.5],[1.8,3.9],
+    [-1.8,3.9],[-5.2,2.5],[-10.6,2.7],[-19.6,6.2],[-21.2,5.8],[-20.2,3.6],[-1.8,-6.2]
+  ]
+  const tail=[
+    [1.1,13.8],[8.6,19.2],[7.9,20.8],[0.9,18.2],
+    [-0.9,18.2],[-7.9,20.8],[-8.6,19.2],[-1.1,13.8]
+  ]
+  const fuselage=[
+    [0,-23.0],[1.3,-20.8],[1.9,-16.8],[1.9,10.0],[1.45,16.0],[0.55,21.2],[0,22.8],
+    [-0.55,21.2],[-1.45,16.0],[-1.9,10.0],[-1.9,-16.8],[-1.3,-20.8]
+  ]
+  const engines=[-1,1].map(side=>{
+    const x=side*7.8
+    return [[x-1.45,-7.8],[x,-8.8],[x+1.45,-7.8],[x+1.5,-1.6],[x-1.5,-1.6]]
+  })
+  const parts=[wings,tail,...engines,fuselage]
+  const trace=pts=>{
     ctx.beginPath()
     pts.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py))
     ctx.closePath?.()
-    ctx.strokeStyle=outline;ctx.lineWidth=4.5;ctx.stroke()
-    if(doFill){ctx.fillStyle=fill;ctx.fill()}
   }
-  // Swept narrowbody Tu-204 wings with angled winglets
-  poly([
-    [1.8,-6.5],[19.5,3.8],[20.4,5.6],[18.6,6.1],[10.4,3.1],[4.8,2.9],[1.8,4.2],
-    [-1.8,4.2],[-4.8,2.9],[-10.4,3.1],[-18.6,6.1],[-20.4,5.6],[-19.5,3.8],[-1.8,-6.5]
-  ])
-  // Swept horizontal stabilizers
-  poly([
-    [1.2,12.8],[8.2,18.4],[7.6,20.0],[1.0,17.7],
-    [-1.0,17.7],[-7.6,20.0],[-8.2,18.4],[-1.2,12.8]
-  ])
-  // Twin PS-90A engine nacelles slung forward of the leading edge
-  for(const side of [-1,1]){
-    const x=side*6.3
-    poly([
-      [x-1.6,-8.6],[x, -9.6],[x+1.6,-8.6],
-      [x+1.65,-1.5],[x-1.65,-1.5]
-    ])
-  }
-  // Slender Tu-204 fuselage
-  poly([
-    [0,-22.0],[1.5,-19.8],[2.1,-16.0],[2.1,9.5],[1.6,15.5],[0.6,20.5],[0,22.0],
-    [-0.6,20.5],[-1.6,15.5],[-2.1,9.5],[-2.1,-16.0],[-1.5,-19.8]
-  ])
-  // Subtle vertical tail fin spine line
-  ctx.beginPath();ctx.moveTo(0,11.5);ctx.lineTo(0,20.6)
-  ctx.strokeStyle=outline;ctx.lineWidth=1.2;ctx.stroke()
+  ctx.lineJoin='round';ctx.lineCap='round'
+  // Pass 1: thin outer halo only (keeps wide crisp gap between fuselage and engines)
+  ctx.strokeStyle=outline;ctx.lineWidth=3.0
+  for(const pts of parts){trace(pts);ctx.stroke()}
+  // Pass 2: clean unified white fill on top (no inner borders fusing parts)
+  ctx.fillStyle=fill
+  for(const pts of parts){trace(pts);ctx.fill()}
+  // Subtle vertical tail fin line
+  ctx.beginPath();ctx.moveTo(0,13.5);ctx.lineTo(0,21.6)
+  ctx.strokeStyle=outline;ctx.lineWidth=0.9;ctx.stroke()
 }
 export function draw(canvas,a,b,lines,point=null,english=false){
   const ctx=canvas.getContext('2d')

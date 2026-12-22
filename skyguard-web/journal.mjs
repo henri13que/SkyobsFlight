@@ -1,4 +1,5 @@
 import {drawProfile} from './stats.mjs'
+import {encodeSkyobs,decodeSkyobs} from './skyobs-backup.mjs'
 export {world} from './stats.mjs'
 import {wall,instant,km,duration} from './routes.mjs'
 import {flight} from './model.mjs'
@@ -533,6 +534,40 @@ export function setupJournal(catalog,flights,save,zone){
     if(confirm('Восстановить '+(future?'планы и связанные карточки':'историю')+' до импорта? Другой раздел сохранится. Повторная отмена будет недоступна.'))commit(next)
   }
   $('rollback').onclick=()=>{if(undo&&confirm('Вернуть журнал и планы к состоянию до импорта?'))commit(undo)}
+  if($('exportSkyobs'))$('exportSkyobs').onclick=async()=>{
+    if(!saved.length)return msg('Журнал пуст — нечего экспортировать.')
+    const pass=prompt('Задайте пароль для шифрования .skyobs (не менее 12 символов):')
+    if(pass===null)return
+    if(pass.length<12)return msg('Пароль должен быть не короче 12 символов.')
+    const check=prompt('Повторите пароль:')
+    if(check!==pass)return msg('Пароли не совпадают.')
+    try{
+      msg('Шифрование журнала…')
+      const bytes=await encodeSkyobs(saved,pass)
+      const link=document.createElement('a')
+      link.download='SkyObs-journal-'+today()+'.skyobs'
+      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+      msg('Зашифрованная копия .skyobs сохранена ('+saved.length+' перелётов).')
+    }catch{msg('Не удалось зашифровать файл .skyobs.')}
+  }
+  if($('skyobsFile'))$('skyobsFile').onchange=async()=>{
+    const file=$('skyobsFile').files?.[0];$('skyobsFile').value=''
+    if(!file)return
+    const pass=prompt('Введите пароль от резервной копии .skyobs:')
+    if(!pass)return
+    try{
+      msg('Расшифровка .skyobs…')
+      const imported=await decodeSkyobs(new Uint8Array(await file.arrayBuffer()),pass)
+      const added=imported.filter(row=>!saved.some(existing=>same(existing,row)))
+      if(!added.length)return msg('Новых перелётов в копии не найдено.')
+      commit([...saved,...added],true,false)
+      msg('Импортировано из .skyobs: +'+added.length+' (пропущено дублей: '+(imported.length-added.length)+').')
+    }catch(e){
+      msg(e?.message==='format'?'Файл не похож на резервную копию SkyObs (.skyobs).':'Не удалось расшифровать копию. Проверьте пароль.')
+    }
+  }
   const decisions=new Map()
   function calculate(){
     const selected=preview.rows.filter(r=>!excluded.has(r))

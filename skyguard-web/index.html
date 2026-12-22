@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/style.css"><title>SkyObs · Рейсы</title>
 <script type="module" src="/app.mjs"></script></head>
 <body><main>
-<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.9.6</small><small id="host">WEB</small></header>
+<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.9.9</small><small id="host">WEB</small></header>
 <nav id="mainTabs" aria-label="Разделы"><button id="flightPage" aria-pressed="true">Рейсы</button><button id="stats" aria-pressed="false">Статистика</button></nav>
 <div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
 <p id="zone"></p><p role="status" id="notice"></p>
@@ -39,7 +39,7 @@
 <div id="resultsPanel"><section id="journalTools"><button id="addLeg" class="quiet">Добавить перелёт вручную</button>
 <p><a href="https://my.flightradar24.com/settings/export" target="_blank" rel="noreferrer">Скачать историю myFlightradar24 ↗</a></p><label>Импорт myFlightradar24 · CSV до 4 МБ<input id="csv" type="file" ></label>
 <details><summary>Если файл недоступен в Telegram</summary><p>Сохраните CSV в «Файлы» или «Загрузки». Если выбор по-прежнему недоступен, откройте CSV текстовым редактором и вставьте весь текст вместе с заголовком.</p><textarea id="csvText" rows="5" spellcheck="false" aria-label="Текст CSV"></textarea><button id="readText">Проверить CSV</button></details>
-<div class="actions"><button id="restorePart" hidden class="quiet">Восстановить раздел</button><button id="rollback" hidden class="quiet">Отменить весь импорт</button></div>
+<div class="actions"><button id="exportSkyobs" type="button" class="quiet">Экспорт .skyobs</button><label class="quiet fileBtn">Импорт .skyobs<input id="skyobsFile" type="file" accept=".skyobs,application/octet-stream" hidden></label><button id="restorePart" hidden class="quiet">Восстановить раздел</button><button id="rollback" hidden class="quiet">Отменить весь импорт</button></div>
 </section><details id="fixAirports" hidden><summary>Аэропорты без координат</summary><div id="fixFields"></div></details><div id="statsData"></div><div id="personalList"></div></div>
 <p id="journalMessage" role="status"></p></section>
 <dialog id="builder" aria-labelledby="buildTitle">
@@ -75,6 +75,7 @@
 <p id="cost"></p><button id="checkSource">Проверить</button></section>
 <p id="keyState" role="status"></p><div id="probeCredit" hidden></div>
 <p id="adsbCredit" hidden>Данные <a href="https://www.adsb.lol/docs/open-data/api/" rel="noreferrer" target="_blank">ADSB.lol</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noreferrer" target="_blank">ODbL 1.0</a></p>
+<section id="keyBackup"><p>Зашифрованный перенос ключей (.skyobs-keys) — один файл можно загружать сколько угодно раз в браузер и Telegram.</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><label class="quiet fileBtn">Загрузить из файла<input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden></label></div></section>
 <button id="closeKeys">Применить и закрыть</button></dialog>
 <dialog id="finder"><form id="find"><h2>Поиск и табло</h2>
 <label>Источник<select id="findProvider" autocomplete="off"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="yandex">Яндекс Расписания · табло</option></select></label>

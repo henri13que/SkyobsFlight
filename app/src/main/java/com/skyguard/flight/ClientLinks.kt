@@ -2,8 +2,14 @@ package com.skyguard.flight
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -267,10 +273,23 @@ internal fun ClientLinks(f:TrackedFlight) {
                 }
                 s.links.forEachIndexed { i,key->
                     key(key) {
+                        val url="$base/track#$key"
                         LinkControls(s,key,i)
+                        Text(
+                            text=url,
+                            color=profileIce,
+                            style=MaterialTheme.typography.bodySmall.copy(textDecoration=TextDecoration.Underline),
+                            maxLines=1,
+                            overflow=TextOverflow.Ellipsis,
+                            modifier=Modifier.fillMaxWidth().clickable {
+                                val cm=c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("SkyObs",url))
+                                Toast.makeText(c,"Ссылка скопирована",Toast.LENGTH_SHORT).show()
+                            }.padding(vertical=4.dp),
+                        )
                         Row {
                             TextButton(onClick={
-                                val share=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"$base/track#"+key)
+                                val share=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url)
                                 c.startActivity(Intent.createChooser(share,"Отправить клиенту"))
                             }){Text("Поделиться")}
                             TextButton(enabled=!busy,onClick={act(key)}){Text("Отозвать")}
@@ -357,9 +376,22 @@ internal fun AgentDashboard(){
                 if(updated==0L||System.currentTimeMillis()-updated>1800000)Text("Проверьте актуальность данных",color=profileGold)
                 s.links.forEachIndexed { i,key ->
                     key(key){
+                        val url="$base/track#$key"
                         LinkControls(s,key,i)
+                        Text(
+                            text=url,
+                            color=profileIce,
+                            style=MaterialTheme.typography.bodySmall.copy(textDecoration=TextDecoration.Underline),
+                            maxLines=1,
+                            overflow=TextOverflow.Ellipsis,
+                            modifier=Modifier.fillMaxWidth().clickable {
+                                val cm=c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("SkyObs",url))
+                                Toast.makeText(c,"Ссылка скопирована",Toast.LENGTH_SHORT).show()
+                            }.padding(vertical=4.dp),
+                        )
                         FlowRow {
-                            TextButton(onClick={c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"$base/track#"+key),"Поделиться"))}){Text("Поделиться")}
+                            TextButton(onClick={c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url),"Поделиться"))}){Text("Поделиться")}
                             TextButton(onClick={confirm=id to key}){Text("Отозвать")}
                         }
                     }

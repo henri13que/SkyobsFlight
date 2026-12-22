@@ -114,13 +114,7 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
         Text("Вылет · "+(flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()),Modifier.weight(1f),color=colors.primary,style=MaterialTheme.typography.labelMedium)
         Text("Прилёт · "+(flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()),Modifier.weight(1f),color=colors.tertiary,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.End)
     }
-    val fresh=flight.mapAircraft(now)
-    val planePaint=remember {
-        android.graphics.Paint(1).apply {
-            color=android.graphics.Color.WHITE
-            textAlign=android.graphics.Paint.Align.CENTER
-        }
-    }
+    val fresh = flight.mapAircraft(now)
     Canvas(panel.semantics { contentDescription = previewDescription }) {
         val width = (size.width - 36.dp.toPx()).coerceAtLeast(1f)
         val height = (size.height - 38.dp.toPx()).coerceAtLeast(1f)
@@ -186,12 +180,16 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
             from?.let { drawAirportPin(it, colors.primary, colors.onPrimary) }
             to?.takeIf { it != from }?.let { drawAirportPin(it, colors.tertiary, colors.onTertiary) }
             fresh?.let {
-                val p=project(PreviewPoint(it.lat.toFloat(),it.lon.toFloat()))
-                drawCircle(Color(0xFF071529),13.dp.toPx(),p)
-                planePaint.textSize=20.dp.toPx()
-                drawContext.canvas.nativeCanvas.apply{
-                    save();rotate((it.headingDeg?:0.0).toFloat()-90f,p.x,p.y)
-                    drawText("✈︎",p.x,p.y-(planePaint.ascent()+planePaint.descent())/2,planePaint);restore()
+                val p = project(PreviewPoint(it.lat.toFloat(), it.lon.toFloat()))
+                val heading = (it.headingDeg ?: 0.0).toFloat()
+                val scale = 0.62.dp.toPx()
+                drawContext.canvas.nativeCanvas.apply {
+                    save()
+                    translate(p.x, p.y)
+                    rotate(heading)
+                    scale(scale, scale)
+                    drawTu204Canvas(this)
+                    restore()
                 }
             }
         }
@@ -204,6 +202,57 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     )
     if (info.isNotEmpty()) Text(info.joinToString("  ·  "), color = colors.primary, style = MaterialTheme.typography.labelLarge)
     }
+}
+
+private fun drawTu204Canvas(canvas: android.graphics.Canvas) {
+    val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = android.graphics.Paint.Style.FILL
+    }
+    val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF0A1729.toInt()
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 3.0f
+        strokeJoin = android.graphics.Paint.Join.ROUND
+        strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+    val wings = arrayOf(
+        floatArrayOf(1.8f, -6.2f), floatArrayOf(20.2f, 3.6f), floatArrayOf(21.2f, 5.8f), floatArrayOf(19.6f, 6.2f),
+        floatArrayOf(10.6f, 2.7f), floatArrayOf(5.2f, 2.5f), floatArrayOf(1.8f, 3.9f), floatArrayOf(-1.8f, 3.9f),
+        floatArrayOf(-5.2f, 2.5f), floatArrayOf(-10.6f, 2.7f), floatArrayOf(-19.6f, 6.2f), floatArrayOf(-21.2f, 5.8f),
+        floatArrayOf(-20.2f, 3.6f), floatArrayOf(-1.8f, -6.2f),
+    )
+    val tail = arrayOf(
+        floatArrayOf(1.1f, 13.8f), floatArrayOf(8.6f, 19.2f), floatArrayOf(7.9f, 20.8f), floatArrayOf(0.9f, 18.2f),
+        floatArrayOf(-0.9f, 18.2f), floatArrayOf(-7.9f, 20.8f), floatArrayOf(-8.6f, 19.2f), floatArrayOf(-1.1f, 13.8f),
+    )
+    val fuselage = arrayOf(
+        floatArrayOf(0f, -23.0f), floatArrayOf(1.3f, -20.8f), floatArrayOf(1.9f, -16.8f), floatArrayOf(1.9f, 10.0f),
+        floatArrayOf(1.45f, 16.0f), floatArrayOf(0.55f, 21.2f), floatArrayOf(0f, 22.8f), floatArrayOf(-0.55f, 21.2f),
+        floatArrayOf(-1.45f, 16.0f), floatArrayOf(-1.9f, 10.0f), floatArrayOf(-1.9f, -16.8f), floatArrayOf(-1.3f, -20.8f),
+    )
+    val engines = floatArrayOf(-1f, 1f).map { side ->
+        val x = side * 7.8f
+        arrayOf(
+            floatArrayOf(x - 1.45f, -7.8f), floatArrayOf(x, -8.8f), floatArrayOf(x + 1.45f, -7.8f),
+            floatArrayOf(x + 1.5f, -1.6f), floatArrayOf(x - 1.5f, -1.6f),
+        )
+    }
+    val parts = listOf(wings, tail) + engines + listOf(fuselage)
+    val paths = parts.map { points ->
+        android.graphics.Path().apply {
+            points.forEachIndexed { i, pt ->
+                if (i == 0) moveTo(pt[0], pt[1]) else lineTo(pt[0], pt[1])
+            }
+            close()
+        }
+    }
+    // Pass 1: thin outer halo only (keeps crisp gap between fuselage and PS-90A engines)
+    paths.forEach { canvas.drawPath(it, stroke) }
+    // Pass 2: clean unified white fill on top
+    paths.forEach { canvas.drawPath(it, fill) }
+    stroke.strokeWidth = 0.9f
+    canvas.drawLine(0f, 13.5f, 0f, 21.6f, stroke)
 }
 
 internal fun signalAgeLabel(fetchedAt: Long, now: Long): String {

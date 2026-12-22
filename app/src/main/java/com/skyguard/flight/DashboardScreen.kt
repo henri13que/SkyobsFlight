@@ -539,6 +539,7 @@ private fun SettingsDialog(
                         onCheckOpenSky = viewModel::checkOpenSkyProxy,
                         onCheckVariFlight = viewModel::checkVariFlightProxy,
                     )
+                    ApiKeysBackupPanel(draftKeys)
                 }
                 if (section == 0) {
                     Text(stringResource(R.string.language), fontWeight = FontWeight.SemiBold)

@@ -5,7 +5,7 @@ import { estimateMct, connection, friendlyTimeZone } from './routes.mjs'
 import { saveLocalKey, readLocalKeys, removeLocalKey } from './sources.mjs'
 import { calendar } from './model.mjs'
 import { parseIcsFlights } from './ics.mjs'
-import { encodeSkyobs, decodeSkyobs } from './skyobs-backup.mjs'
+import { encodeSkyobs, decodeSkyobs, encodeApiKeys, decodeApiKeys } from './skyobs-backup.mjs'
 import { readJournal } from './journal.mjs'
 
 const catalog = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url), 'utf8'))
@@ -105,4 +105,18 @@ test('local API key storage saves, reloads, validates and removes keys safely', 
   assert.deepEqual(readLocalKeys(mem), { oag: { key: 'abc1234567890123456789', mode: 'gateway' } })
   removeLocalKey('oag', mem)
   assert.deepEqual(readLocalKeys(mem), {})
+})
+
+test('skyobs-keys WebCrypto export/import round-trips multiple times and isolates from journal header', async () => {
+  const keys = {
+    oag: { key: 'abc1234567890123456789', mode: 'gateway' },
+    yandex: { key: 'xyz9876543210987654321', mode: 'gateway' },
+  }
+  const pass = 'КлючиДляSkyObs2026!'
+  const blob = await encodeApiKeys(keys, pass)
+  assert.equal(new TextDecoder().decode(blob.subarray(0, 8)), 'SkyKey01')
+  assert.deepEqual(await decodeApiKeys(blob, pass), keys)
+  assert.deepEqual(await decodeApiKeys(blob, pass), keys)
+  await assert.rejects(() => decodeSkyobs(blob, pass), /format/)
+  await assert.rejects(() => decodeApiKeys(blob, 'ДругойПароль2026!'))
 })

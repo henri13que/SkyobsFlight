@@ -2,6 +2,8 @@
 // "SkyObs01" (8B header + AAD) + 16B salt + 12B IV + AES-256-GCM ciphertext (128-bit tag),
 // PBKDF2-HMAC-SHA256 with 600,000 iterations.
 const HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4f, 0x62, 0x73, 0x30, 0x31]) // "SkyObs01"
+const KEY_HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4b, 0x65, 0x79, 0x30, 0x31]) // "SkyKey01"
+const ALLOWED_KEY_SOURCES = ['oag', 'rapid', 'yandex', 'sky']
 const LIMIT = 16777216
 const ITERATIONS = 600000
 
@@ -79,4 +81,56 @@ export async function decodeSkyobs(input, password) {
   const rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain))
   validateRows(rows)
   return rows
+}
+
+function validateKeys(keys) {
+  if (!keys || typeof keys !== 'object' || Array.isArray(keys)) throw Error('format')
+  const out = {}
+  for (const src of ALLOWED_KEY_SOURCES) {
+    const entry = keys[src]
+    if (entry && typeof entry === 'object' && typeof entry.key === 'string' && entry.key.trim()) {
+      out[src] = { key: entry.key.trim(), mode: entry.mode === 'direct' ? 'direct' : 'gateway' }
+    }
+  }
+  if (!Object.keys(out).length) throw Error('empty')
+  return out
+}
+
+export async function encodeApiKeys(keys, password) {
+  if (typeof password !== 'string' || password.length < 12) throw Error('password')
+  const clean = validateKeys(keys)
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12))
+  const key = await deriveKey(password, salt, 'encrypt')
+  const payload = new TextEncoder().encode(JSON.stringify(clean))
+  if (payload.length + 52 > 65536) throw Error('size')
+  const encrypted = new Uint8Array(await subtle().encrypt(
+    { name: 'AES-GCM', iv, additionalData: KEY_HEADER, tagLength: 128 },
+    key,
+    payload,
+  ))
+  const out = new Uint8Array(8 + 16 + 12 + encrypted.length)
+  out.set(KEY_HEADER, 0)
+  out.set(salt, 8)
+  out.set(iv, 24)
+  out.set(encrypted, 36)
+  return out
+}
+
+export async function decodeApiKeys(input, password) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  if (bytes.length < 53 || bytes.length > 65536 || !bytesEqual(bytes.subarray(0, 8), KEY_HEADER)) {
+    throw Error('format')
+  }
+  if (typeof password !== 'string' || !password.length) throw Error('password')
+  const salt = bytes.subarray(8, 24)
+  const iv = bytes.subarray(24, 36)
+  const cipher = bytes.subarray(36)
+  const key = await deriveKey(password, salt, 'decrypt')
+  const plain = new Uint8Array(await subtle().decrypt(
+    { name: 'AES-GCM', iv, additionalData: KEY_HEADER, tagLength: 128 },
+    key,
+    cipher,
+  ))
+  return validateKeys(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain)))
 }

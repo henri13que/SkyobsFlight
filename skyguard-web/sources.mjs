@@ -1,3 +1,4 @@
+import {encodeApiKeys,decodeApiKeys} from './skyobs-backup.mjs'
 const LOCAL_KEYS_STORE='skyobs_keys_v1'
 const PERSIST_SOURCES=['oag','rapid','yandex','sky']
 export function readLocalKeys(storage=globalThis.localStorage){
@@ -229,6 +230,61 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     client.clear(k);removeLocalKey(k);transport.value=client.mode(k);describe();field.value='';onChange(k)
     await store()('removeItem',k);report('Ключ удалён из Telegram, браузера и вкладки.')
   })
+  if($('#exportKeys'))$('#exportKeys').onclick=async()=>{
+    const saved=readLocalKeys()
+    const payload={}
+    for(const src of PERSIST_SOURCES){
+      const key=client.has(src)?client.forDevice(src):saved[src]?.key
+      if(key&&validKey(src,key))payload[src]={key,mode:client.has(src)?client.mode(src):(saved[src]?.mode||'gateway')}
+    }
+    const count=Object.keys(payload).length
+    if(!count)return show('Нет ключей для выгрузки. Сначала примените хотя бы один ключ.')
+    const pass=prompt('Задайте пароль для шифрования файла ключей (не менее 12 символов):')
+    if(pass===null)return
+    if(pass.length<12)return show('Пароль должен быть не короче 12 символов.')
+    const again=prompt('Повторите пароль:')
+    if(again!==pass)return show('Пароли не совпадают.')
+    try{
+      show('Шифрование ключей…')
+      const bytes=await encodeApiKeys(payload,pass)
+      const link=document.createElement('a')
+      link.download='SkyObs-keys.skyobs-keys'
+      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+      show('Файл .skyobs-keys сохранён (ключей: '+count+'). Его можно загружать повторно в браузер и Telegram.')
+    }catch{show('Не удалось зашифровать файл ключей.')}
+  }
+  if($('#keysFile'))$('#keysFile').onchange=async()=>{
+    const file=$('#keysFile').files?.[0];$('#keysFile').value=''
+    if(!file)return
+    const pass=prompt('Введите пароль от файла .skyobs-keys:')
+    if(!pass)return
+    try{
+      show('Расшифровка ключей…')
+      const imported=await decodeApiKeys(new Uint8Array(await file.arrayBuffer()),pass)
+      const sec=store()
+      const rememberBox=$('#rememberKey')
+      const shouldPersist=!rememberBox||rememberBox.checked
+      const loaded=[]
+      for(const [src,entry] of Object.entries(imported)){
+        if(!PERSIST_SOURCES.includes(src)||!entry?.key||!validKey(src,entry.key))continue
+        const mode=entry.mode==='direct'?'direct':'gateway'
+        client.replace(src,entry.key,mode)
+        if(shouldPersist){
+          saveLocalKey(src,entry.key,mode)
+          if(sec)sec('setItem',src,entry.key).catch(()=>{})
+        }
+        onChange(src)
+        loaded.push(providerLabels[src]||src)
+      }
+      if(!loaded.length)return show('В файле не найдено подходящих ключей.')
+      if(dialog.open)display()
+      show('Загружено ключей: '+loaded.length+' ('+loaded.join(', ')+')'+(shouldPersist?' · сохранено на устройстве.':'.'))
+    }catch(e){
+      show(e?.message==='format'?'Файл не похож на архив ключей .skyobs-keys.':'Не удалось расшифровать ключи. Проверьте пароль.')
+    }
+  }
   run('#checkSource',async(k,report,valid)=>{
     if(k==='sky'&&!$('#skyRights').checked)return report('Проверьте условия использования OpenSky. Для публичного наблюдения выберите ADSB.lol.')
     if(field.value&&!accept(k,report))return

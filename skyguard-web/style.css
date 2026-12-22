@@ -90,7 +90,8 @@ article{border-top:2px solid #344b6b}article:first-child{border-color:var(--blue
 progress::-webkit-progress-bar{background:#2b3954}progress::-webkit-progress-value{background:var(--blue)}
 .remaining,#notice{color:var(--blue)}.terminal{text-align:right}
 .actions{flex-wrap:wrap;gap:8px}.actions button{font-size:14px;padding:9px 14px}
-dialog{margin:auto;border:none;width:min(94%,460px);max-height:90dvh;color:inherit}dialog::backdrop{background:#030811cc}
+body:has(dialog[open]){overflow:hidden}
+dialog{margin:auto;border:none;width:min(94%,460px);max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;color:inherit}dialog::backdrop{background:#030811cc}
 label{display:block;font-size:14px;color:var(--muted);margin-top:12px;min-width:0}
 input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-size:16px;border-radius:5px;margin-top:4px;text-transform:uppercase}
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -220,8 +221,11 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 #keyBadge.failed #accessState,#findStatus.failed{color:#ffbe73}
 #keyBadge.failed{border-left-color:#ffbe73}
 
-#keys .keyTitle{position:sticky;top:0;z-index:2;background:#141f35;padding:4px 0}
-#cancelKeys{font-size:24px;padding:0;width:44px}
+#keys .keyTitle{position:sticky;top:0;z-index:2;background:#141f35;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;padding:6px 0 10px;border-bottom:1px solid rgba(120,220,255,.12)}
+#keys .keyTitle h2{margin:0;line-height:1.2}
+#cancelKeys{display:inline-flex;align-items:center;justify-content:center;font-size:22px;line-height:1;padding:0;width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;flex-shrink:0}
+#keyBackup{margin-top:14px;padding-top:12px;border-top:1px solid rgba(120,220,255,.12)}
+#closeKeys{margin-top:10px}
 #csvText{width:100%;background:#091426;color:#def;border:1px solid #426280}
 #profileSearch{color:#79dcff;margin:12px 0 16px;display:block}
 #statsSearch{border:1px solid #355977;background:#111e34;text-transform:none}

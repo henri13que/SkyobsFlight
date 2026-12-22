@@ -1,11 +1,23 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="36dp"
-    android:height="36dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:width="38dp"
+    android:height="38dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Pass 1: thin outer dark halo only so fuselage/engine gap stays wide and crisp -->
     <path
-        android:fillColor="#FF4CC2FF"
-        android:strokeColor="#FF070B14"
-        android:strokeWidth="0.8"
-        android:pathData="M21,16v-2l-8,-5V3.5C13,2.67 12.33,2 11.5,2S10,2.67 10,3.5V9l-8,5v2l8,-2.5V19l-2,1.5V22l3.5,-1 3.5,1v-1.5L13,19v-5.5l8,2.5z" />
+        android:strokeColor="#FF0A1729"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M25.8,17.8 L44.2,27.6 L45.2,29.8 L43.6,30.2 L34.6,26.7 L29.2,26.5 L25.8,27.9 L22.2,27.9 L18.8,26.5 L13.4,26.7 L4.4,30.2 L2.8,29.8 L3.8,27.6 L22.2,17.8 Z M25.1,37.8 L32.6,43.2 L31.9,44.8 L24.9,42.2 L23.1,42.2 L16.1,44.8 L15.4,43.2 L22.9,37.8 Z M14.75,16.2 L16.2,15.2 L17.65,16.2 L17.7,22.4 L14.7,22.4 Z M30.35,16.2 L31.8,15.2 L33.25,16.2 L33.3,22.4 L30.3,22.4 Z M24,1 L25.3,3.2 L25.9,7.2 L25.9,34 L25.45,40 L24.55,45.2 L24,46.8 L23.45,45.2 L22.55,40 L22.1,34 L22.1,7.2 L22.7,3.2 Z" />
+    <!-- Pass 2: clean unified white Tu-204 fill -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M25.8,17.8 L44.2,27.6 L45.2,29.8 L43.6,30.2 L34.6,26.7 L29.2,26.5 L25.8,27.9 L22.2,27.9 L18.8,26.5 L13.4,26.7 L4.4,30.2 L2.8,29.8 L3.8,27.6 L22.2,17.8 Z M25.1,37.8 L32.6,43.2 L31.9,44.8 L24.9,42.2 L23.1,42.2 L16.1,44.8 L15.4,43.2 L22.9,37.8 Z M14.75,16.2 L16.2,15.2 L17.65,16.2 L17.7,22.4 L14.7,22.4 Z M30.35,16.2 L31.8,15.2 L33.25,16.2 L33.3,22.4 L30.3,22.4 Z M24,1 L25.3,3.2 L25.9,7.2 L25.9,34 L25.45,40 L24.55,45.2 L24,46.8 L23.45,45.2 L22.55,40 L22.1,34 L22.1,7.2 L22.7,3.2 Z" />
+    <!-- Subtle vertical tail fin ridge -->
+    <path
+        android:strokeColor="#FF0A1729"
+        android:strokeWidth="0.9"
+        android:strokeLineCap="round"
+        android:pathData="M24,37.5 L24,45.6" />
 </vector>
