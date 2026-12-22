@@ -62,7 +62,7 @@ export function createApp({clock=Date.now, botToken='', origin='', bot=null,prov
     }
     let filePath = path === '/' ? '/index.html' : path
     const fullPath = new URL('.' + filePath, import.meta.url)
-    if (req.method === 'GET' && ['/index.html','/style.css','/icon.svg','/manifest.webmanifest','/catalog.json','/visa-rules.json','/credits.txt',...['app','agent','model','builder','journal','stats','routes','sources','normalize','api-client','personal-api','live-extras','ics','skyobs-backup','favt','wallet','country-info','airport-card','mrz','visa','pass-enrich','qr'].map(n=>'/'+n+'.mjs')].includes(filePath) && existsSync(fullPath)) {
+    if (req.method === 'GET' && ['/index.html','/style.css','/icon.svg','/manifest.webmanifest','/catalog.json','/visa-rules.json','/credits.txt','/jsqr.js','/zxing.js',...['app','agent','model','builder','journal','stats','routes','sources','normalize','api-client','personal-api','live-extras','ics','skyobs-backup','favt','wallet','country-info','airport-card','mrz','visa','pass-enrich','qr','barcode-scan'].map(n=>'/'+n+'.mjs')].includes(filePath) && existsSync(fullPath)) {
       const ext = filePath.slice(filePath.lastIndexOf('.'))
       const mime = mimeTypes[ext] || (filePath.endsWith('.mjs') ? 'text/javascript' : 'text/plain')
       res.writeHead(200, {'Content-Type': mime + '; charset=utf-8', 'Cache-Control': 'no-store'})

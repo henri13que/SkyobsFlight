@@ -1099,6 +1099,16 @@ private fun PassInfoRows(pass: BoardingPass, flight: TrackedFlight?) {
     }
     flight?.let {
         KeyValueRow(stringResource(R.string.ui_status), LocalContext.current.flightStatus(it.status, it.statusRaw))
+        val depLive = it.departure?.actualInstant ?: it.departure?.revisedInstant
+        if (depLive != null && depLive != it.departure?.scheduledInstant) {
+            val z = it.departure?.effectiveTimeZoneId?.let { id -> runCatching { java.time.ZoneId.of(id) }.getOrNull() } ?: java.time.ZoneOffset.UTC
+            val clk = depLive.atZone(z).toLocalTime().toString().take(5)
+            KeyValueRow(if (it.departure?.actualInstant != null) "Факт. вылет" else "Новый вылет", clk)
+        }
+        KeyValueRow("Стойки регистрации", it.departure?.checkInDesk)
+        KeyValueRow("Лента багажа", it.arrival?.baggageBelt)
+        KeyValueRow("Терминал прилёта", it.arrival?.displayTerminal)
+        KeyValueRow("Выход прилёта", it.arrival?.displayGate)
         it.statusUpdatedAt?.let { time ->
             Text(stringResource(R.string.status_time320, flightSourceTimestamp(time, flight.departure?.effectiveTimeZoneId)),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -8,7 +8,8 @@ import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
 import {renderWalletView} from './wallet.mjs'
 import {qrSvgElement} from './qr.mjs'
-import {VISA_OPTIONS,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit} from './visa.mjs'
+import {parseMrz,iso3ToIso2} from './mrz.mjs'
+import {VISA_OPTIONS,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
 import {setupJournal} from './journal.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
@@ -529,40 +530,187 @@ if(canPublish&&!viewKey){
   $('#agentPanel').onclick=()=>dashboard(rows.map(clientRow),catalog)
 }
 function setupDocsProfile(){
-  const fold=$('#docsProfileFold'),sum=$('#docsProfileSummary'),cit=$('#docsCitizenships'),ruType=$('#docsRuType'),exp=$('#docsExpiryMonth'),wrap=$('#docsVisasWrap'),btn=$('#saveDocsProfile')
-  if(!fold||!cit||!ruType||!exp||!wrap||!btn)return
+  const fold=$('#docsProfileFold'),sum=$('#docsProfileSummary'),mrzInp=$('#docsMrzInput'),mrzBtn=$('#docsMrzApply'),mrzStatus=$('#docsMrzStatus'),manualFold=$('#docsManualFold'),citWrap=$('#docsCitChips'),typeWrap=$('#docsRuTypeChips'),expVal=$('#docsExpValue'),expToggle=$('#docsExpToggle'),wheelBox=$('#docsWheelBox'),mCol=$('#docsWheelMonth'),yCol=$('#docsWheelYear'),wrap=$('#docsVisasWrap'),btn=$('#saveDocsProfile')
+  if(!fold||!citWrap||!typeWrap||!expVal||!expToggle||!wheelBox||!mCol||!yCol||!wrap||!btn)return
+  const SCHENGEN_ISO2=new Set(['FR','DE','NL','ES','IT','GR','AT','CH','PT','FI','NO','SE','IS','PL','CZ','HU','HR','BG','RO'])
+  const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь']
+  const CITS=[['RU','🇷🇺 РФ'],['BY','🇧🇾 BY'],['KZ','🇰🇿 KZ'],['AM','🇦🇲 AM'],['GE','🇬🇪 GE'],['RS','🇷🇸 RS'],['IL','🇮🇱 IL'],['TR','🇹🇷 TR'],['DE','🇩🇪 DE'],['FR','🇫🇷 FR'],['US','🇺🇸 US']]
+  const TYPES=[['unknown','Не указано'],['biometric','10 л. био'],['non_biometric','5 л. небио']]
+  const curY=new Date().getUTCFullYear()
+  const YEARS=Array.from({length:16},(_,i)=>curY+i)
+  const formatExp=ym=>{const m=/^(\d{4})-(\d{2})$/.exec(ym||'');return m?`${MONTHS[Number(m[2])-1]||m[2]} ${m[1]}`:'не указано'}
+  let draft=loadDocsProfile()
+  let hasExp=Boolean(draft.expiryMonth)
+  let selYear=hasExp?Math.min(YEARS[YEARS.length-1],Math.max(YEARS[0],Number(draft.expiryMonth.slice(0,4)))):curY+5
+  let selMonth=hasExp?Math.min(12,Math.max(1,Number(draft.expiryMonth.slice(5,7)))):new Date().getUTCMonth()+1
+  const ITEM_H=38
+
   const updateSummary=p=>{
-    const typeLbl=p.ruPassportType==='biometric'?'10 л. био':p.ruPassportType==='non_biometric'?'5 л. небио':'тип паспорта не указан'
+    const typeLbl=p.ruPassportType==='biometric'?'10 л. био':p.ruPassportType==='non_biometric'?'5 л. небио':'тип не указан'
     const visaLbl=p.visas.length?' · визы: '+p.visas.join(', '):''
-    sum.textContent='· '+p.citizenships.join('/')+(p.citizenships.includes('RU')?' · '+typeLbl:'')+visaLbl
+    const expLbl=p.expiryMonth?' · до '+formatExp(p.expiryMonth):''
+    sum.textContent='· '+p.citizenships.join('/')+(p.citizenships.includes('RU')?' · '+typeLbl:'')+expLbl+visaLbl
   }
-  const fill=()=>{
-    const p=loadDocsProfile()
-    cit.value=p.citizenships.join(', ')
-    ruType.value=p.ruPassportType
-    exp.value=p.expiryMonth
+  const updateExpLabel=()=>{
+    expVal.textContent=hasExp?`${MONTHS[selMonth-1]} ${selYear}`:'не указано'
+    expToggle.textContent=hasExp?'Сбросить':'Выбрать'
+    wheelBox.hidden=!hasExp
+  }
+  const highlightCol=(col,activeIdx)=>{
+    [...col.children].forEach((n,i)=>n.classList.toggle('active',i===activeIdx))
+  }
+  const buildWheel=(col,items,initIdx,onPick)=>{
+    col.replaceChildren()
+    items.forEach((txt,idx)=>{
+      const div=document.createElement('div')
+      div.className='wheelItem'+(idx===initIdx?' active':'')
+      div.textContent=txt
+      div.onclick=()=>{col.scrollTo({top:idx*ITEM_H,behavior:'smooth'});onPick(idx)}
+      col.append(div)
+    })
+    requestAnimationFrame(()=>{col.scrollTop=initIdx*ITEM_H})
+    let timer=null
+    col.onscroll=()=>{
+      clearTimeout(timer)
+      const idx=Math.max(0,Math.min(items.length-1,Math.round(col.scrollTop/ITEM_H)))
+      highlightCol(col,idx)
+      timer=setTimeout(()=>onPick(idx),60)
+    }
+  }
+  let lastVisaBenefitCode=''
+  const benefitBox=document.createElement('div')
+  benefitBox.className='visaBenefitBox'
+  benefitBox.hidden=true
+  mrzStatus?.after(benefitBox)
+  const showVisaBenefit=code=>{
+    const info=code?getVisaBenefits(code):null
+    if(!info){benefitBox.hidden=true;benefitBox.replaceChildren();return}
+    lastVisaBenefitCode=code
+    benefitBox.hidden=false
+    benefitBox.replaceChildren()
+    const title=document.createElement('strong');title.textContent=info.title
+    benefitBox.append(title)
+    const ul=document.createElement('ul')
+    for(const pt of info.points){const li=document.createElement('li');li.textContent=pt;ul.append(li)}
+    const note=document.createElement('small')
+    note.className='muted'
+    note.textContent='Справочно («лучше перебдеть»): условия зависят от кратности визы, ВНЖ и маршрута — перед покупкой/вылетом перепроверьте в IATA Timatic.'
+    benefitBox.append(ul,note)
+  }
+  const renderChips=()=>{
+    citWrap.replaceChildren()
+    for(const [code,label] of CITS){
+      const b=document.createElement('button')
+      b.type='button';b.className='docChip'+(draft.citizenships.includes(code)?' active':'');b.textContent=label
+      b.onclick=()=>{
+        const set=new Set(draft.citizenships)
+        if(set.has(code)&&set.size>1)set.delete(code);else set.add(code)
+        draft={...draft,citizenships:[...set]}
+        renderChips()
+      }
+      citWrap.append(b)
+    }
+    typeWrap.replaceChildren()
+    for(const [val,label] of TYPES){
+      const b=document.createElement('button')
+      b.type='button';b.className='docChip'+(draft.ruPassportType===val?' active':'');b.textContent=label
+      b.onclick=()=>{draft={...draft,ruPassportType:val};renderChips()}
+      typeWrap.append(b)
+    }
     wrap.replaceChildren()
     for(const [code,label] of VISA_OPTIONS){
-      const l=document.createElement('label')
-      const cb=document.createElement('input')
-      cb.type='checkbox';cb.value=code;cb.checked=p.visas.includes(code)
-      l.append(cb,document.createTextNode(label))
-      wrap.append(l)
+      const b=document.createElement('button')
+      b.type='button';b.className='docChip'+(draft.visas.includes(code)?' active':'');b.textContent=label
+      b.onclick=()=>{
+        const set=new Set(draft.visas)
+        if(set.has(code)){
+          set.delete(code)
+          if(lastVisaBenefitCode===code)showVisaBenefit('')
+        }else{
+          set.add(code)
+          showVisaBenefit(code)
+        }
+        draft={...draft,visas:[...set]}
+        renderChips()
+      }
+      wrap.append(b)
     }
-    updateSummary(p)
+  }
+  const setupWheels=()=>{
+    buildWheel(mCol,MONTHS,selMonth-1,idx=>{selMonth=idx+1;updateExpLabel()})
+    buildWheel(yCol,YEARS.map(String),Math.max(0,YEARS.indexOf(selYear)),idx=>{selYear=YEARS[idx];updateExpLabel()})
+  }
+  wheelBox.querySelectorAll('.wheelArrow').forEach(arr=>{
+    arr.onclick=()=>{
+      const step=Number(arr.dataset.step||1)
+      if(arr.dataset.wheel==='month'){
+        selMonth=((selMonth-1+step+12)%12)+1
+        mCol.scrollTo({top:(selMonth-1)*ITEM_H,behavior:'smooth'})
+        highlightCol(mCol,selMonth-1)
+      }else{
+        const nextIdx=Math.max(0,Math.min(YEARS.length-1,YEARS.indexOf(selYear)+step))
+        selYear=YEARS[nextIdx]
+        yCol.scrollTo({top:nextIdx*ITEM_H,behavior:'smooth'})
+        highlightCol(yCol,nextIdx)
+      }
+      updateExpLabel()
+    }
+  })
+  expToggle.onclick=()=>{
+    hasExp=!hasExp
+    updateExpLabel()
+    if(hasExp)setupWheels()
+  }
+  if(mrzBtn&&mrzInp){
+    mrzBtn.onclick=()=>{
+      const mrz=parseMrz(mrzInp.value)
+      if(!mrz){
+        if(mrzStatus)mrzStatus.textContent='MRZ не распознана или не сошлась контрольная сумма (7-3-1).'
+        return
+      }
+      mrzInp.value=''
+      if(mrz.format.startsWith('MRV')){
+        const iso2=iso3ToIso2(mrz.issuer)
+        const flag=SCHENGEN_ISO2.has(iso2)?'SCHENGEN':['US','GB','CA','JP','AU','NZ'].includes(iso2)?iso2:''
+        if(flag){
+          draft=saveDocsProfile({...draft,visas:[...new Set([...draft.visas,flag])]})
+          if(mrzStatus)mrzStatus.textContent=`Виза распознана и добавлена: ${flag}. ФИО и номер не сохранены.`
+          showVisaBenefit(flag)
+        }else{
+          if(mrzStatus)mrzStatus.textContent=`Виза распознана (${iso2||mrz.issuer}), отметьте флаг вручную ниже.`
+          if(manualFold)manualFold.open=true
+        }
+      }else{
+        showVisaBenefit('') // Reference guide is only for visas / residence permits, NOT passports.
+        const nat=mrz.nationalityIso2||iso3ToIso2(mrz.issuer)
+        const expYm=mrz.expiryDate.slice(0,7)
+        const nextCits=nat?[nat,...draft.citizenships.filter(c=>c!==nat&&c!=='RU')]:draft.citizenships
+        selYear=Math.min(YEARS[YEARS.length-1],Math.max(YEARS[0],Number(expYm.slice(0,4))))
+        selMonth=Math.min(12,Math.max(1,Number(expYm.slice(5,7))))
+        hasExp=true
+        draft=saveDocsProfile({...draft,citizenships:nextCits,expiryMonth:expYm})
+        if(mrzStatus)mrzStatus.textContent=`Паспорт считан: ${draft.citizenships.join('/')} · до ${formatExp(expYm)}. ФИО и номер не сохранены.`+(draft.citizenships.includes('RU')&&draft.ruPassportType==='unknown'?' Укажите тип паспорта РФ (10 л. / 5 л.) ниже.':'')
+        if(manualFold&&draft.citizenships.includes('RU')&&draft.ruPassportType==='unknown')manualFold.open=true
+      }
+      renderChips()
+      updateExpLabel()
+      if(hasExp)setupWheels()
+      updateSummary(draft)
+      refresh()
+    }
   }
   btn.onclick=()=>{
-    const saved=saveDocsProfile({
-      citizenships:cit.value.split(/[\s,;]+/).filter(Boolean),
-      ruPassportType:ruType.value,
-      expiryMonth:exp.value,
-      visas:[...wrap.querySelectorAll('input:checked')].map(i=>i.value),
-    })
+    const expStr=hasExp?`${selYear}-${String(selMonth).padStart(2,'0')}`:''
+    const saved=saveDocsProfile({...draft,expiryMonth:expStr})
+    draft=saved
     updateSummary(saved)
     notice('Профиль документов сохранён локально.')
     refresh()
   }
-  fill()
+  renderChips()
+  updateExpLabel()
+  if(hasExp)setupWheels()
+  updateSummary(draft)
 }
 async function start(){
   setupDocsProfile()
@@ -1062,8 +1210,58 @@ function openPassViewer(pass){
   $('#closePassViewer').onclick=()=>dlg.close()
   dlg.showModal()
 }
+function ensureFlightsForPass(pass){
+  if(!pass||viewKey)return
+  const segs=Array.isArray(pass.segments)&&pass.segments.length?pass.segments:[pass]
+  const added=[]
+  let nextRows=[...rows]
+  for(const s of segs){
+    const num=canonical(s.number||'')
+    const from=(s.from||'').toUpperCase()
+    const to=(s.to||'').toUpperCase()
+    const dateIso=s.date||''
+    if(!num||!/^[A-Z]{3}$/.test(from)||!/^[A-Z]{3}$/.test(to)||!/^\d{4}-\d{2}-\d{2}$/.test(dateIso))continue
+    const fromTz=tz(from),toTz=tz(to)
+    const exists=nextRows.some(r=>canonical(r.number)===num&&r.from===from&&r.to===to&&wall(r.departure,fromTz).slice(0,10)===dateIso)
+    if(exists)continue
+    const depClock=s.boarding&&/^\d{2}:\d{2}$/.test(s.boarding)?s.boarding:'12:00'
+    let depMs=null
+    try{depMs=instant(dateIso+'T'+depClock,fromTz)}catch{depMs=Date.parse(dateIso+'T12:00:00Z')}
+    if(!Number.isFinite(depMs))continue
+    const arrMs=depMs+2*3600000
+    const row=flight({
+      number:num,
+      from,
+      to,
+      departure:depMs,
+      arrival:arrMs,
+      status:'По расписанию',
+      source:'BoardingPass',
+      gate:s.gate||undefined,
+      departureTerminal:s.terminal||undefined,
+    })
+    nextRows.push(row)
+    added.push(row)
+  }
+  if(added.length){
+    save(nextRows)
+    notice('Автоматически добавлено в «Рейсы»: '+added.map(r=>r.number).join(', '))
+    if(client.has('oag')||client.has('rapid')){
+      for(const r of added)update(r).catch(()=>{})
+    }
+  }
+}
 function renderWallet(){
-  renderWalletView($('#walletSection'),{getCatalog:()=>catalog,getRows:()=>rows,getFavtState:()=>favtState,getWeatherText:weatherText,onNotice:notice,onOpenPassViewer:openPassViewer})
+  renderWalletView($('#walletSection'),{
+    getCatalog:()=>catalog,
+    getRows:()=>rows,
+    getFavtState:()=>favtState,
+    getWeatherText:weatherText,
+    onNotice:notice,
+    onOpenPassViewer:openPassViewer,
+    onPassAdded:ensureFlightsForPass,
+    onTrackPass:ensureFlightsForPass,
+  })
 }
 
 async function loadFavtIfNeeded(force=false){
@@ -1215,7 +1413,45 @@ function paintYandexBoard(items,station){
     const num=document.createElement('span');num.className='bNum';num.textContent=displayNumShort(x.number)||'—'
     const ttl=document.createElement('span');ttl.className='bTitle';ttl.textContent=x.title||station
     main.append(num,ttl);btn.append(tm,main)
-    btn.onclick=()=>{
+    if(mrzBtn&&mrzInp){
+    mrzBtn.onclick=()=>{
+      const mrz=parseMrz(mrzInp.value)
+      if(!mrz){
+        if(mrzStatus)mrzStatus.textContent='MRZ не распознана или не сошлась контрольная сумма (7-3-1).'
+        return
+      }
+      mrzInp.value=''
+      if(mrz.format.startsWith('MRV')){
+        const iso2=iso3ToIso2(mrz.issuer)
+        const flag=SCHENGEN_ISO2.has(iso2)?'SCHENGEN':['US','GB','CA','JP','AU','NZ'].includes(iso2)?iso2:''
+        if(flag){
+          draft=saveDocsProfile({...draft,visas:[...new Set([...draft.visas,flag])]})
+          if(mrzStatus)mrzStatus.textContent=`Виза распознана и добавлена: ${flag}. ФИО и номер не сохранены.`
+          showVisaBenefit(flag)
+        }else{
+          if(mrzStatus)mrzStatus.textContent=`Виза распознана (${iso2||mrz.issuer}), отметьте флаг вручную ниже.`
+          if(manualFold)manualFold.open=true
+        }
+      }else{
+        showVisaBenefit('') // Reference guide is only for visas / residence permits, NOT passports.
+        const nat=mrz.nationalityIso2||iso3ToIso2(mrz.issuer)
+        const expYm=mrz.expiryDate.slice(0,7)
+        const nextCits=nat?[nat,...draft.citizenships.filter(c=>c!==nat&&c!=='RU')]:draft.citizenships
+        selYear=Math.min(YEARS[YEARS.length-1],Math.max(YEARS[0],Number(expYm.slice(0,4))))
+        selMonth=Math.min(12,Math.max(1,Number(expYm.slice(5,7))))
+        hasExp=true
+        draft=saveDocsProfile({...draft,citizenships:nextCits,expiryMonth:expYm})
+        if(mrzStatus)mrzStatus.textContent=`Паспорт считан: ${draft.citizenships.join('/')} · до ${formatExp(expYm)}. ФИО и номер не сохранены.`+(draft.citizenships.includes('RU')&&draft.ruPassportType==='unknown'?' Укажите тип паспорта РФ (10 л. / 5 л.) ниже.':'')
+        if(manualFold&&draft.citizenships.includes('RU')&&draft.ruPassportType==='unknown')manualFold.open=true
+      }
+      renderChips()
+      updateExpLabel()
+      if(hasExp)setupWheels()
+      updateSummary(draft)
+      refresh()
+    }
+  }
+  btn.onclick=()=>{
       const clean=displayNumShort(x.number)
       if(!clean)return
       setInlineMode('number')

@@ -1034,6 +1034,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                         snackbar = app.getString(R.string.pass_saved, label),
                     )
                 }
+                autoTrackBoardingPass(pass)
             }
         }
     }
@@ -1133,19 +1134,23 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             val code = selected.first()
             val passId = preview.passId
+            val importedPasses = if ((preview.kind != ScanKind.FAST_TRACK && preview.kind != ScanKind.LOUNGE) || passId == null) {
+                selected.map {
+                    preview.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
+                }
+            } else emptyList()
             val updated = when {
                 preview.kind == ScanKind.FAST_TRACK && passId != null ->
                     repo.updateBoardingPassField(passId) { it.copy(fastTrackCode = code.rawValue, fastTrackFormat = code.format) }
                 preview.kind == ScanKind.LOUNGE && passId != null ->
                     repo.updateBoardingPassField(passId) { it.copy(loungeAccessCode = code.rawValue, loungeFormat = code.format, loungeProvider = null) }
-                else -> repo.saveBoardingPasses(selected.map {
-                    preview.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
-                })
+                else -> repo.saveBoardingPasses(importedPasses)
             }
             _ui.update { it.copy(
                 boardingPasses = updated, tab = AppTab.WALLET,
                 snackbar = if (passId != null) app.getString(R.string.attached_barcode) else app.getString(R.string.saved_barcodes, selected.size),
             ) }
+            importedPasses.forEach(::autoTrackBoardingPass)
         }
     }
 
@@ -1179,6 +1184,16 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                 boardingPasses = updated,
                 selectedBoardingPassId = if (it.selectedBoardingPassId == id) null else it.selectedBoardingPassId,
             )
+        }
+    }
+
+    private fun autoTrackBoardingPass(pass: BoardingPass) {
+        val count = pass.segments?.size?.coerceAtLeast(1) ?: 1
+        for (index in 0 until count) {
+            val seg = pass.forSegment(index)
+            if (_ui.value.flights.any { it.matchesBoardingPass(seg) }) continue
+            if (seg.flightNumber.isNullOrBlank() || seg.flightDateIso.isNullOrBlank()) continue
+            trackFromBoardingPass(seg)
         }
     }
 

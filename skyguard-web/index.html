@@ -67,11 +67,25 @@
 <div class="bar"><h1 id="statsTitle">Мой профиль</h1><button class="quiet" id="dataToggle" aria-expanded="false">Данные ▾</button></div>
 <p class="statsNote">Ваши отметки и импорт хранятся в этом браузере.</p>
 <details id="docsProfileFold" class="docsProfileFold"><summary>Мои документы и визы <small id="docsProfileSummary" class="muted">· РФ · тип паспорта не указан</small></summary>
-<p class="statsNote">Хранятся только локально (без ФИО и номера паспорта). Используются для визовых подсказок по принципу «лучше перебдеть».</p>
-<div class="metrics"><label>Гражданства (ISO2)<input id="docsCitizenships" type="text" placeholder="RU" maxlength="16" autocomplete="off"></label><label>Тип паспорта РФ<select id="docsRuType"><option value="unknown">Не указано (осторожно)</option><option value="biometric">10 лет · биометрический</option><option value="non_biometric">5 лет · небиометрический</option></select></label></div>
-<label>Окончание паспорта (месяц/год)<input id="docsExpiryMonth" type="month"></label>
+<p class="statsNote">Считайте MRZ (2–3 нижние строки паспорта или визы). ФИО, номер документа и дата рождения <strong>не сохраняются</strong> — берутся только страна, месяц/год окончания и флаг визы.</p>
+<textarea id="docsMrzInput" rows="2" class="mrzInput" placeholder="P<RUSIVANOV<<IVAN<<<<<<<<<<<<<<<<<<<<<<<<<<<&#10;5123456789RUS8501015M3201019<<<<<<<<<<<<<<04" aria-label="Строки MRZ паспорта или визы"></textarea>
+<div class="actions"><button type="button" id="docsMrzApply">Распознать и заполнить</button><a class="fidsOfficial" href="https://www.iatatravelcentre.com/" target="_blank" rel="noreferrer">IATA Travel Centre ↗</a></div>
+<p id="docsMrzStatus" class="statsNote" role="status"></p>
+<details id="docsManualFold" class="walletTextFold"><summary>Указать / поправить вручную (ролеты)</summary>
+<div class="docsLabel">Гражданство</div>
+<div class="visaChecks" id="docsCitChips" role="group" aria-label="Гражданства"></div>
+<div class="docsLabel">Тип паспорта РФ</div>
+<div class="visaChecks" id="docsRuTypeChips" role="group" aria-label="Тип паспорта РФ"></div>
+<div class="bar docsExpHeader"><span class="docsLabel">Срок действия паспорта: <strong id="docsExpValue">не указано</strong></span><button type="button" id="docsExpToggle" class="quiet miniBtn">Выбрать</button></div>
+<div id="docsWheelBox" class="wheelBox" hidden>
+<div class="wheelBand" aria-hidden="true"></div>
+<div class="wheelColWrap"><button type="button" class="wheelArrow" data-wheel="month" data-step="-1" aria-label="Предыдущий месяц">‹</button><div id="docsWheelMonth" class="wheelCol" aria-label="Месяц"></div><button type="button" class="wheelArrow" data-wheel="month" data-step="1" aria-label="Следующий месяц">›</button></div>
+<div class="wheelColWrap"><button type="button" class="wheelArrow" data-wheel="year" data-step="-1" aria-label="Предыдущий год">‹</button><div id="docsWheelYear" class="wheelCol" aria-label="Год"></div><button type="button" class="wheelArrow" data-wheel="year" data-step="1" aria-label="Следующий год">›</button></div>
+</div>
+<div class="docsLabel">Действующие визы / ВНЖ</div>
 <div class="visaChecks" id="docsVisasWrap" role="group" aria-label="Действующие визы и ВНЖ"></div>
-<div class="actions"><button type="button" id="saveDocsProfile">Сохранить профиль</button><a class="fidsOfficial" href="https://www.iatatravelcentre.com/" target="_blank" rel="noreferrer">IATA Travel Centre ↗</a></div>
+<div class="actions"><button type="button" id="saveDocsProfile">Сохранить профиль</button></div>
+</details>
 </details>
 <div class="actions periodFilters"><button id="past">Прошлые</button><button id="future">Будущие</button><select aria-label="Год" id="period"></select></div>
 <label id="profileSearch">Поиск в статистике<input type="search" id="statsSearch" placeholder="Рейс, аэропорт, модель, борт"></label><section id="review" hidden>

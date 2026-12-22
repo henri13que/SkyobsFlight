@@ -11,6 +11,7 @@ import { loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
 import { isRuAirportCode } from './country-info.mjs'
 import { airlineByNumericCode, parsePassText, describeSeat, extractPdfTextBestEffort } from './pass-enrich.mjs'
 import { qrSvgElement } from './qr.mjs'
+import { decodeBarcodeFromFile } from './barcode-scan.mjs'
 
 const PASS_STORE = 'skyobs_passes_v1'
 const MAX_LOGO_BYTES = 140 * 1024
@@ -418,7 +419,7 @@ function el(parent, tag, text = '', cls = '') {
   return node
 }
 
-export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, onNotice, onOpenPassViewer }) {
+export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, onNotice, onOpenPassViewer, onPassAdded, onTrackPass }) {
   if (!container) return
   const catalog = getCatalog()
   const rows = getRows()
@@ -510,6 +511,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       pendingMeta = {}
       formWrap.open = false
       report(`${label}: ${pass.number}${pass.from && pass.to ? ' · ' + pass.from + ' → ' + pass.to : ''}${pass.segments?.length > 1 ? ` (${pass.segments.length} сегм.)` : ''}`, 'ok')
+      onPassAdded?.(pass)
       paint()
       return true
     }
@@ -605,33 +607,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
         return
       }
-      if (!('BarcodeDetector' in window)) {
-        const msg = 'Ваш браузер не поддерживает авточтение QR с фото. Загрузите .pkpass или вставьте строку BCBP (M1…).'
-        imgStatus.textContent = msg
-        report(msg, 'error')
-        return
-      }
+      imgStatus.textContent = 'Распознаю QR / PDF417 / Aztec…'
       try {
-        const det = new window.BarcodeDetector()
-        const bmp = await createImageBitmap(file)
-        const codes = await det.detect(bmp)
-        bmp.close?.()
-        const val = codes?.[0]?.rawValue?.trim()
-        const fmt = codes?.[0]?.format || 'QR'
-        if (!val) {
-          const msg = 'На фото не найден QR / PDF417 / Aztec код. Попробуйте более чёткий скриншот или .pkpass.'
+        const hit = await decodeBarcodeFromFile(file)
+        if (!hit?.rawValue) {
+          const msg = 'На фото не найден QR / PDF417 / Aztec код. Попробуйте более чёткий скриншот, обрезку вокруг кода или .pkpass.'
           imgStatus.textContent = msg
           report(msg, 'error')
           return
         }
-        const parsed = parseBcbp(val)
+        const parsed = parseBcbp(hit.rawValue)
         if (!parsed) {
           const msg = 'Код считан, но это не стандартный IATA BCBP (M1…). Для нестандартного QR используйте .pkpass.'
           imgStatus.textContent = msg
           report(msg, 'error')
           return
         }
-        commitPass(normalizePass({ ...pendingMeta, ...parsed, source: 'QR', barcodeFormat: fmt }), 'Талон создан из QR-кода')
+        commitPass(normalizePass({ ...pendingMeta, ...parsed, source: 'QR', barcodeFormat: hit.format }), `Талон создан из кода (${hit.engine})`)
       } catch {
         const msg = 'Не удалось распознать код на изображении. Попробуйте .pkpass или вставьте строку BCBP.'
         imgStatus.textContent = msg
@@ -652,7 +644,16 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const segIdx = activeSegByPass.get(pass.id) || 0
       const seg = pass.segments?.[segIdx] || null
       const view = seg ? { ...pass, ...seg } : pass
-      const matched = rows.find(r => normNum(r.number) === normNum(view.number) && (!view.from || r.from === view.from) && (!view.to || r.to === view.to))
+      const matched = rows.find(r => {
+        if (normNum(r.number) !== normNum(view.number)) return false
+        if (view.from && r.from !== view.from) return false
+        if (view.to && r.to !== view.to) return false
+        if (view.date) {
+          const rDate = wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10)
+          if (rDate !== view.date) return false
+        }
+        return true
+      })
       const opCode = view.number.match(/^[A-Z]{3}(?=\d)/)?.[0] || view.number.slice(0, 2)
       const airlineName = catalog?.airlines?.[opCode] || ''
       const brand = airlineBrand(view.number, airlineName, catalog)
@@ -712,10 +713,22 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         baseTiles.push(['Прилёт', [view.arrivalTerminal ? 'Т.' + view.arrivalTerminal : '', view.arrivalGate ? 'Г.' + view.arrivalGate : ''].filter(Boolean).join(' ')])
       }
       if (matched?.baggage) baseTiles.push(['Лента', matched.baggage])
+      if (matched?.checkIn) baseTiles.push(['Стойки', matched.checkIn])
+      if (matched?.terminal && !view.arrivalTerminal) baseTiles.push(['Терм. прил.', matched.terminal])
       for (const [lbl, val] of baseTiles) {
         const t = el(tiles, 'div', '')
         el(t, 'small', lbl)
         el(t, 'strong', val)
+      }
+
+      // Live gate change alert (like Android WalletTab!)
+      if (view.gate && matched?.gate && view.gate.toUpperCase() !== matched.gate.toUpperCase()) {
+        el(card, 'small', `⚠️ Смена выхода: было ${view.gate} → стало ${matched.gate}`, 'docLine error')
+      }
+      if (matched?.dep?.time && Math.abs(matched.dep.time - matched.departure) >= 60000) {
+        const tzDep = catalog?.airports?.[matched.from]?.[2] || 'UTC'
+        const depClock = wall(matched.dep.time, tzDep).slice(11, 16)
+        el(card, 'small', `${matched.dep.actual ? 'Фактический вылет' : 'Новое время вылета'}: ${depClock}`, 'passHintLine live')
       }
 
       // Badges: validating carrier (codeshare!), priority, membership, security, ticket link type
@@ -829,6 +842,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         showBtn.onclick = () => onOpenPassViewer?.(view)
       } else {
         el(foot, 'small', 'Для показа на сканере импортируйте .pkpass или QR/BCBP.', 'muted')
+      }
+      if (!matched && view.from && view.to && view.date && view.number !== '—' && onTrackPass) {
+        const trBtn = el(foot, 'button', 'В Рейсы', 'quiet')
+        trBtn.type = 'button'
+        trBtn.onclick = () => { onTrackPass(view); paint() }
       }
       const delBtn = el(foot, 'button', 'Удалить', 'quiet danger')
       delBtn.type = 'button'

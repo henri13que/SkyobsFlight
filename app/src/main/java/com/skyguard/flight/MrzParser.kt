@@ -14,6 +14,9 @@ data class MrzDocument(
     val nationality: String,
 ) {
     val fullName: String get() = "$family $given".trim()
+    val isVisa: Boolean get() = format.startsWith("MRV", ignoreCase = true)
+    val nationalityIso2: String get() = MrzParser.iso3ToIso2(nationality)
+    val issuerIso2: String get() = MrzParser.iso3ToIso2(issuer)
 }
 
 /**
@@ -21,6 +24,29 @@ data class MrzDocument(
  * Supports TD1, TD2, TD3, MRV-A, MRV-B with 7-3-1 check digits.
  */
 object MrzParser {
+    private val iso3Map = mapOf(
+        "RUS" to "RU", "TUR" to "TR", "ARE" to "AE", "QAT" to "QA", "GBR" to "GB", "FRA" to "FR",
+        "DEU" to "DE", "NLD" to "NL", "ESP" to "ES", "ITA" to "IT", "GRC" to "GR", "AUT" to "AT",
+        "CHE" to "CH", "PRT" to "PT", "CYP" to "CY", "SRB" to "RS", "MNE" to "ME", "GEO" to "GE",
+        "ARM" to "AM", "AZE" to "AZ", "KAZ" to "KZ", "UZB" to "UZ", "BLR" to "BY", "EGY" to "EG",
+        "ISR" to "IL", "USA" to "US", "CAN" to "CA", "THA" to "TH", "SGP" to "SG", "HKG" to "HK",
+        "JPN" to "JP", "KOR" to "KR", "CHN" to "CN", "VNM" to "VN", "IDN" to "ID", "MDV" to "MV",
+        "LKA" to "LK", "IND" to "IN", "AUS" to "AU", "NZL" to "NZ", "FJI" to "FJ", "BRA" to "BR",
+        "MEX" to "MX", "FIN" to "FI", "NOR" to "NO", "SWE" to "SE", "ISL" to "IS", "POL" to "PL",
+        "CZE" to "CZ", "HUN" to "HU", "HRV" to "HR", "BGR" to "BG", "ROU" to "RO",
+    )
+    private val schengenIso2 = setOf("FR", "DE", "NL", "ES", "IT", "GR", "AT", "CH", "PT", "FI", "NO", "SE", "IS", "PL", "CZ", "HU", "HR", "BG", "RO")
+
+    fun iso3ToIso2(code: String?): String {
+        val c = code?.trim()?.uppercase(Locale.ROOT).orEmpty()
+        return iso3Map[c] ?: if (c.length == 2) c else ""
+    }
+
+    fun visaFlagForIssuer(issuerIso3: String?): String? {
+        val iso2 = iso3ToIso2(issuerIso3)
+        if (iso2 in schengenIso2) return "SCHENGEN"
+        return iso2.takeIf { it in setOf("US", "GB", "CA", "JP", "AU", "NZ") }
+    }
     fun parse(raw: String, today: LocalDate = LocalDate.now()): MrzDocument? {
         val lines = raw.uppercase(Locale.ROOT)
             .split(Regex("\\R"))
