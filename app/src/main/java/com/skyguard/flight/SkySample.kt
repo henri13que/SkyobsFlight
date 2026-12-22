@@ -12,7 +12,8 @@ internal fun combineSamples(old: List<SkySample>?, fresh: List<SkySample>?, hex:
 internal fun TrackedFlight.appendSample(point: LiveTelemetry): List<SkySample>? {
     val hex = effectiveModeS ?: return null
     val info = point.openSky ?: return skyPath
-    if (info.icao24.openSkyHex() != hex || info.callsign.isNullOrBlank() || !acceptsSkyCallsign(info.callsign)) return skyPath
+    if (info.icao24.openSkyHex() != hex) return skyPath
+    if (!hasManualTracker && (info.callsign.isNullOrBlank() || !acceptsSkyCallsign(info.callsign))) return skyPath
     return combineSamples(skyPath,listOf(SkySample(hex,point.fetchedAt,point.lat,point.lon)),hex)
 }
 

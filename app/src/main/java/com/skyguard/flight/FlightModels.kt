@@ -350,6 +350,9 @@ data class TrackedFlight(
         get() = manualCallsign?.trim()?.uppercase()?.takeIf(String::isNotEmpty)
             ?: operationalCallsign ?: callsign
 
+    val hasManualTracker: Boolean
+        get() = manualModeS.openSkyHex() != null || cleanManualCallsign(manualCallsign) != null
+
     val historyForRoute: FlightHistory?
         get() = history?.takeIf { it.routeKey != null && it.routeKey == routeKey }
 

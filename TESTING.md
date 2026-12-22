@@ -1,6 +1,18 @@
 # Тестирование SkyObs
 
-## Android 3.7.2 (359) и Web TEST 0.9.1
+## Android 3.7.3 (360) и Web TEST 0.9.3
+
+- **Android `3.7.3 (360)`** (`324/324` unit-тестов pass, `53` набора, `0` ошибок):
+  - **1-часовое окно отображения позиции**: `SKY_DISPLAY_FRESHNESS_MS = 3_600_000L` в `RouteProgress.kt`, `3_600` с в `OpenSkyProxy.kt`, `3_600_000` мс в `preferredPosition()`. Обновлены 7 прежних тестов с лимитами 2/10/15 мин и добавлен `oneHourFreshnessAndSingleManualTrackerBypassDoubleCheck` в `LivePositioningTest.kt`.
+  - **Доверие одному ручному параметру (`hasManualTracker`)**: если пользователь указал `ICAO24` **или** позывной, двойная проверка отключается и рейс отслеживается до прилёта/финального статуса (даже до фактического вылета). Для автообогащения двойная проверка (`HEX + позывной`) сохранена.
+  - Универсальный APK: `app/build/outputs/apk/debug/SkyObs-v3.7.3-debug.apk` (`163 742 116` байт, SHA-256 `707A6E89C4B3A3596E13630C0ADC72E3556A36C93E103A426946B310AEB37498`).
+  - ARM64 APK: `app/build/arm64/outputs/apk/debug/SkyObs-v3.7.3-arm64-debug.apk` (`118 209 709` байт, SHA-256 `BADD91FD3E694BB264A073FD4554B041CEBA6C0C6B30347D67D73A450ECC2517`).
+- **Web `TEST 0.9.3`** (`80/80` Node.js pass, `verify-packages.py` OK — `24` / `29` файлов):
+  - Окно отображения сигнала на клиентской карте расширено до **1 часа** (`3600000` мс в `agent.mjs`).
+  - **Постоянное хранение API-ключей** (`sources.mjs`, `index.html`, `style.css`): вместо небезопасных cookies используется клиентский `localStorage['skyobs_keys_v1']` + `Telegram.SecureStorage` (с чекбоксом «Запомнить на этом устройстве» и автозагрузкой при открытии сайта/Mini App). Кнопки «Забыть» и «Удалить с устройства» очищают ключи везде.
+  - Пакет Cloudflare Pages: `build/skyobs-pages.zip` (`432 281` байт, SHA-256 `AFEDD0AAB70FB396B9DDDC4BF86574EB9B9EBF290C7F277B281ACF927EF8D0CF`).
+
+### Android 3.7.2 (359) и Web TEST 0.9.1
 
 - **Android `3.7.2 (359)`** (`323/323` unit-тестов pass, `53` набора, `0` ошибок):
   - **Поиск конкретного борта (`SkyGuardRepository.kt`)**: исправлены баги в `lookupViaAdsbLol` / `locateAirborne` — при поиске по `HEX`/`reg` борт больше не отбрасывается из-за другого позывного или до вылета (показывается в `aircraftOnly` с картой, высотой, скоростью и текущим позывным), при смене борта `byRegistration`/`byCallsign` не отбрасываются из-за старого HEX, сетевые ошибки явно помечаются `network`. Живой `api.adsb.lol` подтверждён (`HTTP 200` на `v2/hex`, `v2/callsign`, `v2/reg`).

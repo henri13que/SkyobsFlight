@@ -172,7 +172,8 @@ internal data class OpenSkyProxyState(
     val snapshotAt: Long? = null,
 ) {
     fun telemetryFor(flight: TrackedFlight, now: Long): LiveTelemetry? {
-        if (!flight.acceptsSkyCallsign(callsign)) return null
+        val manualHex = flight.manualModeS.openSkyHex()
+        if (manualHex == null && !flight.acceptsSkyCallsign(callsign)) return null
         return aircraftObservation(flight.effectiveModeS, now)
     }
 
@@ -180,7 +181,7 @@ internal data class OpenSkyProxyState(
         val hex = address.openSkyHex() ?: return null
         if (icao24.openSkyHex() != hex) return null
         val actualCallsign = callsign?.trim()?.takeIf(String::isNotEmpty)
-        val observationTime = observedAt?.takeIf { it in (now / 1_000 - 120)..(now / 1_000) } ?: return null
+        val observationTime = observedAt?.takeIf { it in (now / 1_000 - 3_600)..(now / 1_000) } ?: return null
         val lat = latitude?.takeIf { it in -90.0..90.0 } ?: return null
         val lon = longitude?.takeIf { it in -180.0..180.0 } ?: return null
         return LiveTelemetry(
@@ -321,7 +322,7 @@ internal fun preferredPosition(previous: LiveTelemetry?, fresh: LiveTelemetry?, 
     if (previous == null) return fresh
     if (fresh == null) return previous
     fun rank(point: LiveTelemetry): Int = when {
-        now - point.fetchedAt !in 0..120000 -> 0
+        now - point.fetchedAt !in 0..3_600_000 -> 0
         point.source == OPEN_SKY_SOURCE -> 3
         point.source.contains("airplanes.live", true) || point.source.contains("adsb.lol", true) ||
             point.source.contains("ADS-B", true) -> 2

@@ -969,10 +969,10 @@ class SkyGuardRepository(context: Context) {
         } ?: return null
         val observation = chosen.toAdsbLolTelemetry(now) ?: return null
         val foundHex = chosen.hex.openSkyHex() ?: knownHex
-        val callsignMatches = chosen.flight.isNullOrBlank() || flight.acceptsSkyCallsign(chosen.flight)
-        // If looking up a specific aircraft (by HEX/REG or manual override) and it's airborne on
-        // another callsign or before departure, surface it as aircraftOnly so the user sees it!
-        if (!callsignMatches || (aircraftLookup && foundBy != "callsign")) {
+        val callsignMatches = flight.hasManualTracker || chosen.flight.isNullOrBlank() || flight.acceptsSkyCallsign(chosen.flight)
+        // Auto-enrichment keeps strict double-check (aircraftOnly when unverified or mismatched callsign).
+        // Manual tracker (single HEX or callsign) is authoritative — track directly on the map until arrival!
+        if (!flight.hasManualTracker && (!callsignMatches || (aircraftLookup && foundBy != "callsign"))) {
             return flight.copy(
                 aircraftModeS = flight.aircraftModeS.openSkyHex() ?: foundHex,
                 aircraftReg = flight.aircraftReg?.takeIf(String::isNotBlank) ?: chosen.r?.trim()?.takeIf(String::isNotBlank),
@@ -1015,12 +1015,19 @@ class SkyGuardRepository(context: Context) {
                 }
             } else if (state.icao24.openSkyHex() != hex) {
                 openSkyReason = "wrongHex"
-            } else if (state.observedAt?.let { System.currentTimeMillis() / 1000 - it > 120 } == true) {
+            } else if (state.observedAt?.let { System.currentTimeMillis() / 1000 - it > 3_600 } == true) {
                 openSkyReason = "stale"
             } else {
                 val observation = state.aircraftObservation(hex, System.currentTimeMillis())
                 if (observation == null) {
                     openSkyReason = "invalid"
+                } else if (flight.hasManualTracker) {
+                    return current.copy(
+                        live = observation,
+                        skyPath = current.appendSample(observation),
+                        lastOpenSky = observation,
+                        skyAttempt = SkyAttempt(time, "ok", hex),
+                    )
                 } else if (aircraftLookup || state.callsign.isNullOrBlank()) {
                     openSkyReason = "unverified"
                     openSkyPoint = observation

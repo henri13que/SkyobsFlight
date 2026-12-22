@@ -26,6 +26,6 @@ class OpenSkyDetailsTest {
         val status = point.copy(fetchedAt = now, source = "AeroDataBox", openSky = null)
         assertEquals(point,preferredPosition(point,status,now))
         assertEquals(point,preferredPosition(status,point,now))
-        assertEquals(status,preferredPosition(point,status,now+110000))
+        assertEquals(status,preferredPosition(point,status,now+3_600_001L))
     }
 }

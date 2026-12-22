@@ -1165,7 +1165,7 @@ fun FlightDetailsDialog(
                                 }
                                 Text(when {
                                     attempt?.result == "ok" -> flight.live?.source?.let { "Сигнал найден · $it" } ?: "Сигнал найден"
-                                    attempt?.result == "stale" -> "Измерение старше двух минут"
+                                    attempt?.result == "stale" -> "Измерение старше часа"
                                     attempt?.result == "forbidden" -> "OpenSky · HTTP 403"
                                     attempt?.result == "wrongHex" -> stringResource(R.string.os_hex_conflict)
                                     attempt?.result == "callsign" && attempt.aircraftOnly != null -> "Борт найден · другой позывной: ${attempt.aircraftOnly.openSky?.callsign ?: "—"}"
@@ -1223,7 +1223,7 @@ fun FlightDetailsDialog(
                                     text = {
                                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                             Text(
-                                                "Укажите 6-значный ICAO24 (HEX) и/или позывной (ATC callsign). Значения сохраняются поверх автообновлений.",
+                                                "Достаточно одного поля (ICAO24 или позывной). При ручном вводе двойная проверка отключена, и рейс отслеживается до прилёта.",
                                                 style = MaterialTheme.typography.bodySmall,
                                             )
                                             OutlinedTextField(

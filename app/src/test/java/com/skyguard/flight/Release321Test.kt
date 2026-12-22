@@ -60,7 +60,7 @@ class Release321Test {
         assertNull(point.telemetryFor(flight, 1000000))
         assertNotNull(point.copy(callsign = "AFL295").telemetryFor(flight, 1000000))
         assertNull(point.aircraftObservation("151dc3", 1000000))
-        assertNull(point.aircraftObservation(address, 1121000))
+        assertNull(point.aircraftObservation(address, 1000000 + 3_601_000L))
     }
 
     @Test fun aircraftAddressSeriesAreBounded() {

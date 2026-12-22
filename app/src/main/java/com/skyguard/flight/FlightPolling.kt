@@ -144,12 +144,14 @@ internal object FlightPolling {
     const val OPEN_SKY_INTERVAL = 600_000L
 
     fun nextOpenSky(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {
-        if (!flight.hasDeparted(now) || flight.status?.isFinal == true ||
-            flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null
-        val start = flight.departure?.actualInstant ?: flight.departure?.expectedInstant
-        val end = flight.arrival?.expectedInstant?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(6))
-            ?: start?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(30))
-        if (end != null && now > end) return null
+        if (flight.status?.isFinal == true || flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null
+        if (!flight.hasManualTracker && !flight.hasDeparted(now)) return null
+        if (!flight.hasManualTracker) {
+            val start = flight.departure?.actualInstant ?: flight.departure?.expectedInstant
+            val end = flight.arrival?.expectedInstant?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(6))
+                ?: start?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(30))
+            if (end != null && now > end) return null
+        }
         val last = maxOf(state.openSkyAttemptedAt,
             flight.live?.takeIf { it.source == OPEN_SKY_SOURCE }?.fetchedAt ?: 0L)
         return if (last <= 0 || last > now) now else last + OPEN_SKY_INTERVAL

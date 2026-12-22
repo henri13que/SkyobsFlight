@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/style.css"><title>SkyObs · Рейсы</title>
 <script type="module" src="/app.mjs"></script></head>
 <body><main>
-<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.9.1</small><small id="host">WEB</small></header>
+<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.9.3</small><small id="host">WEB</small></header>
 <nav id="mainTabs" aria-label="Разделы"><button id="flightPage" aria-pressed="true">Рейсы</button><button id="stats" aria-pressed="false">Статистика</button></nav>
 <div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
 <p id="zone"></p><p role="status" id="notice"></p>
@@ -63,6 +63,7 @@
 <label>Подключение<select id="transport" autocomplete="off"><option value="gateway">Через SkyObs · рекомендуется</option><option value="direct">Напрямую · зависит от CORS</option></select></label>
 <p id="transportNote"></p><div id="credentialFields"><label><span id="credential"></span><input id="secret" type="password" autocomplete="off" maxlength="8192"></label>
 <p>Никогда не вводите токен бота, пароль или client_secret.</p>
+<label class="rememberLine"><input id="rememberKey" type="checkbox" checked> Запомнить на этом устройстве (только для личного браузера / Telegram)</label>
 <div class="actions"><button id="apply">Применить</button><button id="forget" class="quiet">Забыть в сеансе</button></div>
 </div>
 <section id="device" hidden><p>Telegram SecureStorage · только это устройство. Для повторного использования нажмите «Загрузить». Отключение модуля не удаляет сохранённую копию.</p>

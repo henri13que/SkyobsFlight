@@ -15,12 +15,12 @@ class Release331Test {
     @Test fun restoreAndLoseSignal() {
         val gson = Gson()
         val restored = gson.fromJson(gson.toJson(leg), TrackedFlight::class.java)
-        assertEquals(point, restored.currentPosition(now + 120000))
+        assertEquals(point, restored.currentPosition(now + 3_600_000L))
         assertEquals(false, restored.journeyRemaining(now)?.estimated)
-        assertNull(restored.currentPosition(now + 120001))
-        assertEquals(true, restored.journeyRemaining(now + 120001)?.estimated)
-        assertEquals(point, restored.routeObservation(now + 900000))
-        assertNull(restored.routeObservation(now + 900001))
+        assertNull(restored.currentPosition(now + 3_600_001L))
+        assertEquals(true, restored.journeyRemaining(now + 3_600_001L)?.estimated)
+        assertEquals(point, restored.routeObservation(now + 3_600_000L))
+        assertNull(restored.routeObservation(now + 3_600_001L))
     }
 
     @Test fun rejectWrongHexAndFuture() {

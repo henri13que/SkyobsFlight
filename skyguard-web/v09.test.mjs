@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { estimateMct, connection, friendlyTimeZone } from './routes.mjs'
+import { saveLocalKey, readLocalKeys, removeLocalKey } from './sources.mjs'
 import { calendar } from './model.mjs'
 import { parseIcsFlights } from './ics.mjs'
 import { encodeSkyobs, decodeSkyobs } from './skyobs-backup.mjs'
@@ -94,4 +95,14 @@ test('friendlyTimeZone returns human-readable Russian names', () => {
   assert.match(friendlyTimeZone('America/Los_Angeles', sample), /Тихоокеанское время/)
   assert.match(friendlyTimeZone('Pacific/Honolulu', sample), /Гавайское время/)
   assert.match(friendlyTimeZone('Europe/Moscow', sample), /Московское время/)
+})
+
+test('local API key storage saves, reloads, validates and removes keys safely', () => {
+  const map = new Map()
+  const mem = { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) }
+  assert.equal(saveLocalKey('oag', 'abc1234567890123456789', 'gateway', mem), true)
+  assert.equal(saveLocalKey('yandex', 'bad key with spaces', 'gateway', mem), false)
+  assert.deepEqual(readLocalKeys(mem), { oag: { key: 'abc1234567890123456789', mode: 'gateway' } })
+  removeLocalKey('oag', mem)
+  assert.deepEqual(readLocalKeys(mem), {})
 })

@@ -82,7 +82,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const history=opts.history||[]
   const gate=history.find(e=>e.field==='gate')
   if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')
-  const point=r.signal&&now>=r.signal-60000&&now-r.signal<=(r.airborne?900000:120000)&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>600000]:null
+  const point=r.signal&&now>=r.signal-60000&&now-r.signal<=3600000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>600000]:null
   if(a&&b&&!preview&&opts.map!==false){
     const map=element(card,'canvas');map.width=660;map.height=206
     draw(map,a,b,catalog.lines,point,en)

@@ -318,3 +318,5 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .autoLink.risky>summary{color:#ffb4aa;font-weight:600}
 .autoLink{margin:10px 0;padding:6px 12px;background:#102238;border-left:4px solid #52c4ff;border-radius:8px}
 .fileBtn{display:inline-flex;align-items:center;min-height:46px;padding:10px 17px;border-radius:24px;margin:0;cursor:pointer;font-size:16px;color:#dceaff;background:#24334b}
+.rememberLine{display:flex;align-items:center;gap:8px;font-size:13px;color:#b9d1e8;margin:8px 0 4px}
+.rememberLine input{width:20px;min-height:20px;margin:0;flex-shrink:0}

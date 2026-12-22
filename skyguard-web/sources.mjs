@@ -1,3 +1,37 @@
+const LOCAL_KEYS_STORE='skyobs_keys_v1'
+const PERSIST_SOURCES=['oag','rapid','yandex','sky']
+export function readLocalKeys(storage=globalThis.localStorage){
+  try{
+    const raw=JSON.parse(storage?.getItem(LOCAL_KEYS_STORE)||'{}')
+    if(!raw||typeof raw!=='object')return {}
+    const out={}
+    for(const k of PERSIST_SOURCES){
+      const entry=raw[k]
+      if(entry&&typeof entry==='object'&&typeof entry.key==='string'&&validKey(k,entry.key)){
+        out[k]={key:entry.key,mode:entry.mode==='direct'?'direct':'gateway'}
+      }
+    }
+    return out
+  }catch{return {}}
+}
+export function saveLocalKey(source,key,mode='gateway',storage=globalThis.localStorage){
+  if(!PERSIST_SOURCES.includes(source)||!validKey(source,key))return false
+  try{
+    const all=readLocalKeys(storage)
+    all[source]={key,mode:mode==='direct'?'direct':'gateway'}
+    storage.setItem(LOCAL_KEYS_STORE,JSON.stringify(all))
+    return true
+  }catch{return false}
+}
+export function removeLocalKey(source,storage=globalThis.localStorage){
+  try{
+    const all=readLocalKeys(storage)
+    delete all[source]
+    if(Object.keys(all).length)storage.setItem(LOCAL_KEYS_STORE,JSON.stringify(all))
+    else storage.removeItem(LOCAL_KEYS_STORE)
+    return true
+  }catch{return false}
+}
 export function deviceStore(tg){
   if(!tg?.initData||!tg.isVersionAtLeast?.('9.0')||!tg.SecureStorage)return null
   return (method,source,value)=>new Promise((resolve,reject)=>{
@@ -81,11 +115,12 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     field.placeholder=has?'Введите новый для замены':''
     $('#apply').textContent='Применить'
     $('#accessState').textContent=client.info(k)
-    $('#savedState').textContent=k==='adsb'?'Запрос только по HEX':secure?'Проверяю копию на устройстве…':has?'До перезагрузки · на устройстве не сохранён':'В браузере ключ хранится до перезагрузки'
+    const localSaved=readLocalKeys()[k]
+    $('#savedState').textContent=k==='adsb'?'Запрос только по HEX':secure?'Проверяю копию на устройстве…':localSaved&&localSaved.key===client.forDevice(k)?'✓ Сохранён на этом устройстве (localStorage)':has?'До перезагрузки · на устройстве не сохранён':'В браузере ключ сохранится после «Применить»'
     if(secure)secure('getItem',k).then(v=>{
       if(rev!==generation||!dialog.open)return
-      $('#savedState').textContent=!v?'Копии в Telegram нет':!has?'Сохранён в Telegram · нажмите «Загрузить»':v===client.forDevice(k)?'✓ Сохранён в Telegram на этом устройстве':'В Telegram сохранён другой ключ'
-    }).catch(()=>{if(rev===generation)$('#savedState').textContent='Не удалось проверить хранилище Telegram'})
+      $('#savedState').textContent=!v?(localSaved?'✓ Сохранён локально (в Telegram копии нет)':'Копии в Telegram нет'):!has?'Сохранён в Telegram · автозагрузка…':v===client.forDevice(k)?'✓ Сохранён в Telegram на этом устройстве':'В Telegram сохранён другой ключ'
+    }).catch(()=>{if(rev===generation)$('#savedState').textContent=localSaved?'✓ Сохранён локально':'Не удалось проверить хранилище Telegram'})
   }
   function describe(){
     const k=picker.value
@@ -163,12 +198,22 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     const v=field.value.trim()
     if(!v||!validKey(k,v)){report('Вставьте значение ключа без кавычек и заголовков.');return false}
     client.replace(k,v,transport.value);field.value=''
+    const rememberBox=$('#rememberKey')
+    let savedMsg='Ключ применён для этой вкладки.'
+    if(!rememberBox||rememberBox.checked){
+      const localOk=saveLocalKey(k,v,transport.value)
+      const sec=store()
+      if(sec)sec('setItem',k,v).catch(()=>{})
+      if(localOk)savedMsg=sec?'Ключ применён и сохранён в Telegram и на устройстве.':'Ключ применён и сохранён на этом устройстве.'
+    }else{
+      removeLocalKey(k)
+    }
     onChange(k)
-    report('Ключ применён. Проверка выполняется по отдельной кнопке.')
+    report(savedMsg+' Проверка выполняется по отдельной кнопке.')
     return true
   }
   run('#apply',accept)
-  run('#forget',(k,report)=>{client.clear(k);transport.value=client.mode(k);describe();field.value='';onChange(k);report('Память вкладки очищена. Копия в Telegram удаляется отдельно.')})
+  run('#forget',(k,report)=>{client.clear(k);removeLocalKey(k);transport.value=client.mode(k);describe();field.value='';onChange(k);report('Ключ удалён из браузера и памяти вкладки.')})
   run('#persist',async(k,report)=>{
     if(field.value&&!accept(k,report))return
     if(!client.has(k))return report('Сначала введите ключ.')
@@ -181,8 +226,8 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     client.replace(k,value,transport.value);field.value='';onChange(k);report('Загружено из Telegram. Проверьте подключение.')
   })
   run('#erase',async(k,report)=>{
-    client.clear(k);transport.value=client.mode(k);describe();field.value='';onChange(k)
-    await store()('removeItem',k);report('Ключ удалён из Telegram на устройстве и из вкладки.')
+    client.clear(k);removeLocalKey(k);transport.value=client.mode(k);describe();field.value='';onChange(k)
+    await store()('removeItem',k);report('Ключ удалён из Telegram, браузера и вкладки.')
   })
   run('#checkSource',async(k,report,valid)=>{
     if(k==='sky'&&!$('#skyRights').checked)return report('Проверьте условия использования OpenSky. Для публичного наблюдения выберите ADSB.lol.')
@@ -203,6 +248,28 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       report(boardText(data,id));attribution($('#probeCredit'),data.list.length?data:null)
     }else report(positionText(k,data))
   })
+  // Auto-load saved keys once on page startup (localStorage first, then Telegram SecureStorage).
+  const initialLocal=readLocalKeys()
+  for(const [k,entry] of Object.entries(initialLocal)){
+    if(active(k)&&!client.has(k)){
+      try{client.replace(k,entry.key,entry.mode);onChange(k)}catch{}
+    }
+  }
+  const initialSecure=store()
+  if(initialSecure){
+    for(const k of PERSIST_SOURCES){
+      if(!active(k))continue
+      initialSecure('getItem',k).then(v=>{
+        if(v&&validKey(k,v)&&!client.has(k)){
+          try{
+            client.replace(k,v,client.mode(k)||'gateway')
+            saveLocalKey(k,v,client.mode(k)||'gateway')
+            onChange(k)
+          }catch{}
+        }
+      }).catch(()=>{})
+    }
+  }
   return {open,clearInactive(){
     for(const k of Object.keys(providerLabels))if(!active(k))client.clear(k)
   }}

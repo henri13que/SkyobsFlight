@@ -68,7 +68,7 @@ class OpenSkyProxyTest {
         assertNull(state.copy(icao24 = "abc124").telemetryFor(flight, now.toEpochMilli()))
         assertNull(state.copy(callsign = "THY1").telemetryFor(flight, now.toEpochMilli()))
         assertNull(state.copy(latitude = 91.0).telemetryFor(flight, now.toEpochMilli()))
-        assertNull(state.copy(observedAt = now.epochSecond - 121).telemetryFor(flight, now.toEpochMilli()))
+        assertNull(state.copy(observedAt = now.epochSecond - 3_601).telemetryFor(flight, now.toEpochMilli()))
     }
 
     @Test fun labelsEarlierInboundObservationWithoutPassengerStatus() {

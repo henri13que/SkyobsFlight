@@ -10,17 +10,18 @@ internal fun TrackedFlight.validObservation(point: LiveTelemetry, now: Long): Bo
 internal fun TrackedFlight.lastMatchedSignal(now: Long): LiveTelemetry? =
     listOfNotNull(live, lastOpenSky).filter { validObservation(it, now) }.maxByOrNull { it.fetchedAt }
 
+internal const val SKY_DISPLAY_FRESHNESS_MS = 3_600_000L
+
 internal fun TrackedFlight.routeObservation(now: Long): LiveTelemetry? {
     if (status?.isFinal == true || hasLandedAtDestination(now) || archivedByEstimate == true) return null
     return listOfNotNull(live, lastOpenSky).filter { point ->
-        val limit = if (hasDeparted(now)) 900_000L else 120_000L
-        validObservation(point, now) && now - point.fetchedAt <= limit
+        validObservation(point, now) && now - point.fetchedAt <= SKY_DISPLAY_FRESHNESS_MS
     }.maxByOrNull { it.fetchedAt }
 }
 
-// Display-only. Do not reuse a delayed position for ETA or movement calculations.
+// Display-only. Keeps the aircraft visible on the map with up to 1 hour latency.
 internal fun TrackedFlight.mapAircraft(now: Long) =
-    routeObservation(now)?.takeIf { now - it.fetchedAt <= 600_000L }
+    routeObservation(now)?.takeIf { now - it.fetchedAt <= SKY_DISPLAY_FRESHNESS_MS }
 
 internal fun TrackedFlight.routeProgress(now: Long): Float? {
     if (journeyRemaining(now)?.estimated != true) return null
@@ -39,7 +40,7 @@ internal fun TrackedFlight.transitionWindow(now: Long): Boolean {
 }
 
 internal fun TrackedFlight.currentPosition(now: Long) =
-    routeObservation(now)?.takeIf { now - it.fetchedAt <= 120_000 }
+    routeObservation(now)?.takeIf { now - it.fetchedAt <= SKY_DISPLAY_FRESHNESS_MS }
 
 internal class SignalTrail {
     private val samples = ArrayDeque<LiveTelemetry>()
