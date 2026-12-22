@@ -3,7 +3,7 @@
 import {canonical,parseFlights,oagQuery} from './normalize.mjs'
 
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
-export const siteVersion='0.10.3'
+export const siteVersion='0.10.4'
 export const personalVersion='0.7.5'
 export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb'])
 const iata=/^[A-Z]{3}$/

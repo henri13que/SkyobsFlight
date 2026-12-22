@@ -6,7 +6,7 @@ import { parseBcbp, normalizePass, parsePkPassObject, extractPkPassJson } from '
 import { windCompassRu, hpaToMmHg, aqiLabelRu, daylightSummary } from './live-extras.mjs'
 import { countryForAirport, formatCountryTip, formatCountryShortTip, isRuAirportCode } from './country-info.mjs'
 import { gateway } from './gateway.mjs'
-import { agentGateway, agentDigest, checkAndNotifyFavtDepartures } from './agent-api.mjs'
+import { agentGateway, agentDigest, checkAndNotifyFavtDepartures, encryptLinkToken, decryptLinkToken, buildAlertReplyMarkup } from './agent-api.mjs'
 
 const sampleFavtHtml = `
 <div class="tgme_widget_message_wrap js-widget_message_wrap">
@@ -221,4 +221,24 @@ test('checkAndNotifyFavtDepartures alerts RU departures only and deduplicates', 
   assert.equal(await checkAndNotifyFavtDepartures(env.AGENT_DB, env, favtLifted, now + 120000, fakeSend), 1)
   assert.equal(sent.length, 2)
   assert.match(sent[1].text, /ограничения сняты/)
+})
+
+test('Telegram deep-link token encryption and inline keyboard buttons work safely', async () => {
+  const raw = 'a'.repeat(64)
+  const enc = await encryptLinkToken(raw, 'secret-1')
+  assert.ok(enc && enc !== raw)
+  assert.equal(await decryptLinkToken(enc, 'secret-1'), raw)
+  assert.equal(await decryptLinkToken(enc, 'wrong-secret'), null)
+  assert.equal(await decryptLinkToken(null, 'secret-1'), null)
+
+  const kb = buildAlertReplyMarkup('TK0414', ['SVO', 'IST'], raw)
+  assert.equal(kb.inline_keyboard.length, 2)
+  assert.equal(kb.inline_keyboard[0][0].text, '✈️ Открыть рейс TK414')
+  assert.equal(kb.inline_keyboard[0][0].url, 'https://skyobs.pages.dev/track#' + raw)
+  assert.equal(kb.inline_keyboard[1][0].url, 'https://skyobs.pages.dev/track#airport=SVO')
+  assert.equal(kb.inline_keyboard[1][1].url, 'https://skyobs.pages.dev/track#airport=IST')
+
+  const noTok = buildAlertReplyMarkup('TK414', ['SVO'], null)
+  assert.equal(noTok.inline_keyboard.length, 1)
+  assert.equal(noTok.inline_keyboard[0][0].url, 'https://skyobs.pages.dev/track#airport=SVO')
 })

@@ -53,7 +53,8 @@ export async function agentGateway(request,env,now=Date.now()){
       if(x.op==='subscribe'){
         if(!botReady(env))return reply(503)
         const ticket=crypto.randomUUID().replaceAll('-','')
-        await sql('INSERT INTO notes(viewer,ticket,untilMs) VALUES(?,?,?) ON CONFLICT(viewer) DO UPDATE SET ticket=excluded.ticket,untilMs=excluded.untilMs',token,await agentDigest(ticket),now+300000).run()
+        const linkEnc=await encryptLinkToken(x.token,env.HOOK_SECRET.trim())
+        await sql('INSERT INTO notes(viewer,ticket,untilMs,link_enc) VALUES(?,?,?,?) ON CONFLICT(viewer) DO UPDATE SET ticket=excluded.ticket,untilMs=excluded.untilMs,link_enc=excluded.link_enc',token,await agentDigest(ticket),now+300000,linkEnc).run()
         return reply(200,{url:'https://t.me/'+env.BOT_USERNAME.trim()+'?start='+ticket,command:'/start '+ticket})
       }
       if(x.open===true)await sql('INSERT INTO notes(viewer,opens) VALUES(?,1) ON CONFLICT(viewer) DO UPDATE SET opens=opens+1',token).run()
@@ -152,15 +153,62 @@ async function viewerSchema(db){
     db.prepare('CREATE TABLE IF NOT EXISTS viewers(id TEXT PRIMARY KEY,stream TEXT REFERENCES streams(id) ON DELETE CASCADE)'),
     db.prepare('CREATE INDEX IF NOT EXISTS by_stream ON viewers(stream)'),
     db.prepare('CREATE INDEX IF NOT EXISTS expiry ON streams(expires)'),
-    db.prepare("CREATE TABLE IF NOT EXISTS notes(viewer TEXT PRIMARY KEY REFERENCES viewers(id) ON DELETE CASCADE,message TEXT DEFAULT '',contact TEXT DEFAULT '',edited INTEGER DEFAULT 0,opens INTEGER DEFAULT 0,ticket TEXT,untilMs INTEGER,chat TEXT)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS notes(viewer TEXT PRIMARY KEY REFERENCES viewers(id) ON DELETE CASCADE,message TEXT DEFAULT '',contact TEXT DEFAULT '',edited INTEGER DEFAULT 0,opens INTEGER DEFAULT 0,ticket TEXT,untilMs INTEGER,chat TEXT,link_enc TEXT)"),
     db.prepare('CREATE TABLE IF NOT EXISTS favt_sent(stream TEXT,airport TEXT,fingerprint TEXT,sent_at INTEGER,PRIMARY KEY(stream,airport,fingerprint))')])
+  // Upgrade existing D1 databases created before link_enc existed.
+  await Promise.resolve().then(()=>db.prepare('ALTER TABLE notes ADD COLUMN link_enc TEXT').run()).catch(()=>{})
   readyStores.add(db)
+}
+const b64u=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+const fromB64u=str=>{const pad='='.repeat((4-str.length%4)%4);return Uint8Array.from(atob(str.replaceAll('-','+').replaceAll('_','/')+pad),c=>c.charCodeAt(0))}
+async function tokenCipherKey(secret){
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('skyobs-link-v1:'+secret))
+  return crypto.subtle.importKey('raw',hash,{name:'AES-GCM'},false,['encrypt','decrypt'])
+}
+export async function encryptLinkToken(rawToken,secret){
+  if(!rawToken||!secret||!/^[a-f0-9]{64}$/.test(rawToken))return null
+  const iv=crypto.getRandomValues(new Uint8Array(12))
+  const key=await tokenCipherKey(secret)
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(rawToken)))
+  const out=new Uint8Array(12+ct.length);out.set(iv,0);out.set(ct,12)
+  return b64u(out)
+}
+export async function decryptLinkToken(enc,secret){
+  if(!enc||!secret)return null
+  try{
+    const bytes=fromB64u(enc)
+    if(bytes.length<29)return null
+    const key=await tokenCipherKey(secret)
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12))
+    const raw=new TextDecoder().decode(plain)
+    return /^[a-f0-9]{64}$/.test(raw)?raw:null
+  }catch{return null}
+}
+const PUBLIC_BASE='https://skyobs.pages.dev'
+export function buildAlertReplyMarkup(flightNumber,airports,viewerToken,baseUrl=PUBLIC_BASE){
+  const rows=[]
+  const num=displayNo(flightNumber)
+  if(viewerToken&&/^[a-f0-9]{64}$/.test(viewerToken)){
+    rows.push([{text:'✈️ Открыть рейс '+num,url:baseUrl+'/track#'+viewerToken}])
+  }
+  const apBtns=[]
+  const seen=new Set()
+  for(const code of airports||[]){
+    const c=String(code||'').trim().toUpperCase()
+    if(!/^[A-Z]{3}$/.test(c)||seen.has(c))continue
+    seen.add(c)
+    apBtns.push({text:'ⓘ Аэропорт '+c,url:baseUrl+'/track#airport='+c})
+  }
+  if(apBtns.length)rows.push(apBtns.slice(0,2))
+  return rows.length?{inline_keyboard:rows}:undefined
 }
 function botReady(env){
   return !!(env.BOT_TOKEN?.trim()&&env.HOOK_SECRET?.trim()&&/^[A-Za-z0-9_]{5,32}$/.test(env.BOT_USERNAME?.trim()||''))
 }
-async function telegramSend(env,id,text){
-  const res=await fetch('https://api.telegram.org/bot'+env.BOT_TOKEN.trim()+'/sendMessage',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:id,text})})
+async function telegramSend(env,id,text,replyMarkup){
+  const payload={chat_id:id,text}
+  if(replyMarkup)payload.reply_markup=replyMarkup
+  const res=await fetch('https://api.telegram.org/bot'+env.BOT_TOKEN.trim()+'/sendMessage',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
   if(res.type==='opaqueredirect'||res.status>=300&&res.status<400)return false
   return res.ok
 }
@@ -277,10 +325,16 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
       const fp=notice.state+'|'+String(notice.text||'').slice(0,80)
       const dup=await db.prepare('SELECT 1 ok FROM favt_sent WHERE stream=? AND airport=? AND fingerprint=?').bind(s.id,from,fp).first()
       if(dup)continue
-      const {results:chats}=await db.prepare('SELECT DISTINCT chat FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(s.id).all()
+      const {results:chats}=await db.prepare('SELECT chat, link_enc FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(s.id).all()
       if(!chats?.length)continue
       const msg=formatFavtDepartureAlert(leg.number,from,notice)
-      const outcomes=await Promise.allSettled(chats.map(c=>sendFn(env,c.chat,msg)))
+      const uniqueByChat=new Map()
+      for(const c of chats)if(!uniqueByChat.has(c.chat)||c.link_enc)uniqueByChat.set(c.chat,c)
+      const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async c=>{
+        const rawTok=await decryptLinkToken(c.link_enc,env.HOOK_SECRET?.trim())
+        const markup=buildAlertReplyMarkup(leg.number,[from],rawTok)
+        return sendFn(env,c.chat,msg,markup)
+      }))
       const delivered=outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
       if(delivered>0){
         await db.prepare('INSERT OR IGNORE INTO favt_sent(stream,airport,fingerprint,sent_at) VALUES(?,?,?,?)').bind(s.id,from,fp,now).run()
@@ -291,10 +345,21 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
   return sent
 }
 async function notifyChats(db,owner,changes,legs,env){
-  const {results}=await db.prepare('SELECT DISTINCT chat FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(owner).all()
+  const {results}=await db.prepare('SELECT chat, link_enc FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(owner).all()
   const text=formatAlertText(changes,legs)
   if(!text)return 0
-  const outcomes=await Promise.allSettled(results.map(r=>telegramSend(env,r.chat,text)))
+  const legIdx=changes[0]?.i??0
+  const leg=legs[legIdx]||legs[0]
+  const landed=changes.some(e=>e.field==='arrActual'||(e.field==='status'&&/прибыл|приземлился|arrived|landed/i.test(String(e.to))))
+  const takeoff=changes.some(e=>e.field==='depActual'||(e.field==='status'&&/в полёте|вылетел|in flight|departed/i.test(String(e.to))))
+  const airports=leg?(landed||takeoff?[leg.to]:[leg.from,leg.to]):[]
+  const uniqueByChat=new Map()
+  for(const r of results||[])if(!uniqueByChat.has(r.chat)||r.link_enc)uniqueByChat.set(r.chat,r)
+  const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async r=>{
+    const rawTok=await decryptLinkToken(r.link_enc,env.HOOK_SECRET?.trim())
+    const markup=leg?buildAlertReplyMarkup(leg.number,airports,rawTok):undefined
+    return telegramSend(env,r.chat,text,markup)
+  }))
   return outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
 }
 export async function clientBot(request,env){
@@ -307,7 +372,7 @@ export async function clientBot(request,env){
     const id=String(m.chat.id),db=env.AGENT_DB,text=typeof m.text==='string'?m.text.trim():''
     await viewerSchema(db)
     if(text==='/stop'){
-      await db.prepare('UPDATE notes SET chat=NULL WHERE chat=?').bind(id).run()
+      await db.prepare('UPDATE notes SET chat=NULL,link_enc=NULL WHERE chat=?').bind(id).run()
       await telegramSend(env,id,'Подписки на рейсы отключены.')
     }else if(text==='/start'||text==='/help'){
       await telegramSend(env,id,

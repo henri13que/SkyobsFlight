@@ -508,9 +508,35 @@ function openClientAirportInfo(code,catalog,en){
 }
 export function startViewer(target){
   const token=location.hash.slice(1)
+  const airportMatch=/^airport=([A-Za-z]{3})$/.exec(token)
   let last,busy=false,expiration,opened=false,en=false,zone='departure',stale=false
   try{en=localStorage.getItem('skyobs-language')==='en';zone=localStorage.getItem('skyobs-zone')||zone}catch{}
   const catalog=fetch('/catalog.json').then(r=>r.json()).catch(()=>({airports:{},lines:[]}))
+  if(airportMatch){
+    const code=airportMatch[1].toUpperCase()
+    catalog.then(data=>{
+      const p=data?.airports?.[code]
+      if(!p){target.textContent=en?'Airport not found.':'Аэропорт не найден.';return}
+      const ru=data?.ru?.[code]
+      const city=en?(p[0]||code):(ru?.[0]||p[0]||code)
+      const name=en?(p[1]||''):(ru?.[1]||p[1]||'')
+      target.replaceChildren()
+      const card=element(target,'section','','clientCard')
+      const head=element(card,'div','','clientHead')
+      element(head,'small',en?'AIRPORT INFO':'КАРТОЧКА АЭРОПОРТА')
+      element(head,'strong',code+' / '+(p[5]||'—'))
+      element(card,'h2',city+' ('+code+')')
+      if(name&&name!==city)element(card,'p',name)
+      const tip=formatCountryTip(code,p[6])
+      if(tip)element(card,'p',tip)
+      const acts=element(card,'div','','actions')
+      button(acts,en?'Open full airport card':'Открыть карточку и погоду',()=>openClientAirportInfo(code,data,en),'')
+      const back=element(acts,'a',en?'Open SkyObs ↗':'Открыть SkyObs ↗')
+      back.href='/';back.className='quiet';back.style.cssText='display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;text-decoration:none;font-size:13px'
+      openClientAirportInfo(code,data,en)
+    })
+    return
+  }
   const clear=()=>{last=null;stale=false;target.textContent=en?'Access expired or revoked':'Доступ завершён или ссылка недействительна.'}
   async function render(){
     const data=await catalog
