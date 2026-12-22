@@ -61,6 +61,29 @@ class LivePositioningTest {
         assertEquals(0, ground?.altitudeM)
 
         assertNull(AdsbAircraftDto(hex = "4BA941", lat = 99.0, lon = 28.75).toAdsbLolTelemetry(now))
+
+        val modeSOnly = AdsbAircraftDto(
+            hex = "151ee9",
+            r = "RA-73449",
+            t = "A20N",
+            altBaro = 18875,
+            gs = 344.0,
+            rrLat = 54.9,
+            rrLon = 39.8,
+            seen = 0.2,
+            baroRate = 1600.0,
+            track = 26.7,
+            flight = "SBI3045 ",
+        ).toAdsbLolTelemetry(now)
+        assertNotNull(modeSOnly)
+        assertEquals(SOURCE_ADSB_LOL_APPROX, modeSOnly!!.source)
+        assertEquals(54.9, modeSOnly.lat, 0.001)
+        assertEquals(39.8, modeSOnly.lon, 0.001)
+        assertEquals("151ee9", modeSOnly.openSky?.icao24)
+        assertEquals("SBI3045", modeSOnly.openSky?.callsign)
+        val exact = LiveTelemetry(55.4, 37.9, source = SOURCE_ADSB_LOL, fetchedAt = now - 5_000)
+        assertEquals(exact, preferredPosition(exact, modeSOnly, now))
+        assertEquals(exact, preferredPosition(modeSOnly, exact, now))
     }
 
     @Test

@@ -655,7 +655,8 @@ object AviationRegistry {
     fun findAirportByTitle(title: String?): AirportEntry? {
         if (title.isNullOrBlank()) return null
         val clean = title.trim().lowercase()
-        return AIRPORTS.firstOrNull { ap ->
+        // Exact match always takes precedence over substring matching (prevents "osh" matching "oshkosh").
+        AIRPORTS.firstOrNull { ap ->
             ap.nameRu.lowercase() == clean ||
                 ap.cityRu.lowercase() == clean ||
                 ap.nameEn.lowercase() == clean ||
@@ -663,9 +664,12 @@ object AviationRegistry {
                 ap.iata.lowercase() == clean ||
                 ap.icao.lowercase() == clean ||
                 ap.ident?.lowercase() == clean ||
-                clean.contains(ap.nameRu.lowercase()) ||
-                ap.nameRu.lowercase().contains(clean) ||
                 ap.searchKeywords.any { it.equals(clean, ignoreCase = true) }
+        }?.let { return it }
+        if (clean.length < 4) return null
+        return AIRPORTS.firstOrNull { ap ->
+            (ap.nameRu.length >= 4 && clean.contains(ap.nameRu.lowercase())) ||
+                ap.nameRu.lowercase().contains(clean)
         }
     }
 

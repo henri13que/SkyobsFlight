@@ -103,31 +103,41 @@ export function curatedAircraftInfo(registration) {
 }
 
 function mapAdsbItem(item, now) {
-  if (!item || !Number.isFinite(item.lat) || !Number.isFinite(item.lon)) return null
+  if (!item) return null
+  const hasExact = Number.isFinite(item.lat) && Number.isFinite(item.lon)
+  const hasApprox = !hasExact && Number.isFinite(item.rr_lat) && Number.isFinite(item.rr_lon)
+  if (!hasExact && !hasApprox) return null
+  const lat = hasExact ? item.lat : item.rr_lat
+  const lon = hasExact ? item.lon : item.rr_lon
   const hex = normalizeHex(item.hex)
-  const seen = Number.isFinite(item.seen_pos) ? item.seen_pos : Number.isFinite(item.seen) ? item.seen : 0
+  const seen = hasExact
+    ? (Number.isFinite(item.seen_pos) ? item.seen_pos : Number.isFinite(item.seen) ? item.seen : 0)
+    : (Number.isFinite(item.seen) ? item.seen : 0)
   const fetchedAt = Math.max(0, now - Math.max(0, seen) * 1000)
   const altBaro = item.alt_baro
   const altM = Number.isFinite(altBaro) ? Math.round(altBaro * 0.3048) : null
   const speedKmh = Number.isFinite(item.gs) ? Math.round(item.gs * 1.852) : null
   const heading = Number.isFinite(item.track) ? Math.round(item.track) : null
+  const verticalRateMs = Number.isFinite(item.baro_rate) ? Number((item.baro_rate * 0.00508).toFixed(1)) : null
   const reg = item.r ? String(item.r).trim().toUpperCase() : undefined
   const model = (item.desc || item.t) ? String(item.desc || item.t).trim() : undefined
   const year = item.year && /^\d{4}$/.test(String(item.year)) ? String(item.year) : undefined
   return {
     hex,
-    lat: item.lat,
-    lon: item.lon,
+    lat,
+    lon,
+    approx: hasApprox,
     heading,
     altitudeM: altM,
     speedKmh,
+    verticalRateMs,
     onGround: altBaro === 'ground',
     callsign: item.flight ? String(item.flight).trim().toUpperCase() : undefined,
     registration: reg,
     model,
     year,
     fetchedAt,
-    source: 'adsb.lol',
+    source: hasExact ? 'adsb.lol' : 'adsb.lol · район приёмника',
   }
 }
 
@@ -161,6 +171,7 @@ export async function locateAircraft(flight, fetcher = fetch, now = Date.now()) 
   }
 
   const csSet = new Set([...autoCs, manualCs].filter(Boolean))
+  let fallbackApprox = null
   for (const q of queries) {
     try {
       const { ac, error } = await fetchAdsbJson(q.url, fetcher)
@@ -168,15 +179,19 @@ export async function locateAircraft(flight, fetcher = fetch, now = Date.now()) 
       for (const item of ac) {
         const mapped = mapAdsbItem(item, now)
         if (!mapped) continue
-        if (hasManual || q.manual) return { position: mapped, foundBy: q.kind }
-        if (q.kind === 'callsign' && mapped.callsign && csSet.has(mapped.callsign)) return { position: mapped, foundBy: q.kind }
-        if (q.kind === 'reg' && (!reg || normalizeReg(mapped.registration) === reg)) return { position: mapped, foundBy: q.kind }
-        if (q.kind === 'hex' && mapped.hex === knownHex) return { position: mapped, foundBy: q.kind }
+        const accepted = hasManual || q.manual ||
+          (q.kind === 'callsign' && mapped.callsign && csSet.has(mapped.callsign)) ||
+          (q.kind === 'reg' && (!reg || normalizeReg(mapped.registration) === reg)) ||
+          (q.kind === 'hex' && mapped.hex === knownHex)
+        if (!accepted) continue
+        if (!mapped.approx) return { position: mapped, foundBy: q.kind }
+        if (!fallbackApprox) fallbackApprox = { position: mapped, foundBy: q.kind }
       }
     } catch {
       networkError = true
     }
   }
+  if (fallbackApprox) return fallbackApprox
   return { position: null, error: networkError ? 'network' : 'empty' }
 }
 
@@ -215,7 +230,7 @@ export function landingSkyIntervalMs(arrivalMs, now = Date.now()) {
 }
 
 export function detectLandingTrigger(flight, arrivalPort, now = Date.now()) {
-  if (!flight || flight.arrActual || !arrivalPort) return false
+  if (!flight || flight.arrActual || flight.approx || /район приёмника/i.test(flight.source || '') || !arrivalPort) return false
   if (!Number.isFinite(flight.lat) || !Number.isFinite(flight.lon)) return false
   if (!Number.isFinite(arrivalPort[3]) || !Number.isFinite(arrivalPort[4])) return false
   const distKm = km([null, null, null, flight.lat, flight.lon], arrivalPort)

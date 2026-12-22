@@ -53,6 +53,26 @@ test('locateAircraft trusts single manual ICAO24 or callsign and converts teleme
   assert.equal(res.position.fetchedAt, now - 12000)
 })
 
+test('locateAircraft falls back to Mode-S rr_lat/rr_lon when GPS lat/lon is absent and skips landing trigger', async () => {
+  const now = 1800000000000
+  const mockFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      ac: [{ hex: '151ee9', flight: 'SBI3045 ', r: 'RA-73449', t: 'A20N', alt_baro: 18875, gs: 344, track: 27, baro_rate: 1600, rr_lat: 54.9, rr_lon: 39.8, seen: 0.2 }],
+    }),
+  })
+  const res = await locateAircraft({ number: 'S73045' }, mockFetch, now)
+  assert.equal(res.foundBy, 'callsign')
+  assert.equal(res.position.approx, true)
+  assert.equal(res.position.lat, 54.9)
+  assert.equal(res.position.lon, 39.8)
+  assert.equal(res.position.registration, 'RA-73449')
+  assert.equal(res.position.altitudeM, 5753)
+  assert.equal(res.position.speedKmh, 637)
+  assert.equal(res.position.source, 'adsb.lol · район приёмника')
+  assert.equal(detectLandingTrigger({ ...res.position, onGround: true }, ['Moscow', 'DME', 'Europe/Moscow', 55.4, 37.9], now), false)
+})
+
 test('fetchAircraftPhoto accepts Planespotters HTTPS and drops untrusted URLs', async () => {
   const okPic = await fetchAircraftPhoto({ registration: 'TC-JOD' }, async () => ({
     ok: true,

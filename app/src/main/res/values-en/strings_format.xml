@@ -43,7 +43,7 @@
     <string name="text_local_time">local time</string>
     <string name="text_time_now">Now %1$s</string>
     <string name="text_daylight">Daylight: %1$s</string>
-    <string name="text_day_cycle">Day cycle · %1$s</string>
+    <string name="text_day_cycle">%1$s</string>
     <string name="text_airport_unspecified">airport unspecified</string>
     <string name="text_yandex_results">Flights found: %1$d · Yandex Schedules</string>
     <string name="text_terminal_compact"> (T%1$s)</string>

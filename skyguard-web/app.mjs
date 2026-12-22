@@ -2,8 +2,9 @@ import {dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveSt
 const canPublish=location.origin==='https://skyobs.pages.dev'
 const checksByFlight=new Map()
 import {chains,estimateMct} from './routes.mjs'
-import {locateAircraft,fetchAircraftPhoto,fetchAirportForecast,fetchAirportAirQuality,fetchAuroraChance,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs} from './live-extras.mjs'
-import {formatCountryTip} from './country-info.mjs'
+import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs} from './live-extras.mjs'
+import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
+import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
 import {renderWalletView} from './wallet.mjs'
 import {setupJournal} from './journal.mjs'
@@ -235,6 +236,20 @@ function show(row){
   const {label,progress,minutes}=timeline(row,Date.now())
   card.querySelector('progress').value=progress
   put('remaining',label+(minutes?' · '+duration(minutes*60000):''))
+  const depDone=Boolean(row.dep?.actual||row.airborne||/в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(row.status||''))
+  const depFavt=!viewKey&&!depDone&&isRuAirportCode(row.from)?favtState.byAirport?.[row.from]:null
+  if(depFavt&&(depFavt.state==='restricted'||depFavt.state==='lifted')){
+    const fBox=document.createElement('div')
+    fBox.className='apFavtBox '+depFavt.state
+    fBox.style.margin='8px 0'
+    const st=document.createElement('strong')
+    st.textContent=depFavt.state==='restricted'
+      ?'⚠️ Росавиация · '+row.from+': действуют ограничения'
+      :'✅ Росавиация · '+row.from+': ограничения сняты'
+    fBox.append(st)
+    if(depFavt.text){const sm=document.createElement('small');sm.textContent=String(depFavt.text).slice(0,180);fBox.append(sm)}
+    card.querySelector('progress')?.before(fBox)
+  }
   const actions=card.querySelector('.actions')
   let detail=null
   const actionWrap=document.createElement('div')
@@ -484,6 +499,7 @@ async function start(){
       retry()
     }
     if(!viewKey&&enabled.has('oag')&&(client.has('oag')||client.has('rapid')))autoRefreshStatuses()
+    if(!viewKey)loadFavtIfNeeded()
   }catch{notice('Справочник недоступен. Время неизвестных аэропортов в UTC.')}
   refresh()
 }
@@ -582,107 +598,14 @@ function openSkyOverride(row){
   dlg.showModal()
 }
 function openAirportInfo(code){
-  const p=port(code)
-  const dlg=$('#airportInfo')
-  if(!p||!dlg)return
-  const ru=catalog.ru?.[code]
-  const city=ru?.[0]||p[0]||code
-  const name=ru?.[1]||p[1]||''
-  const z=p[2]||'UTC',lat=p[3],lon=p[4],icao=p[5]||'—',country=p[6]||'—'
-  $('#airportTitle').textContent=city+' ('+code+')'
-  $('#airportSubtitle').textContent=name&&name!==city?name+(p[1]&&p[1]!==name?' · '+p[1]:''):(p[1]||'')
-  const tipEl=$('#airportCountryTip')
-  if(tipEl){
-    const tip=formatCountryTip(code,country)
-    tipEl.textContent=tip
-    tipEl.hidden=!tip
-  }
-  const actions=$('#airportActions');actions.replaceChildren()
-  if(Number.isFinite(lat)&&Number.isFinite(lon)){
-    const gmaps=document.createElement('a')
-    gmaps.href='https://www.google.com/maps/search/?api=1&query='+lat+','+lon
-    gmaps.target='_blank';gmaps.rel='noreferrer'
-    gmaps.className='quiet'
-    gmaps.style.cssText='display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;border:1px solid rgba(120,220,255,.28);text-decoration:none;font-size:13px'
-    gmaps.textContent='Google Maps ↗'
-    actions.append(gmaps)
-  }
-  const tiles=$('#airportTiles');tiles.replaceChildren()
-  const localClock=wall(Date.now(),z).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2 · ')
-  for(const [label,val] of [
-    ['IATA / ICAO',code+' / '+icao],
-    ['Страна',country],
-    ['Часовой пояс',friendlyTimeZone(z,Date.now())],
-    ['Местное время',localClock],
-    ['Координаты',Number.isFinite(lat)&&Number.isFinite(lon)?lat.toFixed(3)+', '+lon.toFixed(3):'—'],
-    ['Регион',p[7]||'—'],
-  ]){
-    const cell=document.createElement('div')
-    const sm=document.createElement('small');sm.textContent=label
-    const st=document.createElement('strong');st.textContent=val
-    cell.append(sm,st);tiles.append(cell)
-  }
-  $('#closeAirport').onclick=()=>dlg.close()
-  const wrap=$('#airportForecastWrap'),row=$('#airportForecast')
-  const wxExtra=$('#airportWeatherExtra'),wxTiles=$('#airportWeatherTiles')
-  wrap.hidden=true;row.replaceChildren()
-  if(wxExtra){wxExtra.hidden=true;wxTiles.replaceChildren()}
-  const paintWxExtra=(days,aqi,aurora)=>{
-    if(!wxExtra||!wxTiles)return
-    const cur=days?.current,dl=days?.daylight
-    const items=[]
-    if(cur){
-      if(cur.feelsLike!=null)items.push(['Ощущается как',(cur.feelsLike>0?'+':'')+cur.feelsLike+' °C'])
-      if(cur.windMs!=null)items.push(['Ветер / порывы',cur.windMs+(cur.gustMs!=null?' (до '+cur.gustMs+')':'')+' м/с'+(cur.windDir?' · '+cur.windDir:'')])
-      if(cur.pressureMmHg!=null)items.push(['Давление',cur.pressureMmHg+' мм рт. ст.'])
-      if(cur.humidity!=null||cur.cloudCover!=null)items.push(['Влажность / облака',[cur.humidity!=null?cur.humidity+'%':null,cur.cloudCover!=null?'облака '+cur.cloudCover+'%':null].filter(Boolean).join(' · ')])
-    }
-    if(dl)items.push(['Световой день',dl.sunrise+' — '+dl.sunset+(dl.length?' ('+dl.length+')':'')])
-    if(aqi?.aqi!=null)items.push(['Качество воздуха','AQI '+aqi.aqi+' · '+aqi.label+(aqi.pm25!=null?' · PM2.5 '+aqi.pm25:'')])
-    if(aqi?.pollenPeak!=null)items.push(['Пыльца','пик '+aqi.pollenPeak+' зёр./м³'])
-    if(aurora!=null)items.push(['Северное сияние','Шанс ~'+aurora+'% (NOAA)'])
-    if(!items.length)return
-    wxTiles.replaceChildren()
-    for(const [lbl,val] of items){
-      const cell=document.createElement('div')
-      const sm=document.createElement('small');sm.textContent=lbl
-      const st=document.createElement('strong');st.textContent=val
-      cell.append(sm,st);wxTiles.append(cell)
-    }
-    wxExtra.hidden=false
-  }
-  const paintForecast=days=>{
-    if(!days?.length)return
-    row.replaceChildren()
-    for(const d of days){
-      const [g]=wmoWeather(d.code)
-      const box=document.createElement('div');box.className='forecastDay'
-      const dt=new Date(d.date+'T12:00:00Z').toLocaleDateString('ru',{day:'numeric',month:'short'})
-      const dateEl=document.createElement('span');dateEl.textContent=dt
-      const glEl=document.createElement('div');glEl.className='fGlyph';glEl.textContent=g||'·'
-      const tEl=document.createElement('strong');tEl.textContent=(d.max!=null?d.max+'°':'—')+' / '+(d.min!=null?d.min+'°':'—')
-      const extra=[d.precip!=null?d.precip+'%':null,d.snowCm>=0.5?d.snowCm+' см':d.rainMm>=1?d.rainMm+' мм':null].filter(Boolean).join(' · ')
-      const pEl=document.createElement('span');pEl.textContent=extra||'—'
-      box.append(dateEl,glEl,tEl,pEl);row.append(box)
-    }
-    wrap.hidden=false
-  }
-  const cached=forecastCache.get(code)
-  if(cached?.until>Date.now()){
-    paintForecast(cached.days)
-    paintWxExtra(cached.days,cached.aqi,cached.aurora)
-  }else if(Number.isFinite(lat)&&Number.isFinite(lon)){
-    Promise.all([
-      fetchAirportForecast(lat,lon),
-      fetchAirportAirQuality(lat,lon),
-      Math.abs(lat)>=55?fetchAuroraChance(lat,lon):Promise.resolve(null),
-    ]).then(([days,aqi,aurora])=>{
-      if(!days&&!aqi&&aurora==null)return
-      forecastCache.set(code,{days,aqi,aurora,until:Date.now()+1800000})
-      if(dlg.open){paintForecast(days);paintWxExtra(days,aqi,aurora)}
-    })
-  }
-  dlg.showModal()
+  if(!favtState.loaded&&!viewKey&&isRuAirportCode(code))loadFavtIfNeeded()
+  openRichAirportDialog({
+    code,
+    catalog,
+    en:false,
+    favtNotice:favtState.byAirport?.[code]||null,
+    onOpenBoard:openInlineBoard,
+  })
 }
 function wmoWeather(code){
   if(code===0)return ['☀️','Ясно']
@@ -971,20 +894,6 @@ if(!viewKey)setupJournal(()=>catalog,()=>rows,save,zone)
 const PILOT_AIRPORTS=['SVO','DME','VKO','LED','AER','KZN','SVX','OVB','IST','DXB','JFK','LHR','CDG']
 const QUICK_SEARCH_PORTS=['SVO','LED','AER','DME','VKO','KZN','SVX','OVB','IST','DXB']
 const FAV_AIRPORTS_STORE='skyobs_fav_airports_v1'
-const OFFICIAL_BOARD_URLS={
-  SVO:'https://www.svo.aero/ru/timetable/today',DME:'https://www.dme.ru/flight/live-board/',VKO:'https://www.vnukovo.ru/ru/for-passengers/flights/',
-  ZIA:'https://zia.aero/passengers/flights/',LED:'https://pulkovoairport.ru/passengers/timetable/',AER:'https://aer.aero/passengers/online-tablo/',
-  KZN:'https://kazan.aero/for-passengers-and-guests/online-tablo/',SVX:'https://svx.aero/passengers/online-tablo/',OVB:'https://tolmachevo.ru/passengers/information/timetable/',
-  KRR:'https://krr.aero/',ROV:'https://rov.aero/passengers/online-tablo/',UFA:'https://www.airportufa.ru/passengers/online-tablo/',
-  KUF:'https://kuf.aero/passengers/online-tablo/',MRV:'https://mvairport.ru/passengers/online-tablo/',GOJ:'https://goj.aero/passengers/online-tablo/',
-  KGD:'https://kgdavia.ru/passengers/online-tablo/',IST:'https://www.istairport.com/en/flights/flight-info/',SAW:'https://www.sabihagokcen.aero/flight-info',
-  DXB:'https://www.dubaiairports.ae/flight-status',AUH:'https://www.zayedinternationalairport.ae/en/flight-status',DOH:'https://dohahamadairport.com/airlines/flight-status',
-  LHR:'https://www.heathrow.com/departures',LGW:'https://www.gatwickairport.com/flights/',CDG:'https://www.parisaeroport.fr/en/passengers/flights/arrivals-departures',
-  AMS:'https://www.schiphol.nl/en/departures/',FRA:'https://www.frankfurt-airport.com/en/flights-and-transfer/departures.html',
-  JFK:'https://www.jfkairport.com/',LAX:'https://www.flylax.com/',HND:'https://tokyo-haneda.com/en/flight/flightInfo_int.html',
-  SIN:'https://www.changiairport.com/en/flights.html',HKG:'https://www.hongkongairport.com/en/flights/',BKK:'https://suvarnabhumi.airportthai.co.th/',
-  AYT:'https://www.antalya-airport.aero/passengers-visitors/flight-info/domestic-arrivals',
-}
 let favAirports=new Set()
 try{const a=JSON.parse(localStorage.getItem(FAV_AIRPORTS_STORE)||'[]');if(Array.isArray(a))favAirports=new Set(a.filter(x=>typeof x==='string'))}catch{}
 function saveFavAirports(){try{localStorage.setItem(FAV_AIRPORTS_STORE,JSON.stringify([...favAirports]))}catch{}}
@@ -1062,7 +971,7 @@ async function loadFavtIfNeeded(force=false){
       favtState={ok:Boolean(data.ok),fetchedAt:data.fetchedAt||Date.now(),posts:Array.isArray(data.posts)?data.posts:[],byAirport:data.byAirport||{},loaded:true}
     }else favtState={...favtState,ok:false,loaded:true}
   }catch{favtState={...favtState,ok:false,loaded:true}}
-  finally{favtLoading=false;if(currentTab==='boards')renderBoards()}
+  finally{favtLoading=false;if(currentTab==='boards')renderBoards();else if(!viewKey)refresh()}
 }
 
 function renderBoards(){
@@ -1304,8 +1213,10 @@ async function pollApproachingFlights(){
   for(const row of rows){
     if(row.demo||/отмен|прибыл|приземлился|cancel|arrived|landed/i.test(row.status||''))continue
     if(row.arr?.actual)continue
+    const depMs=row.dep?.time??row.departure
     const departed=Boolean(row.dep?.actual||row.airborne||/в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status||''))
-    if(!departed)continue
+    const inAutoWindow=departed||(Number.isFinite(depMs)&&now>=depMs-15*60000)
+    if(!inAutoWindow)continue
     const arr=row.arr?.time??row.arrival
     const skyInterval=landingSkyIntervalMs(arr,now)
     const key=checkKey(row)

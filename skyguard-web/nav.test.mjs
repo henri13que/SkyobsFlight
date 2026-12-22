@@ -168,8 +168,9 @@ test('country-info returns zero-network travel facts and Russian airport checks'
   assert.equal(isRuAirportCode('IST'), false)
   assert.equal(isRussianAirport('LED'), true)
   assert.equal(countryForAirport('IST').currency, 'TRY')
-  assert.match(formatCountryTip('IST'), /Турция.*TRY.*C\/F.*112/)
-  assert.match(formatCountryShortTip('DXB'), /AED.*999/)
+  assert.match(formatCountryTip('IST'), /Турция · турецкая лира/)
+  assert.ok(!/розетк|экстр/i.test(formatCountryTip('IST')))
+  assert.equal(formatCountryShortTip('DXB'), '🇦🇪 дирхам ОАЭ')
 })
 
 test('checkAndNotifyFavtDepartures alerts RU departures only and deduplicates', async () => {

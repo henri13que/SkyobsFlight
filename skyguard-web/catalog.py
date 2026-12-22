@@ -56,6 +56,7 @@ for codes,pair in [
     (('EK','UAE'),['#D71921','#FFFFFF','emirates']),
     (('JU','ASL'),['#002E5D','#E3001F']),
     (('BA','BAW'),['#153D75','#EB2226']),
+    (('S7','SBI'),['#99CA3C','#242B1E']),
 ]:
     for c in codes: brands[c]=pair
 marks={}

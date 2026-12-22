@@ -90,6 +90,46 @@ const AIRPORT_TO_COUNTRY = {
   SYD: 'AU', MEL: 'AU', AKL: 'NZ', NAN: 'FJ',
 }
 
+const CURRENCY_NAMES = {
+  RUB: 'российский рубль',
+  TRY: 'турецкая лира',
+  AED: 'дирхам ОАЭ',
+  QAR: 'катарский риал',
+  GBP: 'фунт стерлингов',
+  EUR: 'евро',
+  CHF: 'швейцарский франк',
+  RSD: 'сербский динар',
+  GEL: 'грузинский лари',
+  AMD: 'армянский драм',
+  AZN: 'азербайджанский манат',
+  KZT: 'казахстанский тенге',
+  UZS: 'узбекский сум',
+  BYN: 'белорусский рубль',
+  EGP: 'египетский фунт',
+  ILS: 'израильский шекель',
+  USD: 'доллар США',
+  CAD: 'канадский доллар',
+  THB: 'тайский бат',
+  SGD: 'сингапурский доллар',
+  HKD: 'гонконгский доллар',
+  JPY: 'японская иена',
+  KRW: 'южнокорейская вона',
+  CNY: 'китайский юань',
+  VND: 'вьетнамский донг',
+  IDR: 'индонезийская рупия',
+  MVR: 'мальдивская руфия',
+  LKR: 'шри-ланкийская рупия',
+  INR: 'индийская рупия',
+  AUD: 'австралийский доллар',
+  NZD: 'новозеландский доллар',
+  FJD: 'доллар Фиджи',
+  BRL: 'бразильский реал',
+  MXN: 'мексиканское песо',
+  NOK: 'норвежская крона',
+  SEK: 'шведская крона',
+  ISK: 'исландская крона',
+}
+
 export function countryForAirport(iata, fallbackIso) {
   const code = String(iata || '').trim().toUpperCase()
   const iso = AIRPORT_TO_COUNTRY[code] || String(fallbackIso || '').trim().toUpperCase()
@@ -99,13 +139,15 @@ export function countryForAirport(iata, fallbackIso) {
 export function formatCountryTip(iata, fallbackIso) {
   const c = countryForAirport(iata, fallbackIso)
   if (!c) return ''
-  return `${c.flag} ${c.name} · ${c.currency} · розетки ${c.plug} · экстр. ${c.emergency}`
+  const cur = CURRENCY_NAMES[c.currency] || c.currency
+  return `${c.flag} ${c.name} · ${cur}`
 }
 
 export function formatCountryShortTip(iata, fallbackIso) {
   const c = countryForAirport(iata, fallbackIso)
   if (!c) return ''
-  return `${c.flag} ${c.currency} · экстр. ${c.emergency}`
+  const cur = CURRENCY_NAMES[c.currency] || c.currency
+  return `${c.flag} ${cur}`
 }
 
 export function isRuAirportCode(iata) {

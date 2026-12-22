@@ -93,29 +93,40 @@ internal class YandexScheduleProvider(
 
     private fun yandexOtherAirport(seg: YandexSegmentDto, isDeparture: Boolean): AdbAirportDto? {
         val station = if (isDeparture) seg.to else seg.from
-        val routeSeparator = Regex("""\s+[-–—→]\s+""")
+        val routeSeparator = Regex("""\s*(?:[-–—→]|\s{2,})\s*""")
         val title = station?.title?.takeIf(String::isNotBlank)
             ?: sequenceOf(seg.thread?.title, seg.thread?.shortTitle)
                 .filterNotNull()
                 .map { it.trim().split(routeSeparator, limit = 3) }
                 .firstOrNull { it.size == 2 && it.none(String::isBlank) }
                 ?.let { if (isDeparture) it.last() else it.first() }
-        val nameForLookup = title?.replaceFirst(Regex("""(?iu)^(аэропорт|а/п|airport)\s+"""), "")
-        val qualifier = nameForLookup?.substringAfterLast('(', "")?.substringBefore(')')?.trim()
+        val nameForLookup = title
+            ?.replaceFirst(Regex("""(?iu)^(аэропорт|а/п|airport)\s+"""), "")
+            ?.replace(Regex("""\s*\([^)]*\)\s*$"""), "")
+            ?.trim()
+        val qualifier = title?.substringAfterLast('(', "")?.substringBefore(')')?.trim()?.takeIf(String::isNotBlank)
+        val rawIata = station?.codes?.get("iata")?.trim()?.uppercase()?.takeIf(AviationRegistry::isValidIata)
+        val rawIcao = station?.codes?.get("icao")?.trim()?.uppercase()?.takeIf(AviationRegistry::isValidIcao)
+        // Guard against Yandex returning OSH (Oshkosh, USA) instead of OSS (Osh, Kyrgyzstan) for Russian/CIS flights.
+        val oshFixedIata = if (rawIata == "OSH" && (
+                title?.contains("ош", ignoreCase = true) == true && title.contains("oshkosh", ignoreCase = true).not() ||
+                seg.thread?.number?.trim()?.uppercase()?.let { Regex("^(U6|SU|S7|DP|FV|UT|N4|WZ|EO|YC|YK|HY|KC|DV|SZ|QH|JQ)").containsMatchIn(it) } == true
+            )
+        ) "OSS" else rawIata
         val stationIdentity = station?.let {
             AirportIdentityResolver.resolveProviderStation(
-                rawIata = it.codes?.get("iata"),
-                rawIcao = it.codes?.get("icao"),
+                rawIata = oshFixedIata,
+                rawIcao = rawIcao,
                 stationCode = it.code,
                 title = it.title,
             )
         }
-        val rawIata = station?.codes?.get("iata")?.trim()?.uppercase()?.takeIf(AviationRegistry::isValidIata)
-        val rawIcao = station?.codes?.get("icao")?.trim()?.uppercase()?.takeIf(AviationRegistry::isValidIcao)
         val airport = when {
             stationIdentity?.isResolved == true -> stationIdentity.airport
-            stationIdentity?.confidence == AirportIdentityConfidence.CONFLICT || rawIata != null || rawIcao != null -> null
+            oshFixedIata == "OSS" -> AviationRegistry.findAirport("OSS")
+            stationIdentity?.confidence == AirportIdentityConfidence.CONFLICT || oshFixedIata != null || rawIcao != null -> null
             else -> nameForLookup?.let(AirportIdentityResolver::resolveBoardAirportLabel)
+                ?: title?.let(AirportIdentityResolver::resolveBoardAirportLabel)
                 ?: qualifier?.let(AirportIdentityResolver::resolveBoardAirportLabel)
         }
         if (airport != null) return AdbAirportDto(
@@ -126,8 +137,8 @@ internal class YandexScheduleProvider(
         )
 
         val hasConflict = stationIdentity?.confidence == AirportIdentityConfidence.CONFLICT
-        if (title == null && (hasConflict || rawIata == null && rawIcao == null)) return null
-        return AdbAirportDto(iata = rawIata.takeUnless { hasConflict }, icao = rawIcao.takeUnless { hasConflict }, name = title)
+        if (title == null && (hasConflict || oshFixedIata == null && rawIcao == null)) return null
+        return AdbAirportDto(iata = oshFixedIata.takeUnless { hasConflict }, icao = rawIcao.takeUnless { hasConflict }, name = title)
     }
 
     private fun toFidsItem(seg: YandexSegmentDto, isDeparture: Boolean): AdbFidsItemDto {

@@ -76,8 +76,14 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
     val now = sourceClock()
     val accents by AviationRegistry.airlineBrandAccents.collectAsState()
     val brand = remember(flight.flightNumber, flight.airlineName, accents) { flight.brandStyle(accents) }
-    val headerBg = brand?.background ?: MaterialTheme.colorScheme.surfaceContainerHigh
-    val headerFg = brand?.foreground ?: MaterialTheme.colorScheme.onSurface
+    val neutralLightBg = remember {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color(0xFFCDDBEB), Color(0xFFE7EFF7), Color(0xFFD5E2F0)),
+        )
+    }
+    val headerBg = brand?.background ?: Color(0xFFE7EFF7)
+    val headerFg = brand?.foreground ?: Color(0xFF0C2138)
+    val headerPrefix = remember(flight.flightNumber) { carrierPrefix(flight.flightNumber) }
     val context = LocalContext.current
     val number = displayFlightNumber(flight.flightNumber)
     val route = context.flightHeaderRoute(flight)
@@ -86,20 +92,31 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
             CompositionLocalProvider(LocalContentColor provides headerFg) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(headerBg)
+                        .then(if (brand != null) Modifier.background(headerBg) else Modifier.background(neutralLightBg))
                         .drawBehind {
                             val stripe = brand?.accent
                             if (stripe != null && stripe != headerFg) {
                                 drawRect(stripe, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
+                            }
+                            if (brand == null) {
+                                drawRect(
+                                    Color(0xFF52C4FF).copy(alpha = 0.35f),
+                                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 1.dp.toPx()),
+                                    size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()),
+                                )
                             }
                         }
                         .padding(start = if (brand?.accent != null && brand.accent != headerFg) 15.dp else 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (brand != null) {
-                        CarrierLogo(brand.brandCode, brand.mark, headerFg, onBrand = headerFg)
-                    }
+                    CarrierLogo(
+                        code = brand?.brandCode ?: headerPrefix,
+                        vector = brand?.mark,
+                        tint = headerFg,
+                        onBrand = if (brand != null) headerFg else null,
+                        transparentLightStrip = brand == null,
+                    )
                     Text(
                         listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),
                         modifier = Modifier.weight(1f),

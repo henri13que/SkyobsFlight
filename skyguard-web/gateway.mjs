@@ -65,8 +65,20 @@ export default {
       }
       return apiReply({status:200,...data})
     }
-    if(p==='/api/v1/agent')return agentGateway(request,{...env,wait:ctx?x=>ctx.waitUntil(x):null,AGENT_DB:env.AGENT_DB,AGENT_HASH:env.AGENT_HASH?.trim()||'44b97d542734f86edea47ec50b0271d8fb499c3cb85d912a818034741db56ed3'})
+    if(p==='/api/v1/agent'){
+      const resp=await agentGateway(request,{...env,wait:ctx?x=>ctx.waitUntil(x):null,AGENT_DB:env.AGENT_DB,AGENT_HASH:env.AGENT_HASH?.trim()||'44b97d542734f86edea47ec50b0271d8fb499c3cb85d912a818034741db56ed3'})
+      if(request.method==='POST'&&env.AGENT_DB){
+        const task=fetchFavtFeed(fetch).then(data=>data.ok?checkAndNotifyFavtDepartures(env.AGENT_DB,env,data):0).catch(()=>{})
+        if(ctx?.waitUntil)ctx.waitUntil(task)
+      }
+      return resp
+    }
     if(p.startsWith(apiPrefix))return gateway(request)
     return env.ASSETS.fetch(request)
+  },
+  async scheduled(_event,env,ctx){
+    if(!env?.AGENT_DB)return
+    const task=fetchFavtFeed(fetch).then(data=>data.ok?checkAndNotifyFavtDepartures(env.AGENT_DB,env,data):0).catch(()=>{})
+    if(ctx?.waitUntil)ctx.waitUntil(task);else await task
   }
 }

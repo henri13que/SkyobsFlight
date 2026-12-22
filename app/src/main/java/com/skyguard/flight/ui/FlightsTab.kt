@@ -145,6 +145,8 @@ import com.skyguard.flight.candidateSkyCallsigns
 import com.skyguard.flight.cleanManualCallsign
 import com.skyguard.flight.displayFlightNumber
 import com.skyguard.flight.flightHeaderRoute
+import com.skyguard.flight.AirportMonitorState
+import com.skyguard.flight.AirspaceStatus
 import com.skyguard.flight.flightStatus
 import com.skyguard.flight.friendlyTimeZoneLabel
 import com.skyguard.flight.openSkyHex
@@ -175,8 +177,10 @@ fun FlightsTab(
     passes: List<BoardingPass>,
     onPass: (String, Int) -> Unit,
     onAirport: (FlightEndpoint) -> Unit,
+    airports: List<AirportMonitorState> = emptyList(),
     contentPadding: PaddingValues,
 ) {
+    val airportsByCode = remember(airports) { airports.associateBy { it.iata.uppercase() } }
     val now = sourceClock()
     val focus = flights.focusFlight(now)
     var finishedOpen by rememberSaveable { mutableStateOf(false) }
@@ -222,6 +226,7 @@ fun FlightsTab(
                         item(key = flight.id) {
                         FlightCard(
                             flight = flight,
+                            departureFavt = flight.departure?.iata?.uppercase()?.let(airportsByCode::get),
                             onClick = { onOpen(flight) },
                             onOpenAirportInfo = onAirport,
                             detailed = true,
@@ -271,6 +276,7 @@ fun FlightCard(
     showRoutePreview: Boolean = false,
     showArrivalDetails: Boolean = true,
     detailed: Boolean = false,
+    departureFavt: AirportMonitorState? = null,
 ) {
     val brandAccents by AviationRegistry.airlineBrandAccents.collectAsState()
     val brand = remember(flight.flightNumber, flight.airlineName, brandAccents) { flight.brandStyle(brandAccents) }
@@ -367,16 +373,53 @@ fun FlightCard(
             if (showRoutePreview) FlightRoutePreview(flight)
             val landed = flight.hasLandedAtDestination(now)
             val departed = flight.hasDeparted(now)
+            val depBestMs = flight.departure?.expectedInstant?.toEpochMilli()
+            val arrBestMs = flight.arrival?.expectedInstant?.toEpochMilli()
+            val awaitingDeparture = !departed && !landed &&
+                flight.status != FlightStatus.CANCELED && flight.status != FlightStatus.DIVERTED &&
+                depBestMs != null && now >= depBestMs && (arrBestMs == null || now < arrBestMs)
             val arrivalTime = flight.arrival?.actualInstant?.toEpochMilli()?.takeIf { it <= now }
             val revised = flight.departure?.revisedInstant
-            val countdownAnchor = if (landed) arrivalTime else flight.departure?.expectedInstant?.toEpochMilli()
-            val countdownEnabled = countdownAnchor != null && flight.archivedByEstimate != true &&
+            val countdownAnchor = if (landed) arrivalTime else depBestMs
+            val countdownEnabled = countdownAnchor != null && flight.archivedByEstimate != true && !awaitingDeparture &&
                 (landed || (flight.status?.isFinal != true && !departed &&
-                    flight.arrival?.expectedInstant?.toEpochMilli()?.let { it > now } != false))
+                    arrBestMs?.let { it > now } != false))
             val atAirport = !departed && !landed && (flight.departure?.expectedInstant?.toEpochMilli()?.let { it - now in -1_800_000L..10_800_000L } == true ||
                 flight.status == FlightStatus.BOARDING || flight.status == FlightStatus.CHECK_IN || flight.status == FlightStatus.GATE_CLOSED)
             val context = LocalContext.current
             RouteRow(flight, onOpenAirportInfo, now)
+
+            if (!departed && !landed && departureFavt != null && departureFavt.isRussianAirport) {
+                val depCode = flight.departure?.iata?.uppercase().orEmpty()
+                val restricted = departureFavt.airspaceStatus == AirspaceStatus.CLOSED ||
+                    departureFavt.airspaceStatus == AirspaceStatus.RESTRICTED
+                val reopened = departureFavt.airspaceStatus == AirspaceStatus.OPEN && departureFavt.hasAirspaceReopeningNotice
+                if (restricted || reopened) {
+                    val accent = if (restricted) Red400 else Green400
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = accent.copy(alpha = 0.14f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (restricted) {
+                                    "⚠️ Росавиация · $depCode: действуют ограничения"
+                                } else {
+                                    "✅ Росавиация · $depCode: ограничения сняты"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                            )
+                            departureFavt.koverDetails?.takeIf(String::isNotBlank)?.let {
+                                Text(it.take(180), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
 
             // Единая сетка ключевых фактов (контекстно меняется по фазе рейса).
             val factItems = buildList {
@@ -473,7 +516,6 @@ fun FlightCard(
 
             if (flight.archivedByEstimate != true) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val flightProgress = com.skyguard.flight.flightProgress(flight, now)
-                val arrBestMs = flight.arrival?.expectedInstant?.toEpochMilli()
                 val arrPort = flight.arrival
                 val livePos = flight.routeObservation(now)
                 val remKm = if (livePos != null && arrPort?.lat != null && arrPort.lon != null && !landed) {
@@ -492,6 +534,34 @@ fun FlightCard(
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                             Text("БОРТ НА ЗЕМЛЕ", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
                             Text("Ждём подтверждения прилёта", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
+                        }
+                    }
+                } else if (awaitingDeparture) {
+                    val elapsedMin = ((now - requireNotNull(depBestMs)) / 60_000L).toInt().coerceAtLeast(0)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Amber400.copy(alpha = 0.14f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Amber400.copy(alpha = 0.45f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("ГОТОВИТСЯ К ВЫЛЕТУ", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
+                                Text("Ждём подтверждения вылета", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
+                            }
+                            if (elapsedMin >= 1) {
+                                Text(
+                                    "+${LocalContext.current.countdownDuration(elapsedMin)}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                )
+                            }
                         }
                     }
                 } else if (departed && !landed && arrBestMs != null && arrBestMs > now) {
@@ -536,7 +606,7 @@ fun FlightCard(
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 )
-                if (!(departed && !landed)) {
+                if (!(departed && !landed) && !awaitingDeparture) {
                     Text(LocalContext.current.progressText(flightProgress), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary)
                 }
@@ -1743,7 +1813,7 @@ private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long) 
                 color = if (c.belowMct) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(pair.inbound.reference.flightNumber + " → " + pair.outbound.reference.flightNumber,
+        Text(displayFlightNumber(pair.inbound.reference.flightNumber) + " → " + displayFlightNumber(pair.outbound.reference.flightNumber),
             style = MaterialTheme.typography.labelMedium,
             color = if(c.changesAirport || mins <= 0 || c.belowMct) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         if (expanded) TripConnectionCard(c,pair.inbound,pair.outbound,now,null,null,null)

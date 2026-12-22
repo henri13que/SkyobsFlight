@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="SkyObs APK Logo">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="64%">
+      <stop offset="0%" stop-color="#224568"/>
+      <stop offset="56%" stop-color="#112238"/>
+      <stop offset="100%" stop-color="#09101C"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#4CC3FF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#4CC3FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9BE3FF"/>
+      <stop offset="50%" stop-color="#4CC3FF"/>
+      <stop offset="100%" stop-color="#7ED6FF"/>
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#030812" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <!-- Background (matches APK ic_launcher_background gradient) -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="215" fill="url(#glow)"/>
+
+  <!-- Refreshed SkyObs 4-quadrant emblem from ic_skyguard_symbol.xml -->
+  <g transform="translate(256 256) scale(6.05) translate(-32 -32)" filter="url(#softShadow)">
+    <!-- Soft outer glow ring -->
+    <circle cx="32" cy="32" r="28.5" fill="#0B1829" fill-opacity="0.35" stroke="#4CC3FF" stroke-opacity="0.22" stroke-width="4.2"/>
+    <!-- Main bright radar ring -->
+    <circle cx="32" cy="32" r="28.5" fill="none" stroke="url(#ringGrad)" stroke-width="1.9"/>
+
+    <!-- Subtle inner quadrant ring hints -->
+    <circle cx="32" cy="32" r="23.5" fill="none" stroke="#4CC3FF" stroke-opacity="0.10" stroke-width="0.7"/>
+
+    <!-- Smooth iconic S-curve dashed divider separating the 4 quadrants -->
+    <path d="M 24.5,7.2 C 31.8,10.2 33.2,17.2 32.0,23.5 C 30.8,29.8 27.6,31.7 21.8,32.2 C 15.6,32.7 9.8,35.8 7.8,43.2"
+          fill="none" stroke="#4CC3FF" stroke-opacity="0.88" stroke-width="1.45" stroke-linecap="round" stroke-dasharray="2.4 2.8"/>
+    <path d="M 24.5,56.2 C 31.8,53.2 33.2,46.2 32.0,39.9 C 30.8,33.6 34.4,32.0 40.5,31.8 C 47.0,31.6 52.8,29.5 55.6,23.5"
+          fill="none" stroke="#4CC3FF" stroke-opacity="0.88" stroke-width="1.45" stroke-linecap="round" stroke-dasharray="2.4 2.8"/>
+
+    <!-- Q1 Top-Left: Smooth aerodynamic airliner (white) -->
+    <g transform="translate(19.5 19.5) rotate(45) scale(0.50)">
+      <path fill="#FFFFFF" d="M 0,-15.5 C 1.5,-15.5 2.4,-13.0 2.4,-8.5 L 2.4,-3.8 L 14.5,4.2 C 15.6,4.9 15.5,6.4 14.1,6.3 L 2.4,2.8 L 2.4,8.6 L 6.8,11.6 C 7.4,12.0 7.2,13.1 6.3,13.0 L 0,11.6 L -6.3,13.0 C -7.2,13.1 -7.4,12.0 -6.8,11.6 L -2.4,8.6 L -2.4,2.8 L -14.1,6.3 C -15.5,6.4 -15.6,4.9 -14.5,4.2 L -2.4,-3.8 L -2.4,-8.5 C -2.4,-13.0 -1.5,-15.5 0,-15.5 Z"/>
+      <ellipse cx="-6.8" cy="-1.2" rx="1.65" ry="3.3" fill="#FFFFFF"/>
+      <ellipse cx="6.8" cy="-1.2" rx="1.65" ry="3.3" fill="#FFFFFF"/>
+    </g>
+
+    <!-- Q2 Top-Right: Crisp schedule calendar (cyan glow) -->
+    <g fill="none" stroke="#7ED6FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="37.2" y="13.4" width="14.2" height="12.8" rx="2.6"/>
+      <line x1="41.0" y1="10.8" x2="41.0" y2="14.6"/>
+      <line x1="47.6" y1="10.8" x2="47.6" y2="14.6"/>
+      <line x1="37.2" y1="17.8" x2="51.4" y2="17.8"/>
+      <circle cx="41.3" cy="21.0" r="0.9" fill="#7ED6FF" stroke="none"/>
+      <circle cx="44.3" cy="21.0" r="0.9" fill="#7ED6FF" stroke="none"/>
+      <circle cx="47.3" cy="21.0" r="0.9" fill="#FFBD58" stroke="none"/>
+      <circle cx="41.3" cy="23.8" r="0.9" fill="#7ED6FF" stroke="none"/>
+      <circle cx="44.3" cy="23.8" r="0.9" fill="#7ED6FF" stroke="none"/>
+    </g>
+
+    <!-- Q3 Bottom-Left: Verified boarding pass / status check (white + cyan accent) -->
+    <g fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 13.0,45.5 L 20.6,37.9 L 23.0,40.3 Q 21.8,41.6 23.1,42.9"/>
+      <path d="M 13.0,45.5 L 15.4,47.9 Q 16.7,46.7 18.0,48.0"/>
+      <circle cx="23.6" cy="47.2" r="4.6" fill="#0B1829" stroke="#FFFFFF" stroke-width="1.65"/>
+      <path d="M 21.4,47.2 L 23.0,48.8 L 26.0,45.7" stroke="#7ED6FF" stroke-width="1.75"/>
+    </g>
+
+    <!-- Q4 Bottom-Right: Live radar / search magnifier (cyan glow) -->
+    <g fill="none" stroke="#7ED6FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="43.8" cy="43.3" r="5.6"/>
+      <line x1="47.9" y1="47.4" x2="51.1" y2="50.6" stroke-width="2.1"/>
+      <path d="M 41.3,41.7 A 3.2,3.2 0 0 1 45.2,40.4" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="1.2"/>
+    </g>
+  </g>
+</svg>

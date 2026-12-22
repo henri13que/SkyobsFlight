@@ -1,6 +1,7 @@
 import {wall,duration,draw,km,friendlyTimeZone} from './routes.mjs'
-import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger,fetchAirportForecast,fetchAirportAirQuality,fetchAuroraChance} from './live-extras.mjs'
-import {formatCountryTip} from './country-info.mjs'
+import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
+import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
+import {openRichAirportDialog} from './airport-card.mjs'
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
@@ -117,6 +118,14 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     }
   }
   if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')
+  const depFavt=!departed&&!landed&&isRuAirportCode(r.from)?opts.favtByAirport?.[String(r.from||'').toUpperCase()]:null
+  if(depFavt&&(depFavt.state==='restricted'||depFavt.state==='lifted')){
+    const fBox=element(card,'div','','apFavtBox '+depFavt.state)
+    element(fBox,'strong',depFavt.state==='restricted'
+      ?t('⚠️ Росавиация · '+r.from+': действуют ограничения','⚠️ Rosaviatsia · '+r.from+': restrictions active')
+      :t('✅ Росавиация · '+r.from+': ограничения сняты','✅ Rosaviatsia · '+r.from+': restrictions lifted'))
+    if(depFavt.text)element(fBox,'small',String(depFavt.text).slice(0,180))
+  }
   const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000]:null
   if(a&&b&&!preview&&opts.map!==false){
     const map=element(card,'canvas');map.width=660;map.height=206
@@ -137,11 +146,18 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     const dur=ms=>en?Math.ceil(ms/60000)+' min':duration(ms)
     const remKm=point&&b&&!r.arrActual?km(point,b):null
     const groundTouchdown=departed&&!landed&&detectLandingTrigger(r,b,now)
+    const awaitingDeparture=!departed&&!landed&&now>=dep&&now<arr
     if(groundTouchdown){
       const etaBox=element(card,'div','','etaBig touch')
       const left=element(etaBox,'div')
       element(left,'small',t('Борт на земле','Aircraft on ground'))
       element(left,'strong',t('Ждём подтверждения прилёта','Awaiting arrival confirmation'))
+    }else if(awaitingDeparture){
+      const etaBox=element(card,'div','','etaBig touch')
+      const left=element(etaBox,'div')
+      element(left,'small',t('Готовится к вылету','Preparing for departure'))
+      element(left,'strong',t('Ждём подтверждения вылета','Awaiting departure confirmation'))
+      if(now-dep>=60000)element(etaBox,'span','+'+dur(now-dep),'etaDist')
     }else if(departed&&!landed&&now<arr){
       const etaBox=element(card,'div','','etaBig')
       const left=element(etaBox,'div')
@@ -427,94 +443,38 @@ export function dashboard(rows,catalog){
   }
   render();dialog.showModal()
 }
-function openClientAirportInfo(code,catalog,en){
-  const p=catalog?.airports?.[code]
-  const dlg=document.getElementById('airportInfo')
-  if(!p||!dlg)return
-  const ru=catalog?.ru?.[code]
-  const city=en?(p[0]||code):(ru?.[0]||p[0]||code)
-  const name=en?(p[1]||''):(ru?.[1]||p[1]||'')
-  const z=p[2]||'UTC',lat=p[3],lon=p[4],icao=p[5]||'—',country=p[6]||'—'
-  document.getElementById('airportTitle').textContent=city+' ('+code+')'
-  document.getElementById('airportSubtitle').textContent=name&&name!==city?name+(p[1]&&p[1]!==name?' · '+p[1]:''):(p[1]||'')
-  const tipEl=document.getElementById('airportCountryTip')
-  if(tipEl){const tip=formatCountryTip(code,country);tipEl.textContent=tip;tipEl.hidden=!tip}
-  const acts=document.getElementById('airportActions');acts.replaceChildren()
-  if(Number.isFinite(lat)&&Number.isFinite(lon)){
-    const a=document.createElement('a')
-    a.href='https://www.google.com/maps/search/?api=1&query='+lat+','+lon
-    a.target='_blank';a.rel='noreferrer'
-    a.className='quiet'
-    a.style.cssText='display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;border:1px solid rgba(120,220,255,.28);text-decoration:none;font-size:13px'
-    a.textContent='Google Maps ↗'
-    acts.append(a)
-  }
-  const tiles=document.getElementById('airportTiles');tiles.replaceChildren()
-  const clock=wall(Date.now(),z).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2 · ')
-  for(const [lbl,val] of [
-    ['IATA / ICAO',code+' / '+icao],
-    [en?'Country':'Страна',country],
-    [en?'Timezone':'Часовой пояс',friendlyTimeZone(z,Date.now(),en)],
-    [en?'Local time':'Местное время',clock],
-    [en?'Coordinates':'Координаты',Number.isFinite(lat)&&Number.isFinite(lon)?lat.toFixed(3)+', '+lon.toFixed(3):'—'],
-    [en?'Region':'Регион',p[7]||'—'],
-  ]){
-    const cell=document.createElement('div')
-    element(cell,'small',lbl)
-    element(cell,'strong',val)
-    tiles.append(cell)
-  }
-  document.getElementById('closeAirport').onclick=()=>dlg.close()
-  const wxExtra=document.getElementById('airportWeatherExtra'),wxTiles=document.getElementById('airportWeatherTiles')
-  const wrap=document.getElementById('airportForecastWrap'),row=document.getElementById('airportForecast')
-  wxExtra.hidden=true;wxTiles.replaceChildren();wrap.hidden=true;row.replaceChildren()
-  const wmo=c=>c===0?'☀️':c===1||c===2?'🌤':c===3?'☁️':c===45||c===48?'🌫':c>=51&&c<=57?'🌦':c>=61&&c<=67||c>=80&&c<=82?'🌧':c>=71&&c<=77||c>=85&&c<=86?'🌨':c>=95?'⛈':'·'
-  if(Number.isFinite(lat)&&Number.isFinite(lon)){
-    Promise.all([
-      fetchAirportForecast(lat,lon),
-      fetchAirportAirQuality(lat,lon),
-      Math.abs(lat)>=55?fetchAuroraChance(lat,lon):Promise.resolve(null),
-    ]).then(([days,aqi,aurora])=>{
-      if(!dlg.open)return
-      const cur=days?.current,dl=days?.daylight
-      const extras=[]
-      if(cur){
-        if(cur.feelsLike!=null)extras.push([en?'Feels like':'Ощущается как',(cur.feelsLike>0?'+':'')+cur.feelsLike+' °C'])
-        if(cur.windMs!=null)extras.push([en?'Wind / gusts':'Ветер / порывы',cur.windMs+(cur.gustMs!=null?' (≤'+cur.gustMs+')':'')+' m/s'+(cur.windDir?' · '+cur.windDir:'')])
-        if(cur.pressureMmHg!=null)extras.push([en?'Pressure':'Давление',cur.pressureMmHg+' mmHg'])
-        if(cur.humidity!=null||cur.cloudCover!=null)extras.push([en?'Humidity / clouds':'Влажность / облака',[cur.humidity!=null?cur.humidity+'%':null,cur.cloudCover!=null?cur.cloudCover+'%':null].filter(Boolean).join(' · ')])
-      }
-      if(dl)extras.push([en?'Daylight':'Световой день',dl.sunrise+' — '+dl.sunset+(dl.length?' ('+dl.length+')':'')])
-      if(aqi?.aqi!=null)extras.push([en?'Air quality':'Качество воздуха','AQI '+aqi.aqi+' · '+aqi.label+(aqi.pm25!=null?' · PM2.5 '+aqi.pm25:'')])
-      if(aurora!=null)extras.push([en?'Aurora chance':'Северное сияние','~'+aurora+'% (NOAA)'])
-      if(extras.length){
-        for(const [lbl,val] of extras){const cell=document.createElement('div');element(cell,'small',lbl);element(cell,'strong',val);wxTiles.append(cell)}
-        wxExtra.hidden=false
-      }
-      if(days?.length){
-        for(const d of days){
-          const box=document.createElement('div');box.className='forecastDay'
-          element(box,'span',new Date(d.date+'T12:00:00Z').toLocaleDateString(en?'en-GB':'ru',{day:'numeric',month:'short'}))
-          const gl=element(box,'div',wmo(d.code),'fGlyph');gl.textContent=wmo(d.code)
-          element(box,'strong',(d.max!=null?d.max+'°':'—')+' / '+(d.min!=null?d.min+'°':'—'))
-          element(box,'span',d.precip!=null?d.precip+'%':'—')
-          row.append(box)
-        }
-        wrap.hidden=false
-      }
+let clientFavtCache=null,clientFavtFetchedAt=0,clientFavtPending=null
+function loadClientFavt(){
+  if(clientFavtCache&&Date.now()-clientFavtFetchedAt<300000)return Promise.resolve(clientFavtCache)
+  if(clientFavtPending)return clientFavtPending
+  clientFavtPending=fetch('/api/v1/favt',{cache:'no-store',signal:AbortSignal.timeout(8000)})
+    .then(r=>r.ok?r.json():null)
+    .then(d=>{
+      clientFavtCache=d?.ok?(d.byAirport||{}):{}
+      clientFavtFetchedAt=Date.now()
+      return clientFavtCache
     })
-  }
-  dlg.showModal()
+    .catch(()=>({}))
+    .finally(()=>{clientFavtPending=null})
+  return clientFavtPending
+}
+function openClientAirportInfo(code,catalog,en,favtByAirport={}){
+  const show=notice=>openRichAirportDialog({code,catalog,en,favtNotice:notice||null})
+  if(favtByAirport?.[code])show(favtByAirport[code])
+  else if(isRuAirportCode(code)&&!clientFavtCache){
+    loadClientFavt().then(map=>show(map?.[code]||null))
+  }else show(clientFavtCache?.[code]||null)
 }
 export function startViewer(target){
   const token=location.hash.slice(1)
   const airportMatch=/^airport=([A-Za-z]{3})$/.exec(token)
-  let last,busy=false,expiration,opened=false,en=false,zone='departure',stale=false
+  let last,busy=false,expiration,opened=false,en=false,zone='departure',stale=false,favtByAirport={}
   try{en=localStorage.getItem('skyobs-language')==='en';zone=localStorage.getItem('skyobs-zone')||zone}catch{}
   const catalog=fetch('/catalog.json').then(r=>r.json()).catch(()=>({airports:{},lines:[]}))
   if(airportMatch){
     const code=airportMatch[1].toUpperCase()
-    catalog.then(data=>{
+    if(isRuAirportCode(code))loadClientFavt().then(m=>{favtByAirport=m||{}})
+    catalog.then(async data=>{
       const p=data?.airports?.[code]
       if(!p){target.textContent=en?'Airport not found.':'Аэропорт не найден.';return}
       const ru=data?.ru?.[code]
@@ -530,10 +490,11 @@ export function startViewer(target){
       const tip=formatCountryTip(code,p[6])
       if(tip)element(card,'p',tip)
       const acts=element(card,'div','','actions')
-      button(acts,en?'Open full airport card':'Открыть карточку и погоду',()=>openClientAirportInfo(code,data,en),'')
+      button(acts,en?'Open full airport card':'Открыть карточку и погоду',()=>openClientAirportInfo(code,data,en,favtByAirport),'')
       const back=element(acts,'a',en?'Open SkyObs ↗':'Открыть SkyObs ↗')
       back.href='/';back.className='quiet';back.style.cssText='display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;text-decoration:none;font-size:13px'
-      openClientAirportInfo(code,data,en)
+      if(isRuAirportCode(code))favtByAirport=await loadClientFavt()
+      openClientAirportInfo(code,data,en,favtByAirport)
     })
     return
   }
@@ -567,8 +528,13 @@ export function startViewer(target){
         const gap=(delta<0?'−':'')+(en?[d?d+'d':'',hr?hr+'h':'',mn||(!d&&!hr)?mn+'m':''].filter(Boolean):[d?d+' д':'',hr?hr+' ч':'',mn||(!d&&!hr)?mn+' мин':''].filter(Boolean)).join(' ')
         element(target,'div',title+' · '+prev.to+(cross?' → '+leg.from:'')+(cancelled?'':' · '+gap),cross||delta<=0||cancelled?'gateNotice':'clientNote')
       }
-      showTracking(target,leg,data,last.signature,false,{en,zone,history:(last.card.history||[]).filter(e=>e.i===i),onAirport:code=>openClientAirportInfo(code,data,en)})
+      showTracking(target,leg,data,last.signature,false,{en,zone,history:(last.card.history||[]).filter(e=>e.i===i),favtByAirport,onAirport:code=>openClientAirportInfo(code,data,en,favtByAirport)})
     })
+    if(!clientFavtCache&&legs.some(l=>isRuAirportCode(l.from))){
+      loadClientFavt().then(map=>{
+        if(map&&Object.keys(map).length){favtByAirport=map;if(last)render()}
+      })
+    }
     if(last.telegram){
       const subWrap=element(target,'div','','tgSubscribe')
       button(subWrap,t('Включить уведомления Telegram','Enable Telegram alerts'),async()=>{

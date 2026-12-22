@@ -43,7 +43,7 @@
     <string name="text_local_time">местное время</string>
     <string name="text_time_now">Сейчас %1$s</string>
     <string name="text_daylight">Световой день: %1$s</string>
-    <string name="text_day_cycle">Сутки · %1$s</string>
+    <string name="text_day_cycle">%1$s</string>
     <string name="text_airport_unspecified">аэропорт не указан</string>
     <string name="text_yandex_results">Найдено рейсов: %1$d · Яндекс.Расписания</string>
     <string name="text_terminal_compact"> (Т%1$s)</string>

@@ -7,6 +7,7 @@ import com.skyguard.flight.isTrackedOnBoard
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.Check
 import com.skyguard.flight.FlightIdentity
+import com.skyguard.flight.displayFlightNumber
 import com.skyguard.flight.friendlyTimeZoneLabel
 
 import androidx.compose.foundation.Canvas
@@ -665,7 +666,7 @@ private fun FidsRow(item: AdbFidsItemDto, isDeparture: Boolean, iata: String, zo
     val revised = listOf(m?.gateTime, m?.runwayTime, m?.revisedTime, m?.predictedTime)
         .firstNotNullOfOrNull { airportClock(it?.local, it?.utc, zone) }
     val status = FlightStatus.fromAeroDataBox(item.status)
-    val normalizedNumber = item.number?.let { flightNumberFromSearch(it).ifBlank { it.trim().uppercase() } }
+    val normalizedNumber = item.number?.let { displayFlightNumber(flightNumberFromSearch(it).ifBlank { it }) }
     val airlineCode = normalizedNumber?.let { num ->
         Regex("^([A-Z]{2,3}|[A-Z]\\d|\\d[A-Z])(?=\\d)").find(num)?.groupValues?.getOrNull(1)
     }
@@ -1049,14 +1050,6 @@ fun AirportDetailsDialog(
                                                 ).joinToString(" · ")
                                                 add("Осадки за сутки" to pText)
                                             }
-                                            val sr = day0?.sunrise?.firstOrNull()
-                                            val ss = day0?.sunset?.firstOrNull()
-                                            val srClock = WuWeatherUtils.parseClockTime(sr)
-                                            val ssClock = WuWeatherUtils.parseClockTime(ss)
-                                            val dayLen = WuWeatherUtils.calculateDaylightHours(sr, ss)
-                                            if (srClock != null && ssClock != null) {
-                                                add("Световой день" to "$srClock — $ssClock" + (dayLen?.let { " ($it)" } ?: ""))
-                                            }
                                         }
                                         runCatching {
                                             val aq = OpenMeteoAirQualityClient.api.getAirQuality(latitude = lat, longitude = lon).current
@@ -1167,10 +1160,25 @@ private fun DaylightTimeline(airport: AirportMonitorState) {
     val markerColor = MaterialTheme.colorScheme.primary
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.text_day_cycle, friendlyTimeZoneLabel(airport.timeZoneId, locale = LocalContext.current.uiLocale()) ?: stringResource(R.string.text_local_time)), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             airportNow?.let { Text(stringResource(R.string.text_time_now, it.toLocalTime().toString().take(5)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        daylight?.let {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = sunColor.copy(alpha = 0.14f),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Световой день", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = sunColor, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
+                }
+            }
         }
         Canvas(Modifier.fillMaxWidth().height(18.dp)) {
             val barHeight = 8.dp.toPx()
@@ -1193,6 +1201,5 @@ private fun DaylightTimeline(airport: AirportMonitorState) {
             sunset?.let { Text("☀↓ $it", fontSize = 10.sp, color = sunColor) }
             Text("24:00", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        daylight?.let { Text(stringResource(R.string.text_daylight, it), fontSize = 12.sp) }
     }
 }

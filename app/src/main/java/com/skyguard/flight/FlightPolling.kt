@@ -171,6 +171,7 @@ internal object FlightPolling {
         val arrLat = flight.arrival?.effectiveLat ?: return false
         val arrLon = flight.arrival?.effectiveLon ?: return false
         val obs = flight.routeObservation(now) ?: return false
+        if (obs.source == SOURCE_ADSB_LOL_APPROX) return false
         val distKm = haversineKm(obs.lat, obs.lon, arrLat, arrLon)
         if (obs.onGround == true && distKm <= 25.0) return true
         val alt = obs.altitudeM
@@ -192,7 +193,9 @@ internal object FlightPolling {
 
     fun nextOpenSky(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {
         if (flight.status?.isFinal == true || flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null
-        if (!flight.hasManualTracker && !flight.hasDeparted(now)) return null
+        val depBest = flight.departure?.actualInstant?.toEpochMilli() ?: flight.departure?.expectedInstant?.toEpochMilli()
+        val inAutoWindow = flight.hasDeparted(now) || (depBest != null && now >= depBest - TimeUnit.MINUTES.toMillis(15))
+        if (!flight.hasManualTracker && !inAutoWindow) return null
         if (!flight.hasManualTracker) {
             val start = flight.departure?.actualInstant ?: flight.departure?.expectedInstant
             val end = flight.arrival?.expectedInstant?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(6))

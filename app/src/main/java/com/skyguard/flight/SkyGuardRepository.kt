@@ -811,14 +811,23 @@ class SkyGuardRepository(context: Context) {
         }
 
         val providers = keys
+        val lookupNumber = displayFlightNumber(partial.flightNumber).ifBlank { partial.flightNumber }
         for (date in dates) {
             val flightDay = date.toString()
-            val aero = if (providers.rapidApi.isNotBlank()) findAeroFlights(partial.flightNumber, flightDay).value.orEmpty()
+            val aero = if (providers.rapidApi.isNotBlank()) findAeroFlights(lookupNumber, flightDay).value.orEmpty()
                 else emptyList()
             val matched = selectBoardFlight(aero, partial, isDeparture)
             if (matched != null) return mergeFresh(partial, matched).copy(
                 id = matched.id, pendingArrivalLookup = false,
             )
+            if (providers.oagEnabled && providers.oagKey.isNotBlank()) {
+                val routePair = partial.departure?.iata?.let { d -> partial.arrival?.iata?.let { a -> d to a } }
+                val oag = findOagFlights(providers.oagKey, lookupNumber, flightDay, routePair).value.orEmpty()
+                val oagMatch = selectBoardFlight(oag, partial, isDeparture)
+                if (oagMatch != null) return mergeFresh(partial, oagMatch).copy(
+                    id = oagMatch.id, pendingArrivalLookup = false,
+                )
+            }
         }
         return partial.takeIf {
             it.hasCompleteLeg && it.departure?.scheduledInstant != null && it.arrival?.scheduledInstant != null
@@ -932,20 +941,26 @@ class SkyGuardRepository(context: Context) {
         if (knownHex != null) {
             val res = call("adsb.lol (hex)") { adsbLolApi.byHex(knownHex) }
             if (res.error != null && res.value == null) lastError = "network"
-            val rows = res.value?.ac.orEmpty().filterNotNull().filter { it.lat != null && it.lon != null }
+            val rows = res.value?.ac.orEmpty().filterNotNull()
+                .filter { (it.lat != null && it.lon != null) || (it.rrLat != null && it.rrLon != null) }
+                .sortedByDescending { it.lat != null && it.lon != null }
             if (rows.isNotEmpty()) { candidates = rows; foundBy = "hex" }
         }
         if (candidates.isEmpty() && reg != null && manualHex == null) {
             val res = call("adsb.lol (reg)") { adsbLolApi.byRegistration(reg) }
             if (res.error != null && res.value == null) lastError = "network"
-            val rows = res.value?.ac.orEmpty().filterNotNull().filter { it.lat != null && it.lon != null }
+            val rows = res.value?.ac.orEmpty().filterNotNull()
+                .filter { (it.lat != null && it.lon != null) || (it.rrLat != null && it.rrLon != null) }
+                .sortedByDescending { it.lat != null && it.lon != null }
             if (rows.isNotEmpty()) { candidates = rows; foundBy = "reg" }
         }
         if (candidates.isEmpty()) {
             for (cs in flight.candidateSkyCallsigns()) {
                 val res = call("adsb.lol (callsign)") { adsbLolApi.byCallsign(cs) }
                 if (res.error != null && res.value == null) lastError = "network"
-                val rows = res.value?.ac.orEmpty().filterNotNull().filter { it.lat != null && it.lon != null }
+                val rows = res.value?.ac.orEmpty().filterNotNull()
+                    .filter { (it.lat != null && it.lon != null) || (it.rrLat != null && it.rrLon != null) }
+                    .sortedByDescending { it.lat != null && it.lon != null }
                 if (rows.isNotEmpty()) { candidates = rows; foundBy = "callsign"; break }
             }
         }
@@ -3228,8 +3243,12 @@ class SkyGuardRepository(context: Context) {
         subscribedRussianOnly: Boolean = false,
         registryAirport: AirportEntry? = null,
     ): List<AirportMonitorState> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
         val airportIatas = when {
-            subscribedRussianOnly -> getSubscribedAirports().toList()
+            subscribedRussianOnly -> (getSubscribedAirports() + getSavedFlights()
+                .filter { it.status != FlightStatus.CANCELED && !it.hasDeparted(now) && !it.hasLandedAtDestination(now) }
+                .mapNotNull { it.departure?.iata?.trim()?.uppercase() }
+                ).toList()
             onlyIata != null -> listOf(onlyIata.trim().uppercase())
             else -> (DEFAULT_AIRPORTS.map { it.iata } + getSubscribedAirports() + getFavoriteAirports()).distinct()
         }

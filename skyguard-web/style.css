@@ -188,6 +188,53 @@ body[data-tab="stats"] #journal{display:block!important}
 #inlineOptions.board{white-space:pre-line;line-height:1.6;padding:12px;background:#131f34;border-radius:10px;margin-top:10px;font-size:14px}
 #closePassViewer{display:inline-flex;align-items:center;justify-content:center;font-size:22px;line-height:1;padding:0;width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;flex-shrink:0}
 .muted{color:#8fb0ce}
+#airportInfo{width:min(96%,520px);padding:16px 18px 20px}
+.apHeroSub{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:2px 0 10px;font-size:13px}
+.apCountryPill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:rgba(82,196,255,.14);border:1px solid rgba(82,196,255,.28);color:#cceeff;font-size:12px;font-weight:600}
+.apLiveClock{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:9px 14px;border-radius:10px;background:linear-gradient(120deg,rgba(82,196,255,.14),rgba(13,28,48,.8));border:1px solid rgba(120,220,255,.22);margin:0 0 10px;font-variant-numeric:tabular-nums}
+.apLiveClock strong{font-size:24px;font-weight:700;color:#78dcff;letter-spacing:.03em}
+.apLiveClock small{color:#b5d0e8;font-size:12px;text-align:right}
+.apTabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 12px}
+.apTabs button{min-height:38px;padding:6px 8px;border-radius:10px;background:#1a2840;color:#9ebbd6;font-size:13px;font-weight:600}
+.apTabs button[aria-pressed=true]{background:var(--blue);color:#061a2d}
+.apTabBody{display:grid;gap:10px}
+.apMiniMap{position:relative;width:100%;height:190px;border-radius:12px;overflow:hidden;background:#0a1c2e;border:1px solid rgba(120,220,255,.22);touch-action:none;cursor:grab}
+.apMiniMap:active{cursor:grabbing}
+.apTileLayer{position:absolute;inset:0;pointer-events:none}
+.apTileLayer img{position:absolute;width:256px;height:256px;max-width:none;pointer-events:none;filter:brightness(.9) contrast(1.06) saturate(.92)}
+.apPin{position:absolute;transform:translate(-50%,-100%);pointer-events:none;display:flex;flex-direction:column;align-items:center}
+.apPin::after{content:"";width:12px;height:12px;border-radius:50%;background:#52c4ff;border:2px solid #061426;box-shadow:0 0 0 5px rgba(82,196,255,.28)}
+.apPin span{background:rgba(7,20,38,.92);color:#eef6ff;border:1px solid rgba(120,220,255,.45);font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;margin-bottom:3px;letter-spacing:.04em}
+.apMapBtns{position:absolute;top:8px;right:8px;z-index:2;display:flex;flex-direction:column;gap:4px}
+.apMapBtn{width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border-radius:8px;background:rgba(11,18,33,.9);color:#eef6ff;border:1px solid rgba(120,220,255,.32);font-size:16px;line-height:1}
+.apMapAttr{position:absolute;left:8px;bottom:6px;z-index:2;font-size:10px;padding:2px 6px;border-radius:4px;background:rgba(11,18,33,.78);color:#c7def2;text-decoration:none}
+.apSunArc{background:rgba(9,22,40,.65);border:1px solid rgba(120,220,255,.14);border-radius:10px;padding:10px 12px;display:grid;gap:8px}
+.apSunHead,.apSunFoot{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#b4cde4;font-variant-numeric:tabular-nums;gap:8px}
+.apSunHead strong{font-size:12px;color:#eef6ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apSunPill{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-radius:8px;background:rgba(255,194,105,.14)}
+.apSunPill span{font-size:11px;font-weight:500;color:#b8d1e8}
+.apSunPill strong{font-size:16px;font-weight:700;color:#ffc269;font-variant-numeric:tabular-nums}
+.apSunTrack{position:relative;height:8px;border-radius:999px;background:#22344f;margin:5px 0}
+.apSunFill{position:absolute;top:0;height:100%;border-radius:999px;background:#ffc269}
+.apSunNow{position:absolute;top:50%;width:2px;height:18px;transform:translate(-50%,-50%);background:#52c4ff;border-radius:1px}
+.apSunNow::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;background:#52c4ff;transform:translate(-50%,-50%)}
+.apSunFoot .sunTime{color:#ffc269;font-weight:600}
+.apFavtBox{padding:10px 12px;border-radius:10px;background:#102238;border-left:4px solid #52c4ff;display:grid;gap:4px;font-size:12px}
+.apFavtBox.restricted{background:#2b191d;border-left-color:#ff7e7e;color:#ffd2cc}
+.apFavtBox.lifted{background:#122922;border-left-color:#50d993;color:#c9f7df}
+.apPillLink{display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;background:#24334b;border:1px solid rgba(120,220,255,.26);color:#dceaff;text-decoration:none;font-size:13px;font-weight:500}
+.apWxHero{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:linear-gradient(135deg,rgba(82,196,255,.16),rgba(13,28,48,.82));border:1px solid rgba(120,220,255,.22)}
+.apWxGlyph{font-size:36px;line-height:1}
+.apWxHero strong{display:block;font-size:28px;line-height:1.05;color:#eef7ff;font-variant-numeric:tabular-nums}
+.apWxHero small{display:block;color:#b8d1e8;font-size:12px;margin-top:2px}
+.apWindPill{margin-left:auto;text-align:right;padding:6px 10px;border-radius:8px;background:rgba(9,22,40,.65);border:1px solid rgba(120,220,255,.16)}
+.apWindPill strong{font-size:14px;color:#78dcff}
+.apSubTitle{margin:10px 0 4px;font-size:13px;font-weight:600;color:#b8d1e8}
+.forecastDay{appearance:none;border:1px solid rgba(120,220,255,.12);color:inherit;font:inherit;cursor:pointer;min-height:0;padding:8px 4px;border-radius:8px}
+.forecastDay.active{border-color:#52c4ff;background:rgba(82,196,255,.18)}
+.apDayDetail{margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(9,22,40,.7);border:1px solid rgba(120,220,255,.16);display:grid;gap:3px;font-size:12px}
+.apDayDetail strong{color:#eef7ff}
+.apDayDetail small{color:#a8c5df;line-height:1.4}
 #journal{width:100%;max-width:740px;margin:auto}
 #journalTools{padding:16px;background:#121f34;margin:14px 0}
 #journal .bar h1{font-size:clamp(24px,7vw,36px);margin:0}
@@ -322,11 +369,11 @@ body[data-tab="stats"] #journal{display:block!important}
 .clientCard h2{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:clamp(18px,3.2vw,24px);font-weight:600;margin:12px calc(-1 * var(--card-pad)) 16px;padding:10px var(--card-pad);background:linear-gradient(135deg,#cddbeb 0%,#e7eff7 55%,#d5e2f0 100%);color:#0c2138;border-top:1px solid rgba(255,255,255,0.45);border-bottom:1px solid rgba(82,196,255,0.32)}
 .clientCard h2.branded{background:var(--brand-bg);color:var(--brand-fg);border-top:0;border-bottom:1px solid rgba(255,255,255,0.16);border-left:5px solid var(--brand-accent,var(--brand-bg));padding-left:calc(var(--card-pad) - 5px)}
 .clientCard h2 .carrierMark{width:30px;height:30px;flex-shrink:0;fill:currentColor}
-.clientCard h2 .titleGroup{display:flex;flex-direction:column;gap:1px;line-height:1.18;min-width:0}
+.clientCard h2 img.carrierLogo{height:28px;width:auto;max-width:96px;object-fit:contain;flex-shrink:0;display:block}
+.clientCard h2.branded img.carrierLogo{background:rgba(255,255,255,0.96);padding:3px 7px;border-radius:7px;box-shadow:0 1px 3px rgba(0,0,0,0.16)}
+.clientCard h2 .titleGroup{display:flex;flex-direction:column;gap:1px;line-height:1.18;min-width:0;flex:1}
 .clientCard h2 .titleGroup strong{font-size:clamp(16px,3vw,20px);font-weight:600;color:inherit}
 .clientCard h2 .titleGroup small{font-size:12px;font-weight:400;color:inherit;opacity:.85;line-height:1.25}
-.clientCard h2.branded.brandDark img{filter:brightness(0) invert(1) drop-shadow(0 1px 1px rgba(0,0,0,0.22))}
-.clientCard h2.branded.brandLight img{filter:brightness(0) drop-shadow(0 1px 1px rgba(255,255,255,0.25))}
 .clientHead,.agentControls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .clientHead strong,.clientRoute strong{color:#78dcff}
 .clientFacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));margin:16px 0;gap:8px}

@@ -213,6 +213,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 passes = state.boardingPasses,
                 onPass = { id, segment -> viewModel.selectBoardingPass(id, segment) },
                 onAirport = viewModel::openAirportFromFlight,
+                airports = state.airports,
                 contentPadding = padding,
             )
             AppTab.STATS -> PersonalArchive(state.tripArchiveFlights + state.flights,viewModel::syncJournal,padding)
