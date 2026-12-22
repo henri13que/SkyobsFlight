@@ -66,6 +66,13 @@
 <section id="journal" hidden aria-labelledby="statsTitle">
 <div class="bar"><h1 id="statsTitle">Мой профиль</h1><button class="quiet" id="dataToggle" aria-expanded="false">Данные ▾</button></div>
 <p class="statsNote">Ваши отметки и импорт хранятся в этом браузере.</p>
+<details id="docsProfileFold" class="docsProfileFold"><summary>Мои документы и визы <small id="docsProfileSummary" class="muted">· РФ · тип паспорта не указан</small></summary>
+<p class="statsNote">Хранятся только локально (без ФИО и номера паспорта). Используются для визовых подсказок по принципу «лучше перебдеть».</p>
+<div class="metrics"><label>Гражданства (ISO2)<input id="docsCitizenships" type="text" placeholder="RU" maxlength="16" autocomplete="off"></label><label>Тип паспорта РФ<select id="docsRuType"><option value="unknown">Не указано (осторожно)</option><option value="biometric">10 лет · биометрический</option><option value="non_biometric">5 лет · небиометрический</option></select></label></div>
+<label>Окончание паспорта (месяц/год)<input id="docsExpiryMonth" type="month"></label>
+<div class="visaChecks" id="docsVisasWrap" role="group" aria-label="Действующие визы и ВНЖ"></div>
+<div class="actions"><button type="button" id="saveDocsProfile">Сохранить профиль</button><a class="fidsOfficial" href="https://www.iatatravelcentre.com/" target="_blank" rel="noreferrer">IATA Travel Centre ↗</a></div>
+</details>
 <div class="actions periodFilters"><button id="past">Прошлые</button><button id="future">Будущие</button><select aria-label="Год" id="period"></select></div>
 <label id="profileSearch">Поиск в статистике<input type="search" id="statsSearch" placeholder="Рейс, аэропорт, модель, борт"></label><section id="review" hidden>
 <h3 id="step"></h3><p id="counts"></p>

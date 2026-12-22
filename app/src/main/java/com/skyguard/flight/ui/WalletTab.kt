@@ -817,6 +817,7 @@ private fun BoardingPassCard(
             }
             MetroFold(stringResource(R.string.ui_extra_details), showExtraInfo) { showExtraInfo = !showExtraInfo }
             if (showExtraInfo) PassDocumentRows(pass)
+            PassEnrichmentSection(pass, trackedFlight)
             if (!pass.previousFlightNumber.isNullOrBlank() || !pass.previousRoute.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -1127,7 +1128,10 @@ private fun PassDocumentRows(pass: BoardingPass) {
         pass.checkInSource?.let { Text(stringResource(R.string.text_bcbp_check_in, it)) }
         pass.issueSource?.let { Text(stringResource(R.string.text_bcbp_issue, it)) }
         pass.docType?.let { Text(stringResource(R.string.text_bcbp_document, it)) }
-        pass.airlineNumericCode?.let { Text(stringResource(R.string.text_bcbp_airline, it)) }
+        pass.airlineNumericCode?.let {
+            val carrier = com.skyguard.flight.AirlineTicketPrefix.nameFor(it)
+            Text(stringResource(R.string.text_bcbp_airline, if (carrier != null) "$it · $carrier" else it))
+        }
         ImportedPassDetails(pass)
     }
 }

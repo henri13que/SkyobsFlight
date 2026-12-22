@@ -6,8 +6,9 @@ from zipfile import ZipFile, ZIP_DEFLATED
 web = Path(__file__).resolve().parent
 output = web.parent / "build" / "skyobs-pages.zip"
 output.parent.mkdir(exist_ok=True)
-assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","favt.mjs","wallet.mjs","mrz.mjs","country-info.mjs","airport-card.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
+assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","favt.mjs","wallet.mjs","mrz.mjs","visa.mjs","visa-rules.json","pass-enrich.mjs","country-info.mjs","airport-card.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
 assert (web / 'normalize.mjs').read_bytes() == (web.parent / 'backend/flight/normalize.mjs').read_bytes()
+assert (web / 'visa-rules.json').read_bytes() == (web.parent / 'data/visa-rules.json').read_bytes()
 assert '1.0.1' in (web / 'index.html').read_text('utf8')
 # Pages Direct Upload accepts a single Worker module. Bundle only local pure source files.
 def bundle(name):

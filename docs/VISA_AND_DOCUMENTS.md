@@ -1,6 +1,9 @@
 # Проверка документов, паспортов и визовых требований (Timatic)
 
-**Статус:** базовая MRZ-проверка (порт `PassportTap/Mrz.java`) **уже внедрена** в **Web `1.0.1`** ([mrz.mjs](../skyguard-web/mrz.mjs), [wallet.mjs](../skyguard-web/wallet.mjs)) и подготовлена в **Android `4.0.0`** ([MrzParser.kt](../app/src/main/java/com/skyguard/flight/MrzParser.kt)).
+**Статус и выбранный план:**
+- **Этап 1 — Вариант А (выбран и внедряется сейчас):** единый офлайн-справочник [visa-rules.json](../data/visa-rules.json) на все 47 стран каталога SkyObs (приоритет РФ + жёсткий принцип **«лучше перебдеть»**), локальный профиль **«Мои документы»** (без ФИО и номера паспорта: гражданства `ISO2`, тип паспорта РФ `10 л. био / 5 л. / не указано`, месяц/год окончания, флажки виз/ВНЖ), MRZ-проверка (порт `PassportTap/Mrz.java` в [mrz.mjs](../skyguard-web/mrz.mjs) и [MrzParser.kt](../app/src/main/java/com/skyguard/flight/MrzParser.kt)) и прямая ссылка `IATA Travel Centre ↗`.
+- **Этап 2 — Вариант Б (следующий шаг):** передать **раздел 6** этого документа на внешний глубокий аудит кейсов РФ (визовый специалист / отдельный ресёрч), после чего обновить [visa-rules.json](../data/visa-rules.json) проверенными правилами с актуальными `verifiedAt`, `sourceUrl` и `confidence`.
+- **Этап 3 — Вариант В (на рост):** опциональный live API (`Sherpa°` / `IATA Timatic`) через серверный прокси.
 
 ---
 

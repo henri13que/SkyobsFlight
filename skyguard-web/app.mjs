@@ -7,6 +7,7 @@ import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
 import {renderWalletView} from './wallet.mjs'
+import {VISA_OPTIONS,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit} from './visa.mjs'
 import {setupJournal} from './journal.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
@@ -263,6 +264,22 @@ function show(row){
     if(depFavt.text){const sm=document.createElement('small');sm.textContent=String(depFavt.text).slice(0,180);fBox.append(sm)}
     card.querySelector('progress')?.before(fBox)
   }
+  const destIso=b?.[6]||''
+  const srcIso=a?.[6]||''
+  if(!viewKey&&destIso&&destIso!==srcIso&&!(isRuAirportCode(row.from)&&isRuAirportCode(row.to))){
+    const depDateIso=wall(row.departure,tz(row.from)).slice(0,10)
+    const ev=evaluateDestination({profile:loadDocsProfile(),destCountry:destIso,flightDateIso:depDateIso})
+    if(ev){
+      const vp=document.createElement('a')
+      vp.className='visaPill '+ev.level
+      vp.href=ev.iataUrl
+      vp.target='_blank'
+      vp.rel='noreferrer'
+      vp.title=ev.detail+(ev.caution?'\n\n'+ev.caution:'')
+      vp.textContent=(ev.level==='ok'?'✓ ':ev.level==='error'?'⚠️ ':'• ')+ev.badge+' ('+destIso+') ↗'
+      card.querySelector('progress')?.before(vp)
+    }
+  }
   const actions=card.querySelector('.actions')
   let detail=null
   const actionWrap=document.createElement('div')
@@ -408,6 +425,16 @@ function render(){
         for(const part of parts){
           const p=document.createElement('p');p.textContent=part;detail.append(p)
         }
+        const tv=evaluateTransit({profile:loadDocsProfile(),prevLeg:a,nextLeg:r,airports:catalog.airports})
+        if(tv){
+          const warn=document.createElement('p')
+          warn.className='transferVisa '+tv.level
+          warn.textContent=tv.text+' '
+          const link=document.createElement('a')
+          link.href=tv.iataUrl;link.target='_blank';link.rel='noreferrer';link.textContent='Timatic ↗'
+          warn.append(link)
+          detail.append(warn)
+        }
         target.append(detail)
       }
       const prevParent=showTarget
@@ -500,10 +527,48 @@ if(canPublish&&!viewKey){
   $('#agentPanel').hidden=false
   $('#agentPanel').onclick=()=>dashboard(rows.map(clientRow),catalog)
 }
+function setupDocsProfile(){
+  const fold=$('#docsProfileFold'),sum=$('#docsProfileSummary'),cit=$('#docsCitizenships'),ruType=$('#docsRuType'),exp=$('#docsExpiryMonth'),wrap=$('#docsVisasWrap'),btn=$('#saveDocsProfile')
+  if(!fold||!cit||!ruType||!exp||!wrap||!btn)return
+  const updateSummary=p=>{
+    const typeLbl=p.ruPassportType==='biometric'?'10 л. био':p.ruPassportType==='non_biometric'?'5 л. небио':'тип паспорта не указан'
+    const visaLbl=p.visas.length?' · визы: '+p.visas.join(', '):''
+    sum.textContent='· '+p.citizenships.join('/')+(p.citizenships.includes('RU')?' · '+typeLbl:'')+visaLbl
+  }
+  const fill=()=>{
+    const p=loadDocsProfile()
+    cit.value=p.citizenships.join(', ')
+    ruType.value=p.ruPassportType
+    exp.value=p.expiryMonth
+    wrap.replaceChildren()
+    for(const [code,label] of VISA_OPTIONS){
+      const l=document.createElement('label')
+      const cb=document.createElement('input')
+      cb.type='checkbox';cb.value=code;cb.checked=p.visas.includes(code)
+      l.append(cb,document.createTextNode(label))
+      wrap.append(l)
+    }
+    updateSummary(p)
+  }
+  btn.onclick=()=>{
+    const saved=saveDocsProfile({
+      citizenships:cit.value.split(/[\s,;]+/).filter(Boolean),
+      ruPassportType:ruType.value,
+      expiryMonth:exp.value,
+      visas:[...wrap.querySelectorAll('input:checked')].map(i=>i.value),
+    })
+    updateSummary(saved)
+    notice('Профиль документов сохранён локально.')
+    refresh()
+  }
+  fill()
+}
 async function start(){
+  setupDocsProfile()
   try{
-    const res=await fetch('/catalog.json')
+    const [res,vRes]=await Promise.all([fetch('/catalog.json'),fetch('/visa-rules.json').catch(()=>null)])
     catalog=await res.json()
+    if(vRes?.ok){try{setVisaRules(await vRes.json())}catch{}}
     if(canPublish&&!viewKey){
       const retry=()=>{if(!document.hidden)for(const row of rows)syncPublication(clientRow(row),catalog,rows.map(clientRow))}
       setInterval(retry,60000)
@@ -971,7 +1036,7 @@ function openPassViewer(pass){
   dlg.showModal()
 }
 function renderWallet(){
-  renderWalletView($('#walletSection'),{getCatalog:()=>catalog,getRows:()=>rows,onNotice:notice,onOpenPassViewer:openPassViewer})
+  renderWalletView($('#walletSection'),{getCatalog:()=>catalog,getRows:()=>rows,getFavtState:()=>favtState,getWeatherText:weatherText,onNotice:notice,onOpenPassViewer:openPassViewer})
 }
 
 async function loadFavtIfNeeded(force=false){

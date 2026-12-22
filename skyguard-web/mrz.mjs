@@ -2,6 +2,9 @@
 // Ported from PassportTap/src/main/java/local/passporttap/Mrz.java.
 // Runs 100% locally in the browser; passport data is never uploaded anywhere.
 
+import { RU_CONSERVATIVE_CAUTION, evaluateDestination, getVisaRules } from './visa.mjs'
+export { RU_CONSERVATIVE_CAUTION }
+
 const ISO3_TO_ISO2 = {
   RUS: 'RU', TUR: 'TR', ARE: 'AE', QAT: 'QA', GBR: 'GB', FRA: 'FR', DEU: 'DE',
   NLD: 'NL', ESP: 'ES', ITA: 'IT', GRC: 'GR', AUT: 'AT', CHE: 'CH', PRT: 'PT',
@@ -179,15 +182,21 @@ export function matchPassengerName(mrz, passengerName) {
   return { status: 'error', label: `Несовпадение имени: в документе ${mrz.fullName}, в талоне ${passengerName}` }
 }
 
-export const RU_CONSERVATIVE_CAUTION = 'Важно для граждан РФ (принцип «лучше перебдеть»): базовое правило относится только к прямому въезду по биометрическому (10-летнему) паспорту. Ряд стран не принимает 5-летний паспорт. При любой пересадке через Шенген/ЕС, Великобританию, США, Канаду, Австралию или Новую Зеландию (и при самостоятельной пересадке / смене терминала или багажа) может требоваться виза даже при полёте в безвизовую страну. Обязательно перепроверьте весь маршрут в IATA Travel Centre (Timatic).'
-
-export function checkVisaRequirement(passportIso2, destIso2) {
+export function checkVisaRequirement(passportIso2, destIso2, profile = null) {
   const nat = String(passportIso2 || '').toUpperCase()
   const dst = String(destIso2 || '').toUpperCase()
   if (!nat || !dst) return { level: 'unknown', text: 'Проверьте правила въезда в IATA Travel Centre', caution: nat === 'RU' ? RU_CONSERVATIVE_CAUTION : '' }
   if (nat === dst) return { level: 'ok', text: 'Гражданин страны назначения (внутренний въезд)', caution: '' }
   if (SCHENGEN.has(nat) && SCHENGEN.has(dst)) return { level: 'ok', text: 'Свободный въезд внутри Шенгена', caution: '' }
   if (nat === 'RU') {
+    const rules = getVisaRules()
+    if (rules && profile) {
+      const ev = evaluateDestination({ profile: { ...profile, citizenships: [nat] }, destCountry: dst, rulesData: rules })
+      if (ev) {
+        const mappedLevel = ev.level === 'error' ? 'warn' : ev.level === 'ok' ? 'ok' : ev.badge.includes('e-Visa') || ev.badge.includes('прилёту') ? 'evisa' : 'warn'
+        return { level: mappedLevel, text: ev.detail, caution: ev.caution }
+      }
+    }
     if (SCHENGEN.has(dst)) {
       return {
         level: 'warn',
@@ -202,7 +211,7 @@ export function checkVisaRequirement(passportIso2, destIso2) {
   return { level: 'unknown', text: `Справочных правил для ${nat} → ${dst} нет — проверьте в IATA Travel Centre`, caution: '' }
 }
 
-export function verifyDocumentAgainstPass(mrz, pass, destCountryIso2 = '') {
+export function verifyDocumentAgainstPass(mrz, pass, destCountryIso2 = '', profile = null) {
   if (!mrz) return null
   const refDateMs = pass?.date && /^\d{4}-\d{2}-\d{2}$/.test(pass.date)
     ? Date.parse(pass.date + 'T00:00:00Z')
@@ -214,6 +223,6 @@ export function verifyDocumentAgainstPass(mrz, pass, destCountryIso2 = '') {
       ? { status: 'warn', label: `До окончания менее 6 мес. (${daysLeft} дн., до ${mrz.expiryDisplay}) — проверьте требования страны` }
       : { status: 'ok', label: `Действителен до ${mrz.expiryDisplay} (запас ${daysLeft} дн.)` }
   const name = matchPassengerName(mrz, pass?.passenger)
-  const visa = checkVisaRequirement(mrz.nationalityIso2, destCountryIso2)
+  const visa = checkVisaRequirement(mrz.nationalityIso2, destCountryIso2, profile)
   return { mrz, expiry, name, visa, iataUrl: 'https://www.iatatravelcentre.com/' }
 }

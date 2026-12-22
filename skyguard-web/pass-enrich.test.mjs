@@ -1,0 +1,43 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { airlineByNumericCode, parsePassText, describeSeat } from './pass-enrich.mjs'
+
+test('airlineByNumericCode resolves major ticket prefixes', () => {
+  assert.equal(airlineByNumericCode('421'), 'S7 Airlines')
+  assert.equal(airlineByNumericCode('555'), 'Аэрофлот')
+  assert.equal(airlineByNumericCode('235'), 'Turkish Airlines')
+  assert.equal(airlineByNumericCode('000'), '')
+})
+
+test('parsePassText extracts e-ticket, baggage, boarding group, fare and self-transfer hint', () => {
+  const sample = `
+    Электронный билет: 421-2412345678
+    Посадка до 18:20 · Группа посадки: B · Выход: A12 · Терминал: C
+    Багаж: 23 кг · Ручная кладь: 10 кг · Тариф: QFLEX · Бронь: ABC123
+    Внимание: самостоятельная пересадка (self-transfer), потребуется получить и сдать багаж.
+  `
+  const res = parsePassText(sample)
+  assert.equal(res.eTicket, '421-2412345678')
+  assert.equal(res.airlineNumericCode, '421')
+  assert.equal(res.validatingCarrier, 'S7 Airlines')
+  assert.equal(res.boarding, '18:20')
+  assert.equal(res.boardingGroup, 'B')
+  assert.equal(res.baggage, '23 КГ')
+  assert.equal(res.carryOn, '10 КГ')
+  assert.equal(res.fareCode, 'QFLEX')
+  assert.equal(res.gate, 'A12')
+  assert.equal(res.terminal, 'C')
+  assert.equal(res.pnr, 'ABC123')
+  assert.equal(res.ticketLinkType, 'self_transfer')
+})
+
+test('describeSeat gives offline side, position and approximate sun hint', () => {
+  const svo = ['Moscow', '', 'Europe/Moscow', 55.97, 37.41, 'UUEE', 'RU']
+  const ist = ['Istanbul', '', 'Europe/Istanbul', 41.27, 28.75, 'LTFM', 'TR']
+  const day = Date.parse('2026-06-21T09:00:00Z')
+  const hint = describeSeat('14A', svo, ist, day)
+  assert.equal(hint.position, 'окно')
+  assert.equal(hint.side, 'left')
+  assert.match(hint.label, /левый борт/)
+  assert.match(hint.label, /приблизительно/)
+})

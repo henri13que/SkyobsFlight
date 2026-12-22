@@ -1,0 +1,234 @@
+// Zero-network boarding pass enrichment:
+// 1) IATA 3-digit airline numeric ticket prefix lookup (validating carrier vs operating carrier)
+// 2) Email / PDF / OCR confirmation text extraction (boarding time, zone, baggage, carry-on, e-ticket, self-transfer)
+// 3) Offline seat & approximate sun-side heuristic
+// 4) Best-effort client-side PDF text extraction (no server uploads)
+
+export const AIRLINE_TICKET_PREFIXES = {
+  '001': 'American Airlines',
+  '006': 'Delta Air Lines',
+  '014': 'Air Canada',
+  '016': 'United Airlines',
+  '020': 'Lufthansa (Cargo)',
+  '045': 'LATAM',
+  '055': 'ITA Airways',
+  '057': 'Air France',
+  '064': 'Czech Airlines',
+  '074': 'KLM',
+  '075': 'Iberia',
+  '079': 'Philippine Airlines',
+  '080': 'LOT Polish Airlines',
+  '081': 'Qantas',
+  '086': 'Air New Zealand',
+  '098': 'Air India',
+  '105': 'Finnair',
+  '112': 'China Eastern',
+  '115': 'Air Serbia',
+  '117': 'SAS',
+  '125': 'British Airways',
+  '131': 'Japan Airlines',
+  '157': 'Qatar Airways',
+  '160': 'Cathay Pacific',
+  '176': 'Emirates',
+  '180': 'Korean Air',
+  '199': 'El Al',
+  '205': 'ANA',
+  '216': 'UTair',
+  '217': 'Thai Airways',
+  '220': 'Lufthansa',
+  '232': 'Malaysia Airlines',
+  '235': 'Turkish Airlines',
+  '250': 'Uzbekistan Airways',
+  '257': 'Austrian Airlines',
+  '262': 'Ural Airlines',
+  '265': 'flydubai',
+  '297': 'China Airlines',
+  '312': 'IndiGo',
+  '421': 'S7 Airlines',
+  '462': 'Air Astana',
+  '469': 'Pobeda',
+  '485': 'Pegasus Airlines',
+  '512': 'Royal Jordanian',
+  '514': 'Air Arabia',
+  '555': 'Аэрофлот',
+  '607': 'Etihad Airways',
+  '618': 'Singapore Airlines',
+  '624': 'Pegasus',
+  '628': 'Belavia',
+  '695': 'EVA Air',
+  '724': 'SWISS',
+  '738': 'Vietnam Airlines',
+  '774': 'EgyptAir',
+  '781': 'China Eastern',
+  '784': 'China Southern',
+  '825': 'AZAL',
+  '876': 'Sichuan Airlines',
+  '932': 'Virgin Atlantic',
+  '988': 'Asiana Airlines',
+  '999': 'Air China',
+}
+
+export function airlineByNumericCode(code) {
+  const clean = String(code || '').replace(/\D/g, '').padStart(3, '0').slice(-3)
+  if (!/^\d{3}$/.test(clean) || clean === '000') return ''
+  return AIRLINE_TICKET_PREFIXES[clean] || ''
+}
+
+export function parsePassText(rawText) {
+  const text = String(rawText || '')
+  if (!text.trim()) return null
+  const out = {}
+
+  // 13-digit e-ticket (e.g. 555-1234567890 or 421 2412345678)
+  const etkt = /\b(\d{3})[\s-]?(\d{10})\b/.exec(text)
+  if (etkt) {
+    out.eTicket = `${etkt[1]}-${etkt[2]}`
+    out.airlineNumericCode = etkt[1]
+    out.validatingCarrier = airlineByNumericCode(etkt[1])
+  }
+
+  // Boarding time / ends
+  const board = /(?:посадк[аи]\s*(?:до|в|с)?|boarding(?:\s*(?:time|ends|at|starts))?)[:\s]*(\d{1,2}:\d{2})/i.exec(text)
+  if (board) out.boarding = board[1].padStart(5, '0')
+
+  // Boarding group / zone
+  const grp = /(?:групп[аы]\s*посадки|зон[аы]\s*посадки|boarding\s*(?:group|zone)|group|zone)[:\s#-]*([A-Z0-9]{1,4})/i.exec(text)
+  if (grp) out.boardingGroup = grp[1].toUpperCase()
+
+  // Checked baggage (e.g. 23 кг, 23kg, 1PC, 2x23kg)
+  const bag = /(?:багаж|checked\s*bag(?:gage)?|baggage)[:\s]*([0-9]+\s*(?:x\s*[0-9]+\s*)?(?:кг|kg|pc|шт|мест[ао]?))/i.exec(text)
+    || /\b([1-3]PC|[1-3]\s*[x×]\s*\d{2}\s*(?:кг|kg))\b/i.exec(text)
+  if (bag) out.baggage = bag[1].replace(/\s+/g, ' ').trim().toUpperCase()
+
+  // Carry-on / cabin bag
+  const carry = /(?:ручная\s*кладь|carry[\s-]*on|cabin\s*bag)[:\s]*(\d{1,2}\s*(?:кг|kg|pc))/i.exec(text)
+  if (carry) out.carryOn = carry[1].replace(/\s+/g, ' ').trim().toUpperCase()
+
+  // Fare code / family (e.g. Тариф: YFLEX, Fare basis: SOWRU)
+  const fare = /(?:тариф|fare(?:\s*basis|\s*code|\s*class)?)[:\s]*([A-Z0-9]{2,10})/i.exec(text)
+  if (fare) out.fareCode = fare[1].toUpperCase()
+
+  // Gate & Terminal
+  const gate = /(?:выход|гейт|gate)[:\s#-]*([A-Z]?\d{1,3}[A-Z]?)\b/i.exec(text)
+  if (gate) out.gate = gate[1].toUpperCase()
+  const term = /(?:терминал|terminal)[:\s#-]*([A-Z0-9]{1,4})\b/i.exec(text)
+  if (term) out.terminal = term[1].toUpperCase()
+
+  // PNR / Booking reference
+  const pnr = /(?:pnr|код\s*брони(?:рования)?|бронь|booking\s*(?:ref|code)|confirmation)[:\s#-]*([A-Z0-9]{5,8})\b/i.exec(text)
+  if (pnr) out.pnr = pnr[1].toUpperCase()
+
+  // Ticket continuity hint (crucial for transit visas!)
+  if (/(self[\s-]*transfer|самостоятельн\w*\s*пересадк|отдельн\w*\s*билет|separate\s*tickets?|не\s*единый\s*билет|kiwi\.com|re-check\s*baggage|забрать\s*и\s*сдать\s*багаж)/i.test(text)) {
+    out.ticketLinkType = 'self_transfer'
+  } else if (/(единый\s*билет|single\s*ticket|through[\s-]*check|сквозн\w*\s*регистрац|interline)/i.test(text)) {
+    out.ticketLinkType = 'single'
+  }
+
+  // SSSS / security screening hint
+  if (/\bSSSS\b/i.test(text)) out.securityScreening = 'SSSS (допконтроль)'
+
+  return Object.keys(out).length ? out : null
+}
+
+function toRad(d) { return d * Math.PI / 180 }
+function toDeg(r) { return r * 180 / Math.PI }
+
+function initialBearing(lat1, lon1, lat2, lon2) {
+  const p1 = toRad(lat1), p2 = toRad(lat2), dl = toRad(lon2 - lon1)
+  const y = Math.sin(dl) * Math.cos(p2)
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)
+  return (toDeg(Math.atan2(y, x)) + 360) % 360
+}
+
+// Lightweight solar azimuth estimate for midpoint of the flight.
+function approxSolarAzimuth(lat, lon, tsMs) {
+  const d = new Date(tsMs)
+  const start = Date.UTC(d.getUTCFullYear(), 0, 1)
+  const doy = Math.floor((tsMs - start) / 86400000) + 1
+  const utcHours = d.getUTCHours() + d.getUTCMinutes() / 60
+  const decl = toRad(-23.44 * Math.cos(2 * Math.PI * (doy + 10) / 365))
+  const solarTime = (utcHours + lon / 15 + 24) % 24
+  const hourAngle = toRad((solarTime - 12) * 15)
+  const latR = toRad(lat)
+  const elev = Math.asin(Math.max(-1, Math.min(1, Math.sin(latR) * Math.sin(decl) + Math.cos(latR) * Math.cos(decl) * Math.cos(hourAngle))))
+  if (elev < toRad(-2)) return { night: true, azimuth: 0 }
+  const y = -Math.sin(hourAngle)
+  const x = Math.tan(decl) * Math.cos(latR) - Math.sin(latR) * Math.cos(hourAngle)
+  return { night: false, azimuth: (toDeg(Math.atan2(y, x)) + 360) % 360 }
+}
+
+export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0) {
+  const s = String(seat || '').trim().toUpperCase().replace(/^0+/, '')
+  const m = /^(\d{1,2})([A-K])$/.exec(s)
+  if (!m) return null
+  const col = m[2]
+  const position = (col === 'A' || col === 'F' || col === 'K') ? 'окно'
+    : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? 'проход (или у окна на малых бортах)'
+      : 'середина'
+  const side = (col <= 'C') ? 'left' : (col >= 'D' && col <= 'K') ? 'right' : ''
+  const sideLabel = side === 'left' ? 'левый борт' : side === 'right' ? 'правый борт' : ''
+
+  let sunNote = ''
+  if (fromPort && toPort && Number.isFinite(fromPort[3]) && Number.isFinite(toPort[3]) && Number.isFinite(depMs) && depMs > 0) {
+    const brg = initialBearing(fromPort[3], fromPort[4], toPort[3], toPort[4])
+    const midLat = (fromPort[3] + toPort[3]) / 2
+    const midLon = (fromPort[4] + toPort[4]) / 2
+    const sun = approxSolarAzimuth(midLat, midLon, depMs + 3600000)
+    if (sun.night) {
+      sunNote = 'в полёте вероятно темно'
+    } else {
+      const rel = ((sun.azimuth - brg) + 360) % 360
+      if (rel > 20 && rel < 160) {
+        sunNote = side === 'right' ? 'солнце может светить в окно' : 'солнце с другого борта (тень)'
+      } else if (rel > 200 && rel < 340) {
+        sunNote = side === 'left' ? 'солнце может светить в окно' : 'солнце с другого борта (тень)'
+      } else {
+        sunNote = 'солнце по курсу / сзади'
+      }
+    }
+  }
+
+  return {
+    position,
+    side,
+    sunNote,
+    label: [position, sideLabel, sunNote].filter(Boolean).join(' · ') + ' (приблизительно)',
+  }
+}
+
+export async function extractPdfTextBestEffort(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  if (!bytes.byteLength || bytes.byteLength > 2 * 1024 * 1024) return ''
+  const latin = new TextDecoder('latin1').decode(bytes)
+  const chunks = []
+  const collectReadable = s => {
+    const matches = s.match(/\(([^()\\]{3,200})\)/g) || []
+    for (const m of matches) chunks.push(m.slice(1, -1))
+  }
+  collectReadable(latin)
+
+  // Try inflating up to 8 FlateDecode streams locally when DecompressionStream is available.
+  if (typeof DecompressionStream !== 'undefined') {
+    const streamRe = /stream\r?\n/g
+    let count = 0
+    let hit
+    while ((hit = streamRe.exec(latin)) && count < 8) {
+      const start = hit.index + hit[0].length
+      const end = latin.indexOf('endstream', start)
+      if (end < 0 || end - start > 180000) continue
+      const header = latin.slice(Math.max(0, hit.index - 220), hit.index)
+      if (!/FlateDecode/i.test(header)) continue
+      count++
+      try {
+        let trimEnd = end
+        while (trimEnd > start && (bytes[trimEnd - 1] === 10 || bytes[trimEnd - 1] === 13)) trimEnd--
+        const ds = new Blob([bytes.subarray(start, trimEnd)]).stream().pipeThrough(new DecompressionStream('deflate'))
+        const buf = await new Response(ds).arrayBuffer()
+        const dec = new TextDecoder('latin1').decode(new Uint8Array(buf))
+        collectReadable(dec)
+      } catch {}
+    }
+  }
+  return chunks.join(' ').slice(0, 12000)
+}

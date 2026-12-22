@@ -543,6 +543,7 @@ private fun SettingsDialog(
                     ApiKeysBackupPanel(draftKeys)
                 }
                 if (section == 0) {
+                    com.skyguard.flight.ui.DocsProfileSection()
                     Text(stringResource(R.string.language), fontWeight = FontWeight.SemiBold)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         listOf("" to R.string.language_system, "ru" to R.string.language_russian,
