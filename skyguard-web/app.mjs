@@ -32,6 +32,7 @@ const describe='Местное время аэропортов'
 $('#zone').textContent=describe
 $('#formZone').textContent='Для неизвестных аэропортов выберите UTC или время устройства.'
 let rows=[], editing=null, shared=null, expiry, showTarget=null
+let boardsOnlyFav=false,favtState={ok:false,fetchedAt:0,posts:[],byAirport:{},loaded:false},favtLoading=false
 try {
   const data=JSON.parse(localStorage.getItem(store)||'[]')
   rows=data.map(row=>({...row,...flight(row)}))
@@ -897,7 +898,6 @@ const FAV_AIRPORTS_STORE='skyobs_fav_airports_v1'
 let favAirports=new Set()
 try{const a=JSON.parse(localStorage.getItem(FAV_AIRPORTS_STORE)||'[]');if(Array.isArray(a))favAirports=new Set(a.filter(x=>typeof x==='string'))}catch{}
 function saveFavAirports(){try{localStorage.setItem(FAV_AIRPORTS_STORE,JSON.stringify([...favAirports]))}catch{}}
-let boardsOnlyFav=false,favtState={ok:false,fetchedAt:0,posts:[],byAirport:{},loaded:false},favtLoading=false
 let currentTab='flights',inlineSearchMode='number',inlineReqId=0
 
 function switchTab(tab){
