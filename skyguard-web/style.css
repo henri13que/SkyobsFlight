@@ -81,9 +81,9 @@ h2{font-weight:500;margin:0}
 button,input{font:inherit;min-height:46px;border:none;border-radius:24px;padding:10px 17px;background:var(--blue);color:#05162a;cursor:pointer}
 #add{margin-top:24px}.quiet{background:#24334b;color:#dceaff}
 p,footer,.times,.terminal{font-size:14px;color:var(--muted)}footer{margin-top:24px}
-article,#intro,dialog{padding:clamp(14px,4vw,24px);background:#141f35;margin:16px 0}
+article,#intro,dialog{padding:clamp(14px,4vw,24px);background:#141f35;margin:16px 0;border-radius:10px}
 article{border-top:2px solid #344b6b}article:first-child{border-color:var(--blue)}
-.number{font-size:21px}.route{margin-top:14px}.route b{font-size:clamp(32px,10vw,52px);font-weight:400;line-height:1.2}
+.number{font-size:21px;font-variant-numeric:tabular-nums}.route{margin-top:14px}.route b{font-size:clamp(32px,10vw,52px);font-weight:400;line-height:1.15;font-variant-numeric:tabular-nums}
 .route span{display:flex;align-items:center;gap:8px;flex:1;color:var(--blue);font-size:24px}
 .route span:before,.route span:after{content:"";flex:1;border-top:1px dashed #6183a4}
 .times span:last-child{text-align:right}progress{width:100%;height:7px;margin:22px 0 10px;appearance:none;border:none;border-radius:10px;overflow:hidden;background:#2b3954}
@@ -232,7 +232,7 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .reader main{max-width:920px;margin:auto;padding: max(24px,env(safe-area-inset-top)) 14px 36px}
 .clientBrand{font-size:13px;letter-spacing:4px;color:#68d1ff;margin:12px 0 20px;font-weight:700}
 .clientDialog{width:min(630px,96%);overflow:auto}
-.clientCard{--card-pad:clamp(14px,3vw,26px);padding:var(--card-pad);background:linear-gradient(145deg,#112e47,#141e36 60%);color:#f0f6ff;overflow-wrap:anywhere;margin:15px 0;border-top:3px solid #55caff;overflow:hidden}
+.clientCard{--card-pad:clamp(14px,3vw,26px);padding:var(--card-pad);background:linear-gradient(145deg,#112e47,#141e36 60%);color:#f0f6ff;overflow-wrap:anywhere;margin:15px 0;border-top:3px solid #55caff;border-radius:12px;overflow:hidden}
 .clientCard h2{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:clamp(18px,3.2vw,24px);font-weight:600;margin:12px calc(-1 * var(--card-pad)) 16px;padding:10px var(--card-pad);background:linear-gradient(135deg,#cddbeb 0%,#e7eff7 55%,#d5e2f0 100%);color:#0c2138;border-top:1px solid rgba(255,255,255,0.45);border-bottom:1px solid rgba(82,196,255,0.32)}
 .clientCard h2.branded{background:var(--brand-bg);color:var(--brand-fg);border-top:0;border-bottom:1px solid rgba(255,255,255,0.16);border-left:5px solid var(--brand-accent,var(--brand-bg));padding-left:calc(var(--card-pad) - 5px)}
 .clientCard h2 .carrierMark{width:30px;height:30px;flex-shrink:0;fill:currentColor}
@@ -241,16 +241,22 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .clientCard h2 .titleGroup small{font-size:12px;font-weight:400;color:inherit;opacity:.85;line-height:1.25}
 .clientCard h2.branded.brandDark img{filter:brightness(0) invert(1) drop-shadow(0 1px 1px rgba(0,0,0,0.22))}
 .clientCard h2.branded.brandLight img{filter:brightness(0) drop-shadow(0 1px 1px rgba(255,255,255,0.25))}
-.clientHead,.clientFacts,.agentControls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.clientHead,.agentControls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .clientHead strong,.clientRoute strong{color:#78dcff}
-.clientFacts{justify-content:flex-start;margin:16px 0;gap:12px 25px}
-.clientCard small,.agentControls small{color:#bdd0e1;display:block;font-size:13px;line-height:1.5}
-.clientFacts strong{font-size:21px}
-.clientFacts strong.unknown{color:#7e98b3;font-weight:400}
-.clientRoute{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:13px 0}
+.clientFacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));margin:16px 0;gap:8px}
+.clientFacts>div{background:rgba(9,22,40,.65);border:1px solid rgba(120,220,255,.12);border-radius:10px;padding:10px 12px}
+.clientFacts small{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#9ebbd6}
+.clientCard small,.agentControls small{color:#bdd0e1;display:block;font-size:12px;line-height:1.45}
+.clientFacts strong{font-size:23px;font-weight:700;font-variant-numeric:tabular-nums;display:block;margin-top:2px}
+.clientFacts strong.unknown{color:#6d88a4;font-weight:400}
+.clientRoute{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0;font-variant-numeric:tabular-nums}
 .clientRoute>div:last-child{text-align:right}
-.clientRoute b{display:block;font-size:clamp(29px,7vw,49px);letter-spacing:.03em;font-weight:400}
-.clientRoute strong{display:block;font-size:clamp(17px,3vw,24px);margin-top:14px}
+.clientRoute b{display:block;font-size:clamp(32px,7vw,52px);letter-spacing:.03em;font-weight:350;line-height:1.08}
+.clientRoute strong{display:block;font-size:clamp(22px,4vw,29px);font-weight:700;margin-top:4px;line-height:1.15}
+.clientRoute .airportName{margin-top:8px;color:#c9dced;font-size:12px}
+.clientRoute .wxTime{font-size:11px;opacity:.68;margin-top:2px}
+.cardFooter{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;margin-top:16px;padding-top:10px;border-top:1px solid rgba(255,255,255,.09)}
+.cardFooter small{font-size:11px;color:#9ab2ca;opacity:.75;letter-spacing:0}
 .clientCard progress{width:100%;height:10px;accent-color:#54caff}
 .clientCard canvas{margin:18px 0 7px}
 .clientCard>small:last-child{margin-top:18px}
@@ -259,7 +265,7 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .flightExtra summary{color:#7dd7ff;cursor:pointer;padding:13px 0}
 .trackedCard{margin:18px 0 24px}
 .trackedCard>.clientCard{margin-bottom:10px}
-.trackedCard>.weather{display:block;color:#b9cee6;margin:6px 0}
+.trackedCard>.weather{display:inline-flex;align-items:center;padding:5px 12px;border-radius:8px;background:rgba(120,220,255,.12);color:#cceeff;font-size:15px;font-weight:600;margin:8px 0;font-variant-numeric:tabular-nums}
 .clientNote,.gateNotice{margin:12px 0;padding:12px 14px;border-left:4px solid #52c4ff;background:#102238;color:#eaf4ff;overflow-wrap:anywhere}
 .clientNote small{display:block;color:#a6c3de;font-size:12px;margin-bottom:4px}
 .gateNotice{border-left-color:#ffbd58;background:#2b2011;color:#ffe6b8}
@@ -272,9 +278,9 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .clientCard .late{color:#ffca75}
 .clientCard .early{color:#6eddb4}
 .clientCard .eta{margin:8px 0 12px;font-weight:500;color:#eaf4ff}
-.clientCard .wx{margin:6px 0 2px;font-size:14px;color:#b7e7ff}
-.clientCard .wx.frost{color:#8ce0ff}
-.clientCard .wx.hot{color:#ffc47a}
+.clientCard .wx{display:inline-flex;align-items:center;margin:8px 0 2px;padding:4px 10px;border-radius:8px;background:rgba(120,220,255,.13);font-size:16px;font-weight:600;color:#d6f1ff;font-variant-numeric:tabular-nums}
+.clientCard .wx.frost{background:rgba(104,209,255,.18);color:#9be4ff}
+.clientCard .wx.hot{background:rgba(255,196,122,.18);color:#ffd091}
 .clientCard .airframe{display:block;width:100%;max-height:240px;object-fit:cover;margin:10px 0 6px;border-radius:4px}
 .clientCard a{color:#79dcff;font-size:13px;overflow-wrap:anywhere}
 .clientHead a{color:#79dcff;font-weight:500;text-decoration:none;padding:8px 12px;background:#142b44;border-radius:4px}

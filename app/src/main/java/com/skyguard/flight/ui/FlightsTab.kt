@@ -352,14 +352,14 @@ fun FlightCard(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     departure?.displayTerminal?.let { terminal ->
                         InfoTile(stringResource(R.string.ui_dep_terminal), terminal, modifier = Modifier.weight(1f),
-                            note = context.airportAssignmentDetails(departure.terminalEvidence, departure.effectiveTimeZoneId, now))
+                            note = context.airportAssignmentQualifier(departure.terminalEvidence, now))
                     }
                     InfoTile(
                         label = stringResource(R.string.ui_boarding_gate),
                         value = departure?.displayGate ?: "—",
                         modifier = Modifier.weight(1f),
                         note = departure?.displayGate?.let {
-                            context.airportAssignmentDetails(departure.gateEvidence, departure.effectiveTimeZoneId, now)
+                            context.airportAssignmentQualifier(departure.gateEvidence, now)
                         },
                     )
                 }
@@ -490,9 +490,11 @@ fun FlightCard(
                 scheduleSource?.takeIf(String::isNotBlank),
                 flight.scheduleUpdatedAt?.let { formatClock(it)?.takeIf(String::isNotBlank) },
             ).joinToString(" · ")
+            val hasWeatherForecast = flight.depWeather?.forecastReading != null || flight.arrWeather?.forecastReading != null
             if (scheduleValue.isNotBlank() || statusDetails != null || flight.isSavedStatus(now) ||
-                flight.currentPosition(now) != null || flight.pendingArrivalLookup == true
+                flight.currentPosition(now) != null || flight.pendingArrivalLookup == true || hasWeatherForecast
             ) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (scheduleValue.isNotBlank()) {
                         FlightSourceLine(stringResource(R.string.ui_schedule), scheduleValue)
@@ -508,15 +510,19 @@ fun FlightCard(
                             listOfNotNull(live.source, formatClock(live.fetchedAt)).joinToString(" · "),
                         )
                     }
+                    if (hasWeatherForecast) OpenMeteoAttribution()
                     if (flight.pendingArrivalLookup == true) {
                         Text(
                             stringResource(R.string.ui_date_pending),
                             fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         )
                     }
                 }
             }
+            } else if (flight.depWeather?.forecastReading != null || flight.arrWeather?.forecastReading != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                OpenMeteoAttribution()
             }
             bottom?.invoke()
             }
@@ -560,7 +566,7 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
     val departureTime = departure?.routeTime()
     val arrivalTime = arrival?.routeTime()
 
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         RoutePair(verticalAlignment = Alignment.CenterVertically, center = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Icon(Icons.Default.Flight, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
@@ -574,15 +580,42 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
                 endpoint.effectiveTimeZoneId?.let { id ->
                     runCatching { moment.atZone(java.time.ZoneId.of(id)).offset.id }.getOrNull()?.let {
                         Text(if (it == "Z") "UTC" else "UTC" + it.removeSuffix(":00"), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
                     }
                 }
             }
             val code = endpoint?.iata ?: endpoint?.icao
             if (code != null || endpoint?.effectiveName.isNullOrBlank()) {
-                Text(code ?: "—", fontSize = 32.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
+                Text(code ?: "—", fontSize = 36.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
             }
         }
+
+        // Время вылета/прилёта сразу под кодами аэропортов (как на табло и в Flighty).
+        RoutePair { isDeparture ->
+            val time = (if (isDeparture) departureTime else arrivalTime) ?: return@RoutePair
+            val day = if (isDeparture) "" else dayMark(time.raw, departure?.scheduledDate ?: flight.date)
+            Text(
+                text = time.display + day,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
+                color = when {
+                    time.actual && (time.difference ?: 0) > 0 -> Red400
+                    time.actual -> Green400
+                    (time.difference ?: 0) > 0 -> Red400
+                    (time.difference ?: 0) < 0 -> Green400
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+            )
+        }
+
+        RoutePair { isDeparture ->
+            val time = (if (isDeparture) departureTime else arrivalTime) ?: return@RoutePair
+            RouteTimeDifference(time)
+        }
+
+        Spacer(Modifier.height(4.dp))
 
         RoutePair(verticalAlignment = Alignment.CenterVertically) { isDeparture ->
             RouteAirportCity(
@@ -600,7 +633,7 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
                 Text(
                     text = airport,
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -608,31 +641,10 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
             }
         }
 
+        Spacer(Modifier.height(6.dp))
+
         RoutePair(verticalAlignment = Alignment.CenterVertically) { isDeparture ->
             RouteWeather(if (isDeparture) flight.depWeather else flight.arrWeather, now)
-        }
-
-        RoutePair { isDeparture ->
-            val time = (if (isDeparture) departureTime else arrivalTime) ?: return@RoutePair
-            val day = if (isDeparture) "" else dayMark(time.raw, departure?.scheduledDate ?: flight.date)
-            Text(
-                text = time.display + day,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
-                color = when {
-                    time.actual && (time.difference ?: 0) > 0 -> Red400
-                    time.actual -> Green400
-                    (time.difference ?: 0) > 0 -> Red400
-                    (time.difference ?: 0) < 0 -> Green400
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-            )
-        }
-
-        RoutePair { isDeparture ->
-            val time = (if (isDeparture) departureTime else arrivalTime) ?: return@RoutePair
-            RouteTimeDifference(time)
         }
     }
 }
@@ -706,21 +718,21 @@ private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
     if (label.isBlank()) return
     val color = if (temperature != null) temperatureInk(weather.tempC) else severity?.tone()?.color() ?: MaterialTheme.colorScheme.primary
     Surface(
-        shape = RoundedCornerShape(0),
-        color = androidx.compose.ui.graphics.Color.Transparent,
+        shape = RoundedCornerShape(8.dp),
+        color = color.copy(alpha = 0.14f),
         modifier = Modifier.padding(vertical = 2.dp),
     ) {
         Text(
             text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             color = color,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
-    if (weather.forecastReading != null) OpenMeteoAttribution()
 }
 
 @Composable

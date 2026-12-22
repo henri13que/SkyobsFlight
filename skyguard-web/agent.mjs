@@ -94,19 +94,19 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     const col=element(route,'div'),first=side==='origin',z=opts.zone==='local'&&!first?dest:zone
     element(col,'small',(first?t('Вылет','Departure'):t('Прилёт','Arrival'))+' · '+z.replaceAll('_',' '))
     element(col,'b',code)
-    element(col,'small',airportFor(code,port))
-    const weather=r[side+'Weather'],at=r[side+'WeatherAt']
-    if(weather){
-      const temp=Number(weather.match(/(-?\d+(?:\.\d+)?)\s*°/)?.[1])
-      element(col,'div',weather,'wx '+(temp<0?'frost':temp>28?'hot':''))
-      if(at)element(col,'small',stamp(at,z)+(now-at>3600000?t(' · архив',' · stale'):''))
-    }
     const shift=Math.round((v-plan)/60000)
     const changed=shift!==0
     element(col,'strong',stamp(v,z),shift>0?'late':shift<0?'early':'')
     element(col,'small',(actual?t('Факт','Actual'):changed?t('Прогноз','Estimated'):t('План','Scheduled'))+(shift?' · '+(shift>0?'+':'')+shift+t(' мин',' min'):''))
     if(changed)element(col,'small',t('По плану ','Scheduled ')+stamp(plan,z))
     if(!first&&z!==dest)element(col,'small',t('На месте ','Local ')+stamp(v,dest))
+    element(col,'small',airportFor(code,port),'airportName')
+    const weather=r[side+'Weather'],at=r[side+'WeatherAt']
+    if(weather){
+      const temp=Number(weather.match(/(-?\d+(?:\.\d+)?)\s*°/)?.[1])
+      element(col,'div',weather,'wx '+(temp<0?'frost':temp>28?'hot':''))
+      if(at)element(col,'small',stamp(at,z)+(now-at>3600000?t(' · архив',' · stale'):''),'wxTime')
+    }
   }
   if(!/отмен|изменён маршрут/i.test(r.status||'')&&arr>dep){
     const bar=element(card,'progress');bar.max=1;bar.value=Math.min(1,Math.max(0,(now-dep)/(arr-dep)))
@@ -132,8 +132,9 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       element(d,'p',stamp(e.at)+' · '+({gate:t('Выход','Gate'),status:t('Статус','Status'),depEstimate:t('Вылет','Departure'),arrEstimate:t('Прилёт','Arrival'),departureTerminal:t('Терминал вылета','Departure terminal'),arrivalTerminal:t('Терминал прилёта','Arrival terminal')})[e.field]+' · '+val(e.from)+' → '+val(e.to))
     }
   }
-  if(r.originWeather||r.destinationWeather)element(card,'small','Open-Meteo · CC BY 4.0 / METAR')
-  element(card,'small',r.updated?t('Данные на ','Updated ')+stamp(r.updated)+(now-r.updated>1800000?t(' · Нет свежих данных',' · Stale data'):''):t('Время обновления неизвестно','Update time unknown'))
+  const foot=element(card,'div','','cardFooter')
+  if(r.originWeather||r.destinationWeather)element(foot,'small','Open-Meteo · CC BY 4.0 / METAR')
+  element(foot,'small',r.updated?t('Данные на ','Updated ')+stamp(r.updated)+(now-r.updated>1800000?t(' · Нет свежих данных',' · Stale data'):''):t('Время обновления неизвестно','Update time unknown'))
 }
 function loadStream(r){
   try{const data=JSON.parse(localStorage.getItem(storeKey(r)));if(data?.expires>Date.now())return data}catch{}

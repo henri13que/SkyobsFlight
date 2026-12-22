@@ -1,6 +1,17 @@
 # Тестирование SkyObs
 
-## Android 3.6.4 (355) и Web TEST 0.8.12
+## Android 3.6.5 (356) и Web TEST 0.8.13
+
+- **Визуальная ревизия и типографика (без изменения наполнения)**:
+  - **Android**: время вылета/прилёта (`24.sp Bold`, `tnum`) поднято сразу под кодами аэропортов (`36.sp`); погода увеличена с `11.sp` до **`15.sp SemiBold`** в тонированной плашке (`RoundedCornerShape(8.dp)`); убраны две `48.dp`-кнопки `Open-Meteo` между погодой и временем — вместо них одна компактная кликабельная строка `Open-Meteo · CC BY 4.0` в футере карточки (`10.sp`, `alpha 0.58`); `InfoTile` переведён в плитки (`22.sp Bold`, `tnum`, подпись uppercase) без дублирования полной строки `OAG Flight Info · Получено...`.
+  - **Web / клиентская карточка `TEST 0.8.13`**: время (`22–29px Bold`, `tabular-nums`) сразу под кодами, погода в крупной плашке (`16px SemiBold` / `15px` в вебе), `.clientFacts` оформлены сеткой плиток (`23px Bold`), атрибуции (`Open-Meteo · CC BY 4.0 / METAR`, `Данные на ...`) убраны в приглушённый футер `.cardFooter`.
+  - **Android `3.6.5 (356)`**: **`320/320` unit-тестов pass** (`52` набора, 0 ошибок).
+    - Универсальный APK: `app/build/outputs/apk/debug/SkyObs-v3.6.5-debug.apk` (`163 675 575` байт, SHA-256 `F23162546BC045DD061C83A733675E26B1B4858D61E350C80E082175767F9C40`).
+    - ARM64 APK: `app/build/arm64/outputs/apk/debug/SkyObs-v3.6.5-arm64-debug.apk` (`118 143 168` байт, SHA-256 `1D9FBD5F19A2FD5E8B181253B0E34C4623D681F9740339E90A4435561A85E9E0`).
+  - **Web `TEST 0.8.13`**: **`73/73` Node.js pass**; `verify-packages.py` (`22` / `27` файлов); `build/skyobs-pages.zip` (`426 023` байт, SHA-256 `9E931D00119771268FEE3AB1F42E8D46A79EEC46F05D24CFE69E529CAEF4A427`).
+- **Git**: коммиты `2b69ae5` и `fd74d95` запушены в `origin/main`.
+
+### Android 3.6.4 (355) и Web TEST 0.8.12
 
 - **Android 3.6.4 (355) — позиционирование в небе (по борту, позывному и вручную)**:
   - Подключён `adsb.lol/v2/callsign/{callsign}` (без ключа, ODbL 1.0, `SOURCE_ADSB_LOL`) как резерв к OpenSky и для рейсов, у которых ещё не назначен борт (`hex` → `reg` → `callsign` с учётом `operatingCarrierIata` и ручного позывного).

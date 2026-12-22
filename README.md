@@ -1,14 +1,14 @@
 # SkyObs
 
-**Android 3.6.4 (355) · Web TEST 0.8.12.** В **Android 3.6.3–3.6.4** исправлена заливка непрозрачных логотипов авиакомпаний (`UA`, `AS`, `AZ`, `DY`, `CM`, `JU` и др.), добавлены русские названия ~180 международных и тихоокеанских хабов и нормализация номеров рейсов в шапках карточек, а также расширен поиск позиции в небе (`adsb.lol/v2/callsign` без ключа как резерв к OpenSky и ручной ввод `ICAO24`/позывного в карточке рейса). Следующий этап (**Android 3.7 / Web 0.9**) прописан в [плане](docs/NEXT_SESSION.md) и ожидает утверждения.
+**Android 3.6.5 (356) · Web TEST 0.8.13.** Выполнена визуальная ревизия карточек (крупная погода в тонированных плашках, время сразу под кодами аэропортов с `tabular-nums`, плитки `Терминал / Выход / Стойки / Багаж` с крупными значениями, приглушённый футер атрибуций `Open-Meteo · CC BY 4.0`). Предыдущие коммиты `2b69ae5` и `fd74d95` запушены в `origin/main`. Следующий этап (**Android 3.7 / Web 0.9**) прописан в [плане](docs/NEXT_SESSION.md) и ожидает утверждения.
 
 [Профиль, импорт и привязка аэропортов](docs/PROFILE_GUIDE.md) · [План Android и переноса функций в веб](docs/NEXT_SESSION.md)
 
 Android-приложение для пассажиров. Найдите рейс, сохраните посадочные семьи, проверьте пересадки и следите за изменениями до выдачи багажа.
 
-**Android 15 и выше · 3.6.4 (355)**
+**Android 15 и выше · 3.6.5 (356)**
 
-[ARM64 APK](app/build/arm64/outputs/apk/debug/SkyObs-v3.6.4-arm64-debug.apk) · [Универсальный APK](app/build/outputs/apk/debug/SkyObs-v3.6.4-debug.apk) · [Личная статистика и импорт myFlightradar24](docs/ANDROID_PLAN.md) · [Проверочный CSV](docs/myfr24-example.csv)
+[ARM64 APK](app/build/arm64/outputs/apk/debug/SkyObs-v3.6.5-arm64-debug.apk) · [Универсальный APK](app/build/outputs/apk/debug/SkyObs-v3.6.5-debug.apk) · [Личная статистика и импорт myFlightradar24](docs/ANDROID_PLAN.md) · [Проверочный CSV](docs/myfr24-example.csv)
 
 SkyObs сохраняет идентификатор com.skyguard.flight. Обновление требует совместимой подписи. Отметки и импортированная история хранятся на устройстве отдельно от отслеживаемых рейсов. Сохраните исходную выгрузку перед удалением приложения.
 
@@ -16,9 +16,9 @@ SkyObs сохраняет идентификатор com.skyguard.flight. Обн
 
 [Тестовая страница](https://skyobs.pages.dev/) · [Настройка бота](TELEGRAM_MINI_APP.md) · [Общий план](MASTER_PLAN.md) · [Источники и план веб-версии](docs/WEB_PLAN.md)
 
-Пакеты **SkyObs Web TEST 0.8.12** собраны и проверены локально (`build/skyobs-pages.zip` и `build/SkyObs-Web-0.8.12-local.zip`, `73/73` тестов Node.js pass); до выгрузки на [skyobs.pages.dev](https://skyobs.pages.dev/) работает `0.8.11` с живыми Telegram-уведомлениями. Веб принимает личные ключи OAG, AeroDataBox и Яндекс Расписаний; обработчик на домене сайта передаёт ключ только выбранному поставщику. На компьютере можно [запустить тот же обработчик локально](skyguard-web/README.md). [Результаты проверок](TESTING.md) и [порядок подключения](docs/WEB_PLAN.md).
+Пакеты **SkyObs Web TEST 0.8.13** собраны и проверены локально (`build/skyobs-pages.zip` и `build/SkyObs-Web-0.8.13-local.zip`, `73/73` тестов Node.js pass); до выгрузки на [skyobs.pages.dev](https://skyobs.pages.dev/) работает `0.8.11` с живыми Telegram-уведомлениями. Веб принимает личные ключи OAG, AeroDataBox и Яндекс Расписаний; обработчик на домене сайта передаёт ключ только выбранному поставщику. На компьютере можно [запустить тот же обработчик локально](skyguard-web/README.md). [Результаты проверок](TESTING.md) и [порядок подключения](docs/WEB_PLAN.md).
 
-Сборки **Android 3.6.4 (355)** (ARM64 и универсальная) и установка ARM64 на Motorola описаны в [TESTING.md](TESTING.md). [Что проверить вручную](docs/CHECK_358.txt) · [Следующий этап (ожидает утверждения)](docs/NEXT_SESSION.md).
+Сборки **Android 3.6.5 (356)** (ARM64 и универсальная) и установка ARM64 на Motorola описаны в [TESTING.md](TESTING.md). [Что проверить вручную](docs/CHECK_358.txt) · [Следующий этап (ожидает утверждения)](docs/NEXT_SESSION.md).
 
 ## С чего начать
 
