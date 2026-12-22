@@ -22,8 +22,8 @@ class Release323Test {
         val observed = flight.copy(lastOpenSky = point)
         assertEquals(8.0, observed.routeObservation(now)!!.lon, 0.0)
         assertNull(observed.routeProgress(now))
-        assertEquals(point, observed.routeObservation(now + 3_600_000L))
-        assertNull(observed.routeObservation(now + 3_600_001L))
+        assertEquals(point, observed.routeObservation(now + 7_200_000L))
+        assertNull(observed.copy(status = FlightStatus.ARRIVED).routeObservation(now + 7_200_000L))
         assertNull(observed.copy(aircraftModeS = "000abc").routeObservation(now))
         assertNull(response.stateFor("000abc"))
     }

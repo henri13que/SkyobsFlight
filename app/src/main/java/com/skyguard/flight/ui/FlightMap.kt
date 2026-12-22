@@ -77,11 +77,6 @@ fun FlightMap(flight: TrackedFlight, modifier: Modifier = Modifier, onVisibility
             factory = { mapView },
             update = { map -> render(map, flight, viewport, tick, past) },
         )
-        flight.routeObservation(tick)?.takeIf{tick-it.fetchedAt>120000}?.let{
-            Text("Последний сигнал · "+((tick-it.fetchedAt)/60000)+" мин назад",
-                modifier=Modifier.align(Alignment.TopCenter).background(Color(0xEA0C1B30)).padding(6.dp),
-                color=Color.White,style=MaterialTheme.typography.labelSmall)
-        }
         TextButton(
             modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
             onClick = { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } },
@@ -186,7 +181,7 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
     arr?.let { endpoint(it,"Прилёт · "+listOfNotNull(flight.arrival?.effectiveCity,flight.arrival?.iata).joinToString(" "),false) }
 
     val heading = observation?.headingDeg ?: 0.0
-    if (!current && plane != null) map.overlays += airportMarker(plane, "Последний сигнал").apply {
+    if (!current && plane != null) map.overlays += airportMarker(plane, "Последнее местоположение").apply {
         icon = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
             setColor(0xffc46a00.toInt())

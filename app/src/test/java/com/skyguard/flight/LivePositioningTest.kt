@@ -75,21 +75,24 @@ class LivePositioningTest {
     @Test
     fun oneHourFreshnessAndSingleManualTrackerBypassDoubleCheck() {
         val now = 1_797_930_000_000L
-        val fortyFiveMinAgo = now - 45 * 60_000L
-        val sixtyFiveMinAgo = now - 65 * 60_000L
+        val threeMinAgo = now - 3 * 60_000L
+        val ninetyMinAgo = now - 90 * 60_000L
         val flight = TrackedFlight(
             id = "m1",
             flightNumber = "TK414",
             manualModeS = "4ba941",
-            live = LiveTelemetry(41.0, 29.0, source = SOURCE_ADSB_LOL, fetchedAt = fortyFiveMinAgo),
+            live = LiveTelemetry(41.0, 29.0, source = SOURCE_ADSB_LOL, fetchedAt = threeMinAgo),
         )
         assertTrue(flight.hasManualTracker)
         assertNotNull(flight.mapAircraft(now))
         assertNotNull(flight.currentPosition(now))
         assertNotNull(FlightPolling.nextOpenSky(flight, FlightPollState(), now))
 
-        val tooOld = flight.copy(live = flight.live!!.copy(fetchedAt = sixtyFiveMinAgo))
-        assertNull(tooOld.mapAircraft(now))
+        // Older than 5 min: hidden from live ETA/distance (currentPosition), still visible on map until landing!
+        val older = flight.copy(live = flight.live!!.copy(fetchedAt = ninetyMinAgo))
+        assertNull(older.currentPosition(now))
+        assertNotNull(older.mapAircraft(now))
+        assertNull(older.copy(status = FlightStatus.ARRIVED).mapAircraft(now))
 
         val state = OpenSkyProxyState(
             icao24 = "4ba941",

@@ -141,7 +141,7 @@ internal object FlightPolling {
         return isDue(last, interval, now)
     }
 
-    const val OPEN_SKY_INTERVAL = 600_000L
+    const val OPEN_SKY_INTERVAL = 180_000L
 
     fun nextOpenSky(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {
         if (flight.status?.isFinal == true || flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null

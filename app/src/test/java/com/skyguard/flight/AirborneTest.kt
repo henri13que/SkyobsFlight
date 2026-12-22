@@ -9,10 +9,10 @@ class AirborneTest {
         status = FlightStatus.EN_ROUTE, aircraftReg = "EI-ABC", aircraftModeS = "abc123",
         arrival = FlightEndpoint(scheduledUtc = java.time.Instant.ofEpochMilli(now + 6 * 3600000).toString()))
 
-    @Test fun tenMinutesThroughoutFlight() {
+    @Test fun threeMinutesThroughoutFlight() {
         val poll = FlightPollState(openSkyAttemptedAt = now)
-        assertFalse(FlightPolling.openSkyDue(flight, poll, now + 599999, false))
-        assertTrue(FlightPolling.openSkyDue(flight, poll, now + 600000, false))
+        assertFalse(FlightPolling.openSkyDue(flight, poll, now + 179999, false))
+        assertTrue(FlightPolling.openSkyDue(flight, poll, now + 180000, false))
         for (status in listOf(FlightStatus.EXPECTED, FlightStatus.CANCELED, FlightStatus.ARRIVED, FlightStatus.DIVERTED)) {
             assertNull(FlightPolling.nextOpenSky(flight.copy(status = status), poll, now))
         }

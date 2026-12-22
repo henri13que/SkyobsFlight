@@ -206,15 +206,24 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     }
 }
 
+internal fun signalAgeLabel(fetchedAt: Long, now: Long): String {
+    val mins = ((now - fetchedAt).coerceAtLeast(0L)) / 60_000L
+    return when {
+        mins == 0L -> "<1 мин назад"
+        mins >= 60L -> "${mins / 60L} ч ${mins % 60L} мин назад".replace(" 0 мин назад", " назад")
+        else -> "$mins мин назад"
+    }
+}
+
 internal fun routeCaption(flight: TrackedFlight, now: Long): String? {
     val progress = flight.routeProgress(now)
     val point = flight.routeObservation(now)
-    val age = point?.let { (now - it.fetchedAt) / 60_000 }
+    val ageLabel = point?.let { signalAgeLabel(it.fetchedAt, now) }
     return listOfNotNull(
-        if (point == null) "Схема · не трек" else if (flight.currentPosition(now) == null) "Последний сигнал" else "Позиция",
+        if (point == null) "Схема · не трек" else if (flight.currentPosition(now) == null) "Местоположение получено" else "Позиция",
         progress?.takeIf { point == null }?.let { "По времени ≈${(it * 100).toInt()}%" },
-        if (point != null && age != null) "${point.source} · ${if (age == 0L) "<1" else age} мин назад"
-        else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..120_000L }?.let { "Борт найден · рейс не подтверждён" }
+        if (point != null) listOfNotNull(point.source, ageLabel).joinToString(" · ")
+        else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..3_600_000L }?.let { "Борт найден · рейс не подтверждён" }
     ).joinToString(" · ").ifEmpty { null }
 }
 

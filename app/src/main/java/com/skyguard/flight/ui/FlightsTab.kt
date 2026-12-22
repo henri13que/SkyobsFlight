@@ -989,6 +989,16 @@ fun FlightDetailsDialog(
     yandexCopyright: YandexCopyright? = null,
 ) {
     val now = sourceClock()
+    androidx.compose.runtime.LaunchedEffect(flight.id, archived, flight.status, flight.hasLandedAtDestination(now)) {
+        if (!archived && flight.status?.isFinal != true && !flight.hasLandedAtDestination(now) &&
+            (flight.hasDeparted(now) || flight.hasManualTracker)
+        ) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                onCheckAircraft()
+            }
+        }
+    }
     val context = LocalContext.current
     var aircraft by rememberSaveable(flight.id) { mutableStateOf(false) }
     var weather by rememberSaveable(flight.id) { mutableStateOf(false) }
@@ -1003,27 +1013,65 @@ fun FlightDetailsDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(
             topBar = {
+                Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                     TopAppBar(
-                    title = {
-                        val sub = listOfNotNull(LocalContext.current.localizedAirline(flight),
-                            uiDate(flight.date, withWeekday = true)).joinToString(" · ")
-                        SkyGuardBrandMark(screenTitle = displayFlightNumber(flight.flightNumber), subtitle = sub)
-                    },
-                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) } },
-                    actions = {
-                        if (!archived) {
-                        IconButton(onClick = onTogglePin) {
-                            Icon(
-                                if (flight.isPinnedForWidget) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                stringResource(R.string.ui_widget),
-                                tint = if (flight.isPinnedForWidget) Amber400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                        title = {
+                            SkyGuardBrandMark(screenTitle = displayFlightNumber(flight.flightNumber))
+                        },
+                        navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) } },
+                        actions = {
+                            if (!archived) {
+                                IconButton(onClick = onTogglePin) {
+                                    Icon(
+                                        if (flight.isPinnedForWidget) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                        stringResource(R.string.ui_widget),
+                                        tint = if (flight.isPinnedForWidget) Amber400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.ui_delete), tint = Red400) }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                    )
+                    val sub = listOfNotNull(
+                        LocalContext.current.localizedAirline(flight),
+                        uiDate(flight.date, withWeekday = true),
+                    ).joinToString(" · ")
+                    val obs = flight.routeObservation(now)
+                    if (sub.isNotBlank() || obs != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = sub,
+                                modifier = Modifier.weight(1f),
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            obs?.let { point ->
+                                val isLive = flight.currentPosition(now) != null
+                                val age = signalAgeLabel(point.fetchedAt, now)
+                                Text(
+                                    text = "Местоположение получено $age",
+                                    color = if (isLive) Green400 else Amber400,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        lineHeight = 13.sp,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    textAlign = TextAlign.End,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.ui_delete), tint = Red400) }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                )
+                    }
+                }
             },
             containerColor = MaterialTheme.colorScheme.background,
         ) { padding ->
@@ -1034,7 +1082,9 @@ fun FlightDetailsDialog(
                 ) {
                     item(key = "routeMap") {
                         val route = flight.copy(live = flight.routeObservation(now))
-                        routeCaption(flight, now)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                        val obs = flight.routeObservation(now)
+                        val mapMeta = if (obs != null) "Источник позиции: ${obs.source}" else routeCaption(flight, now)
+                        mapMeta?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (route.hasMapData()) {
                             FlightMap(route, Modifier.fillMaxWidth().height(236.dp), onMapVisibilityChanged, isMapActive)
                         } else MessageList(listOf(stringResource(R.string.ui_no_map_data)))

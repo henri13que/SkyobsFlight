@@ -249,11 +249,16 @@ input{display:block;width:100%;min-width:0;background:#0b1221;color:white;font-s
 .clientCard small,.agentControls small{color:#bdd0e1;display:block;font-size:12px;line-height:1.45}
 .clientFacts strong{font-size:23px;font-weight:700;font-variant-numeric:tabular-nums;display:block;margin-top:2px}
 .clientFacts strong.unknown{color:#6d88a4;font-weight:400}
-.clientRoute{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0;font-variant-numeric:tabular-nums}
-.clientRoute>div:last-child{text-align:right}
-.clientRoute b{display:block;font-size:clamp(32px,7vw,52px);letter-spacing:.03em;font-weight:350;line-height:1.08}
-.clientRoute strong{display:block;font-size:clamp(22px,4vw,29px);font-weight:700;margin-top:4px;line-height:1.15}
+.clientRoute{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;row-gap:2px;align-items:start;margin:14px 0;font-variant-numeric:tabular-nums}
+.clientRoute>*{min-width:0}
+.clientRoute>:nth-child(even){text-align:right}
+.clientRoute .routeLabel{margin-bottom:2px}
+.clientRoute .routeCode{display:block;font-size:clamp(32px,7vw,52px);letter-spacing:.03em;font-weight:350;line-height:1.08}
+.clientRoute .routeTime{display:block;font-size:clamp(22px,4vw,29px);font-weight:700;margin-top:4px;line-height:1.15}
+.clientRoute .routeMeta{display:flex;flex-direction:column;gap:1px;margin-top:2px}
 .clientRoute .airportName{margin-top:8px;color:#c9dced;font-size:12px}
+.clientRoute .wx{justify-self:start;max-width:100%;box-sizing:border-box;margin:8px 0 2px;line-height:1.25}
+.clientRoute .wx:nth-child(even){justify-self:end;text-align:right}
 .clientRoute .wxTime{font-size:11px;opacity:.68;margin-top:2px}
 .cardFooter{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;margin-top:16px;padding-top:10px;border-top:1px solid rgba(255,255,255,.09)}
 .cardFooter small{font-size:11px;color:#9ab2ca;opacity:.75;letter-spacing:0}

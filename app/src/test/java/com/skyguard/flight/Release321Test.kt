@@ -23,14 +23,14 @@ class Release321Test {
             reports.single { it.source == "A" }.departureForecast!!)
     }
 
-    @Test fun firstObservationImmediatelyThenTenMinutes() {
+    @Test fun firstObservationImmediatelyThenThreeMinutes() {
         val now = 1_800_000_000_000L
         val old = TrackedFlight("id", "TK 0085", status = FlightStatus.EXPECTED)
         val departed = old.copy(status = FlightStatus.EN_ROUTE, aircraftModeS = "ABC123")
         val recent = FlightPollState(openSkyAttemptedAt = now - 1_000)
         assertNull(FlightPolling.nextOpenSky(old, recent, now))
         assertTrue(FlightPolling.openSkyDue(departed, recent.forSkyTransition(old, departed, now), now, false))
-        assertEquals(now + 599_000L, FlightPolling.nextOpenSky(departed, recent.forSkyTransition(departed, departed, now), now))
+        assertEquals(now + 179_000L, FlightPolling.nextOpenSky(departed, recent.forSkyTransition(departed, departed, now), now))
         val changed = departed.copy(aircraftModeS = "123456")
         assertTrue(FlightPolling.openSkyDue(changed, recent.forSkyTransition(departed, changed, now), now, false))
     }

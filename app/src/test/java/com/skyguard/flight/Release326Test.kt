@@ -21,7 +21,7 @@ class Release326Test {
         val next = flight.copy(live=first.copy(lat=40.1,fetchedAt=1060000L))
         assertEquals(2,trace.update(next,1060000L).size)
         assertEquals(1,trace.update(next.copy(aircraftReg="FHTYZ"),1060000L).size)
-        assertTrue(trace.update(next,1060000L + 3_600_001L).isEmpty())
+        assertTrue(trace.update(next,1060000L + 300_001L).isEmpty())
     }
 
     @Test fun oneResultPerChannel() {
@@ -37,12 +37,11 @@ class Release326Test {
     @Test fun timeAndPositionUseSameSignal() {
         val live = LiveTelemetry(51.0, 10.0, source=OPEN_SKY_SOURCE, fetchedAt=1000000L)
         val flight = TrackedFlight("a","AF188",status=FlightStatus.EN_ROUTE,live=live)
-        assertEquals(live,flight.currentPosition(1000000L + 3_600_000L))
-        assertNull(flight.currentPosition(1000000L + 3_600_001L))
-        assertEquals(live,flight.mapAircraft(1000000L + 3_600_000L))
-        assertNull(flight.mapAircraft(1000000L + 3_600_001L))
-        assertEquals(live,flight.routeObservation(1000000L + 3_600_000L))
-        assertNull(flight.routeObservation(1000000L + 3_600_001L))
+        assertEquals(live,flight.currentPosition(1000000L + 300_000L))
+        assertNull(flight.currentPosition(1000000L + 300_001L))
+        assertEquals(live,flight.mapAircraft(1000000L + 7_200_000L))
+        assertEquals(live,flight.routeObservation(1000000L + 7_200_000L))
+        assertNull(flight.copy(status=FlightStatus.ARRIVED).mapAircraft(1000000L + 7_200_000L))
         assertNull(flight.copy(status=FlightStatus.ARRIVED).mapAircraft(1100000L))
         assertNull(flight.copy(status=FlightStatus.ARRIVED).currentPosition(1100000L))
     }

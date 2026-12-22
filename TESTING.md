@@ -1,6 +1,21 @@
 # Тестирование SkyObs
 
-## Android 3.7.3 (360) и Web TEST 0.9.3
+## Android 3.7.4 (361) и Web TEST 0.9.5
+
+- **Android `3.7.4 (361)`** (`324/324` unit-тестов pass, `53` набора, `0` ошибок):
+  - **Последняя позиция на карте всегда видна до прилёта/финального статуса** (`RouteProgress.kt`, `FlightRoutePreview.kt`): `SKY_LIVE_FRESHNESS_MS = 300_000L` (5 мин для живого маркера и ETA); старые точки (`> 5 мин` и `> 1 ч`) отображаются как последняя известная позиция с возрастом в часах и минутах (`1 ч 42 мин назад`).
+  - **Частые обновления в воздухе**: `OPEN_SKY_INTERVAL = 180_000L` (3 мин в фоне, `FlightPolling.kt`) + автоопрос `onCheckAircraft()` каждые **60 с** внутри открытой карточки рейса (`FlightDetailsDialog`).
+  - **Чистая карта без наложений** (`FlightMap.kt`, `FlightsTab.kt`): убрана плавающая плашка «Последний сигнал» поверх карты; статус вынесен в верхнюю строку рядом со звёздочкой (в одну линию с авиакомпанией и датой) в формулировке **«Местоположение получено X мин назад»** (`Green400` ≤ 5 мин, `Amber400` > 5 мин), над картой оставлена компактная подпись источника позиции.
+  - Обновлены тесты под новый 5-минутный live / всегда видимый last-known и 3-минутный интервал опроса: `Release321Test`, `Release322Test`, `Release323Test`, `Release326Test`, `Release331Test`, `AirborneTest`, `FlightPollingTest`, `LivePositioningTest`.
+  - Универсальный APK: `app/build/outputs/apk/debug/SkyObs-v3.7.4-debug.apk` (`163 742 116` байт, SHA-256 `5D6F094D3F8603A4BF32321B1A98CF5676C973136B59C89594F154933DA896D6`).
+  - ARM64 APK: `app/build/arm64/outputs/apk/debug/SkyObs-v3.7.4-arm64-debug.apk` (`118 209 709` байт, SHA-256 `0C2B6B4E8102F1826D0BB11E57082E0A1DACA8247EFD47F1DDC63C7AC78CED3E`).
+- **Web `TEST 0.9.5`** (`80/80` Node.js pass, `verify-packages.py` OK — `24` / `29` файлов):
+  - Из `0.9.4`: сигнал на клиентской карте сохраняется до прилёта (`!r.arrActual`), `stale = now - r.signal > 300000` (5 мин), возраст в часах и минутах (`1 ч 42 мин назад`).
+  - В `0.9.5`: **попарное выравнивание клиентской карточки** (`agent.mjs`, `style.css`) — `.clientRoute` переведён на попарные строки общей сетки `1fr 1fr` (метка+часовой пояс, коды IATA, время, дельта/план/местное, названия аэропортов, плашки погоды, время погоды), чтобы строки не разъезжались при разном переносе текста; подпись карты обновлена на **«Местоположение получено»**.
+  - Пакет Cloudflare Pages: `build/skyobs-pages.zip` (`432 568` байт, SHA-256 `1D26038500B5D7AF1B1163493DC947D60B81922562D936E04A343D37140A5B0E`).
+  - Локальный Node-пакет: `build/SkyObs-Web-0.9.5-local.zip` (`438 346` байт, SHA-256 `2AFD20BA94F40F6DD608336BAE94BCB25E2D1BF3345858C476ADD326C3825318`).
+
+### Android 3.7.3 (360) и Web TEST 0.9.3
 
 - **Android `3.7.3 (360)`** (`324/324` unit-тестов pass, `53` набора, `0` ошибок):
   - **1-часовое окно отображения позиции**: `SKY_DISPLAY_FRESHNESS_MS = 3_600_000L` в `RouteProgress.kt`, `3_600` с в `OpenSkyProxy.kt`, `3_600_000` мс в `preferredPosition()`. Обновлены 7 прежних тестов с лимитами 2/10/15 мин и добавлен `oneHourFreshnessAndSingleManualTrackerBypassDoubleCheck` в `LivePositioningTest.kt`.

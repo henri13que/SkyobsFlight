@@ -82,30 +82,48 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const history=opts.history||[]
   const gate=history.find(e=>e.field==='gate')
   if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')
-  const point=r.signal&&now>=r.signal-60000&&now-r.signal<=3600000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>600000]:null
+  const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000]:null
   if(a&&b&&!preview&&opts.map!==false){
     const map=element(card,'canvas');map.width=660;map.height=206
     draw(map,a,b,catalog.lines,point,en)
-    element(card,'small',(point?(now-r.signal>120000?t('Последний сигнал · ','Last signal · '):t('Сигнал · ','Signal · '))+Math.floor((now-r.signal)/60000)+t(' мин назад',' min ago'):t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
+    const ageMin=point?Math.max(0,Math.floor((now-r.signal)/60000)):0
+    const ageTxt=ageMin===0?t('<1 мин назад','<1 min ago'):ageMin>=60?Math.floor(ageMin/60)+t(' ч ','h ')+(ageMin%60?ageMin%60+t(' мин назад','m ago'):t('назад','ago')):ageMin+t(' мин назад',' min ago')
+    element(card,'small',(point?(now-r.signal>300000?t('Местоположение получено · ','Location received · '):t('Сигнал · ','Signal · '))+ageTxt:t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
     interactive(card,a,b,point,en)
   }
   const route=element(card,'div','','clientRoute')
-  for(const [port,code,v,plan,actual,side] of [[a,r.from,dep,r.departure,r.depActual,'origin'],[b,r.to,arr,r.arrival,r.arrActual,'destination']]){
-    const col=element(route,'div'),first=side==='origin',z=opts.zone==='local'&&!first?dest:zone
-    element(col,'small',(first?t('Вылет','Departure'):t('Прилёт','Arrival'))+' · '+friendlyTimeZone(z,v,en))
-    element(col,'b',code)
+  const sides=[[a,r.from,dep,r.departure,r.depActual,'origin',true,zone],[b,r.to,arr,r.arrival,r.arrActual,'destination',false,opts.zone==='local'?dest:zone]]
+  for(const [port,code,v,plan,actual,side,first,z] of sides)
+    element(route,'small',(first?t('Вылет','Departure'):t('Прилёт','Arrival'))+' · '+friendlyTimeZone(z,v,en),'routeLabel')
+  for(const [port,code] of sides)
+    element(route,'b',code,'routeCode')
+  for(const [port,code,v,plan,actual,side,first,z] of sides){
     const shift=Math.round((v-plan)/60000)
-    const changed=shift!==0
-    element(col,'strong',stamp(v,z),shift>0?'late':shift<0?'early':'')
-    element(col,'small',(actual?t('Факт','Actual'):changed?t('Прогноз','Estimated'):t('План','Scheduled'))+(shift?' · '+(shift>0?'+':'')+shift+t(' мин',' min'):''))
-    if(changed)element(col,'small',t('По плану ','Scheduled ')+stamp(plan,z))
-    if(!first&&z!==dest)element(col,'small',t('На месте ','Local ')+stamp(v,dest))
-    element(col,'small',airportFor(code,port),'airportName')
-    const weather=r[side+'Weather'],at=r[side+'WeatherAt']
-    if(weather){
-      const temp=Number(weather.match(/(-?\d+(?:\.\d+)?)\s*°/)?.[1])
-      element(col,'div',weather,'wx '+(temp<0?'frost':temp>28?'hot':''))
-      if(at)element(col,'small',stamp(at,z)+(now-at>3600000?t(' · архив',' · stale'):''),'wxTime')
+    element(route,'strong',stamp(v,z),'routeTime '+(shift>0?'late':shift<0?'early':''))
+  }
+  for(const [port,code,v,plan,actual,side,first,z] of sides){
+    const meta=element(route,'div','','routeMeta')
+    const shift=Math.round((v-plan)/60000),changed=shift!==0
+    element(meta,'small',(actual?t('Факт','Actual'):changed?t('Прогноз','Estimated'):t('План','Scheduled'))+(shift?' · '+(shift>0?'+':'')+shift+t(' мин',' min'):''))
+    if(changed)element(meta,'small',t('По плану ','Scheduled ')+stamp(plan,z))
+    if(!first&&z!==dest)element(meta,'small',t('На месте ','Local ')+stamp(v,dest))
+  }
+  for(const [port,code] of sides)
+    element(route,'small',airportFor(code,port),'airportName')
+  if(sides.some(s=>r[s[5]+'Weather'])){
+    for(const [port,code,v,plan,actual,side] of sides){
+      const weather=r[side+'Weather']
+      if(weather){
+        const temp=Number(weather.match(/(-?\d+(?:\.\d+)?)\s*°/)?.[1])
+        element(route,'div',weather,'wx '+(temp<0?'frost':temp>28?'hot':''))
+      }else element(route,'span','','wxEmpty')
+    }
+  }
+  if(sides.some(s=>r[s[5]+'WeatherAt'])){
+    for(const [port,code,v,plan,actual,side,first,z] of sides){
+      const at=r[side+'WeatherAt']
+      if(at)element(route,'small',stamp(at,z)+(now-at>3600000?t(' · архив',' · stale'):''),'wxTime')
+      else element(route,'span','','wxEmpty')
     }
   }
   if(!/отмен|изменён маршрут/i.test(r.status||'')&&arr>dep){

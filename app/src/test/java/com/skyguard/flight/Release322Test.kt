@@ -18,7 +18,7 @@ class Release322Test {
         val located = flight.copy(live = LiveTelemetry(0.0, 9.0, source = OPEN_SKY_SOURCE, fetchedAt = now))
         assertFalse(located.journeyRemaining(now)!!.estimated)
         assertTrue(located.journeyRemaining(now)!!.km!! in 110..112)
-        assertTrue(located.journeyRemaining(now + 3_600_001L)!!.estimated)
+        assertTrue(located.journeyRemaining(now + 300_001L)!!.estimated)
         assertNull(flight.journeyRemaining(start + 7200000)!!.minutes)
         assertNull(flight.journeyRemaining(start + 7200000)!!.km)
         assertNull(flight.copy(status = FlightStatus.ARRIVED).journeyRemaining(now))

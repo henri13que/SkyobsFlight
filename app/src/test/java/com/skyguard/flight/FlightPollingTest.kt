@@ -46,8 +46,8 @@ class FlightPollingTest {
         assertTrue(FlightPolling.openSkyDue(airborne, passengerStatusJustChecked, now, manual = false))
 
         val openSkyJustChecked = passengerStatusJustChecked.copy(openSkyAttemptedAt = now)
-        assertFalse(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 9 * 60_000L, manual = false))
-        assertTrue(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 10 * 60_000L, manual = false))
+        assertFalse(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 2 * 60_000L, manual = false))
+        assertTrue(FlightPolling.openSkyDue(airborne, openSkyJustChecked, now + 3 * 60_000L, manual = false))
     }
 
     @Test fun enRouteUsesArrivalAndDelayedFlightNeverExpiresBySchedule() {
