@@ -161,13 +161,17 @@ export async function locateAircraft(flight, fetcher = fetch, now = Date.now()) 
   let networkError = false
 
   const queries = []
-  if (manualHex) queries.push({ kind: 'hex', url: `https://api.adsb.lol/v2/hex/${manualHex}`, manual: true })
-  if (manualCs) queries.push({ kind: 'callsign', url: `https://api.adsb.lol/v2/callsign/${manualCs}`, manual: true })
-  if (!manualHex && knownHex) queries.push({ kind: 'hex', url: `https://api.adsb.lol/v2/hex/${knownHex}`, manual: false })
-  if (reg && !manualHex) queries.push({ kind: 'reg', url: `https://api.adsb.lol/v2/reg/${reg}`, manual: false })
+  const addProviders = (kind, path, manual) => {
+    queries.push({ kind, url: `https://api.adsb.lol${path}`, source: 'adsb.lol', manual })
+    queries.push({ kind, url: `https://opendata.adsb.fi/api${path}`, source: 'adsb.fi', manual })
+  }
+  if (manualHex) addProviders('hex', `/v2/hex/${manualHex}`, true)
+  if (manualCs) addProviders('callsign', `/v2/callsign/${manualCs}`, true)
+  if (!manualHex && knownHex) addProviders('hex', `/v2/hex/${knownHex}`, false)
+  if (reg && !manualHex) addProviders('reg', `/v2/reg/${reg}`, false)
   const autoCs = candidateCallsigns(flight.number, flight.operatingCarrier, null)
   for (const cs of autoCs.slice(0, 2)) {
-    if (cs !== manualCs) queries.push({ kind: 'callsign', url: `https://api.adsb.lol/v2/callsign/${cs}`, manual: false })
+    if (cs !== manualCs) addProviders('callsign', `/v2/callsign/${cs}`, false)
   }
 
   const csSet = new Set([...autoCs, manualCs].filter(Boolean))
@@ -179,6 +183,9 @@ export async function locateAircraft(flight, fetcher = fetch, now = Date.now()) 
       for (const item of ac) {
         const mapped = mapAdsbItem(item, now)
         if (!mapped) continue
+        if (q.source && q.source !== 'adsb.lol') {
+          mapped.source = mapped.approx ? `${q.source} · район приёмника` : q.source
+        }
         const accepted = hasManual || q.manual ||
           (q.kind === 'callsign' && mapped.callsign && csSet.has(mapped.callsign)) ||
           (q.kind === 'reg' && (!reg || normalizeReg(mapped.registration) === reg)) ||

@@ -176,8 +176,8 @@ fun ScheduleTab(
         }
 
         item { DateSelector(state.date, onDate) }
-        if (state.mode == ScheduleSearchMode.ROUTE && routeCanRun && fromAirport != null &&
-            toCode != null && fromCode in com.skyguard.flight.pilotAirports) {
+        if (state.mode == ScheduleSearchMode.ROUTE && routeCanRun &&
+            fromCode in com.skyguard.flight.pilotAirports) {
             item {
                 TextButton(onClick = { onRouteBoard(fromAirport, toCode, state.date) }) {
                     Text(stringResource(R.string.conn_route, fromAirport.iata, toCode))

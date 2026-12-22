@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/style.css"><title>SkyObs · Рейсы</title>
 <script type="module" src="/app.mjs"></script></head>
 <body data-tab="flights"><main>
-<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">TEST 0.10.11</small><small id="host">WEB</small><div class="utilIcons" aria-label="Настройки"><button id="agentPanel" class="utilBtn" hidden title="Мои ссылки" aria-label="Мои ссылки">🔗</button><button id="settings" class="utilBtn" title="Мои API" aria-label="Мои API">🔑</button><button id="custom" class="utilBtn" title="Мой SkyObs" aria-label="Мой SkyObs">⚙</button><button id="guideOpen" class="utilBtn" title="Источники" aria-label="Источники">?</button></div></header>
+<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">1.0.1</small><small id="host">WEB</small><div class="utilIcons" aria-label="Настройки"><button id="agentPanel" class="utilBtn" hidden title="Мои ссылки" aria-label="Мои ссылки">🔗</button><button id="settings" class="utilBtn" title="Мои API" aria-label="Мои API">🔑</button><button id="custom" class="utilBtn" title="Мой SkyObs" aria-label="Мой SkyObs">⚙</button><button id="guideOpen" class="utilBtn" title="Источники" aria-label="Источники">?</button></div></header>
 <div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
 <p id="zone"></p><p role="status" id="notice"></p>
 <section id="tools">
@@ -42,11 +42,24 @@
 <button type="button" id="inlineSwap" class="quiet swapBtn" aria-label="Поменять аэропорты местами">⇄</button>
 <label>Куда<input name="to" list="ports" placeholder="IST" maxlength="60" autocomplete="off"></label>
 </div>
+<div id="inlineBoardWrap" class="boardQueryWrap" hidden>
+<label>Аэропорт<input name="station" list="ports" placeholder="SVO, DME, IST" maxlength="60" autocomplete="off"></label>
+<div class="subTabs boardDirTabs" role="group" aria-label="Направление табло">
+<button type="button" data-board-dir="departure" aria-pressed="true">Вылеты</button>
+<button type="button" data-board-dir="arrival" aria-pressed="false">Прилёты</button>
+</div>
+</div>
 <div id="inlineQuickChips" class="chipStrip" hidden></div>
+<div class="chipStrip dateChips" id="inlineDateChips">
+<button type="button" data-date-offset="-1">Вчера</button>
+<button type="button" data-date-offset="0">Сегодня</button>
+<button type="button" data-date-offset="1">Завтра</button>
+</div>
 <label>Дата по местному времени<input name="date" type="date" required></label>
-<div class="actions"><button id="inlineSubmit" type="submit">Найти</button><label class="quiet fileBtn" id="inlineJsonWrap">Открыть OAG JSON<input type="file" id="inlineFile" accept=".json,application/json" hidden></label></div>
+<div class="actions"><button id="inlineSubmit" type="submit">Найти</button><button id="inlinePortCardBtn" type="button" class="quiet" hidden>Карточка аэропорта</button><label class="quiet fileBtn" id="inlineJsonWrap">Открыть OAG JSON<input type="file" id="inlineFile" accept=".json,application/json" hidden></label></div>
 </form>
 <p id="inlineResult" role="status"></p>
+<label id="inlineBoardFilterWrap" hidden>Фильтр табло<input type="search" id="inlineBoardFilter" placeholder="Номер рейса, город или направление" autocomplete="off"></label>
 <div id="inlineOptions"></div>
 <div id="inlineCredit" hidden></div>
 </section>
@@ -157,6 +170,28 @@
 <p id="error" role="alert"></p><div class="actions"><button type="submit">Сохранить</button>
 <button type="button" id="cancel" class="quiet">Отмена</button></div>
 </form></dialog>
+<dialog id="fidsDialog" class="fidsDialog" aria-labelledby="fidsTitle">
+<div class="fidsTop">
+<button id="fidsBack" type="button" class="quiet fidsBackBtn" aria-label="Назад">←</button>
+<div class="fidsHeadText"><strong id="fidsTitle">Табло</strong><small id="fidsSub" class="muted"></small></div>
+<button id="fidsRefresh" type="button" class="quiet" aria-label="Обновить">↻</button>
+</div>
+<div class="subTabs fidsTabs" role="tablist" aria-label="Направление">
+<button type="button" id="fidsDepTab" aria-pressed="true">Вылеты</button>
+<button type="button" id="fidsArrTab" aria-pressed="false">Прилёты</button>
+</div>
+<div class="fidsDateRow">
+<button type="button" data-fids-offset="-1" class="quiet">Вчера</button>
+<button type="button" data-fids-offset="0" class="quiet">Сегодня</button>
+<button type="button" data-fids-offset="1" class="quiet">Завтра</button>
+<input type="date" id="fidsDate" aria-label="Другая дата">
+</div>
+<a id="fidsOfficial" class="fidsOfficial" target="_blank" rel="noreferrer" hidden></a>
+<input type="search" id="fidsQuery" class="fidsSearch" placeholder="Номер рейса, город или аэропорт" autocomplete="off">
+<p id="fidsMeta" class="muted fidsMeta" role="status"></p>
+<div id="fidsCredit" hidden></div>
+<div id="fidsList" class="fidsList"></div>
+</dialog>
 <dialog id="airportInfo" aria-labelledby="airportTitle">
 <div class="bar keyTitle"><h2 id="airportTitle">Аэропорт</h2><button type="button" id="closeAirport" class="quiet" aria-label="Закрыть">×</button></div>
 <p id="airportSubtitle"></p>

@@ -267,9 +267,15 @@ internal fun signalAgeLabel(fetchedAt: Long, now: Long): String {
 internal fun routeCaption(flight: TrackedFlight, now: Long): String? {
     val progress = flight.routeProgress(now)
     val point = flight.routeObservation(now)
+    val isApprox = point?.source?.contains("район приёмника", ignoreCase = true) == true
     val ageLabel = point?.let { signalAgeLabel(it.fetchedAt, now) }
     return listOfNotNull(
-        if (point == null) "Схема · не трек" else if (flight.currentPosition(now) == null) "Местоположение получено" else "Позиция",
+        when {
+            point == null -> "Схема · не трек"
+            isApprox -> "Район приёмника (без GPS)"
+            flight.currentPosition(now) == null -> "Местоположение получено"
+            else -> "Позиция"
+        },
         progress?.takeIf { point == null }?.let { "По времени ≈${(it * 100).toInt()}%" },
         if (point != null) listOfNotNull(point.source, ageLabel).joinToString(" · ")
         else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..3_600_000L }?.let { "Борт найден · рейс не подтверждён" }

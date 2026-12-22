@@ -73,6 +73,27 @@ test('locateAircraft falls back to Mode-S rr_lat/rr_lon when GPS lat/lon is abse
   assert.equal(detectLandingTrigger({ ...res.position, onGround: true }, ['Moscow', 'DME', 'Europe/Moscow', 55.4, 37.9], now), false)
 })
 
+test('locateAircraft falls back to opendata.adsb.fi when adsb.lol returns empty', async () => {
+  const now = 1800000000000
+  const calls = []
+  const mockFetch = async url => {
+    calls.push(url)
+    if (url.includes('adsb.lol')) return { ok: true, json: async () => ({ ac: [] }) }
+    return {
+      ok: true,
+      json: async () => ({
+        ac: [{ hex: '151ee9', flight: 'SBI3045', r: 'RA-73449', t: 'A20N', lat: 55.5, lon: 38.2, alt_baro: 24000, gs: 410, seen_pos: 1 }],
+      }),
+    }
+  }
+  const res = await locateAircraft({ number: 'S73045' }, mockFetch, now)
+  assert.ok(calls.some(u => u.includes('api.adsb.lol')))
+  assert.ok(calls.some(u => u.includes('opendata.adsb.fi')))
+  assert.equal(res.position.source, 'adsb.fi')
+  assert.equal(res.position.approx, false)
+  assert.equal(res.position.lat, 55.5)
+})
+
 test('fetchAircraftPhoto accepts Planespotters HTTPS and drops untrusted URLs', async () => {
   const okPic = await fetchAircraftPhoto({ registration: 'TC-JOD' }, async () => ({
     ok: true,

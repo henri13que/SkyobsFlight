@@ -1,0 +1,9 @@
+name = "skyobs-favt-cron"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+TARGET_URL = "https://skyobs.pages.dev/api/v1/favt"

@@ -3,6 +3,7 @@
 
 import { airlineBrand } from './agent.mjs'
 import { wall } from './routes.mjs'
+import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
 
 const PASS_STORE = 'skyobs_passes_v1'
 const MAX_IMAGE_CHARS = 1200000
@@ -48,19 +49,21 @@ export async function extractPkPassJson(input) {
     const name = dec.decode(bytes.subarray(pos + 46, pos + 46 + nameLen))
     pos += 46 + nameLen + extraLen + commentLen
     if (name.includes('..') || name.includes('\\') || name.includes(':')) throw Error('zip')
-    if (name === 'pass.json') {
+    if (name.toLowerCase() === 'pass.json') {
       if (uncompSize > MAX_PASS_JSON_BYTES || localOffset + 30 > bytes.byteLength) throw Error('size')
       if (readU32(view, localOffset) !== 0x04034b50) throw Error('zip')
       const lNameLen = readU16(view, localOffset + 26)
       const lExtraLen = readU16(view, localOffset + 28)
       const dataStart = localOffset + 30 + lNameLen + lExtraLen
-      const chunk = bytes.subarray(dataStart, dataStart + compSize)
+      const safeEnd = compSize > 0 ? Math.min(bytes.byteLength, dataStart + compSize) : bytes.byteLength
+      const chunk = bytes.subarray(dataStart, safeEnd)
       let plain
       if (method === 0) plain = chunk
       else if (method === 8) plain = await inflateRawBytes(chunk)
       else throw Error('compression')
       if (plain.byteLength > MAX_PASS_JSON_BYTES) throw Error('size')
-      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain))
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(plain).replace(/^\uFEFF/, '')
+      return JSON.parse(text)
     }
   }
   throw Error('missing_pass_json')
@@ -225,6 +228,9 @@ export function renderWalletView(container, { getCatalog, getRows, onNotice, onO
   const rows = getRows()
   let passes = loadPasses()
 
+  let statusMessage = ''
+  let statusKind = 'info'
+
   const paint = () => {
     container.replaceChildren()
     const head = el(container, 'div', '', 'bar walletHead')
@@ -232,6 +238,16 @@ export function renderWalletView(container, { getCatalog, getRows, onNotice, onO
     const addBtn = el(head, 'button', '＋ Добавить', '')
     addBtn.type = 'button'
     el(container, 'p', 'Хранятся только в этом браузере. На сервер не отправляются.', 'statsNote')
+    const statusBox = el(container, 'p', statusMessage, 'walletStatus ' + statusKind)
+    statusBox.hidden = !statusMessage
+    const report = (msg, kind = 'info') => {
+      statusMessage = msg
+      statusKind = kind
+      statusBox.textContent = msg
+      statusBox.className = 'walletStatus ' + kind
+      statusBox.hidden = !msg
+      onNotice?.(msg)
+    }
 
     const formWrap = el(container, 'details', '', 'walletFormFold')
     const formSum = el(formWrap, 'summary', 'Добавить посадочный талон')
@@ -280,15 +296,21 @@ export function renderWalletView(container, { getCatalog, getRows, onNotice, onO
         const parsed = await parsePkPassFile(new Uint8Array(await file.arrayBuffer()))
         const next = [parsed, ...passes]
         if (!savePasses(next)) {
-          onNotice?.('Недостаточно места в памяти браузера.')
+          report('Недостаточно места в памяти браузера.', 'error')
           return
         }
         passes = next
         formWrap.open = false
-        onNotice?.('PKPass импортирован: ' + parsed.number + (parsed.from && parsed.to ? ' · ' + parsed.from + ' → ' + parsed.to : ''))
+        report('PKPass импортирован: ' + parsed.number + (parsed.from && parsed.to ? ' · ' + parsed.from + ' → ' + parsed.to : ''), 'ok')
         paint()
-      } catch {
-        onNotice?.('Не удалось прочитать .pkpass. Проверьте, что это корректный Apple Wallet файл с pass.json.')
+      } catch (err) {
+        const detail = err?.message === 'size' ? ' (файл слишком большой)'
+          : err?.message === 'missing_pass_json' ? ' (в архиве нет pass.json)'
+            : err?.message === 'compression' ? ' (неподдерживаемое сжатие ZIP)'
+              : err?.message === 'empty_pass' ? ' (не найден номер рейса или маршрут)' : ''
+        const msg = 'Не удалось прочитать .pkpass' + detail + '.'
+        imgStatus.textContent = msg
+        report(msg, 'error')
       }
     }
 
@@ -330,7 +352,8 @@ export function renderWalletView(container, { getCatalog, getRows, onNotice, onO
     parseBtn.onclick = () => {
       const parsed = parseBcbp(bcbpInput.value)
       if (!parsed) {
-        onNotice?.('Строка не похожа на IATA BCBP (начинается с M1...).')
+        imgStatus.textContent = 'Строка не похожа на IATA BCBP (начинается с M1...).'
+        report('Строка не похожа на IATA BCBP (начинается с M1...).', 'error')
         return
       }
       fNum.value = parsed.number
@@ -340,15 +363,31 @@ export function renderWalletView(container, { getCatalog, getRows, onNotice, onO
       fSeat.value = parsed.seat
       fPnr.value = parsed.pnr
       fPax.value = parsed.passenger
-      onNotice?.('BCBP распознан: ' + parsed.number + ' · ' + parsed.from + ' → ' + parsed.to)
+      imgStatus.textContent = 'BCBP распознан: ' + parsed.number + ' · ' + parsed.from + ' → ' + parsed.to
+      report('BCBP распознан: ' + parsed.number + ' · ' + parsed.from + ' → ' + parsed.to, 'ok')
     }
 
     fileInput.onchange = async () => {
       const file = fileInput.files?.[0]
       fileInput.value = ''
       if (!file) return
+      if (/\.pkpass$/i.test(file.name)) {
+        try {
+          const parsed = await parsePkPassFile(new Uint8Array(await file.arrayBuffer()))
+          const next = [parsed, ...passes]
+          if (!savePasses(next)) { report('Недостаточно места в памяти браузера.', 'error'); return }
+          passes = next
+          formWrap.open = false
+          report('PKPass импортирован: ' + parsed.number, 'ok')
+          paint()
+        } catch {
+          report('Не удалось прочитать .pkpass.', 'error')
+        }
+        return
+      }
       if (file.size > 900 * 1024) {
         imgStatus.textContent = 'Файл больше 900 КБ — сожмите скриншот или PDF.'
+        report('Файл больше 900 КБ — сожмите скриншот или PDF.', 'error')
         return
       }
       const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
@@ -418,17 +457,17 @@ export function renderWalletView(container, { getCatalog, getRows, onNotice, onO
         pdf: pendingPdf,
       })
       if (!pass) {
-        onNotice?.('Укажите номер рейса или маршрут (Откуда → Куда).')
+        report('Укажите номер рейса или маршрут (Откуда → Куда).', 'error')
         return
       }
       const next = [pass, ...passes]
       if (!savePasses(next)) {
-        onNotice?.('Недостаточно места в памяти браузера. Попробуйте без фото или удалите старые талоны.')
+        report('Недостаточно места в памяти браузера. Попробуйте без фото или удалите старые талоны.', 'error')
         return
       }
       passes = next
       formWrap.open = false
-      onNotice?.('Талон сохранён локально: ' + pass.number)
+      report('Талон сохранён локально: ' + pass.number, 'ok')
       paint()
     }
 
@@ -476,6 +515,39 @@ export function renderWalletView(container, { getCatalog, getRows, onNotice, onO
         el(t, 'strong', val)
       }
       if (pass.passenger) el(card, 'small', 'Пассажир: ' + pass.passenger, 'passPax')
+      const destCode = pass.to || matched?.to || ''
+      const destCountry = catalog?.airports?.[destCode]?.[6] || ''
+      const docFold = el(card, 'details', '', 'walletDocCheck')
+      el(docFold, 'summary', 'Проверить паспорт / визу (MRZ)')
+      el(docFold, 'small', 'Локальная проверка по стандарту ICAO 9303 (PassportTap). Данные не сохраняются и не отправляются на сервер.', 'muted')
+      const mrzArea = document.createElement('textarea')
+      mrzArea.rows = 3
+      mrzArea.placeholder = 'P<RUSIVANOV<<IVAN<<<<<<<<<<<<<<<<<<<<<<<<<<<\n5123456789RUS8501015M3201019<<<<<<<<<<<<<<04'
+      mrzArea.className = 'mrzInput'
+      docFold.append(mrzArea)
+      const docRow = el(docFold, 'div', '', 'actions')
+      const checkBtn = el(docRow, 'button', 'Проверить документ', 'quiet')
+      checkBtn.type = 'button'
+      const docOut = el(docFold, 'div', '', 'docResult')
+      checkBtn.onclick = () => {
+        docOut.replaceChildren()
+        const mrz = parseMrz(mrzArea.value)
+        if (!mrz) {
+          el(docOut, 'p', 'MRZ не распознана или не сошлась контрольная сумма (7-3-1). Вставьте 2–3 строки из нижней части паспорта/визы.', 'docLine error')
+          return
+        }
+        const check = verifyDocumentAgainstPass(mrz, pass, destCountry)
+        el(docOut, 'strong', `${mrz.format} · ${mrz.fullName} · ${mrz.nationality} · №${mrz.number}`)
+        el(docOut, 'p', check.name.label, 'docLine ' + check.name.status)
+        el(docOut, 'p', check.expiry.label, 'docLine ' + check.expiry.status)
+        const visaCls = check.visa.level === 'ok' ? 'ok' : check.visa.level === 'evisa' ? 'warn' : check.visa.level === 'warn' ? 'error' : 'unknown'
+        el(docOut, 'p', `Въезд (${mrz.nationalityIso2 || mrz.nationality} → ${destCountry || '—'}): ${check.visa.text}`, 'docLine ' + visaCls)
+        if (check.visa.caution) {
+          el(docOut, 'p', check.visa.caution, 'docLine warn')
+        }
+        const iata = el(docOut, 'a', 'Официальная проверка IATA Travel Centre ↗', 'fidsOfficial')
+        iata.href = check.iataUrl; iata.target = '_blank'; iata.rel = 'noreferrer'
+      }
       el(card, 'div', '', 'passPerf')
       const foot = el(card, 'div', '', 'actions passActions')
       if (pass.image || pass.pdf) {

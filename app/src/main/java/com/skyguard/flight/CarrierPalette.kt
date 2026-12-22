@@ -53,6 +53,7 @@ internal fun carrierPalette(code: String?, name: String?): CarrierPalette? {
         "EK", "UAE" -> CarrierPalette(0xFFD71921, 0xFFFFFFFF, carrierMark("emirates"))
         "JU", "ASL" -> CarrierPalette(0xFF002E5D, 0xFFE3001F)
         "BA", "BAW" -> CarrierPalette(0xFF153D75, 0xFFEB2226)
+        "S7", "SBI" -> CarrierPalette(0xFF99CA3C, 0xFF242B1E)
         else -> null
     }
 }

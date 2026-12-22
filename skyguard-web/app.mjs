@@ -238,6 +238,18 @@ function show(row){
   card.querySelector('progress').value=progress
   put('remaining',label+(minutes?' · '+duration(minutes*60000):''))
   const depDone=Boolean(row.dep?.actual||row.airborne||/в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(row.status||''))
+  const depBestMs=row.dep?.time??row.departure
+  if(!viewKey&&!depDone&&Number.isFinite(depBestMs)&&depBestMs>Date.now()&&depBestMs-Date.now()<=86400000&&!/отмен|cancel/i.test(row.status||'')){
+    const domestic=isRuAirportCode(row.from)&&isRuAirportCode(row.to)
+    const regBefore=depBestMs-(domestic?40:60)*60000
+    const boardBefore=depBestMs-20*60000
+    const fmtClock=t=>wall(t,tz(row.from)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2 ')
+    const bb=document.createElement('small')
+    bb.className='beforeBoardingLine'
+    bb.style.cssText='display:block;color:#a8c5df;margin:4px 0;font-size:12px;font-variant-numeric:tabular-nums'
+    bb.textContent='Регистрация до ≈ '+fmtClock(regBefore)+' · Посадка до ≈ '+fmtClock(boardBefore)
+    card.querySelector('progress')?.before(bb)
+  }
   const depFavt=!viewKey&&!depDone&&isRuAirportCode(row.from)?favtState.byAirport?.[row.from]:null
   if(depFavt&&(depFavt.state==='restricted'||depFavt.state==='lifted')){
     const fBox=document.createElement('div')
@@ -542,6 +554,7 @@ async function findInSky(row){
     hex:position.hex||row.hex,
     lat:position.lat,
     lon:position.lon,
+    approx:Boolean(position.approx),
     heading:position.heading??row.heading,
     altitudeM:position.altitudeM??row.altitudeM,
     speedKmh:position.speedKmh??row.speedKmh,
@@ -554,9 +567,10 @@ async function findInSky(row){
     firstFlight,
     age:formatAircraftAge(firstFlight||year)||row.age,
   }
-  checksByFlight.set(checkKey(row),'adsb.lol · '+format(Date.now())+' · '+[position.hex?.toUpperCase(),position.callsign].filter(Boolean).join(' · '))
+  const srcLabel=(position.source||'adsb.lol')+(position.approx?' (без GPS)':'')
+  checksByFlight.set(checkKey(row),srcLabel+' · '+format(Date.now())+' · '+[position.hex?.toUpperCase(),position.callsign].filter(Boolean).join(' · '))
   save(rows.map(r=>r===row?next:r))
-  notice('Борт найден: '+[next.registration,next.model,next.altitudeM!=null?next.altitudeM+' м':null].filter(Boolean).join(' · '))
+  notice('Борт найден'+(position.approx?' (район приёмника, без GPS)':'')+': '+[next.registration,next.model,next.altitudeM!=null?next.altitudeM+' м':null].filter(Boolean).join(' · '))
   queueAircraftPhoto(next)
 }
 function openSkyOverride(row){
@@ -1084,6 +1098,44 @@ if($('#boardsFav'))$('#boardsFav').onclick=()=>{boardsOnlyFav=true;$('#boardsFav
 if($('#boardSearch'))$('#boardSearch').oninput=()=>renderBoards()
 if($('#refreshBoards'))$('#refreshBoards').onclick=()=>{loadFavtIfNeeded(true);renderBoards()}
 
+let inlineBoardDir='departure',inlineBoardItems=null,inlineBoardStation=''
+function setInlineBoardDir(dir){
+  inlineBoardDir=dir==='arrival'?'arrival':'departure'
+  for(const b of document.querySelectorAll('[data-board-dir]'))b.setAttribute('aria-pressed',String(b.dataset.boardDir===inlineBoardDir))
+}
+function displayNumShort(n){
+  return String(n||'').replace(/\s+/g,'').toUpperCase().replace(/^([A-Z]{3}|[A-Z]\d|\d[A-Z]|[A-Z]{2})0+(?=\d)/,'$1')
+}
+function paintYandexBoard(items,station){
+  const list=$('#inlineOptions'),filterWrap=$('#inlineBoardFilterWrap'),filterEl=$('#inlineBoardFilter')
+  list.classList.add('board');list.replaceChildren()
+  const q=(filterEl?.value||'').trim().toUpperCase()
+  const shown=(items||[]).filter(x=>!q||[x.number,displayNumShort(x.number),x.title].some(v=>String(v||'').toUpperCase().includes(q))).slice(0,60)
+  if(filterWrap)filterWrap.hidden=!(items?.length>3)
+  if(!shown.length){
+    const p=document.createElement('p');p.className='muted';p.textContent=items?.length?'По фильтру рейсы не найдены.':'Рейсов на выбранную дату нет.'
+    list.append(p);return
+  }
+  for(const x of shown){
+    const btn=document.createElement('button');btn.type='button';btn.className='boardRow'
+    const tm=document.createElement('span');tm.className='bTime';tm.textContent=(x.time||'').slice(11,16)||'—'
+    const main=document.createElement('span');main.className='bMain'
+    const num=document.createElement('span');num.className='bNum';num.textContent=displayNumShort(x.number)||'—'
+    const ttl=document.createElement('span');ttl.className='bTitle';ttl.textContent=x.title||station
+    main.append(num,ttl);btn.append(tm,main)
+    btn.onclick=()=>{
+      const clean=displayNumShort(x.number)
+      if(!clean)return
+      setInlineMode('number')
+      const f=$('#inlineFind').elements
+      f.number.value=clean
+      if(inlineBoardDir==='departure')f.from.value=station
+      else f.to.value=station
+      $('#inlineResult').textContent='Выбран рейс '+clean+' · нажмите «Найти» для статуса'
+    }
+    list.append(btn)
+  }
+}
 function setInlineMode(mode){
   inlineSearchMode=mode
   for(const b of document.querySelectorAll('[data-search-mode]'))b.setAttribute('aria-pressed',String(b.dataset.searchMode===mode))
@@ -1101,23 +1153,30 @@ function renderInlineSearchState(){
   if(!form.elements.date.value)form.elements.date.value=wall(Date.now(),zone).slice(0,10)
   for(const opt of prov.options)opt.disabled=!active(opt.value)
   const k=prov.value
+  const isBoard=inlineSearchMode==='board'||k==='yandex'
+  const showNum=!isBoard&&inlineSearchMode==='number'
+  const showRoute=!isBoard&&inlineSearchMode==='route'
   const access=client.access(k),status=$('#inlineStatus')
   if(status){
     status.textContent=access==='missing'?'Нужен ключ '+providerLabels[k]:access==='unchecked'?'Ключ в сеансе · не проверен':client.info(k)
     status.classList.toggle('connected',access==='verified')
     status.classList.toggle('failed',['rejected','denied','limited','unavailable'].includes(access))
   }
-  const showNum=inlineSearchMode==='number'&&k!=='yandex'
-  const showRoute=inlineSearchMode!=='number'||k==='yandex'
   $('#inlineNumberWrap').hidden=!showNum
   $('#inlineRouteWrap').hidden=!showRoute
-  $('#inlineQuickChips').hidden=!showRoute
-  $('#inlineJsonWrap').hidden=k!=='oag'
-  $('#inlineHelp').textContent=({
-    oag:'Номер рейса, маршрут или один аэропорт (табло вылета/прилёта). До 10 участков.',
-    rapid:'Поиск по номеру и дате вылета (AeroDataBox · RapidAPI).',
-    yandex:'Заполните одно поле: «Откуда» — вылеты, «Куда» — прилёты. Расписание без факта.',
-  })[k]||''
+  if($('#inlineBoardWrap'))$('#inlineBoardWrap').hidden=!isBoard
+  $('#inlineQuickChips').hidden=!(showRoute||isBoard)
+  $('#inlineJsonWrap').hidden=k!=='oag'||isBoard
+  if($('#inlinePortCardBtn'))$('#inlinePortCardBtn').hidden=!isBoard
+  $('#inlineSubmit').textContent=isBoard?'Показать табло':'Найти'
+  $('#inlineHelp').textContent=isBoard
+    ?(k==='yandex'?'Табло вылетов или прилётов выбранного аэропорта по расписанию (без факта).':'Онлайн-табло выбранного аэропорта (вылеты или прилёты, OAG).')
+    :({
+      oag:'Номер рейса или маршрут (до 10 участков).',
+      rapid:'Поиск по номеру и дате вылета (AeroDataBox · RapidAPI).',
+      yandex:'Выберите аэропорт и направление табло.',
+    })[k]||''
+  setInlineBoardDir(inlineBoardDir)
   const chips=$('#inlineQuickChips')
   if(chips&&!chips.children.length){
     for(const code of QUICK_SEARCH_PORTS){
@@ -1125,23 +1184,157 @@ function renderInlineSearchState(){
       const city=catalog.ru?.[code]?.[0]||port(code)?.[0]||''
       b.textContent=city?code+' ('+city+')':code
       b.onclick=()=>{
-        const f=form.elements.from,t=form.elements.to
-        if(k==='yandex'){f.value=code;t.value=''}
-        else if(!f.value)f.value=code
-        else t.value=code
+        const f=form.elements
+        if(inlineSearchMode==='board'||prov.value==='yandex'){
+          f.station.value=code
+        }else if(!f.from.value)f.from.value=code
+        else f.to.value=code
       }
       chips.append(b)
     }
   }
 }
-function openInlineBoard(code){
-  switchTab('search')
-  setInlineMode('board')
-  const f=$('#inlineFind').elements
-  f.from.value=code;f.to.value=''
-  renderInlineSearchState()
+let fidsState={code:'',dir:'departure',date:'',provider:'yandex',rows:[],total:0,raw:null,reqId:0}
+function renderFidsRows(){
+  const list=$('#fidsList'),q=($('#fidsQuery')?.value||'').trim().toUpperCase()
+  if(!list)return
+  list.replaceChildren()
+  const items=(fidsState.rows||[]).filter(x=>!q||[x.number,displayNumShort(x.number),x.title,x.from,x.to].some(v=>String(v||'').toUpperCase().includes(q)))
+  if(!items.length){
+    const p=document.createElement('p');p.className='muted'
+    p.textContent=fidsState.rows.length?'По фильтру совпадений нет.':'Рейсы не найдены.'
+    list.append(p);return
+  }
+  for(const x of items.slice(0,120)){
+    const rowEl=document.createElement('div');rowEl.className='fidsRow'
+    const tm=document.createElement('span');tm.className='fTime'
+    tm.textContent=typeof x.time==='string'?x.time.slice(11,16):(x.departure?wall(x.departure,tz(fidsState.code)).slice(11):'—')
+    const main=document.createElement('div');main.className='fMain'
+    const badge=document.createElement('span');badge.className='fBadge';badge.textContent=displayNumShort(x.number)||'—'
+    const ttl=document.createElement('span');ttl.className='fTitle';ttl.textContent=x.title||(x.from&&x.to?x.from+' → '+x.to:fidsState.code)
+    main.append(badge,ttl)
+    const addBtn=document.createElement('button');addBtn.type='button';addBtn.className='quiet fAdd';addBtn.textContent='＋'
+    addBtn.ariaLabel='Добавить '+badge.textContent
+    addBtn.onclick=()=>{
+      if(fidsState.provider==='oag'&&x.from&&x.to&&x.departure){
+        const existing=rows.find(r=>canonical(r.number)===canonical(x.number)&&r.departure===x.departure&&r.from===x.from&&r.to===x.to)
+        if(existing?.grant?.expires>Date.now()){$('#fidsMeta').textContent='Сначала отзовите ссылку.';return}
+        if(existing&&!confirm('Заменить данные этого участка?'))return
+        if(save(existing?rows.map(r=>r===existing?mergeFacts(r,x):r):[...rows,x])){
+          $('#fidsDialog')?.close();switchTab('flights');notice('Сохранено · '+displayNumShort(x.number))
+        }
+      }else{
+        const clean=displayNumShort(x.number)
+        if(!clean)return
+        $('#fidsDialog')?.close()
+        switchTab('search')
+        setInlineMode('number')
+        const f=$('#inlineFind').elements
+        f.number.value=clean
+        if(fidsState.dir==='departure')f.from.value=fidsState.code
+        else f.to.value=fidsState.code
+        f.date.value=fidsState.date
+        $('#inlineResult').textContent='Выбран рейс '+clean+' · нажмите «Найти» для статуса'
+      }
+    }
+    rowEl.append(tm,main,addBtn);list.append(rowEl)
+  }
+}
+function syncFidsHeader(){
+  const code=fidsState.code,z=tz(code)||zone
+  const city=catalog.ru?.[code]?.[0]||port(code)?.[0]||code
+  const provLabel=fidsState.provider==='oag'?'OAG Flight Info':'Яндекс.Расписания'
+  if($('#fidsTitle'))$('#fidsTitle').textContent='Табло '+code
+  if($('#fidsSub'))$('#fidsSub').textContent=city+' · '+provLabel
+  if($('#fidsDepTab'))$('#fidsDepTab').setAttribute('aria-pressed',String(fidsState.dir==='departure'))
+  if($('#fidsArrTab'))$('#fidsArrTab').setAttribute('aria-pressed',String(fidsState.dir==='arrival'))
+  if($('#fidsDate'))$('#fidsDate').value=fidsState.date
+  for(const b of document.querySelectorAll('[data-fids-offset]')){
+    const target=wall(Date.now()+Number(b.dataset.fidsOffset||0)*86400000,z).slice(0,10)
+    b.setAttribute('aria-pressed',String(fidsState.date===target))
+  }
+  const off=$('#fidsOfficial'),url=OFFICIAL_BOARD_URLS[code]
+  if(off){
+    off.hidden=!url
+    if(url){off.href=url;off.textContent='Официальное табло '+code+' ↗'}
+  }
+}
+async function loadFidsBoard(){
+  const rev=++fidsState.reqId
+  const list=$('#fidsList'),meta=$('#fidsMeta'),credit=$('#fidsCredit')
+  if(!list||!meta)return
+  list.replaceChildren();attribution(credit,null)
+  const k=active('yandex')?'yandex':active('oag')?'oag':null
+  if(!k){
+    meta.textContent='Подключите ключ Яндекс.Расписаний или OAG в «Мои API».'
+    const btn=document.createElement('button');btn.type='button';btn.textContent='Мои API'
+    btn.onclick=()=>sources.open('yandex')
+    list.append(btn);return
+  }
+  fidsState.provider=k
+  syncFidsHeader()
+  meta.textContent='Загружаю табло '+fidsState.code+' ('+(fidsState.dir==='arrival'?'прилёты':'вылеты')+')…'
+  const args=k==='yandex'
+    ?{station:fidsState.code,date:fidsState.date,event:fidsState.dir}
+    :{date:fidsState.date,from:fidsState.dir==='departure'?fidsState.code:'',to:fidsState.dir==='arrival'?fidsState.code:''}
+  try{
+    const resp=await client.run(k,args)
+    if(rev!==fidsState.reqId)return
+    if(resp.error){meta.textContent=explain(k,resp,client.mode(k));return}
+    const data=resp.data
+    if(k==='yandex'){
+      fidsState.rows=data.list||[]
+      fidsState.total=data.total??fidsState.rows.length
+      meta.textContent='Загружено '+fidsState.rows.length+(fidsState.total>fidsState.rows.length?' из '+fidsState.total:'')+' · '+(fidsState.dir==='arrival'?'прилёты':'вылеты')+(resp.cached?' · кэш':'')
+      attribution(credit,fidsState.rows.length?data:null)
+    }else{
+      fidsState.rows=data.rows||[]
+      fidsState.total=fidsState.rows.length
+      meta.textContent='Найдено '+fidsState.rows.length+' · OAG'+(resp.cached?' · кэш':'')
+    }
+    renderFidsRows()
+  }catch{if(rev===fidsState.reqId)meta.textContent='Ошибка загрузки табло.'}
+}
+function openInlineBoard(code,dir='departure'){
+  const clean=String(code||'').trim().toUpperCase()
+  const dlg=$('#fidsDialog')
+  if(!dlg||!clean)return
+  fidsState={
+    code:clean,
+    dir:dir==='arrival'?'arrival':'departure',
+    date:wall(Date.now(),tz(clean)||zone).slice(0,10),
+    provider:active('yandex')?'yandex':'oag',
+    rows:[],total:0,raw:null,reqId:fidsState.reqId,
+  }
+  if($('#fidsQuery'))$('#fidsQuery').value=''
+  syncFidsHeader()
+  if(!dlg.open)dlg.showModal()
+  loadFidsBoard()
+}
+if($('#fidsBack'))$('#fidsBack').onclick=()=>$('#fidsDialog')?.close()
+if($('#fidsRefresh'))$('#fidsRefresh').onclick=()=>loadFidsBoard()
+if($('#fidsDepTab'))$('#fidsDepTab').onclick=()=>{fidsState.dir='departure';loadFidsBoard()}
+if($('#fidsArrTab'))$('#fidsArrTab').onclick=()=>{fidsState.dir='arrival';loadFidsBoard()}
+if($('#fidsDate'))$('#fidsDate').onchange=e=>{if(e.target.value){fidsState.date=e.target.value;loadFidsBoard()}}
+if($('#fidsQuery'))$('#fidsQuery').oninput=()=>renderFidsRows()
+for(const b of document.querySelectorAll('[data-fids-offset]'))b.onclick=()=>{
+  const z=tz(fidsState.code)||zone
+  fidsState.date=wall(Date.now()+Number(b.dataset.fidsOffset||0)*86400000,z).slice(0,10)
+  loadFidsBoard()
 }
 for(const b of document.querySelectorAll('[data-search-mode]'))b.onclick=()=>setInlineMode(b.dataset.searchMode)
+for(const b of document.querySelectorAll('[data-board-dir]'))b.onclick=()=>setInlineBoardDir(b.dataset.boardDir)
+for(const b of document.querySelectorAll('[data-date-offset]'))b.onclick=()=>{
+  const off=Number(b.dataset.dateOffset||0)
+  const z=inlineSearchMode==='board'?(tz($('#inlineFind').elements.station.value.trim().toUpperCase())||zone):zone
+  $('#inlineFind').elements.date.value=wall(Date.now()+off*86400000,z).slice(0,10)
+}
+if($('#inlinePortCardBtn'))$('#inlinePortCardBtn').onclick=()=>{
+  const code=$('#inlineFind').elements.station.value.trim().toUpperCase()
+  if(port(code))openAirportInfo(code)
+  else $('#inlineResult').textContent='Введите трёхбуквенный код аэропорта, например SVO или IST.'
+}
+if($('#inlineBoardFilter'))$('#inlineBoardFilter').oninput=()=>{if(inlineBoardItems)paintYandexBoard(inlineBoardItems,inlineBoardStation)}
 if($('#inlineProvider'))$('#inlineProvider').onchange=renderInlineSearchState
 if($('#inlineKeysBtn'))$('#inlineKeysBtn').onclick=()=>sources.open($('#inlineProvider').value)
 if($('#searchManualBtn'))$('#searchManualBtn').onclick=()=>edit(null)
@@ -1162,6 +1355,8 @@ if($('#inlineFile'))$('#inlineFile').onchange=async()=>{
 }
 function paintInlineResults(items){
   const list=$('#inlineOptions');list.classList.remove('board');list.replaceChildren()
+  if($('#inlineBoardFilterWrap'))$('#inlineBoardFilterWrap').hidden=true
+  inlineBoardItems=null
   attribution($('#inlineCredit'),null)
   $('#inlineResult').textContent=items.length?'Нажмите на участок, чтобы добавить в «Рейсы»:':'Подходящих участков нет.'
   for(const item of items){
@@ -1183,8 +1378,19 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   for(const key in input)input[key]=String(input[key]).trim().toUpperCase()
   const list=$('#inlineOptions'),resEl=$('#inlineResult')
   list.replaceChildren();list.classList.remove('board');attribution($('#inlineCredit'),null)
-  if(k==='yandex'&&Boolean(input.from)===Boolean(input.to)){resEl.textContent='Для Яндекса заполните ровно одно поле: «Откуда» или «Куда».';return}
-  const args=k==='yandex'?{station:input.from||input.to,date:input.date,event:input.to?'arrival':'departure'}:flightArgs(k,input)
+  if($('#inlineBoardFilterWrap'))$('#inlineBoardFilterWrap').hidden=true
+  inlineBoardItems=null
+  const isBoard=inlineSearchMode==='board'||k==='yandex'
+  let args
+  if(isBoard){
+    const station=input.station||input.from||input.to
+    if(!station||!/^[A-Z0-9]{3,4}$/.test(station)){resEl.textContent='Укажите трёхбуквенный код аэропорта (например SVO, DME, IST).';return}
+    args=k==='yandex'
+      ?{station,date:input.date,event:inlineBoardDir}
+      :{date:input.date,from:inlineBoardDir==='departure'?station:'',to:inlineBoardDir==='arrival'?station:''}
+  }else{
+    args=flightArgs(k,input)
+  }
   const rev=++inlineReqId
   $('#inlineSubmit').disabled=true
   resEl.textContent='Проверяю '+providerLabels[k]+' · '+routeName(k)+'…'
@@ -1194,10 +1400,12 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
     if(response.error){resEl.textContent=explain(k,response,client.mode(k));return}
     const data=response.data
     if(k==='yandex'){
-      list.classList.add('board')
-      list.textContent=boardText(data,args.station)
-      resEl.textContent=(input.to?'Прилёты':'Вылеты')+' по расписанию · '+args.station
-      attribution($('#inlineCredit'),data.list.length?data:null)
+      inlineBoardItems=data.list||[]
+      inlineBoardStation=args.station
+      if($('#inlineBoardFilter'))$('#inlineBoardFilter').value=''
+      paintYandexBoard(inlineBoardItems,inlineBoardStation)
+      resEl.textContent=(inlineBoardDir==='arrival'?'Прилёты':'Вылеты')+' по расписанию · '+args.station+' ('+(data.total??inlineBoardItems.length)+')'
+      attribution($('#inlineCredit'),inlineBoardItems.length?data:null)
     }else if(!data.rows.length){
       resEl.textContent=data.count?'Ответ получен, совпадений нет.':'На выбранную дату рейсы не найдены.'
     }else paintInlineResults(data.rows)
@@ -1224,7 +1432,7 @@ async function pollApproachingFlights(){
       lastSkyPoll.set(key,now)
       const {position}=await locateAircraft(row)
       if(position&&rows.includes(row)){
-        const next={...row,hex:position.hex||row.hex,lat:position.lat,lon:position.lon,heading:position.heading??row.heading,altitudeM:position.altitudeM??row.altitudeM,speedKmh:position.speedKmh??row.speedKmh,onGround:position.onGround,signal:position.fetchedAt,airborne:!position.onGround}
+        const next={...row,hex:position.hex||row.hex,lat:position.lat,lon:position.lon,approx:Boolean(position.approx),heading:position.heading??row.heading,altitudeM:position.altitudeM??row.altitudeM,speedKmh:position.speedKmh??row.speedKmh,onGround:position.onGround,signal:position.fetchedAt,airborne:!position.onGround}
         save(rows.map(r=>r===row?next:r))
         const arrPort=port(next.to)
         if(detectLandingTrigger(next,arrPort,now)&&(client.has('oag')||client.has('rapid'))&&now-(lastTouchdownConfirm.get(key)||0)>=180000){

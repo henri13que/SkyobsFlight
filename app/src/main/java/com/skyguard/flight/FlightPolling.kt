@@ -171,7 +171,7 @@ internal object FlightPolling {
         val arrLat = flight.arrival?.effectiveLat ?: return false
         val arrLon = flight.arrival?.effectiveLon ?: return false
         val obs = flight.routeObservation(now) ?: return false
-        if (obs.source == SOURCE_ADSB_LOL_APPROX) return false
+        if (obs.source.contains("район приёмника", ignoreCase = true)) return false
         val distKm = haversineKm(obs.lat, obs.lon, arrLat, arrLon)
         if (obs.onGround == true && distKm <= 25.0) return true
         val alt = obs.altitudeM

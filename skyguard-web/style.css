@@ -153,6 +153,17 @@ body[data-tab="stats"] #journal{display:block!important}
 .walletFormFold{margin:10px 0 16px;padding:0 14px;background:#131f34;border:1px solid rgba(120,220,255,.18);border-radius:10px}
 .walletFormFold summary{padding:12px 0;font-weight:600;color:#78dcff}
 .walletForm input,.walletBcbp input{text-transform:none}
+.walletStatus{margin:8px 0;padding:10px 12px;border-radius:10px;font-size:13px;background:#102238;border-left:4px solid #52c4ff;color:#dceaff}
+.walletStatus.ok{background:#122922;border-left-color:#50d993;color:#c9f7df}
+.walletStatus.error{background:#2b191d;border-left-color:#ff7e7e;color:#ffd2cc}
+.walletDocCheck{margin:6px 16px 8px;padding:8px 12px;background:rgba(9,22,40,.55);border:1px solid rgba(120,220,255,.16);border-radius:10px}
+.walletDocCheck summary{cursor:pointer;font-size:13px;font-weight:600;color:#78dcff}
+.mrzInput{width:100%;margin:8px 0;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.35;background:#0a1525;color:#eef6ff;border:1px solid rgba(120,220,255,.25);border-radius:8px;padding:8px;text-transform:uppercase}
+.docResult{display:grid;gap:5px;margin-top:8px;font-size:12px}
+.docLine{margin:0;padding:6px 9px;border-radius:7px;background:#132238;color:#dceaff}
+.docLine.ok{background:#122922;color:#b8f5d5}
+.docLine.warn{background:#2d2512;color:#ffe0a3}
+.docLine.error{background:#2b191d;color:#ffd2cc}
 .emptyTab{padding:24px 18px;text-align:center;background:#131f34;border:1px dashed rgba(120,220,255,.28);border-radius:12px;margin-top:12px}
 .emptyTab h3{margin:0 0 8px;color:#eaf4ff}
 .passList{display:grid;gap:14px;margin-top:12px}
@@ -185,7 +196,38 @@ body[data-tab="stats"] #journal{display:block!important}
 .chipStrip{display:flex;gap:6px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:thin}
 .chipStrip button{flex-shrink:0;min-height:34px;padding:5px 10px;font-size:12px;border-radius:999px;background:#1d2e47;color:#cfe4f7}
 #inlineOptions button{width:100%;text-align:left;border-radius:8px;margin-top:8px}
-#inlineOptions.board{white-space:pre-line;line-height:1.6;padding:12px;background:#131f34;border-radius:10px;margin-top:10px;font-size:14px}
+#inlineOptions.board{white-space:normal;line-height:1.4;padding:0;background:transparent;border-radius:10px;margin-top:8px;font-size:14px;display:grid;gap:6px}
+.boardQueryWrap{display:grid;gap:10px}
+.boardDirTabs{grid-template-columns:1fr 1fr;margin:0}
+.dateChips button{min-height:30px;padding:4px 12px;font-size:12px}
+.boardRow{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:#132238;border:1px solid rgba(120,220,255,.14);color:#eef6ff;text-align:left;width:100%;font:inherit;cursor:pointer}
+.boardRow:hover{border-color:rgba(82,196,255,.45);background:#172b46}
+.boardRow .bTime{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;color:#78dcff;min-width:48px;flex-shrink:0}
+.boardRow .bMain{display:grid;gap:2px;min-width:0;flex:1}
+.boardRow .bNum{font-size:14px;font-weight:700;color:#ffffff}
+.boardRow .bTitle{font-size:12px;color:#b4cde4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fidsDialog{width:min(96%,560px);max-height:92dvh;padding:14px 16px 18px;border-radius:14px;display:none}
+.fidsDialog[open]{display:flex;flex-direction:column;gap:10px}
+.fidsTop{display:flex;align-items:center;gap:10px}
+.fidsBackBtn{min-width:38px;min-height:38px;padding:0;border-radius:50%;font-size:18px;display:inline-flex;align-items:center;justify-content:center}
+.fidsHeadText{display:grid;min-width:0;flex:1}
+.fidsHeadText strong{font-size:18px;color:#f0f6ff;line-height:1.15}
+.fidsHeadText small{font-size:12px}
+.fidsTabs{grid-template-columns:1fr 1fr;margin:0}
+.fidsDateRow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.fidsDateRow button{min-height:32px;padding:4px 11px;font-size:12px;border-radius:999px}
+.fidsDateRow button[aria-pressed=true]{background:var(--blue);color:#061a2d}
+.fidsDateRow input[type=date]{width:auto;flex:1;min-width:132px;min-height:32px;padding:4px 8px;font-size:12px;margin:0}
+.fidsOfficial{font-size:13px;color:#78dcff;text-decoration:none;align-self:flex-start}
+.fidsSearch{margin:0}
+.fidsMeta{margin:0;font-size:12px}
+.fidsList{overflow:auto;display:grid;gap:7px;max-height:54dvh;padding-right:2px}
+.fidsRow{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:#132238;border:1px solid rgba(120,220,255,.14)}
+.fidsRow .fTime{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;color:#f0f6ff;min-width:48px;flex-shrink:0}
+.fidsRow .fMain{display:grid;gap:3px;min-width:0;flex:1}
+.fidsRow .fBadge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;background:#3598db;color:#fff;font-size:12px;font-weight:700;width:fit-content;font-variant-numeric:tabular-nums}
+.fidsRow .fTitle{font-size:12px;color:#b8d1e8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fidsRow .fAdd{min-width:34px;min-height:34px;width:34px;height:34px;padding:0;border-radius:50%;font-size:18px;flex-shrink:0}
 #closePassViewer{display:inline-flex;align-items:center;justify-content:center;font-size:22px;line-height:1;padding:0;width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;flex-shrink:0}
 .muted{color:#8fb0ce}
 #airportInfo{width:min(96%,520px);padding:16px 18px 20px}
@@ -364,11 +406,12 @@ body[data-tab="stats"] #journal{display:block!important}
 .clientBrand{font-size:13px;letter-spacing:4px;color:#68d1ff;margin:12px 0 20px;font-weight:700}
 .clientDialog{width:min(630px,96%);overflow:auto}
 .clientCard{--card-pad:clamp(14px,3vw,26px);padding:var(--card-pad);background:linear-gradient(145deg,#112e47,#141e36 60%);color:#f0f6ff;overflow-wrap:anywhere;margin:15px 0;border-top:3px solid #55caff;border-radius:12px;overflow:hidden}
-.clientCard.warn{border:1px solid rgba(255,196,92,.48);border-top:3px solid #ffca75}
+.clientCard.warn{border:1px solid rgba(120,220,255,.16);border-top:3px solid #55caff}
 .clientCard.alert{border:1px solid rgba(255,122,122,.52);border-top:3px solid #ff7e7e}
 .clientCard h2{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:clamp(18px,3.2vw,24px);font-weight:600;margin:12px calc(-1 * var(--card-pad)) 16px;padding:10px var(--card-pad);background:linear-gradient(135deg,#cddbeb 0%,#e7eff7 55%,#d5e2f0 100%);color:#0c2138;border-top:1px solid rgba(255,255,255,0.45);border-bottom:1px solid rgba(82,196,255,0.32)}
 .clientCard h2.branded{background:var(--brand-bg);color:var(--brand-fg);border-top:0;border-bottom:1px solid rgba(255,255,255,0.16);border-left:5px solid var(--brand-accent,var(--brand-bg));padding-left:calc(var(--card-pad) - 5px)}
 .clientCard h2 .carrierMark{width:30px;height:30px;flex-shrink:0;fill:currentColor}
+.clientCard h2 .carrierCircle{width:34px;height:34px;flex-shrink:0;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.18))}
 .clientCard h2 img.carrierLogo{height:28px;width:auto;max-width:96px;object-fit:contain;flex-shrink:0;display:block}
 .clientCard h2.branded img.carrierLogo{background:rgba(255,255,255,0.96);padding:3px 7px;border-radius:7px;box-shadow:0 1px 3px rgba(0,0,0,0.16)}
 .clientCard h2 .titleGroup{display:flex;flex-direction:column;gap:1px;line-height:1.18;min-width:0;flex:1}

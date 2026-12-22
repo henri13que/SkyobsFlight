@@ -18,7 +18,9 @@ internal const val OPEN_SKY_LAN_URL = "https://docker.lan"
 internal const val OPEN_SKY_SOURCE = "OpenSky Network"
 internal const val OPEN_SKY_HISTORY_SOURCE = "opensky"
 internal const val SOURCE_ADSB_LOL = "ADSB.lol (ODbL)"
-internal const val SOURCE_ADSB_LOL_APPROX = "ADSB.lol · район приёмника"
+internal const val SOURCE_ADSB_LOL_APPROX = "ADSB.lol · район приёмника (без GPS)"
+internal const val SOURCE_ADSB_FI = "ADSB.fi (ODbL)"
+internal const val SOURCE_ADSB_FI_APPROX = "ADSB.fi · район приёмника (без GPS)"
 
 internal fun requiresLocalNetworkPermission(host: String): Boolean {
     val normalized = host.trim().trimEnd('.').lowercase()
@@ -325,9 +327,9 @@ internal fun preferredPosition(previous: LiveTelemetry?, fresh: LiveTelemetry?, 
     fun rank(point: LiveTelemetry): Int = when {
         now - point.fetchedAt !in 0..3_600_000 -> 0
         point.source == OPEN_SKY_SOURCE -> 3
-        point.source == SOURCE_ADSB_LOL_APPROX -> 1
+        point.source.contains("район приёмника", true) -> 1
         point.source.contains("airplanes.live", true) || point.source.contains("adsb.lol", true) ||
-            point.source.contains("ADS-B", true) -> 2
+            point.source.contains("adsb.fi", true) || point.source.contains("ADS-B", true) -> 2
         else -> 1
     }
     val diff = rank(previous) - rank(fresh)
@@ -347,7 +349,11 @@ internal fun TrackedFlight.candidateSkyCallsigns(): List<String> = buildList {
     FlightIdentity.icaoCallsign(flightNumber)?.let(::add)
 }.map { it.trim().uppercase() }.filter { it.matches(Regex("[A-Z0-9]{2,8}")) }.distinct().take(4)
 
-internal fun AdsbAircraftDto.toAdsbLolTelemetry(now: Long): LiveTelemetry? {
+internal fun AdsbAircraftDto.toAdsbLolTelemetry(
+    now: Long,
+    exactSource: String = SOURCE_ADSB_LOL,
+    approxSource: String = SOURCE_ADSB_LOL_APPROX,
+): LiveTelemetry? {
     val exactLat = lat?.takeIf { it.isFinite() && it in -90.0..90.0 }
     val exactLon = lon?.takeIf { it.isFinite() && it in -180.0..180.0 }
     val approxLat = rrLat?.takeIf { it.isFinite() && it in -90.0..90.0 }
@@ -371,7 +377,7 @@ internal fun AdsbAircraftDto.toAdsbLolTelemetry(now: Long): LiveTelemetry? {
         headingDeg = track?.takeIf { it.isFinite() && it in 0.0..360.0 }?.let { if (it == 360.0) 0.0 else it },
         squawk = squawk?.trim()?.takeIf { it.matches(Regex("[0-7]{4}")) },
         onGround = onGround,
-        source = if (hasExact) SOURCE_ADSB_LOL else SOURCE_ADSB_LOL_APPROX,
+        source = if (hasExact) exactSource else approxSource,
         fetchedAt = observedAt,
         openSky = if (cleanHex != null || cleanCallsign != null) {
             OpenSkyDetails(

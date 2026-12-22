@@ -275,6 +275,7 @@ class SkyGuardRepository(context: Context) {
     private val oagMasterDataApi: OagMasterDataApi = api("https://api.oag.com/", baseClient.newBuilder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build())
     private val adsbLolApi: AdsbLolApi = api("https://api.adsb.lol/")
+    private val adsbFiApi: AdsbFiApi = api("https://opendata.adsb.fi/api/")
     private val yandexApi: YandexSchedulesApi = api("https://api.rasp.yandex-net.ru/v3.0/")
     private val commonsApi: CommonsPhotoApi = api("https://commons.wikimedia.org/")
     private val photos = AircraftPhotoSources(appContext, api<AirportDataApi>("https://airport-data.com/"), commonsApi,
@@ -937,31 +938,45 @@ class SkyGuardRepository(context: Context) {
         val manualHex = flight.manualModeS.openSkyHex()
         var foundBy = ""
         var candidates = emptyList<AdsbAircraftDto>()
+        var chosenProvider = "lol"
         var lastError: String? = null
+        fun pickRows(ac: List<AdsbAircraftDto?>?) = ac.orEmpty().filterNotNull()
+            .filter { (it.lat != null && it.lon != null) || (it.rrLat != null && it.rrLon != null) }
+            .sortedByDescending { it.lat != null && it.lon != null }
         if (knownHex != null) {
             val res = call("adsb.lol (hex)") { adsbLolApi.byHex(knownHex) }
             if (res.error != null && res.value == null) lastError = "network"
-            val rows = res.value?.ac.orEmpty().filterNotNull()
-                .filter { (it.lat != null && it.lon != null) || (it.rrLat != null && it.rrLon != null) }
-                .sortedByDescending { it.lat != null && it.lon != null }
-            if (rows.isNotEmpty()) { candidates = rows; foundBy = "hex" }
+            val rows = pickRows(res.value?.ac)
+            if (rows.isNotEmpty()) { candidates = rows; foundBy = "hex"; chosenProvider = "lol" }
+            else {
+                val fi = call("adsb.fi (hex)") { adsbFiApi.byHex(knownHex) }
+                if (fi.error != null && fi.value == null) lastError = "network"
+                val fiRows = pickRows(fi.value?.ac)
+                if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "hex"; chosenProvider = "fi" }
+            }
         }
         if (candidates.isEmpty() && reg != null && manualHex == null) {
             val res = call("adsb.lol (reg)") { adsbLolApi.byRegistration(reg) }
             if (res.error != null && res.value == null) lastError = "network"
-            val rows = res.value?.ac.orEmpty().filterNotNull()
-                .filter { (it.lat != null && it.lon != null) || (it.rrLat != null && it.rrLon != null) }
-                .sortedByDescending { it.lat != null && it.lon != null }
-            if (rows.isNotEmpty()) { candidates = rows; foundBy = "reg" }
+            val rows = pickRows(res.value?.ac)
+            if (rows.isNotEmpty()) { candidates = rows; foundBy = "reg"; chosenProvider = "lol" }
+            else {
+                val fi = call("adsb.fi (reg)") { adsbFiApi.byRegistration(reg) }
+                if (fi.error != null && fi.value == null) lastError = "network"
+                val fiRows = pickRows(fi.value?.ac)
+                if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "reg"; chosenProvider = "fi" }
+            }
         }
         if (candidates.isEmpty()) {
             for (cs in flight.candidateSkyCallsigns()) {
                 val res = call("adsb.lol (callsign)") { adsbLolApi.byCallsign(cs) }
                 if (res.error != null && res.value == null) lastError = "network"
-                val rows = res.value?.ac.orEmpty().filterNotNull()
-                    .filter { (it.lat != null && it.lon != null) || (it.rrLat != null && it.rrLon != null) }
-                    .sortedByDescending { it.lat != null && it.lon != null }
-                if (rows.isNotEmpty()) { candidates = rows; foundBy = "callsign"; break }
+                val rows = pickRows(res.value?.ac)
+                if (rows.isNotEmpty()) { candidates = rows; foundBy = "callsign"; chosenProvider = "lol"; break }
+                val fi = call("adsb.fi (callsign)") { adsbFiApi.byCallsign(cs) }
+                if (fi.error != null && fi.value == null) lastError = "network"
+                val fiRows = pickRows(fi.value?.ac)
+                if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "callsign"; chosenProvider = "fi"; break }
             }
         }
         if (candidates.isEmpty()) {
@@ -982,7 +997,11 @@ class SkyGuardRepository(context: Context) {
                 .distinctBy { it.hex.openSkyHex() ?: it.flight?.trim()?.uppercase() }
                 .singleOrNull()
         } ?: return null
-        val observation = chosen.toAdsbLolTelemetry(now) ?: return null
+        val observation = chosen.toAdsbLolTelemetry(
+            now,
+            exactSource = if (chosenProvider == "fi") SOURCE_ADSB_FI else SOURCE_ADSB_LOL,
+            approxSource = if (chosenProvider == "fi") SOURCE_ADSB_FI_APPROX else SOURCE_ADSB_LOL_APPROX,
+        ) ?: return null
         val foundHex = chosen.hex.openSkyHex() ?: knownHex
         val callsignMatches = flight.hasManualTracker || chosen.flight.isNullOrBlank() || flight.acceptsSkyCallsign(chosen.flight)
         // Auto-enrichment keeps strict double-check (aircraftOnly when unverified or mismatched callsign).
@@ -2456,6 +2475,7 @@ class SkyGuardRepository(context: Context) {
             } || trips.map { it?.id }.distinct().size != trips.size)
         ) return null
         backup.reminders?.let { reminders ->
+            @Suppress("SENSELESS_COMPARISON")
             if (reminders.size > 250 || reminders.map { it?.id }.distinct().size != reminders.size ||
                 reminders.any { row -> row == null || row.id.isNullOrBlank() || row.kind == null || row.basis == null ||
                     trips.orEmpty().none { it?.id == row.tripId } }) return null
@@ -2518,6 +2538,7 @@ class SkyGuardRepository(context: Context) {
     fun getTripReminders(): List<TripReminder> {
         val json = prefs.getString(KEY_TRIP_REMINDERS, null) ?: return emptyList()
         return runCatching {
+            @Suppress("SENSELESS_COMPARISON")
             gson.fromJson<List<TripReminder>>(json, object : TypeToken<List<TripReminder>>() {}.type)
                 .filter { it.id.isNotBlank() && it.tripId.isNotBlank() && it.kind != null && it.basis != null }
         }.getOrDefault(emptyList())

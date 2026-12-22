@@ -1,0 +1,14 @@
+name: Rosaviatsia 24/7 ping
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-favt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger /api/v1/favt (RU departure alerts only)
+        run: curl -fsS --max-time 15 "https://skyobs.pages.dev/api/v1/favt" > /dev/null

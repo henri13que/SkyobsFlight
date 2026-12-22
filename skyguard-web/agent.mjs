@@ -19,9 +19,9 @@ function button(parent,txt,fn,cls='quiet'){
   const b=element(parent,'button',txt,cls);b.type='button';b.onclick=fn;return b
 }
 export function forClient(r,catalog){
-  const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated,age,year,firstFlight,signal,lat,lon,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license}=r
+  const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated,age,year,firstFlight,signal,lat,lon,approx,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license}=r
   const derivedAge=age||formatAircraftAge(firstFlight||year||curatedAircraftInfo(registration)?.firstFlight||curatedAircraftInfo(registration)?.year)||undefined
-  return {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,arrivalTerminal:terminal||r.arrivalTerminal,registration,model,baggage,updated,age:derivedAge,signal,lat,lon,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,operatingCarrier:r.operatingCarrier||r.operatingCarrierIata||undefined,
+  return {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,arrivalTerminal:terminal||r.arrivalTerminal,registration,model,baggage,updated,age:derivedAge,signal,lat,lon,approx:approx===true||undefined,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,operatingCarrier:r.operatingCarrier||r.operatingCarrierIata||undefined,
     originWeatherAt:r.originWeatherAt,destinationWeatherAt:r.destinationWeatherAt,originWeather:r.originWeather,destinationWeather:r.destinationWeather,
     airline:catalog.airlines[number.slice(0,2)],zone:catalog.airports[from]?.[2],destinationZone:catalog.airports[to]?.[2],
     [r.dep?.actual?'depActual':'depEstimate']:r.dep?.time??r.depActual??r.depEstimate,[r.arr?.actual?'arrActual':'arrEstimate']:r.arr?.time??r.arrActual??r.arrEstimate}
@@ -106,7 +106,21 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
   if(!preview&&opts.logos!==false&&/^[A-Z0-9]{2}\d/.test(r.number)){
     const markPath=brand?.mark&&catalog?.marks?.[brand.mark]
-    if(markPath&&typeof document.createElementNS==='function'){
+    const carrierId=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
+    if((carrierId==='S7'||carrierId==='SBI')&&typeof document.createElementNS==='function'){
+      const ns='http://www.w3.org/2000/svg'
+      const svg=document.createElementNS(ns,'svg')
+      svg.setAttribute('viewBox','0 0 36 36');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','carrierCircle')
+      const c=document.createElementNS(ns,'circle')
+      c.setAttribute('cx','18');c.setAttribute('cy','18');c.setAttribute('r','17');c.setAttribute('fill','#FFFFFF')
+      const txt=document.createElementNS(ns,'text')
+      txt.setAttribute('x','18');txt.setAttribute('y','23.5');txt.setAttribute('text-anchor','middle')
+      txt.setAttribute('font-family','system-ui,-apple-system,Segoe UI,Arial,sans-serif')
+      txt.setAttribute('font-size','16.5');txt.setAttribute('font-weight','900');txt.setAttribute('font-style','italic')
+      txt.setAttribute('letter-spacing','-0.8');txt.setAttribute('fill','#72A818')
+      txt.textContent='S7'
+      svg.append(c,txt);h.prepend(svg)
+    }else if(markPath&&typeof document.createElementNS==='function'){
       const ns='http://www.w3.org/2000/svg'
       const svg=document.createElementNS(ns,'svg')
       svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','carrierMark')
@@ -132,7 +146,8 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     draw(map,a,b,catalog.lines,point,en)
     const ageMin=point?Math.max(0,Math.floor((now-r.signal)/60000)):0
     const ageTxt=ageMin===0?t('<1 мин назад','<1 min ago'):ageMin>=60?Math.floor(ageMin/60)+t(' ч ','h ')+(ageMin%60?ageMin%60+t(' мин назад','m ago'):t('назад','ago')):ageMin+t(' мин назад',' min ago')
-    element(card,'small',(point?(now-r.signal>300000?t('Местоположение получено · ','Location received · '):t('Сигнал · ','Signal · '))+ageTxt:t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
+    const approxTxt=point&&r.approx?t(' · район приёмника (без GPS)',' · receiver area (no GPS)'):''
+    element(card,'small',(point?(now-r.signal>300000?t('Местоположение получено · ','Location received · '):t('Сигнал · ','Signal · '))+ageTxt+approxTxt:t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
     if(point&&(Number.isFinite(r.altitudeM)||Number.isFinite(r.speedKmh)||r.onGround)){
       const parts=[]
       if(r.onGround)parts.push(t('На земле','On ground'))

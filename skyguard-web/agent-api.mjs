@@ -23,6 +23,7 @@ export function publicFlight(raw,now){
   }else delete out.signal
   for(const k of ['originWeatherAt','destinationWeatherAt'])if(Number.isSafeInteger(raw[k])&&raw[k]>0&&raw[k]<=now+60000)out[k]=raw[k]
   if(out.signal&&raw.airborne===true)out.airborne=true
+  if(out.signal&&raw.approx===true)out.approx=true
   if(out.signal&&Number.isFinite(raw.heading)&&raw.heading>=0&&raw.heading<360)out.heading=raw.heading
   if(out.registration&&/^https:\/\/(?:cdn\.planespotters\.net|t\.planespotters\.net|airport-data\.com|thumb\.wikimedia\.org|upload\.wikimedia\.org)\/[A-Za-z0-9._/%(),:-]+$/i.test(raw.photo)&&/^https:\/\/(?:www\.planespotters\.net|airport-data\.com|commons\.wikimedia\.org)\/[A-Za-z0-9._/%(),:-]+$/i.test(raw.photoPage)&&typeof raw.credit==='string'&&raw.credit.trim()){
     out.photo=raw.photo;out.photoPage=raw.photoPage;out.credit=raw.credit.trim().slice(0,90)

@@ -74,6 +74,10 @@ data class DailyForecastItem(
     val glyph: String,
     val precipChance: Int?,
     val description: String?,
+    val rainMm: Double? = null,
+    val snowCm: Double? = null,
+    val gustMs: Int? = null,
+    val uvMax: Double? = null,
 )
 
 internal fun OpenMeteoDaily?.toForecastItems(): List<DailyForecastItem> {
@@ -89,6 +93,10 @@ internal fun OpenMeteoDaily?.toForecastItems(): List<DailyForecastItem> {
             glyph = code?.let(WuWeatherUtils::weatherCodeToGlyph) ?: "—",
             precipChance = daily.precipitationProbabilityMax?.getOrNull(index)?.takeIf(Double::isFinite)?.roundToInt(),
             description = code?.let(WuWeatherUtils::weatherCodeToRu),
+            rainMm = daily.rainSum?.getOrNull(index)?.takeIf(Double::isFinite),
+            snowCm = daily.snowfallSum?.getOrNull(index)?.takeIf(Double::isFinite),
+            gustMs = daily.windGustsMax?.getOrNull(index)?.takeIf(Double::isFinite)?.let { (it / 3.6).roundToInt() },
+            uvMax = daily.uvIndexMax?.getOrNull(index)?.takeIf(Double::isFinite),
         )
     }
 }

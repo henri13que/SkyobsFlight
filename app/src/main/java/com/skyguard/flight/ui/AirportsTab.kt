@@ -10,9 +10,16 @@ import com.skyguard.flight.FlightIdentity
 import com.skyguard.flight.displayFlightNumber
 import com.skyguard.flight.friendlyTimeZoneLabel
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -980,6 +987,15 @@ fun AirportDetailsDialog(
                     }
                 }
 
+                if (airport.latitude != null && airport.longitude != null) {
+                    item {
+                        AirportTerminalMiniMap(
+                            iata = airport.iata,
+                            lat = airport.latitude,
+                            lon = airport.longitude,
+                        )
+                    }
+                }
                 item { AirportGuideSection(airport.iata, personal, onToggleLink, onSaveNote) }
                 item {
                     Card(
@@ -1087,26 +1103,31 @@ fun AirportDetailsDialog(
                             if (!forecastExpired && airport.dailyForecast.isNotEmpty()) {
                                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                                 Text(stringResource(R.string.ui_forecast), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                var selectedDayIndex by remember(airport.iata, airport.dailyForecast.size) { mutableStateOf(0) }
+                                val safeIndex = selectedDayIndex.coerceIn(0, airport.dailyForecast.lastIndex)
                                 Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    airport.dailyForecast.forEach { item ->
+                                    airport.dailyForecast.forEachIndexed { idx, item ->
+                                        val selected = idx == safeIndex
                                         Surface(
-                                            shape = RoundedCornerShape(0),
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { selectedDayIndex = idx },
                                         ) {
                                             Column(
-                                                modifier = Modifier.padding(10.dp),
+                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
-                                                Text(uiDate(item.date) ?: item.date, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                Text(uiDate(item.date) ?: item.date, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                                                 Text(item.glyph, fontSize = 20.sp)
                                                 val max = item.tempMax?.let { "$it°" } ?: "—"
                                                 val min = item.tempMin?.let { "$it°" } ?: "—"
                                                 Row {
-                                                    Text(max, color = temperatureInk(item.tempMax), fontSize = 12.sp)
+                                                    Text(max, color = temperatureInk(item.tempMax), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                     Text(" / ", fontSize = 12.sp)
                                                     Text(min, color = temperatureInk(item.tempMin), fontSize = 12.sp)
                                                 }
@@ -1114,6 +1135,30 @@ fun AirportDetailsDialog(
                                                     Text("$it% 💧", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+                                val day = airport.dailyForecast[safeIndex]
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            listOfNotNull(day.glyph, uiDate(day.date, withWeekday = true) ?: day.date, day.description).joinToString(" · "),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        val details = buildList {
+                                            day.precipChance?.let { add("Вероятность осадков: $it%") }
+                                            day.rainMm?.takeIf { it >= 0.5 }?.let { add("Дождь: ${"%.1f".format(it)} мм") }
+                                            day.snowCm?.takeIf { it >= 0.5 }?.let { add("Снег: ${"%.1f".format(it)} см") }
+                                            day.gustMs?.takeIf { it > 0 }?.let { add("Порывы: $it м/с") }
+                                            day.uvMax?.takeIf { it > 0.0 }?.let { add("UV max: ${"%.1f".format(it)}") }
+                                        }
+                                        if (details.isNotEmpty()) {
+                                            Text(details.joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
@@ -1200,6 +1245,56 @@ private fun DaylightTimeline(airport: AirportMonitorState) {
             sunrise?.let { Text("☀↑ $it", fontSize = 10.sp, color = sunColor) }
             sunset?.let { Text("☀↓ $it", fontSize = 10.sp, color = sunColor) }
             Text("24:00", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val zoom = 13
+    val n = 1 shl zoom
+    val tileX = (((lon + 180.0) / 360.0) * n).toInt().coerceIn(0, n - 1)
+    val rad = Math.toRadians(lat.coerceIn(-85.0, 85.0))
+    val tileY = (((1.0 - kotlin.math.ln(kotlin.math.tan(rad) + 1.0 / kotlin.math.cos(rad)) / Math.PI) / 2.0) * n).toInt().coerceIn(0, n - 1)
+    val tileUrl = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$zoom/$tileY/$tileX"
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(148.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable {
+                runCatching { uriHandler.openUri("https://www.google.com/maps/search/?api=1&query=$lat,$lon") }
+            },
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(context).data(tileUrl).crossfade(true).build(),
+            contentDescription = "Карта терминала $iata",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = Color(0xD9071426),
+            border = BorderStroke(1.dp, Color(0x8852C4FF)),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Text(
+                iata,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFEEF6FF),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = Color(0xB80B1221),
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+        ) {
+            Text("© Esri · Google Maps ↗", fontSize = 10.sp, color = Color(0xFFC7DEF2), modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
         }
     }
 }
