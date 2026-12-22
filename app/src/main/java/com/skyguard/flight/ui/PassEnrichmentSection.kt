@@ -81,8 +81,8 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
         )
     }
     val isInternational = fromPort != null && toPort != null && !fromPort.country.equals(toPort.country, true)
-    val visaEval = remember(isInternational, toPort?.country, pass.flightDateIso, visaCatalog, docsProfile) {
-        if (!isInternational) null
+    val visaEval = remember(docsProfile.enabled, isInternational, toPort?.country, pass.flightDateIso, visaCatalog, docsProfile) {
+        if (!docsProfile.enabled || !isInternational) null
         else VisaRules.evaluateDestination(docsProfile, toPort?.country, pass.flightDateIso, visaCatalog)
     }
     val selfTransferHint = extractedFromDetails?.ticketLinkType == "self_transfer"
@@ -142,7 +142,8 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
         if (selfTransferHint) {
             Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF3A1A1F)) {
                 Text(
-                    "⚠️ Самостоятельная пересадка (self-transfer): проверьте транзитную визу и повторную сдачу багажа!",
+                    if (docsProfile.enabled) "⚠️ Самостоятельная пересадка (self-transfer): проверьте транзитную визу и повторную сдачу багажа!"
+                    else "⚠️ Самостоятельная пересадка (self-transfer): проверьте повторную сдачу багажа!",
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     fontSize = 12.sp,
                     color = Color(0xFFFFB4AA),
@@ -187,36 +188,38 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
                 }
             }
         }
-        MetroFold("Паспорт / виза (MRZ · офлайн)", docOpen) { docOpen = !docOpen }
-        if (docOpen) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF132A23),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        "🔒 Считывание нужно только для удобства ввода: фото и цифры проверяются в памяти, не сохраняются и никуда не отправляются (сверка ICAO 9303).",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFA6E9CA),
-                    )
-                }
-                visaEval?.let {
-                    Text(it.detail, style = MaterialTheme.typography.bodySmall)
-                    if (it.caution.isNotBlank()) {
-                        Text(it.caution, style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFD580))
+        if (docsProfile.enabled) {
+            MetroFold("Паспорт / виза (MRZ · офлайн)", docOpen) { docOpen = !docOpen }
+            if (docOpen) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF132A23),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "🔒 Считывание нужно только для удобства ввода: фото и цифры проверяются в памяти, не сохраняются и никуда не отправляются (сверка ICAO 9303).",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFA6E9CA),
+                        )
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = !busy, onClick = {
-                        runCatching { photoPicker.launch("image/*") }
-                    }) { Text(if (busy) "Читаю MRZ…" else "Фото паспорта (MRZ)") }
-                    TextButton(onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(IATA_TIMATIC_URL)))
+                    visaEval?.let {
+                        Text(it.detail, style = MaterialTheme.typography.bodySmall)
+                        if (it.caution.isNotBlank()) {
+                            Text(it.caution, style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFD580))
                         }
-                    }) { Text("IATA Timatic ↗") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !busy, onClick = {
+                            runCatching { photoPicker.launch("image/*") }
+                        }) { Text(if (busy) "Читаю MRZ…" else "Фото паспорта (MRZ)") }
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(IATA_TIMATIC_URL)))
+                            }
+                        }) { Text("IATA Timatic ↗") }
+                    }
                 }
             }
         }

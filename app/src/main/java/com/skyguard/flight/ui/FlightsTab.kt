@@ -428,37 +428,39 @@ fun FlightCard(
                 val arrPort = remember(flight.arrival?.iata) { com.skyguard.flight.AviationRegistry.findAirport(flight.arrival?.iata) }
                 if (depPort != null && arrPort != null && !depPort.country.equals(arrPort.country, true)) {
                     val docsProfile by com.skyguard.flight.DocsProfileStore.observe(context).collectAsState()
-                    val visaCatalog = remember { com.skyguard.flight.VisaRules.load(context) }
-                    val visaEval = remember(docsProfile, arrPort.country, flight.date, visaCatalog) {
-                        com.skyguard.flight.VisaRules.evaluateDestination(docsProfile, arrPort.country, flight.date, visaCatalog)
-                    }
-                    if (visaEval != null) {
-                        val bg = when (visaEval.level) {
-                            com.skyguard.flight.VisaCheckLevel.OK -> Color(0xFF143025)
-                            com.skyguard.flight.VisaCheckLevel.WARN -> Color(0xFF302612)
-                            com.skyguard.flight.VisaCheckLevel.ERROR -> Color(0xFF38191E)
+                    if (docsProfile.enabled) {
+                        val visaCatalog = remember { com.skyguard.flight.VisaRules.load(context) }
+                        val visaEval = remember(docsProfile, arrPort.country, flight.date, visaCatalog) {
+                            com.skyguard.flight.VisaRules.evaluateDestination(docsProfile, arrPort.country, flight.date, visaCatalog)
                         }
-                        val fg = when (visaEval.level) {
-                            com.skyguard.flight.VisaCheckLevel.OK -> Color(0xFF8EE5BE)
-                            com.skyguard.flight.VisaCheckLevel.WARN -> Color(0xFFFFD580)
-                            com.skyguard.flight.VisaCheckLevel.ERROR -> Color(0xFFFFABA1)
-                        }
-                        Surface(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(visaEval.iataUrl)))
-                                }
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            color = bg,
-                        ) {
-                            Text(
-                                text = "${visaEval.badge} (${arrPort.country}) ↗",
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = fg,
-                            )
+                        if (visaEval != null) {
+                            val bg = when (visaEval.level) {
+                                com.skyguard.flight.VisaCheckLevel.OK -> Color(0xFF143025)
+                                com.skyguard.flight.VisaCheckLevel.WARN -> Color(0xFF302612)
+                                com.skyguard.flight.VisaCheckLevel.ERROR -> Color(0xFF38191E)
+                            }
+                            val fg = when (visaEval.level) {
+                                com.skyguard.flight.VisaCheckLevel.OK -> Color(0xFF8EE5BE)
+                                com.skyguard.flight.VisaCheckLevel.WARN -> Color(0xFFFFD580)
+                                com.skyguard.flight.VisaCheckLevel.ERROR -> Color(0xFFFFABA1)
+                            }
+                            Surface(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(visaEval.iataUrl)))
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = bg,
+                            ) {
+                                Text(
+                                    text = "${visaEval.badge} (${arrPort.country}) ↗",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fg,
+                                )
+                            }
                         }
                     }
                 }
@@ -1861,40 +1863,42 @@ private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long) 
             color = if(c.changesAirport || mins <= 0 || c.belowMct) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         val ctx = LocalContext.current
         val docsProfile by com.skyguard.flight.DocsProfileStore.observe(ctx).collectAsState()
-        val visaCatalog = remember { com.skyguard.flight.VisaRules.load(ctx) }
-        val inFrom = remember(pair.inbound.from) { com.skyguard.flight.AviationRegistry.findAirport(pair.inbound.from) }
-        val inTo = remember(pair.inbound.to) { com.skyguard.flight.AviationRegistry.findAirport(pair.inbound.to) }
-        val outFrom = remember(pair.outbound.from) { com.skyguard.flight.AviationRegistry.findAirport(pair.outbound.from) }
-        val outTo = remember(pair.outbound.to) { com.skyguard.flight.AviationRegistry.findAirport(pair.outbound.to) }
-        val transitWarn = remember(docsProfile, inFrom, inTo, outFrom, outTo, visaCatalog) {
-            com.skyguard.flight.VisaRules.evaluateTransit(
-                profile = docsProfile,
-                prevFromCountry = inFrom?.country,
-                prevToAirport = inTo?.iata ?: pair.inbound.to,
-                prevToCountry = inTo?.country,
-                nextFromAirport = outFrom?.iata ?: pair.outbound.from,
-                nextFromCountry = outFrom?.country,
-                nextToCountry = outTo?.country,
-                catalog = visaCatalog,
-            )
-        }
-        transitWarn?.let { tw ->
-            val bg = if (tw.level == com.skyguard.flight.VisaCheckLevel.ERROR) Color(0xFF38191E) else Color(0xFF302612)
-            val fg = if (tw.level == com.skyguard.flight.VisaCheckLevel.ERROR) Color(0xFFFFB4AA) else Color(0xFFFFD580)
-            Surface(
-                onClick = {
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tw.iataUrl))) }
-                },
-                shape = RoundedCornerShape(8.dp),
-                color = bg,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            ) {
-                Text(
-                    "⚠️ ${tw.badge}: ${tw.detail} Timatic ↗",
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    fontSize = 11.5.sp,
-                    color = fg,
+        if (docsProfile.enabled) {
+            val visaCatalog = remember { com.skyguard.flight.VisaRules.load(ctx) }
+            val inFrom = remember(pair.inbound.from) { com.skyguard.flight.AviationRegistry.findAirport(pair.inbound.from) }
+            val inTo = remember(pair.inbound.to) { com.skyguard.flight.AviationRegistry.findAirport(pair.inbound.to) }
+            val outFrom = remember(pair.outbound.from) { com.skyguard.flight.AviationRegistry.findAirport(pair.outbound.from) }
+            val outTo = remember(pair.outbound.to) { com.skyguard.flight.AviationRegistry.findAirport(pair.outbound.to) }
+            val transitWarn = remember(docsProfile, inFrom, inTo, outFrom, outTo, visaCatalog) {
+                com.skyguard.flight.VisaRules.evaluateTransit(
+                    profile = docsProfile,
+                    prevFromCountry = inFrom?.country,
+                    prevToAirport = inTo?.iata ?: pair.inbound.to,
+                    prevToCountry = inTo?.country,
+                    nextFromAirport = outFrom?.iata ?: pair.outbound.from,
+                    nextFromCountry = outFrom?.country,
+                    nextToCountry = outTo?.country,
+                    catalog = visaCatalog,
                 )
+            }
+            transitWarn?.let { tw ->
+                val bg = if (tw.level == com.skyguard.flight.VisaCheckLevel.ERROR) Color(0xFF38191E) else Color(0xFF302612)
+                val fg = if (tw.level == com.skyguard.flight.VisaCheckLevel.ERROR) Color(0xFFFFB4AA) else Color(0xFFFFD580)
+                Surface(
+                    onClick = {
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tw.iataUrl))) }
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    color = bg,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                ) {
+                    Text(
+                        "⚠️ ${tw.badge}: ${tw.detail} Timatic ↗",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        fontSize = 11.5.sp,
+                        color = fg,
+                    )
+                }
             }
         }
         if (expanded) TripConnectionCard(c,pair.inbound,pair.outbound,now,null,null,null)

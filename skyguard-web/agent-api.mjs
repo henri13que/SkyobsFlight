@@ -1,6 +1,51 @@
-// Only the Pages worker imports this file. No airline API calls here.
+// Only the Pages worker imports this file. Optional server-side OAG auto-poll uses env.OAG_KEY secret only.
 import {formatCountryTip,formatCountryShortTip,isRuAirportCode} from './country-info.mjs'
+import {oagQuery,parseFlights} from './normalize.mjs'
 const agentDay=86400000
+const PRE_DEP_WINDOW_MS=3*3600000
+const AUTO_POLL_LANDING_LEAD_MS=15*60000
+const AUTO_POLL_LANDING_TAIL_MS=4*3600000
+const AUTO_POLL_EARLY_MS=15*60000
+const AUTO_POLL_FINAL_MS=7*60000
+const AUTO_POLL_LANDING_MS=5*60000
+const AUTO_POLL_ERR_BACKOFF_MS=15*60000
+export function preDepWindowStart(leg){
+  const planned=Number(leg?.departure)||0
+  const est=Number(leg?.depEstimate)||0
+  const ref=planned&&est?Math.min(planned,est):(planned||est)
+  return ref?ref-PRE_DEP_WINDOW_MS:0
+}
+export function isInPreDepartureWindow(leg,now=Date.now()){
+  if(!leg||leg.depActual||leg.arrActual)return false
+  const start=preDepWindowStart(leg)
+  return start>0&&now>=start
+}
+const PRE_DEP_TG_FIELDS=new Set(['gate','departureTerminal','checkIn','depEstimate','status','depActual'])
+export function filterChangesForTelegram(changes,oldLegs,newLegs,history=[],now=Date.now()){
+  return (changes||[]).filter(e=>{
+    const leg=newLegs[e.i]
+    const oldLeg=oldLegs[e.i]
+    if(!leg)return false
+    // Actual arrival is sent exactly ONCE (never repeated), even after takeoff.
+    if(e.field==='arrActual'){
+      const alreadySent=Boolean(oldLeg?.arrActual)||history.some(h=>h.i===e.i&&h.field==='arrActual')
+      return !alreadySent
+    }
+    // Once arrival is recorded, suppress everything else for that leg.
+    if(oldLeg?.arrActual)return false
+    // Also allow the single landed status event if arrActual is not yet present and not already sent.
+    if(e.field==='status'&&/прибыл|приземлился|arrived|landed/i.test(String(e.to||''))){
+      const alreadySent=Boolean(oldLeg?.arrActual)||history.some(h=>h.i===e.i&&(h.field==='arrActual'||(h.field==='status'&&/прибыл|приземлился|arrived|landed/i.test(String(h.to||'')))))
+      return !alreadySent
+    }
+    // Once takeoff is already recorded, suppress all mid-flight updates (only arrival will notify once).
+    if(oldLeg?.depActual)return false
+    // Before takeoff: send ONLY primary departure updates inside the [T-3h .. actual takeoff] window.
+    if(!PRE_DEP_TG_FIELDS.has(e.field))return false
+    const start=preDepWindowStart(leg)
+    return start>0&&now>=start
+  })
+}
 export async function agentDigest(value){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
   return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
@@ -129,17 +174,18 @@ export async function agentGateway(request,env,now=Date.now()){
     if(current.identity!==identity||current.revision!==x.revision|| legs.some((leg,i)=>(old[i]?.updated||0)>(leg.updated||0)))return reply(409,{revision:current.revision})
     const changes=[]
     legs.forEach((leg,i)=>{
-      for(const field of ['gate','status','depEstimate','arrEstimate','depActual','arrActual','departureTerminal','arrivalTerminal','baggage']){
+      for(const field of ['gate','checkIn','status','depEstimate','arrEstimate','depActual','arrActual','departureTerminal','arrivalTerminal','baggage']){
         const before=old[i]?.[field]??history.find(e=>e.i===i&&e.field===field)?.to
-        if((field==='depActual'||field==='arrActual'||field==='baggage')&&!before&&leg[field])changes.push({i,field,from:null,to:leg[field],at:now})
+        if((field==='depActual'||field==='arrActual'||field==='baggage'||field==='checkIn')&&!before&&leg[field])changes.push({i,field,from:null,to:leg[field],at:now})
         else if(before&&leg[field]&&before!==leg[field])changes.push({i,field,from:before,to:leg[field],at:now})
       }
     })
     card.history=[...changes,...history].slice(0,40)
     const result=await sql('UPDATE streams SET card=?,revision=revision+1,published=?,expires=? WHERE id=? AND revision=?',JSON.stringify(card),now,expires,owner,current.revision).run()
     if(!result.meta.changes)return reply(409)
-    if(changes.length&&botReady(env)){
-      const send=notifyChats(db,owner,changes,legs,env).catch(()=>{})
+    const tgChanges=filterChangesForTelegram(changes,old,legs,history,now)
+    if(tgChanges.length&&botReady(env)){
+      const send=notifyChats(db,owner,tgChanges,legs,env).catch(()=>{})
       if(env.wait)env.wait(send);else await send
     }
     return reply(200,{revision:current.revision+1,expires,published:now})
@@ -155,7 +201,9 @@ async function viewerSchema(db){
     db.prepare('CREATE INDEX IF NOT EXISTS by_stream ON viewers(stream)'),
     db.prepare('CREATE INDEX IF NOT EXISTS expiry ON streams(expires)'),
     db.prepare("CREATE TABLE IF NOT EXISTS notes(viewer TEXT PRIMARY KEY REFERENCES viewers(id) ON DELETE CASCADE,message TEXT DEFAULT '',contact TEXT DEFAULT '',edited INTEGER DEFAULT 0,opens INTEGER DEFAULT 0,ticket TEXT,untilMs INTEGER,chat TEXT,link_enc TEXT)"),
-    db.prepare('CREATE TABLE IF NOT EXISTS favt_sent(stream TEXT,airport TEXT,fingerprint TEXT,sent_at INTEGER,PRIMARY KEY(stream,airport,fingerprint))')])
+    db.prepare('CREATE TABLE IF NOT EXISTS favt_sent(stream TEXT,airport TEXT,fingerprint TEXT,sent_at INTEGER,PRIMARY KEY(stream,airport,fingerprint))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS auto_poll(stream TEXT,leg_idx INTEGER,last_poll INTEGER DEFAULT 0,last_err INTEGER DEFAULT 0,polls INTEGER DEFAULT 0,PRIMARY KEY(stream,leg_idx))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS auto_poll_quota(day TEXT PRIMARY KEY,count INTEGER DEFAULT 0)')])
   // Upgrade existing D1 databases created before link_enc existed.
   await Promise.resolve().then(()=>db.prepare('ALTER TABLE notes ADD COLUMN link_enc TEXT').run()).catch(()=>{})
   readyStores.add(db)
@@ -276,6 +324,7 @@ function formatAlertText(changes,legs){
       if(e.field==='arrEstimate'&&landedEvent)continue
       if(e.field==='baggage'&&landedEvent&&e.to===leg.baggage)continue
       if(e.field==='gate')lines.push('Выход: '+e.from+' → '+e.to)
+      else if(e.field==='checkIn')lines.push(e.from?'Стойки: '+e.from+' → '+e.to:'Стойки: '+e.to)
       else if(e.field==='departureTerminal')lines.push('Терминал вылета: '+e.from+' → '+e.to)
       else if(e.field==='arrivalTerminal')lines.push('Терминал прилёта: '+e.from+' → '+e.to)
       else if(e.field==='baggage')lines.push(e.from?'Багаж: '+e.from+' → '+e.to:'Багаж: лента '+e.to)
@@ -318,9 +367,10 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
     const legs=[card,...(Array.isArray(card.legs)?card.legs:[])]
     for(const leg of legs){
       const from=String(leg?.from||'').toUpperCase()
-      // Only departure airports in Russia trigger Rosaviatsia alerts; arrival is not relevant.
+      // Only departure airports in Russia inside [T-3h .. actual takeoff] trigger Rosaviatsia alerts.
+      // If the airport was restricted earlier and stays restricted when T-3h arrives, it is NOT yet in favt_sent so it fires immediately.
       if(!from||!isRuAirportCode(from))continue
-      if(leg.depActual||leg.arrActual)continue
+      if(!isInPreDepartureWindow(leg,now))continue
       const notice=favtData.byAirport[from]
       if(!notice||(notice.state!=='restricted'&&notice.state!=='lifted'))continue
       const fp=notice.state+'|'+String(notice.text||'').slice(0,80)
@@ -345,7 +395,7 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
   }
   return sent
 }
-async function notifyChats(db,owner,changes,legs,env){
+async function notifyChats(db,owner,changes,legs,env,sendFn=telegramSend){
   const {results}=await db.prepare('SELECT chat, link_enc FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(owner).all()
   const text=formatAlertText(changes,legs)
   if(!text)return 0
@@ -359,9 +409,128 @@ async function notifyChats(db,owner,changes,legs,env){
   const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async r=>{
     const rawTok=await decryptLinkToken(r.link_enc,env.HOOK_SECRET?.trim())
     const markup=leg?buildAlertReplyMarkup(leg.number,airports,rawTok):undefined
-    return telegramSend(env,r.chat,text,markup)
+    return sendFn(env,r.chat,text,markup)
   }))
   return outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
+}
+function localDateIso(ms,zone){
+  try{return new Intl.DateTimeFormat('en-CA',{timeZone:zone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(ms))}
+  catch{return new Date(ms).toISOString().slice(0,10)}
+}
+export function autoPollIntervalForLeg(leg,now=Date.now()){
+  if(!leg||leg.arrActual)return null
+  const depStart=preDepWindowStart(leg)
+  if(!leg.depActual){
+    if(!depStart||now<depStart)return null
+    const depRef=Number(leg.depEstimate)||Number(leg.departure)||0
+    const toDep=depRef-now
+    // Hard safety cutoff: don't poll pre-departure forever if abandoned > 6h past planned departure
+    if(toDep<-6*3600000)return null
+    return toDep<=3600000?AUTO_POLL_FINAL_MS:AUTO_POLL_EARLY_MS
+  }
+  // Airborne: 0 requests during cruise; only poll near ETA to capture the single arrival alert.
+  const eta=Number(leg.arrEstimate)||Number(leg.arrival)||0
+  if(!eta)return null
+  if(now<eta-AUTO_POLL_LANDING_LEAD_MS)return null
+  if(now>eta+AUTO_POLL_LANDING_TAIL_MS)return null
+  return AUTO_POLL_LANDING_MS
+}
+function mergeOagIntoLeg(oldLeg,hit,now){
+  const next={...oldLeg,updated:now}
+  if(hit.dep?.actual)next.depActual=hit.dep.time
+  else if(hit.dep?.time&&!oldLeg.depActual)next.depEstimate=hit.dep.time
+  if(hit.arr?.actual)next.arrActual=hit.arr.time
+  else if(hit.arr?.time&&!oldLeg.arrActual)next.arrEstimate=hit.arr.time
+  if(hit.status&&hit.status!=='Статус не получен')next.status=hit.status
+  if(hit.gate)next.gate=hit.gate
+  if(hit.checkIn)next.checkIn=hit.checkIn
+  if(hit.departureTerminal)next.departureTerminal=hit.departureTerminal
+  if(hit.terminal)next.arrivalTerminal=hit.terminal
+  if(hit.baggage)next.baggage=hit.baggage
+  if(hit.registration)next.registration=hit.registration
+  if(hit.model)next.model=hit.model
+  return publicFlight(next,now)
+}
+export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=telegramSend){
+  const key=env?.OAG_KEY?.trim()
+  if(!db||!key)return {ok:false,reason:'unconfigured',polled:0,notified:0}
+  await viewerSchema(db)
+  const day=new Date(now).toISOString().slice(0,10)
+  const maxPerTick=Math.max(1,Math.min(20,Number(env?.AUTO_POLL_MAX_PER_TICK)||5))
+  const dailyCap=Math.max(1,Math.min(2000,Number(env?.AUTO_POLL_DAILY_CAP)||120))
+  const quotaRow=await db.prepare('SELECT count FROM auto_poll_quota WHERE day=?').bind(day).first()
+  let usedToday=Number(quotaRow?.count||0)
+  if(usedToday>=dailyCap)return {ok:true,reason:'daily_cap',polled:0,notified:0}
+  // Only active streams that actually have at least one subscribed Telegram chat.
+  const {results:streams}=await db.prepare('SELECT DISTINCT s.id, s.card, s.revision, s.expires FROM streams s JOIN viewers v ON v.stream=s.id JOIN notes n ON n.viewer=v.id WHERE s.expires>? AND n.chat IS NOT NULL').bind(now).all()
+  let polled=0,notified=0,updated=0
+  for(const s of streams||[]){
+    if(polled>=maxPerTick||usedToday>=dailyCap)break
+    let card
+    try{card=JSON.parse(s.card)}catch{continue}
+    const history=Array.isArray(card.history)?card.history:[]
+    const base={...card};delete base.history;delete base.legs
+    const oldLegs=[base,...(Array.isArray(card.legs)?card.legs:[])]
+    const nextLegs=oldLegs.map(l=>({...l}))
+    let dirty=false
+    const allChanges=[]
+    for(let i=0;i<oldLegs.length;i++){
+      if(polled>=maxPerTick||usedToday>=dailyCap)break
+      const leg=oldLegs[i]
+      const interval=autoPollIntervalForLeg(leg,now)
+      if(!interval)continue
+      const meta=await db.prepare('SELECT last_poll,last_err,polls FROM auto_poll WHERE stream=? AND leg_idx=?').bind(s.id,i).first()
+      const lastPoll=Number(meta?.last_poll||0)
+      const lastErr=Number(meta?.last_err||0)
+      if(lastPoll&&now-lastPoll<interval)continue
+      if(lastErr&&now-lastErr<AUTO_POLL_ERR_BACKOFF_MS)continue
+      const dateIso=localDateIso(Number(leg.departure)||now,leg.zone)
+      const q=oagQuery({number:leg.number,date:dateIso,from:leg.from,to:leg.to})
+      if(!q)continue
+      polled++;usedToday++
+      await db.prepare('INSERT INTO auto_poll_quota(day,count) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET count=count+1').bind(day).run()
+      let res,raw
+      try{
+        res=await fetcher('https://api.oag.com/flight-instances/?'+q,{method:'GET',redirect:'error',headers:{'Subscription-Key':key},signal:AbortSignal.timeout(12000)})
+        if(res.ok)raw=await res.json()
+      }catch{res=null}
+      if(!res?.ok||!Array.isArray(raw?.data)){
+        await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?, ?,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_err=excluded.last_err').bind(s.id,i,lastPoll,now).run()
+        continue
+      }
+      await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,0,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,last_err=0,polls=polls+1').bind(s.id,i,now).run()
+      const rows=parseFlights(raw,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},now)
+      // Match strictly by route & closest scheduled departure within 12h to prevent wrong-day false matches.
+      const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
+        .sort((a,b)=>Math.abs(a.departure-leg.departure)-Math.abs(b.departure-leg.departure))[0]
+      if(!hit)continue
+      let merged
+      try{merged=mergeOagIntoLeg(leg,hit,now)}catch{continue}
+      const legChanges=[]
+      for(const field of ['gate','checkIn','status','depEstimate','arrEstimate','depActual','arrActual','departureTerminal','arrivalTerminal','baggage']){
+        const before=leg[field]??history.find(e=>e.i===i&&e.field===field)?.to
+        if((field==='depActual'||field==='arrActual'||field==='baggage'||field==='checkIn')&&!before&&merged[field])legChanges.push({i,field,from:null,to:merged[field],at:now})
+        else if(before&&merged[field]&&before!==merged[field])legChanges.push({i,field,from:before,to:merged[field],at:now})
+      }
+      nextLegs[i]=merged
+      dirty=true
+      allChanges.push(...legChanges)
+    }
+    if(!dirty)continue
+    const nextCard={...nextLegs[0]}
+    if(nextLegs.length>1)nextCard.legs=nextLegs.slice(1)
+    nextCard.history=[...allChanges,...history].slice(0,40)
+    const last=nextLegs.at(-1)
+    const nextExpires=Math.min(s.expires,(last.arrActual||last.arrEstimate||last.arrival)+agentDay)
+    const upd=await db.prepare('UPDATE streams SET card=?,revision=revision+1,published=?,expires=? WHERE id=? AND revision=?').bind(JSON.stringify(nextCard),now,nextExpires,s.id,s.revision).run()
+    if(!upd?.meta?.changes)continue
+    updated++
+    const tgChanges=filterChangesForTelegram(allChanges,oldLegs,nextLegs,history,now)
+    if(tgChanges.length&&(botReady(env)||sendFn!==telegramSend)){
+      notified+=await notifyChats(db,s.id,tgChanges,nextLegs,env,sendFn).catch(()=>0)
+    }
+  }
+  return {ok:true,polled,updated,notified,usedToday,dailyCap}
 }
 export async function clientBot(request,env){
   if(!botReady(env)||request.method!=='POST'||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.HOOK_SECRET.trim())return new Response(null,{status:403})

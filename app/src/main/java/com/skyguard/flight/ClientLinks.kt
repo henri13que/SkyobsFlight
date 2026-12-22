@@ -70,6 +70,13 @@ private object ClientStreams {
     val http=OkHttpClient.Builder().followRedirects(false).callTimeout(15,TimeUnit.SECONDS).build()
     fun prefs(c:Context)=c.getSharedPreferences("skyobs.streams",0)
     fun get(c:Context,id:String)=prefs(c).getString(id,null)?.let { gson.fromJson(it,Stream::class.java) }
+    fun findForFlight(c:Context,f:TrackedFlight,now:Long=System.currentTimeMillis()):Pair<String,Stream>? {
+        get(c,f.id)?.takeIf { it.expires>now }?.let { return f.id to it }
+        val key=identity(f)
+        return prefs(c).all.keys.firstNotNullOfOrNull { id ->
+            get(c,id)?.takeIf { it.expires>now && (it.identity==key || key in it.following.orEmpty()) }?.let { id to it }
+        }
+    }
     fun save(c:Context,id:String,s:Stream?) {
         check(prefs(c).edit().putString(id,s?.let { gson.toJson(it) }).commit())
     }
@@ -95,7 +102,7 @@ private object ClientStreams {
             leg.clientFields(now)
         })
     }
-    fun publish(c:Context,f:TrackedFlight,s:Stream,all:Collection<TrackedFlight>):Boolean {
+    fun publish(c:Context,f:TrackedFlight,s:Stream,all:Collection<TrackedFlight>,storeKey:String=f.id):Boolean {
         if(identity(f)!=s.identity)return false
         val card=route(f,s.following.orEmpty(),all)
         val value=gson.toJson(card)
@@ -105,7 +112,7 @@ private object ClientStreams {
             // The server may have committed a previous request before a network interruption.
             send("publish",s.owner,card=card,revision=e.latest)
         }
-        save(c,f.id,s.copy(revision=response.getInt("revision"),expires=response.getLong("expires"),
+        save(c,storeKey,s.copy(revision=response.getInt("revision"),expires=response.getLong("expires"),
             published=response.getLong("published"),previous=value))
         return true
     }
@@ -145,7 +152,11 @@ internal fun ClientLinks(f:TrackedFlight) {
     var open by remember(f.id){mutableStateOf(false)}
     var choices by remember { mutableStateOf(emptyList<TrackedFlight>()) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
-    var stream by remember(f.id){mutableStateOf(ClientStreams.get(c,f.id)?.takeIf { it.expires>System.currentTimeMillis() })}
+    var found by remember(f.id){mutableStateOf(ClientStreams.findForFlight(c,f))}
+    val stream=found?.second
+    val streamKey=found?.first ?: f.id
+    val isSecondaryLeg=stream!=null && identity(f)!=stream.identity && identity(f) in stream.following.orEmpty()
+    val matchesStream=stream!=null && (identity(f)==stream.identity || isSecondaryLeg)
     var code by remember{mutableStateOf("")}
     var name by remember{mutableStateOf(stream?.signature.orEmpty())}
     var consent by remember{mutableStateOf(false)}
@@ -158,16 +169,20 @@ internal fun ClientLinks(f:TrackedFlight) {
         scope.launch {
             try {
                 var pushed:Boolean?=null
-                stream=withContext(Dispatchers.IO) {
+                found=withContext(Dispatchers.IO) {
                     ClientStreams.lock.withLock {
-                        val s=ClientStreams.get(c,f.id)?.takeIf { it.expires>System.currentTimeMillis() }
+                        val existing=ClientStreams.findForFlight(c,f)
+                        val sKey=existing?.first ?: f.id
+                        val s=existing?.second
                         if(remove!=null && s!=null){
                             ClientStreams.send("revoke",s.owner,remove)
                             val rest=s.links-remove
-                            ClientStreams.save(c,f.id,if(rest.isEmpty())null else s.copy(links=rest))
+                            ClientStreams.save(c,sKey,if(rest.isEmpty())null else s.copy(links=rest))
                         }else if(s!=null&&update){
                             val repo=SkyGuardRepository(c)
-                            pushed=ClientStreams.publish(c,f,s,repo.getSavedFlights()+repo.getArchivedFlights())
+                            val all=repo.getSavedFlights()+repo.getArchivedFlights()
+                            val root=all.firstOrNull { it.id==sKey || identity(it)==s.identity } ?: throw java.io.IOException("missing")
+                            pushed=ClientStreams.publish(c,root,s,all,sKey)
                         }
                         else if(remove==null && !update){
                             val link=token()
@@ -183,13 +198,13 @@ internal fun ClientLinks(f:TrackedFlight) {
                                 Stream(owner,identity(f),name,listOf(link),1,response.getLong("expires"),
                                     response.getLong("published"),ClientStreams.gson.toJson(fields),following)
                             }else{
-                                require(identity(f)==s.identity)
+                                require(identity(f)==s.identity || identity(f) in s.following.orEmpty())
                                 ClientStreams.send("add",s.owner,link)
                                 s.copy(links=s.links+link)
                             }
-                            ClientStreams.save(c,f.id,next)
+                            ClientStreams.save(c,sKey,next)
                         }
-                        ClientStreams.get(c,f.id)
+                        ClientStreams.findForFlight(c,f)
                     }
                 }
                 code=""
@@ -220,7 +235,7 @@ internal fun ClientLinks(f:TrackedFlight) {
         ){
             TextButton(onClick={open=true}){Text("Отслеживание для клиента")}
             val active=stream?.takeIf { it.expires>System.currentTimeMillis() }
-            if(active!=null && identity(f)==active.identity){
+            if(active!=null && matchesStream){
                 FilledTonalButton(
                     enabled=!busy,
                     contentPadding=PaddingValues(horizontal=14.dp,vertical=6.dp),
@@ -266,7 +281,22 @@ internal fun ClientLinks(f:TrackedFlight) {
                 Button(enabled=!busy&&consent&&code.isNotBlank(),onClick={act()}){Text("Создать ссылку")}
             }else{
                 Text(s.signature+" · Обновлено "+date(s.published)+" · до "+date(s.expires))
-                if(identity(f)!=s.identity)Text("Участок изменился. Отзовите прежние ссылки.")
+                if(isSecondaryLeg){
+                    val prevNums=remember(s.previous){
+                        runCatching{
+                            val obj=JSONObject(s.previous)
+                            val legs=obj.optJSONArray("legs")
+                            (listOf(obj.optString("number"))+List(legs?.length()?:0){legs!!.getJSONObject(it).optString("number")}).filter(String::isNotBlank).joinToString(" → ")
+                        }.getOrDefault("")
+                    }
+                    Text(
+                        if(prevNums.isNotBlank())"Общая ссылка маршрута: $prevNums (включает этот рейс)"
+                        else "Общая ссылка маршрута включает этот рейс",
+                        style=MaterialTheme.typography.bodySmall,
+                        color=profileIce,
+                    )
+                }
+                if(!matchesStream)Text("Участок изменился. Отзовите прежние ссылки.")
                 else {
                     TextButton(enabled=!busy,onClick={act(update=true)}){Text("Передать изменения")}
                     TextButton(enabled=!busy,onClick={act()}){Text("+ Ещё одна ссылка")}

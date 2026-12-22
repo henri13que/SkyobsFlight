@@ -419,7 +419,7 @@ function el(parent, tag, text = '', cls = '') {
   return node
 }
 
-export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, onNotice, onOpenPassViewer, onPassAdded, onTrackPass }) {
+export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled = false, onNotice, onOpenPassViewer, onPassAdded, onTrackPass }) {
   if (!container) return
   const catalog = getCatalog()
   const rows = getRows()
@@ -787,40 +787,42 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
       }
 
-      // Documents & MRZ verification + self-transfer warning right on card
-      const destCode = view.to || matched?.to || ''
-      const destCountry = catalog?.airports?.[destCode]?.[6] || ''
-      const docFold = el(card, 'details', '', 'walletDocCheck')
-      el(docFold, 'summary', 'Проверить паспорт / визу (MRZ)')
-      if (view.ticketLinkType === 'self_transfer') {
-        el(docFold, 'p', '⚠️ Указана самостоятельная пересадка (self-transfer): на стыковке почти всегда нужен выход через границу и виза транзитной страны!', 'docLine error')
-      }
-      el(docFold, 'p', '🔒 Считывание нужно только для удобства ввода: оно просто смотрит цифры в нижней строчке для сверки с талоном. Данные не сохраняются и никуда не отправляются.', 'privacyNote')
-      const mrzArea = document.createElement('textarea')
-      mrzArea.rows = 3
-      mrzArea.placeholder = 'P<RUSIVANOV<<IVAN<<<<<<<<<<<<<<<<<<<<<<<<<<<\n5123456789RUS8501015M3201019<<<<<<<<<<<<<<04'
-      mrzArea.className = 'mrzInput'
-      docFold.append(mrzArea)
-      const docRow = el(docFold, 'div', '', 'actions')
-      const checkBtn = el(docRow, 'button', 'Проверить документ', 'quiet')
-      checkBtn.type = 'button'
-      const docOut = el(docFold, 'div', '', 'docResult')
-      checkBtn.onclick = () => {
-        docOut.replaceChildren()
-        const mrz = parseMrz(mrzArea.value)
-        if (!mrz) {
-          el(docOut, 'p', 'MRZ не распознана или не сошлась контрольная сумма (7-3-1). Вставьте 2–3 строки из нижней части паспорта/визы.', 'docLine error')
-          return
+      // Documents & MRZ verification + self-transfer warning right on card (hidden when visa module is OFF)
+      if (visaEnabled) {
+        const destCode = view.to || matched?.to || ''
+        const destCountry = catalog?.airports?.[destCode]?.[6] || ''
+        const docFold = el(card, 'details', '', 'walletDocCheck')
+        el(docFold, 'summary', 'Проверить паспорт / визу (MRZ)')
+        if (view.ticketLinkType === 'self_transfer') {
+          el(docFold, 'p', '⚠️ Указана самостоятельная пересадка (self-transfer): на стыковке почти всегда нужен выход через границу и виза транзитной страны!', 'docLine error')
         }
-        const check = verifyDocumentAgainstPass(mrz, view, destCountry, loadDocsProfile())
-        el(docOut, 'strong', `${mrz.format} · ${mrz.fullName} · ${mrz.nationality} · №${mrz.number}`)
-        el(docOut, 'p', check.name.label, 'docLine ' + check.name.status)
-        el(docOut, 'p', check.expiry.label, 'docLine ' + check.expiry.status)
-        const visaCls = check.visa.level === 'ok' ? 'ok' : check.visa.level === 'evisa' ? 'warn' : check.visa.level === 'warn' ? 'error' : 'unknown'
-        el(docOut, 'p', `Въезд (${mrz.nationalityIso2 || mrz.nationality} → ${destCountry || '—'}): ${check.visa.text}`, 'docLine ' + visaCls)
-        if (check.visa.caution) el(docOut, 'p', check.visa.caution, 'docLine warn')
-        const iata = el(docOut, 'a', 'Официальная проверка IATA Travel Centre ↗', 'fidsOfficial')
-        iata.href = check.iataUrl || IATA_TIMATIC_URL; iata.target = '_blank'; iata.rel = 'noreferrer'
+        el(docFold, 'p', '🔒 Считывание нужно только для удобства ввода: оно просто смотрит цифры в нижней строчке для сверки с талоном. Данные не сохраняются и никуда не отправляются.', 'privacyNote')
+        const mrzArea = document.createElement('textarea')
+        mrzArea.rows = 3
+        mrzArea.placeholder = 'P<RUSIVANOV<<IVAN<<<<<<<<<<<<<<<<<<<<<<<<<<<\n5123456789RUS8501015M3201019<<<<<<<<<<<<<<04'
+        mrzArea.className = 'mrzInput'
+        docFold.append(mrzArea)
+        const docRow = el(docFold, 'div', '', 'actions')
+        const checkBtn = el(docRow, 'button', 'Проверить документ', 'quiet')
+        checkBtn.type = 'button'
+        const docOut = el(docFold, 'div', '', 'docResult')
+        checkBtn.onclick = () => {
+          docOut.replaceChildren()
+          const mrz = parseMrz(mrzArea.value)
+          if (!mrz) {
+            el(docOut, 'p', 'MRZ не распознана или не сошлась контрольная сумма (7-3-1). Вставьте 2–3 строки из нижней части паспорта/визы.', 'docLine error')
+            return
+          }
+          const check = verifyDocumentAgainstPass(mrz, view, destCountry, loadDocsProfile())
+          el(docOut, 'strong', `${mrz.format} · ${mrz.fullName} · ${mrz.nationality} · №${mrz.number}`)
+          el(docOut, 'p', check.name.label, 'docLine ' + check.name.status)
+          el(docOut, 'p', check.expiry.label, 'docLine ' + check.expiry.status)
+          const visaCls = check.visa.level === 'ok' ? 'ok' : check.visa.level === 'evisa' ? 'warn' : check.visa.level === 'warn' ? 'error' : 'unknown'
+          el(docOut, 'p', `Въезд (${mrz.nationalityIso2 || mrz.nationality} → ${destCountry || '—'}): ${check.visa.text}`, 'docLine ' + visaCls)
+          if (check.visa.caution) el(docOut, 'p', check.visa.caution, 'docLine warn')
+          const iata = el(docOut, 'a', 'Официальная проверка IATA Travel Centre ↗', 'fidsOfficial')
+          iata.href = check.iataUrl || IATA_TIMATIC_URL; iata.target = '_blank'; iata.rel = 'noreferrer'
+        }
       }
 
       // Crisp regenerated QR code right on the boarding pass card (no raw scanned images!)

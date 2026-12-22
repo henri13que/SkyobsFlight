@@ -307,10 +307,28 @@ export function evaluateTransit({ profile, prevLeg, nextLeg, airports = {}, rule
   }
 
   // Single Schengen/EU transit without Schengen visa.
+  if (hub === 'ES' && !visas.has('SCHENGEN')) {
+    level = 'error'
+    warnings.push('Испания (ES): с 12 июля 2025 года для обычных паспортов РФ обязательна аэропортовая транзитная виза (ATV/TAP) даже по единому билету без выхода из транзитной зоны (MAD/BCN).')
+  }
+  if (hub === 'FR' && !visas.has('SCHENGEN') && ['AM', 'AZ', 'GE', 'BY', 'MD', 'UA', 'TR', 'EG'].includes(fromA)) {
+    level = 'error'
+    warnings.push(`Франция (FR): при вылете из ${fromA} для граждан РФ обязательна французская ATV даже для airside-транзита.`)
+  }
   if (schengen.has(hub) && !visas.has('SCHENGEN')) {
     level = 'error'
     warnings.push(`Транзит через Шенген (${hub}): высок риск отказа в посадке без визы / ATV — обязательно проверьте правила аэропорта ${prevLeg.to}.`)
-    if (p.ruPassportType === 'non_biometric') {
+    const hubInfo = rulesData?.transitHubs?.[String(prevLeg.to || '').toUpperCase()]
+    if (hubInfo) {
+      const riskLbl = hubInfo.risk === 'blocked' ? 'Отказ гарантирован без ATV/визы' : hubInfo.risk === 'high' ? 'Высокий риск отказа на стойке' : 'Средний риск перестраховки'
+      const extraParts = [riskLbl]
+      if (hubInfo.nightClosure) extraParts.push(`ночное закрытие: ${hubInfo.nightClosure}`)
+      if (hubInfo.problemCarriers?.length) extraParts.push(`риск а/к: ${hubInfo.problemCarriers.join(', ')}`)
+      warnings.push(`${prevLeg.to}: ${extraParts.join(' · ')}. ${hubInfo.noteRu || ''}`.trim())
+      if (p.ruPassportType === 'non_biometric' && hubInfo.rejects5y) {
+        warnings.push(`Аэропорт ${prevLeg.to} НЕ принимает 5-летний небиометрический паспорт РФ даже для транзита!`)
+      }
+    } else if (p.ruPassportType === 'non_biometric') {
       warnings.push('Указан 5-летний паспорт РФ — многие страны ЕС не принимают его даже для транзита.')
     }
   }

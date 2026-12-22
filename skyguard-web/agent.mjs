@@ -260,48 +260,83 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   if(r.originWeather||r.destinationWeather)element(foot,'small','Open-Meteo · CC BY 4.0 / METAR')
   element(foot,'small',r.updated?t('Данные на ','Updated ')+stamp(r.updated)+(now-r.updated>1800000?t(' · Нет свежих данных',' · Stale data'):''):t('Время обновления неизвестно','Update time unknown'))
 }
+function loadStreamByKey(key){
+  try{const data=JSON.parse(localStorage.getItem(key));if(data?.expires>Date.now())return data}catch{}
+}
+function findStream(r){
+  const own=storeKey(r)
+  const direct=loadStreamByKey(own)
+  if(direct)return {key:own,saved:direct,secondary:false}
+  const now=Date.now()
+  for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i)
+    if(!k?.startsWith('skyobs-stream-1/'))continue
+    try{
+      const data=JSON.parse(localStorage.getItem(k))
+      if(data?.expires>now&&Array.isArray(data.following)&&data.following.includes(own)){
+        return {key:k,saved:data,secondary:true}
+      }
+    }catch{}
+  }
+  return null
+}
 function loadStream(r){
-  try{const data=JSON.parse(localStorage.getItem(storeKey(r)));if(data?.expires>Date.now())return data}catch{}
+  return findStream(r)?.saved
+}
+function buildStreamCard(found,row,catalog,rows){
+  const {key,saved,secondary}=found
+  const rootRow=secondary?(rows.find(r=>storeKey(r)===key)||null):row
+  let base=null
+  if(rootRow)base=forClient(rootRow,catalog)
+  else{
+    try{const prev=JSON.parse(saved.previous||'null');if(prev){const copy={...prev};delete copy.legs;delete copy.history;base=copy}}catch{}
+  }
+  if(!base)return null
+  if(saved.following?.length){
+    const prevLegs=(()=>{try{return JSON.parse(saved.previous||'null')?.legs||[]}catch{return []}})()
+    const extra=saved.following.map((k,i)=>{
+      const live=rows.find(r=>storeKey(r)===k)
+      return live?forClient(live,catalog):prevLegs[i]||null
+    })
+    if(extra.some(r=>!r))return null
+    base.legs=extra
+  }
+  return base
 }
 const publishing=new Set()
 export async function syncPublication(row,catalog,rows=[]){
-  const saved=loadStream(row),key=storeKey(row)
-  if(!saved||publishing.has(key)||!catalog.airports[row.from])return
-  const card=forClient(row,catalog)
-  if(saved.following?.length){
-    const extra=saved.following.map(k=>rows.find(r=>storeKey(r)===k))
-    if(extra.some(r=>!r))return
-    card.legs=extra.map(r=>forClient(r,catalog))
-  }
+  const found=findStream(row)
+  if(!found)return
+  const {key,saved}=found
+  if(publishing.has(key))return
+  const card=buildStreamCard(found,row,catalog,rows)
+  if(!card)return
   const current=JSON.stringify(card)
   if(saved.previous===current)return
   publishing.add(key)
   try{
     const next=await exchange({op:'publish',owner:saved.owner,revision:saved.revision,card})
-    const actual=loadStream(row)
+    const actual=loadStreamByKey(key)
     if(actual?.owner===saved.owner)localStorage.setItem(key,JSON.stringify({...actual,...next,previous:current}))
   }catch(e){
-    const actual=loadStream(row)
+    const actual=loadStreamByKey(key)
     if(actual?.owner!==saved.owner)return
     if(e.status===410)localStorage.removeItem(key)
     else if(e.status===409&&e.revision>saved.revision)localStorage.setItem(key,JSON.stringify({...actual,revision:Math.max(actual.revision,e.revision)}))
   }finally{publishing.delete(key)}
 }
 export function hasActiveStream(row){
-  return Boolean(loadStream(row))
+  return Boolean(findStream(row))
 }
 export async function pushStreamUpdate(row,catalog,rows=[]){
-  const saved=loadStream(row)
-  if(!saved)return 'none'
-  const card=forClient(row,catalog)
-  if(saved.following?.length){
-    const extra=saved.following.map(k=>rows.find(r=>storeKey(r)===k))
-    if(extra.some(r=>!r))return 'missing'
-    card.legs=extra.map(r=>forClient(r,catalog))
-  }
+  const found=findStream(row)
+  if(!found)return 'none'
+  const {key,saved}=found
+  const card=buildStreamCard(found,row,catalog,rows)
+  if(!card)return 'missing'
   if(saved.previous===JSON.stringify(card))return 'same'
   await syncPublication(row,catalog,rows)
-  return loadStream(row)?.previous===JSON.stringify(card)?'sent':'error'
+  return loadStreamByKey(key)?.previous===JSON.stringify(card)?'sent':'error'
 }
 export function agentDialog(row,catalog,rows=[]){
   const modal=element(document.body,'dialog','','clientDialog')
@@ -311,16 +346,21 @@ export function agentDialog(row,catalog,rows=[]){
     const head=element(modal,'div','','clientHead')
     element(head,'h3','Отслеживание для клиента')
     button(head,'×',()=>modal.close())
-    const saved=loadStream(row),card=forClient(row,catalog)
-    const extra=saved?.following?.map(k=>rows.find(r=>storeKey(r)===k))||[]
-    if(extra.length&&extra.every(Boolean))card.legs=extra.map(r=>forClient(r,catalog))
+    const found=findStream(row)
+    const saved=found?.saved||null
+    const targetKey=found?.key||storeKey(row)
+    const card=(found&&buildStreamCard(found,row,catalog,rows))||forClient(row,catalog)
     showTracking(modal,card,catalog,saved?.signature,true)
+    if(found?.secondary){
+      const nums=[card,...(card.legs||[])].map(l=>l.number).filter(Boolean).join(' → ')
+      element(modal,'strong',nums?'Общая ссылка маршрута: '+nums+' (включает этот рейс)':'Общая ссылка маршрута включает этот рейс')
+    }
     if(saved?.following?.length&&!card.legs)element(modal,'strong','Участок недоступен. Пересоздайте маршрут.')
     for(const leg of card.legs||[])element(modal,'p',leg.number+' · '+leg.from+' → '+leg.to)
     element(modal,'p','Любой получатель ссылки увидит данные рейса. Не отправляйте личный код. Обновления поступают при проверке статуса в этом браузере.')
     const box=element(modal,'div','','agentControls')
     const error=element(modal,'p')
-    const persist=s=>localStorage.setItem(storeKey(row),JSON.stringify(s))
+    const persist=s=>localStorage.setItem(targetKey,JSON.stringify(s))
     const run=async fn=>{
       box.inert=true
       try{await fn();render()}catch(e){error.textContent=e.message;box.inert=false}
@@ -386,7 +426,7 @@ export function agentDialog(row,catalog,rows=[]){
           await exchange({op:'revoke',owner:saved.owner,token})
           const links=saved.links.filter(t=>t!==token)
           if(links.length)persist({...saved,links})
-          else localStorage.removeItem(storeKey(row))
+          else localStorage.removeItem(targetKey)
         }),'quiet danger')
       }
       button(box,'+ Ещё одна ссылка',()=>run(async()=>{

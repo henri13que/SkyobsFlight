@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {agentGateway,agentDigest,clientBot} from './agent-api.mjs'
+import {agentGateway,agentDigest,clientBot,filterChangesForTelegram,checkAndNotifyFavtDepartures,runAutoPoll} from './agent-api.mjs'
 const now=Date.now(),owner='a'.repeat(64),token='b'.repeat(64),second='c'.repeat(64)
 const card={number:'ZZ123',from:'CDG',to:'IST',departure:now,arrival:now+7200000,updated:now-50000,gate:'B8',note:'private',pnr:'private',apiKey:'private',seat:'2B'}
 const code=await agentDigest('synthetic')
@@ -338,6 +338,140 @@ test('startViewer formats multi-leg connection gap in hours and minutes',async()
   if(prevOpt===undefined)delete globalThis.Option;else globalThis.Option=prevOpt
   if(prevImg===undefined)delete globalThis.Image;else globalThis.Image=prevImg
  }
+})
+
+test('3-hour TG window suppresses early/mid-flight alerts and sends arrival exactly once',()=>{
+ const base=Date.UTC(2026,11,23,12,0,0)
+ const leg={number:'TK414',from:'VKO',to:'IST',departure:base,arrival:base+4*3600000}
+ // T-4h: gate change must be suppressed
+ assert.equal(filterChangesForTelegram([{i:0,field:'gate',from:'A1',to:'A2'}],[leg],[{...leg,gate:'A2'}],[],base-4*3600000).length,0)
+ // T-2h: gate/checkIn/depEstimate/depActual allowed; arrivalTerminal/baggage suppressed
+ const pre=filterChangesForTelegram([
+  {i:0,field:'gate',from:'A1',to:'A2'},
+  {i:0,field:'checkIn',from:null,to:'12'},
+  {i:0,field:'arrivalTerminal',from:'1',to:'2'},
+  {i:0,field:'baggage',from:null,to:'5'},
+ ],[leg],[{...leg,gate:'A2',checkIn:'12'}],[],base-2*3600000)
+ assert.deepEqual(pre.map(x=>x.field),['gate','checkIn'])
+ // Mid-flight after depActual: suppress arrEstimate/status, allow single arrActual
+ const airborne={...leg,depActual:base+600000}
+ const mid=filterChangesForTelegram([
+  {i:0,field:'arrEstimate',from:leg.arrival,to:leg.arrival+600000},
+  {i:0,field:'status',from:'В полёте',to:'Задержан'},
+  {i:0,field:'arrActual',from:null,to:leg.arrival+300000},
+ ],[airborne],[{...airborne,arrActual:leg.arrival+300000}],[],base+3*3600000)
+ assert.deepEqual(mid.map(x=>x.field),['arrActual'])
+ // After arrActual already recorded: suppress duplicates and baggage changes
+ const landed={...airborne,arrActual:leg.arrival+300000}
+ assert.equal(filterChangesForTelegram([
+  {i:0,field:'arrActual',from:null,to:leg.arrival+300000},
+  {i:0,field:'baggage',from:null,to:'7'},
+ ],[landed],[{...landed,baggage:'7'}],[],base+4.5*3600000).length,0)
+})
+
+test('Rosaviatsia long closure fires immediately when T-3h window opens',async()=>{
+ const t0=Date.UTC(2026,11,23,12,0,0)
+ const dep=t0+5*3600000
+ const {call,env,db}=await fixture({BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+ await call({op:'create',owner,token,code,card:{number:'SU100',from:'SVO',to:'IST',departure:dep,arrival:dep+4*3600000,updated:t0}},t0)
+ db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'999')
+ const sent=[]
+ const fakeSend=async(_env,chat,text)=>{sent.push({chat,text});return true}
+ const favt={ok:true,byAirport:{SVO:{state:'restricted',text:'Ограничения введены 3 часа назад.',at:t0-10800000}}}
+ // At T-5h: must NOT fire yet, and must NOT mark as sent
+ assert.equal(await checkAndNotifyFavtDepartures(env.AGENT_DB,env,favt,t0,fakeSend),0)
+ assert.equal(sent.length,0)
+ // At T-2h55m: airport is STILL restricted -> MUST fire immediately!
+ assert.equal(await checkAndNotifyFavtDepartures(env.AGENT_DB,env,favt,dep-175*60000,fakeSend),1)
+ assert.equal(sent.length,1)
+ assert.match(sent[0].text,/Росавиация · SVO/)
+ // Next tick: deduplicated
+ assert.equal(await checkAndNotifyFavtDepartures(env.AGENT_DB,env,favt,dep-170*60000,fakeSend),0)
+})
+
+test('runAutoPoll polls OAG autonomously only for subscribed flights in T-3h..takeoff and landing',async()=>{
+ const dep=Date.UTC(2026,11,23,15,0,0)
+ const arr=dep+4*3600000
+ const {call,env,db}=await fixture({OAG_KEY:'secret-oag-key',BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot',AUTO_POLL_MAX_PER_TICK:'5',AUTO_POLL_DAILY_CAP:'20'})
+ await call({op:'create',owner,token,code,card:{number:'TK414',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:dep,arrival:arr,updated:dep-6*3600000,gate:'A1'}},dep-6*3600000)
+ // No TG subscribers yet -> 0 OAG calls
+ let oagCalls=0
+ const makeOag=payload=>async(url,init)=>{
+  oagCalls++
+  assert.equal(init.headers['Subscription-Key'],'secret-oag-key')
+  assert.match(String(url),/^https:\/\/api\.oag\.com\/flight-instances\/\?/)
+  return Response.json(payload)
+ }
+ const r0=await runAutoPoll(env.AGENT_DB,env,dep-2*3600000,makeOag({data:[]}),async()=>true)
+ assert.equal(r0.polled,0)
+ assert.equal(oagCalls,0)
+ // Add TG subscriber
+ db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'555')
+ // Before T-3h -> 0 calls
+ const rEarly=await runAutoPoll(env.AGENT_DB,env,dep-4*3600000,makeOag({data:[]}),async()=>true)
+ assert.equal(rEarly.polled,0)
+ // Inside T-3h..T-1h: gate changes A1 -> A7, TG alert sent!
+ const sent=[]
+ const fakeSend=async(_env,chat,text)=>{sent.push({chat,text});return true}
+ const oagPayload=extra=>({data:[{
+  carrier:{iata:'TK'},flightNumber:414,
+  departure:{airport:{iata:'VKO'},scheduledTime:{utc:'2026-12-23T15:00:00Z',local:'2026-12-23T18:00:00'}},
+  arrival:{airport:{iata:'IST'},scheduledTime:{utc:'2026-12-23T19:00:00Z',local:'2026-12-23T22:00:00'}},
+  statusDetails:[{state:'Scheduled',departure:{gate:'A7',checkInCounter:'12',...(extra.dep||{})},arrival:{...(extra.arr||{})}}],
+ }]})
+ const r1=await runAutoPoll(env.AGENT_DB,env,dep-2*3600000,makeOag(oagPayload({})),fakeSend)
+ assert.equal(r1.polled,1)
+ assert.equal(r1.notified,1)
+ assert.match(sent[0].text,/Выход: A1 → A7/)
+ assert.match(sent[0].text,/Стойки: 12/)
+ // Immediate re-tick respects 15m cooldown -> 0 calls
+ const rCool=await runAutoPoll(env.AGENT_DB,env,dep-2*3600000+60000,makeOag(oagPayload({})),fakeSend)
+ assert.equal(rCool.polled,0)
+ // T-30m: takeoff actual arrives -> TG takeoff alert sent!
+ const rDep=await runAutoPoll(env.AGENT_DB,env,dep-30*60000,makeOag(oagPayload({dep:{actualTime:{offGround:{utc:'2026-12-23T15:05:00Z'}}}})),fakeSend)
+ assert.equal(rDep.polled,1)
+ assert.equal(rDep.notified,1)
+ assert.match(sent[1].text,/вылетел в/)
+ // Cruise (2h before ETA): 0 calls!
+ const rCruise=await runAutoPoll(env.AGENT_DB,env,arr-2*3600000,makeOag(oagPayload({})),fakeSend)
+ assert.equal(rCruise.polled,0)
+ // Landing window (5m before ETA): arrActual arrives -> TG arrival alert sent ONCE!
+ const rArr=await runAutoPoll(env.AGENT_DB,env,arr-5*60000,makeOag(oagPayload({arr:{actualTime:{onGround:{utc:'2026-12-23T18:54:00Z'}}}})),fakeSend)
+ assert.equal(rArr.polled,1)
+ assert.equal(rArr.notified,1)
+ assert.match(sent[2].text,/прибыл в/)
+ // After arrival: 0 further calls ever!
+ const rDone=await runAutoPoll(env.AGENT_DB,env,arr+10*60000,makeOag(oagPayload({})),fakeSend)
+ assert.equal(rDone.polled,0)
+})
+
+test('multi-leg stream remains accessible from second leg after first leg finishes',async()=>{
+ const {hasActiveStream,pushStreamUpdate}=await import('./agent.mjs')
+ const prevStore=globalThis.localStorage,prevFetch=globalThis.fetch
+ const map=new Map()
+ globalThis.localStorage={
+  get length(){return map.size},
+  key(i){return [...map.keys()][i]??null},
+  getItem(k){return map.has(k)?map.get(k):null},
+  setItem(k,v){map.set(k,String(v))},
+  removeItem(k){map.delete(k)},
+ }
+ try{
+  const leg1={number:'SU100',from:'SVO',to:'IST',departure:now-6*3600000,arrival:now-2*3600000,updated:now-2*3600000}
+  const leg2={number:'TK1',from:'IST',to:'JFK',departure:now+2*3600000,arrival:now+12*3600000,updated:now,gate:'B9'}
+  const k1='skyobs-stream-1/'+[leg1.number,leg1.from,leg1.to,leg1.departure].join('/')
+  const k2='skyobs-stream-1/'+[leg2.number,leg2.from,leg2.to,leg2.departure].join('/')
+  const catalog={airlines:{SU:'Aeroflot',TK:'Turkish Airlines'},airports:{SVO:['','','Europe/Moscow'],IST:['','','Europe/Istanbul'],JFK:['','','America/New_York']}}
+  const prevCard={number:'SU100',from:'SVO',to:'IST',departure:leg1.departure,arrival:leg1.arrival,updated:leg1.updated,legs:[{number:'TK1',from:'IST',to:'JFK',departure:leg2.departure,arrival:leg2.arrival,updated:now-60000,gate:'B1'}]}
+  map.set(k1,JSON.stringify({owner,revision:1,expires:now+86400000,published:now-60000,links:[token],signature:'Demo',following:[k2],previous:JSON.stringify(prevCard)}))
+  // Even though only leg2 is present in rows (leg1 already archived), leg2 sees the shared link!
+  assert.equal(hasActiveStream(leg2),true)
+  let pushed=null
+  globalThis.fetch=async(_url,init)=>{pushed=JSON.parse(init.body);return Response.json({revision:2,expires:now+86400000,published:now})}
+  assert.equal(await pushStreamUpdate(leg2,catalog,[leg2]),'sent')
+  assert.equal(pushed.card.number,'SU100')
+  assert.equal(pushed.card.legs[0].gate,'B9')
+ }finally{globalThis.localStorage=prevStore;globalThis.fetch=prevFetch}
 })
 
 test('startViewer keeps last valid card on transient network error and clears on 410',async()=>{

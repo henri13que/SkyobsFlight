@@ -27,6 +27,7 @@ data class DocsProfile(
     val ruPassportType: RuPassportType = RuPassportType.UNKNOWN,
     val expiryMonth: String = "",
     val visas: Set<String> = emptySet(),
+    val enabled: Boolean = false,
 ) {
     fun normalized(): DocsProfile {
         val cits = citizenships.map { it.trim().uppercase() }.filter { it.length == 2 && it.all(Char::isLetter) }.toSet()
@@ -59,6 +60,18 @@ data class VisaRuleEntry(
 )
 
 @Keep
+data class TransitHubRisk(
+    val country: String = "",
+    val risk: String = "high",
+    val atvRequired: Boolean = false,
+    val atvOrigins: List<String> = emptyList(),
+    val nightClosure: String = "",
+    val rejects5y: Boolean = false,
+    val problemCarriers: List<String> = emptyList(),
+    val noteRu: String = "",
+)
+
+@Keep
 data class VisaRulesCatalog(
     val schemaVersion: Int = 1,
     val updatedAt: String = "",
@@ -66,6 +79,7 @@ data class VisaRulesCatalog(
     val iataUrl: String = IATA_TIMATIC_URL,
     val schengenCountries: List<String> = emptyList(),
     val rules: Map<String, VisaRuleEntry> = emptyMap(),
+    val transitHubs: Map<String, TransitHubRisk> = emptyMap(),
 )
 
 data class VisaEvaluation(
@@ -308,10 +322,33 @@ object VisaRules {
             level = VisaCheckLevel.ERROR
             warnings += "Две остановки в Шенгене = внутренний шенгенский рейс. Без действующей визы Шенген посадка невозможна."
         }
+        if (hub == "ES" && "SCHENGEN" !in p.visas) {
+            level = VisaCheckLevel.ERROR
+            warnings += "Испания (ES): с 12 июля 2025 года для обычных паспортов РФ обязательна аэропортовая транзитная виза (ATV/TAP) даже по единому билету без выхода из транзитной зоны (MAD/BCN)."
+        }
+        if (hub == "FR" && "SCHENGEN" !in p.visas && fromA in setOf("AM", "AZ", "GE", "BY", "MD", "UA", "TR", "EG")) {
+            level = VisaCheckLevel.ERROR
+            warnings += "Франция (FR): при вылете из $fromA для граждан РФ обязательна французская ATV даже для airside-транзита."
+        }
         if (hub in schengen && "SCHENGEN" !in p.visas) {
             level = VisaCheckLevel.ERROR
             warnings += "Транзит через Шенген ($hub): высок риск отказа в посадке без визы / ATV — проверьте правила аэропорта ${prevToAirport.orEmpty()}."
-            if (p.ruPassportType == RuPassportType.NON_BIOMETRIC) {
+            val hubCode = prevToAirport?.trim()?.uppercase().orEmpty()
+            val hubInfo = catalog.transitHubs[hubCode]
+            if (hubInfo != null) {
+                val riskLbl = when (hubInfo.risk) {
+                    "blocked" -> "Отказ гарантирован без ATV/визы"
+                    "high" -> "Высокий риск отказа на стойке"
+                    else -> "Средний риск перестраховки"
+                }
+                val parts = mutableListOf(riskLbl)
+                if (hubInfo.nightClosure.isNotBlank()) parts += "ночное закрытие: ${hubInfo.nightClosure}"
+                if (hubInfo.problemCarriers.isNotEmpty()) parts += "риск а/к: ${hubInfo.problemCarriers.joinToString(", ")}"
+                warnings += "$hubCode: ${parts.joinToString(" · ")}. ${hubInfo.noteRu}".trim()
+                if (p.ruPassportType == RuPassportType.NON_BIOMETRIC && hubInfo.rejects5y) {
+                    warnings += "Аэропорт $hubCode НЕ принимает 5-летний небиометрический паспорт РФ даже для транзита!"
+                }
+            } else if (p.ruPassportType == RuPassportType.NON_BIOMETRIC) {
                 warnings += "Указан 5-летний паспорт РФ — многие страны ЕС не принимают его даже для транзита."
             }
         }

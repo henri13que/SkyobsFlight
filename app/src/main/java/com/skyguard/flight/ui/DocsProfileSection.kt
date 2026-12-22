@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -151,6 +152,7 @@ internal fun DocsProfileSection() {
                 DocsProfileStore.save(
                     context,
                     DocsProfile(
+                        enabled = saved.enabled,
                         citizenships = citizenships,
                         ruPassportType = ruType,
                         expiryMonth = if (hasExpiry) "%04d-%02d".format(selectedYear, selectedMonth) else "",
@@ -176,6 +178,7 @@ internal fun DocsProfileSection() {
             DocsProfileStore.save(
                 context,
                 DocsProfile(
+                    enabled = saved.enabled,
                     citizenships = nextCits,
                     ruPassportType = ruType,
                     expiryMonth = "%04d-%02d".format(expY, expM),
@@ -228,8 +231,35 @@ internal fun DocsProfileSection() {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetroFold("Мои документы и визы", open, summary) { open = !open }
-            if (open) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Визы и документы", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (saved.enabled) "Показаны подсказки на рейсах, пересадках и талонах"
+                        else "Скрыто из интерфейса. Включите для доступа к проверке виз и MRZ.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = saved.enabled,
+                    onCheckedChange = { checked ->
+                        DocsProfileStore.save(context, saved.copy(enabled = checked))
+                        if (!checked) {
+                            open = false
+                            scanning = false
+                            benefitCode = null
+                        }
+                    },
+                )
+            }
+            if (saved.enabled) {
+                MetroFold("Мои документы и визы", open, summary) { open = !open }
+                if (open) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = Color(0xFF132A23),
@@ -448,6 +478,7 @@ internal fun DocsProfileSection() {
                             DocsProfileStore.save(
                                 context,
                                 DocsProfile(
+                                    enabled = saved.enabled,
                                     citizenships = citizenships,
                                     ruPassportType = ruType,
                                     expiryMonth = expStr,
@@ -463,6 +494,7 @@ internal fun DocsProfileSection() {
                         }) { Text("IATA Timatic ↗") }
                     }
                 }
+            }
             }
         }
     }

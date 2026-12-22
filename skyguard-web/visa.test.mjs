@@ -5,9 +5,9 @@ import { evaluateDestination, evaluateTransit, normalizeDocsProfile } from './vi
 
 const rulesData = JSON.parse(readFileSync(new URL('./visa-rules.json', import.meta.url), 'utf8'))
 
-test('visa-rules.json covers 67 verified 2026 rules and carries required metadata', () => {
+test('visa-rules.json covers 88 verified 2026 rules and carries required metadata', () => {
   const keys = Object.keys(rulesData.rules)
-  assert.ok(keys.length >= 67)
+  assert.ok(keys.length >= 88)
   for (const [k, r] of Object.entries(rulesData.rules)) {
     assert.match(k, /^RU->[A-Z]{2}$/)
     assert.ok(r.verifiedAt)
@@ -37,6 +37,19 @@ test('new Balkan, Caribbean and Oceania rules handle 5y RO/SI, XK caution, PF no
   const cu = evaluateDestination({ profile: ruBio, destCountry: 'CU', flightDateIso: '2026-12-25', rulesData, nowMs })
   assert.equal(cu.level, 'ok')
   assert.match(cu.detail, /D'Viajeros/)
+
+  // Conservative Caribbean & Oceania territory checks
+  const awWithUs = evaluateDestination({ profile: { ...ruBio, visas: ['US'] }, destCountry: 'AW', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(awWithUs.level, 'error')
+  const awWithSchengen = evaluateDestination({ profile: { ...ruBio, visas: ['SCHENGEN'] }, destCountry: 'AW', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(awWithSchengen.level, 'warn')
+  const kyWithUs = evaluateDestination({ profile: { ...ruBio, visas: ['US'] }, destCountry: 'KY', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(kyWithUs.level, 'error')
+  const kn = evaluateDestination({ profile: ruBio, destCountry: 'KN', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(kn.level, 'warn')
+  assert.match(kn.detail, /KN-eTA/)
+  const ncWithSchengen = evaluateDestination({ profile: { ...ruBio, visas: ['SCHENGEN'] }, destCountry: 'NC', flightDateIso: '2026-12-25', rulesData, nowMs })
+  assert.equal(ncWithSchengen.level, 'error')
 })
 
 test('2026 verified border updates: ME visa required, TH 30d + TDAC, CN visa-free, AL e-Visa, DE rejects 5y', () => {
@@ -137,4 +150,22 @@ test('evaluateTransit flags Schengen transit, 2-stop Schengen, US/GB, and airpor
   const cnTransit = evaluateTransit({ profile: noVisas, prevLeg: { from: 'IST', to: 'PEK' }, nextLeg: { from: 'PEK', to: 'CUN' }, airports, rulesData })
   assert.equal(cnTransit.level, 'warn')
   assert.match(cnTransit.text, /24\/240 ч/i)
+
+  const esAirports = { ...airports, MAD: [0, 0, 'UTC', 0, 0, '', 'ES'] }
+  const esAtv = evaluateTransit({ profile: noVisas, prevLeg: { from: 'IST', to: 'MAD' }, nextLeg: { from: 'MAD', to: 'CUN' }, airports: esAirports, rulesData })
+  assert.equal(esAtv.level, 'error')
+  assert.match(esAtv.text, /12 июля 2025/i)
+
+  const frFromTr = evaluateTransit({ profile: noVisas, prevLeg: { from: 'IST', to: 'CDG' }, nextLeg: { from: 'CDG', to: 'CUN' }, airports, rulesData })
+  assert.equal(frFromTr.level, 'error')
+  assert.match(frFromTr.text, /французская ATV/i)
+
+  const hubAirports = { ...airports, MUC: [0, 0, 'UTC', 0, 0, '', 'DE'], PRG: [0, 0, 'UTC', 0, 0, '', 'CZ'] }
+  const muc = evaluateTransit({ profile: { ...noVisas, ruPassportType: 'non_biometric' }, prevLeg: { from: 'IST', to: 'MUC' }, nextLeg: { from: 'MUC', to: 'CUN' }, airports: hubAirports, rulesData })
+  assert.equal(muc.level, 'error')
+  assert.match(muc.text, /23:30–04:30/)
+  assert.match(muc.text, /НЕ принимает 5-летний/)
+  const prg = evaluateTransit({ profile: noVisas, prevLeg: { from: 'IST', to: 'PRG' }, nextLeg: { from: 'PRG', to: 'CUN' }, airports: hubAirports, rulesData })
+  assert.equal(prg.level, 'error')
+  assert.match(prg.text, /Отказ гарантирован/)
 })

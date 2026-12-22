@@ -268,7 +268,7 @@ function show(row){
   }
   const destIso=b?.[6]||''
   const srcIso=a?.[6]||''
-  if(!viewKey&&destIso&&destIso!==srcIso&&!(isRuAirportCode(row.from)&&isRuAirportCode(row.to))){
+  if(active('visa')&&!viewKey&&destIso&&destIso!==srcIso&&!(isRuAirportCode(row.from)&&isRuAirportCode(row.to))){
     const depDateIso=wall(row.departure,tz(row.from)).slice(0,10)
     const ev=evaluateDestination({profile:loadDocsProfile(),destCountry:destIso,flightDateIso:depDateIso})
     if(ev){
@@ -427,7 +427,7 @@ function render(){
         for(const part of parts){
           const p=document.createElement('p');p.textContent=part;detail.append(p)
         }
-        const tv=evaluateTransit({profile:loadDocsProfile(),prevLeg:a,nextLeg:r,airports:catalog.airports})
+        const tv=active('visa')?evaluateTransit({profile:loadDocsProfile(),prevLeg:a,nextLeg:r,airports:catalog.airports}):null
         if(tv){
           const warn=document.createElement('p')
           warn.className='transferVisa '+tv.level
@@ -919,8 +919,11 @@ function configure(){
   $('#search').hidden=!supported().length
   $('#settings').hidden=!['oag','yandex','sky'].some(active)
   if(!active('weather')){forecasts.clear();expandedWeather.clear()}
+  const docsFold=$('#docsProfileFold')
+  if(docsFold){docsFold.hidden=!active('visa');if(!active('visa'))docsFold.open=false}
   clearResults()
   render()
+  if($('#walletSection')&&!$('#walletSection').hidden)renderWallet()
 }
 setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),canvas=>{
   if(port('CDG')&&port('HKG'))draw(canvas,port('CDG'),port('HKG'),catalog.lines)
@@ -1258,6 +1261,7 @@ function renderWallet(){
     getFavtState:()=>favtState,
     getWeatherText:weatherText,
     onNotice:notice,
+    visaEnabled:active('visa'),
     onOpenPassViewer:openPassViewer,
     onPassAdded:ensureFlightsForPass,
     onTrackPass:ensureFlightsForPass,
@@ -1413,45 +1417,7 @@ function paintYandexBoard(items,station){
     const num=document.createElement('span');num.className='bNum';num.textContent=displayNumShort(x.number)||'—'
     const ttl=document.createElement('span');ttl.className='bTitle';ttl.textContent=x.title||station
     main.append(num,ttl);btn.append(tm,main)
-    if(mrzBtn&&mrzInp){
-    mrzBtn.onclick=()=>{
-      const mrz=parseMrz(mrzInp.value)
-      if(!mrz){
-        if(mrzStatus)mrzStatus.textContent='MRZ не распознана или не сошлась контрольная сумма (7-3-1).'
-        return
-      }
-      mrzInp.value=''
-      if(mrz.format.startsWith('MRV')){
-        const iso2=iso3ToIso2(mrz.issuer)
-        const flag=SCHENGEN_ISO2.has(iso2)?'SCHENGEN':['US','GB','CA','JP','AU','NZ'].includes(iso2)?iso2:''
-        if(flag){
-          draft=saveDocsProfile({...draft,visas:[...new Set([...draft.visas,flag])]})
-          if(mrzStatus)mrzStatus.textContent=`Виза распознана и добавлена: ${flag}. ФИО и номер не сохранены.`
-          showVisaBenefit(flag)
-        }else{
-          if(mrzStatus)mrzStatus.textContent=`Виза распознана (${iso2||mrz.issuer}), отметьте флаг вручную ниже.`
-          if(manualFold)manualFold.open=true
-        }
-      }else{
-        showVisaBenefit('') // Reference guide is only for visas / residence permits, NOT passports.
-        const nat=mrz.nationalityIso2||iso3ToIso2(mrz.issuer)
-        const expYm=mrz.expiryDate.slice(0,7)
-        const nextCits=nat?[nat,...draft.citizenships.filter(c=>c!==nat&&c!=='RU')]:draft.citizenships
-        selYear=Math.min(YEARS[YEARS.length-1],Math.max(YEARS[0],Number(expYm.slice(0,4))))
-        selMonth=Math.min(12,Math.max(1,Number(expYm.slice(5,7))))
-        hasExp=true
-        draft=saveDocsProfile({...draft,citizenships:nextCits,expiryMonth:expYm})
-        if(mrzStatus)mrzStatus.textContent=`Паспорт считан: ${draft.citizenships.join('/')} · до ${formatExp(expYm)}. ФИО и номер не сохранены.`+(draft.citizenships.includes('RU')&&draft.ruPassportType==='unknown'?' Укажите тип паспорта РФ (10 л. / 5 л.) ниже.':'')
-        if(manualFold&&draft.citizenships.includes('RU')&&draft.ruPassportType==='unknown')manualFold.open=true
-      }
-      renderChips()
-      updateExpLabel()
-      if(hasExp)setupWheels()
-      updateSummary(draft)
-      refresh()
-    }
-  }
-  btn.onclick=()=>{
+    btn.onclick=()=>{
       const clean=displayNumShort(x.number)
       if(!clean)return
       setInlineMode('number')

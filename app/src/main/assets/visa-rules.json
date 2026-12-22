@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "mode": "option_b_verified_ru_2026",
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-23",
   "disclaimerRu": "Справочная проверка SkyObs не заменяет официальные требования авиаперевозчика и пограничных служб. Перед вылетом рекомендуется уточнить условия по всему маршруту, пересадкам и типу паспорта в системе IATA Travel Centre (Timatic).",
   "iataUrl": "https://www.iatatravelcentre.com/",
   "schengenCountries": [
@@ -757,16 +757,16 @@
       "passportMonthsFrom": "exit",
       "acceptsNonBiometric5yEntry": true,
       "acceptsNonBiometric5yTransit": true,
-      "transitAirside": "caution",
+      "transitAirside": "datv_required",
       "schengen": true,
       "exemptByVisas": [
         "SCHENGEN"
       ],
       "electronicForms": [],
       "passportTypeNote": "Формально Испания не вводила отдельный запрет на 5-летние паспорта РФ, однако с учётом рекомендаций ЕС настоятельно рекомендуется 10-летний биометрический паспорт (3+ месяца после выезда).",
-      "landsideNotes": "Airside-транзит в MAD (в пределах T4S) и BCN по единому билету — без визы. Две остановки в Шенгене и self-transfer требуют визу C.",
-      "notesRu": "Требуется шенгенская виза C (визы в 5-летних паспортах могут иметь территориальные ограничения LTV).",
-      "confidence": "caution",
+      "landsideNotes": "С 12 июля 2025 года Испания официально отменила безвизовый airside-транзит для обычных паспортов РФ: даже по единому билету через MAD/BCN без выхода из транзитной зоны ОБЯЗАТЕЛЬНА аэропортовая транзитная виза (ATV/TAP), кроме освобождённых (виза/ВНЖ Шенгена, ВНЖ US/CA/JP/AD/SM, виза/ВНЖ карибских территорий Нидерландов и др.).",
+      "notesRu": "Требуется шенгенская виза C (для въезда) либо аэропортовая транзитная виза ATV/TAP (для любого транзита через Испанию с 12.07.2025).",
+      "confidence": "high",
       "verifiedAt": "2026-12-22",
       "sourceUrl": "https://www.exteriores.gob.es/en/ServiciosAlCiudadano/Paginas/Visados.aspx"
     },
@@ -1339,6 +1339,870 @@
       "confidence": "caution",
       "verifiedAt": "2026-12-22",
       "sourceUrl": "https://france-visas.gouv.fr/en/web/france-visas/french-polynesia"
+    },
+    "RU->GD": {
+      "entry": "visa_free",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "visa_free",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия паспорта — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Почти все рейсы на Гренаду (GND) проходят через США (виза US), Великобританию (DATV) или Канаду (виза CA), либо через Барбадос/Тринидад.",
+      "notesRu": "Безвизовый въезд до 90 дней в течение 180-дневного периода.",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.gov.gd/"
+    },
+    "RU->VC": {
+      "entry": "visa_free",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "visa_free",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Международные перелёты в Аргайл (SVD) идут через США (виза US), Канаду (виза CA), Великобританию (DATV) или Барбадос/Тринидад.",
+      "notesRu": "Безвизовый въезд до 90 дней в 180-дневный период (на границе первоначально могут оформить 30 дней с продлением).",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.gov.vc/"
+    },
+    "RU->KN": {
+      "entry": "evisa",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [
+        "KN-eTA (17 USD)",
+        "KN ED Form"
+      ],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Рейсы в Бастер (SKB) идут почти исключительно через США (виза US), Канаду (виза CA) или Великобританию (DATV).",
+      "notesRu": "Безвизовый режим до 90 дней в 180-дневный период, однако до вылета ОБЯЗАТЕЛЬНО получение платного электронного разрешения KN-eTA (17 USD, knatravelform.kn) и онлайн-формы прибытия.",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.knatravelform.kn/"
+    },
+    "RU->DM": {
+      "entry": "visa_free",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "visa_free",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия паспорта — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Аэропорт Дуглас-Чарльз (DOM) принимает рейсы из США (виза US), Пуэрто-Рико (виза US), Гваделупы/Мартиники (виза CTOM/ВНЖ Шенгена) и Барбадоса.",
+      "notesRu": "Безвизовый въезд до 90 дней в 180-дневный период (в ряде баз сохраняется старая запись о 21 дне — проверять в Timatic).",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://dominica.gov.dm/"
+    },
+    "RU->TT": {
+      "entry": "visa_free",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "visa_free",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Перелёты из РФ идут через США (виза US), Великобританию (DATV), Канаду (виза CA) либо AMS (10-летний паспорт); альтернативный маршрут без западных виз — через Панаму.",
+      "notesRu": "Безвизовый въезд с туристическими целями до 90 дней.",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://nationalsecurity.gov.tt/divisions/immigrationdivision/"
+    },
+    "RU->HT": {
+      "entry": "visa_free",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Регулярное авиасообщение с Порт-о-Пренсом (PAP) периодически приостанавливается; действующие маршруты идут преимущественно через США (виза US), Доминикану или Панаму.",
+      "notesRu": "Формально безвизовый въезд до 90 дней (сбор 10 USD по прибытии). В связи с нестабильной обстановкой безопасности режим работы аэропортов следует проверять в Timatic.",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.kdmid.ru/"
+    },
+    "RU->AW": {
+      "entry": "visa_required",
+      "maxStayDays": 30,
+      "passportMonthsMin": 3,
+      "passportMonthsFrom": "exit",
+      "acceptsNonBiometric5yEntry": false,
+      "acceptsNonBiometric5yTransit": false,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [
+        "SCHENGEN",
+        "GB"
+      ],
+      "electronicForms": [
+        "ED Card AW"
+      ],
+      "passportTypeNote": "С 1 октября 2026 года Нидерланды не признают 5-летние небиометрические паспорта РФ — требуется 10-летний биометрический паспорт (3+ месяца после выезда).",
+      "landsideNotes": "Airside-транзит в Арубе (AUA) без визы разрешён только в тот же день с 07:00 до 23:00 по единому билету. Основные перелёты идут через AMS (10-летний паспорт), US (виза US), CA (виза CA) или Панаму/Колумбию.",
+      "notesRu": "Требуется карибская виза Королевства Нидерландов (не шенгенская). Освобождены обладатели многократной визы/ВНЖ Шенгена, многократной визы/ВНЖ Великобритании/Ирландии либо ВНЖ (Green Card / PR) США/Канады. Обычная туристическая виза США/Канады (B1/B2, TRV) НЕ освобождает граждан РФ. Обязательны ED Card и сбор 20 USD.",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.netherlandsworldwide.nl/caribbean-visa/visa-needed-caribbean"
+    },
+    "RU->CW": {
+      "entry": "visa_required",
+      "maxStayDays": 30,
+      "passportMonthsMin": 3,
+      "passportMonthsFrom": "exit",
+      "acceptsNonBiometric5yEntry": false,
+      "acceptsNonBiometric5yTransit": false,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [
+        "SCHENGEN",
+        "GB"
+      ],
+      "electronicForms": [
+        "DI Card CW"
+      ],
+      "passportTypeNote": "С 1 октября 2026 года Нидерланды не признают 5-летние небиометрические паспорта РФ — требуется 10-летний биометрический паспорт (3+ месяца после выезда).",
+      "landsideNotes": "Airside-транзит в Кюрасао (CUR) по единому билету без визы допускается до 48 часов. Основные рейсы идут через AMS (10-летний паспорт), US (виза US) или Панаму/Колумбию.",
+      "notesRu": "Требуется карибская виза Королевства Нидерландов. Освобождены обладатели многократной визы/ВНЖ Шенгена, многократной визы/ВНЖ Великобритании/Ирландии либо ВНЖ (Green Card / PR) США/Канады. Обычная туристическая виза США/Канады НЕ даёт гражданам РФ права на безвизовый въезд. Обязательна Digital Immigration Card (dicardcuracao.com).",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.netherlandsworldwide.nl/caribbean-visa/visa-needed-caribbean"
+    },
+    "RU->TC": {
+      "entry": "visa_required",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "exit",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [
+        "US",
+        "CA",
+        "GB"
+      ],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия — не менее 6 месяцев после планируемой даты выезда.",
+      "landsideNotes": "Транзит в Провиденсьялесе (PLS) без визы возможен только в тот же календарный день с выданным посадочным талоном. Почти все рейсы идут через US (виза US), CA (виза CA) или GB (DATV).",
+      "notesRu": "С июля 2022 года гражданам РФ требуется виза Тёркса и Кайкоса. Освобождены обладатели действующей визы или ВНЖ США, Канады либо Великобритании (шенгенская виза права на въезд не даёт).",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://borderforce.gov.tc/entry-requirements"
+    },
+    "RU->KY": {
+      "entry": "visa_required",
+      "maxStayDays": 30,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Для оформления визы требуется срок действия паспорта не менее 6 месяцев.",
+      "landsideNotes": "Основные авиамаршруты в Большой Кайман (GCM) проходят через США (виза US), Канаду (виза CA) или Великобританию (DATV/виза GB).",
+      "notesRu": "Требуется предварительная виза Каймановых Островов (портал CBC). Для граждан РФ освобождение действует ТОЛЬКО при наличии ПМЖ (постоянного вида на жительство) США, Канады или Великобритании и прямом прилёте из этой страны (до 30 дней). Обычные визы US/CA/GB граждан РФ НЕ освобождают.",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://gov.ky/web/cbc/travel/visas-extensions/visitors-visas"
+    },
+    "RU->PR": {
+      "entry": "visa_required",
+      "maxStayDays": 180,
+      "passportMonthsMin": 0,
+      "passportMonthsFrom": "exit",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "visa_required",
+      "schengen": false,
+      "exemptByVisas": [
+        "US"
+      ],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ (правило Six-Month Club США).",
+      "landsideNotes": "Пуэрто-Рико входит в иммиграционную юрисдикцию США: безвизовых airside-зон в Сан-Хуане (SJU) нет, любой перелёт или пересадка требуют визу США.",
+      "notesRu": "Неинкорпорированная территория США: для въезда и транзита обязательна действующая виза США (B1/B2, C-1 и др.).",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://travel.state.gov/content/travel/en/us-visas.html"
+    },
+    "RU->BM": {
+      "entry": "visa_required",
+      "maxStayDays": 90,
+      "passportMonthsMin": 2,
+      "passportMonthsFrom": "exit",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "visa_required",
+      "schengen": false,
+      "exemptByVisas": [
+        "US",
+        "CA",
+        "GB"
+      ],
+      "electronicForms": [],
+      "passportTypeNote": "И паспорт РФ, и многократная виза US/CA/GB должны быть действительны минимум 45 дней после даты выезда с Бермуд.",
+      "landsideNotes": "Все регулярные рейсы на Бермуды (BDA) выполняются исключительно из США, Канады и Великобритании.",
+      "notesRu": "Бермуды не выдают отдельную туристическую визу: гражданам РФ обязательна действующая МНОГОКРАТНАЯ виза (MRV) США, Канады либо Великобритании со сроком не менее 45 дней после выезда. Однократная виза не подходит.",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.gov.bm/articles/bermuda-entry-visas"
+    },
+    "RU->NC": {
+      "entry": "visa_required",
+      "maxStayDays": 90,
+      "passportMonthsMin": 3,
+      "passportMonthsFrom": "exit",
+      "acceptsNonBiometric5yEntry": false,
+      "acceptsNonBiometric5yTransit": false,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Особое административно-территориальное образование Франции (не входит в Шенген). 5-летние небиометрические паспорта РФ не признаются — требуется 10-летний биометрический паспорт (3+ месяца после выезда).",
+      "landsideNotes": "Основные рейсы в Нумеа (NOU) выполняются через Австралию (виза AU 771), Новую Зеландию (виза NZ), Японию (проверять airside в NRT), Сингапур либо Фиджи.",
+      "notesRu": "Обычная шенгенская виза C других стран Шенгена не даёт права на въезд: требуется отдельная виза Новой Каледонии (CTOM, France-Visas). Освобождены обладатели ВНЖ / национальной визы D Франции или страны Шенгена, а также многократной визы C (6 мес. — 5 лет), выданной именно Францией.",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://france-visas.gouv.fr/en/web/france-visas/short-stay-visa"
+    },
+    "RU->PW": {
+      "entry": "voa",
+      "maxStayDays": 30,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [
+        "Palau Entry Form"
+      ],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия паспорта — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Рейсы в Корор (ROR) через Гуам требуют визу США. Альтернативные хабы без визы США: Филиппины (Манила), Гонконг, Южная Корея (K-ETA при выходе).",
+      "notesRu": "Бесплатное разрешение по прибытии до 30 дней. Обязательно заполнение электронной формы (palautravel.pw) за 72 часа до вылета и подписание Palau Pledge.",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://palautravel.pw/"
+    },
+    "RU->FM": {
+      "entry": "visa_free",
+      "maxStayDays": 30,
+      "passportMonthsMin": 4,
+      "passportMonthsFrom": "exit",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Минимум — 120 дней после планируемого выезда (рекомендуется 6 месяцев).",
+      "landsideNotes": "Регулярное сообщение с Микронезией (PNI, TKK, YAP, KSA) выполняется почти исключительно через Гуам (GUM) и Гонолулу (HNL) — обязательна виза США.",
+      "notesRu": "Безвизовый въезд до 30 дней (возможно продление до 60 дней).",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.fsmgov.org/"
+    },
+    "RU->MH": {
+      "entry": "voa",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия паспорта — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Почти все рейсы в Маджуро (MAJ) идут через Гуам/Гонолулу (обязательна виза США) либо редкими рейсами через Науру/Фиджи/Брисбен (виза AU 771).",
+      "notesRu": "Виза по прибытии (обычно до 90 дней, сбор ~100 USD). Из-за расхождений в практике VOA обязательна перепроверка в Timatic до покупки билета.",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.rmigov.org/"
+    },
+    "RU->SB": {
+      "entry": "visa_required",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия паспорта — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Авиарейсы в Хониару (HIR) выполняются через Австралию (виза AU 771), Папуа — Новую Гвинею (eVisa PG), Вануату или Фиджи.",
+      "notesRu": "Требуется предварительное разрешение на въезд (Entry Permit / виза через Иммиграционную службу Соломоновых Островов). Режим eVisa для РФ требует ручной перепроверки в Timatic.",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.commerce.gov.sb/departments-units/immigration.html"
+    },
+    "RU->KI": {
+      "entry": "visa_free",
+      "maxStayDays": 90,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Рейсы в Тараву (TRW) и Киритимати (CXI) идут через Фиджи, Науру, Маршалловы Острова либо Гонолулу (виза США).",
+      "notesRu": "Безвизовый въезд до 90 дней в 12-месячный период (в ряде источников указывается лимит 30–90 дней — проверять в Timatic).",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.mfai.gov.ki/"
+    },
+    "RU->NR": {
+      "entry": "visa_free",
+      "maxStayDays": 14,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Регулярные рейсы в Науру (INU) идут преимущественно из Брисбена (виза AU 771) или через Фиджи/Кирибати/Маршалловы Острова.",
+      "notesRu": "Двустороннее безвизовое соглашение РФ–Науру (до 14 дней). Из-за редкого трафика авиаперевозчики регулярно запрашивают подтверждение в Timatic либо письмо от Иммиграционной службы Науру.",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.nauru.gov.nr/"
+    },
+    "RU->TV": {
+      "entry": "voa",
+      "maxStayDays": 30,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "entry",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия — не менее 6 месяцев с даты въезда.",
+      "landsideNotes": "Единственный регулярный международный коридор в Фунафути (FUN) проходит через Фиджи (NAN/SUV; до Фиджи без западных виз — через HKG или SIN).",
+      "notesRu": "Бесплатное разрешение по прибытии сроком до 1 месяца при наличии обратного билета, брони проживания и средств.",
+      "confidence": "caution",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.iatatravelcentre.com/"
+    },
+    "RU->CK": {
+      "entry": "visa_free",
+      "maxStayDays": 31,
+      "passportMonthsMin": 6,
+      "passportMonthsFrom": "exit",
+      "acceptsNonBiometric5yEntry": true,
+      "acceptsNonBiometric5yTransit": true,
+      "transitAirside": "caution",
+      "schengen": false,
+      "exemptByVisas": [],
+      "electronicForms": [],
+      "passportTypeNote": "Принимаются 5-летние и 10-летние паспорта РФ. Срок действия — не менее 6 месяцев после планируемого выезда.",
+      "landsideNotes": "Почти все рейсы на Острова Кука (RAR) идут из Новой Зеландии (AKL — виза NZ), Австралии (SYD — виза AU 771), США (HNL — виза US) или Французской Полинезии (PPT — виза CTOM).",
+      "notesRu": "Безвизовый въезд для граждан РФ до 31 дня при наличии обратного билета и подтверждённого проживания.",
+      "confidence": "high",
+      "verifiedAt": "2026-12-22",
+      "sourceUrl": "https://www.mfai.gov.ck/immigration"
+    }
+  },
+  "transitHubs": {
+    "MAD": {
+      "country": "ES",
+      "risk": "blocked",
+      "atvRequired": true,
+      "nightClosure": "",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Iberia",
+        "Air Europa",
+        "Vueling",
+        "Turkish Airlines",
+        "Emirates"
+      ],
+      "noteRu": "С 12.07.2025 безвизовый airside-транзит запрещён: обязательна виза A (TAP) или освобождающий документ (виза/ВНЖ Шенгена, ВНЖ US/CA/JP).",
+      "sources": [
+        "https://moving2europe.eu/news/russian-nationals-will-need-transit-visas-for-spanish-airports-beginning-july-12",
+        "https://t-j.ru/forbidden-transit/",
+        "https://forum.awd.ru/viewtopic.php?t=55986"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "BCN": {
+      "country": "ES",
+      "risk": "blocked",
+      "atvRequired": true,
+      "nightClosure": "",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Emirates",
+        "Vueling",
+        "Iberia",
+        "Ryanair",
+        "Wizz Air"
+      ],
+      "noteRu": "С 12.07.2025 обязательна виза A (TAP) даже при технической/промежуточной посадке; T2 без airside-пересадки.",
+      "sources": [
+        "https://samokatus.ru/travel-telegram-feed/ranarod/31068",
+        "https://t-j.ru/transit-zone/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "CDG": {
+      "country": "FR",
+      "risk": "high",
+      "atvRequired": true,
+      "atvOrigins": [
+        "AM",
+        "AZ",
+        "GE",
+        "BY",
+        "MD",
+        "UA",
+        "TR",
+        "EG"
+      ],
+      "nightClosure": "",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Air France",
+        "Turkish Airlines",
+        "Shanghai Airlines"
+      ],
+      "noteRu": "Обязательна ATV при вылете из AM/AZ/GE/BY/MD/UA/TR/EG; 5-летние паспорта РФ не признаются (кроме детей до 15 лет).",
+      "sources": [
+        "https://t-j.ru/transit-zone/",
+        "https://samokatus.ru/travel-telegram-feed/ranarod/31177"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "ORY": {
+      "country": "FR",
+      "risk": "high",
+      "atvRequired": true,
+      "atvOrigins": [
+        "AM",
+        "AZ",
+        "GE",
+        "BY",
+        "MD",
+        "UA",
+        "TR",
+        "EG"
+      ],
+      "nightClosure": "~00:30–03:30",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Air France",
+        "Transavia",
+        "Vueling"
+      ],
+      "noteRu": "Закрывается на ночь (~00:30–03:30), ATV из 8 стран и запрет 5-летних паспортов РФ.",
+      "sources": [
+        "https://t-j.ru/transit-zone/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "FRA": {
+      "country": "DE",
+      "risk": "medium",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Lufthansa",
+        "Turkish Airlines"
+      ],
+      "noteRu": "Формально airside до 24 ч, но фиксируются частые перестраховки стоек Lufthansa; с 01.01.2026 запрет 5-летних паспортов РФ.",
+      "sources": [
+        "https://forum.awd.ru/viewtopic.php?t=433986",
+        "https://india.mid.ru/en/news/on_refusal_of_airlines_to_carry_russian_citizens_flying_to_third_countries_via_istanbul_airports/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "MUC": {
+      "country": "DE",
+      "risk": "medium",
+      "atvRequired": false,
+      "nightClosure": "23:30–04:30",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Lufthansa"
+      ],
+      "noteRu": "Транзитная зона закрывается на ночь (23:30–04:30); с 01.01.2026 запрет 5-летних паспортов РФ.",
+      "sources": [
+        "https://t-j.ru/transit-zone/",
+        "https://visateka.ru/tranzitnaya-viza-v-germaniyu"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "BER": {
+      "country": "DE",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "23:30–05:30",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Ryanair",
+        "Wizz Air",
+        "Norse Atlantic Airways",
+        "Lufthansa"
+      ],
+      "noteRu": "Закрывается на ночь (23:30–05:30); airside запрещён для Ryanair/Wizz Air/Norse; запрет 5-летних паспортов РФ.",
+      "sources": [
+        "https://t-j.ru/transit-zone/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "DUS": {
+      "country": "DE",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "21:00–06:00",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Lufthansa",
+        "Eurowings",
+        "Pegasus"
+      ],
+      "noteRu": "Узкое дневное окно (21:00–06:00 закрыто), требуется согласование перевозчика с полицией ФРГ; запрет 5-летних паспортов РФ.",
+      "sources": [
+        "https://t-j.ru/transit-zone/",
+        "https://visateka.ru/tranzitnaya-viza-v-germaniyu"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "AMS": {
+      "country": "NL",
+      "risk": "medium",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": true,
+      "problemCarriers": [
+        "KLM",
+        "Turkish Airlines"
+      ],
+      "noteRu": "Стыковка >24 ч запрещена; фиксировались перестраховки KLM из Стамбула; с 01.10.2026 запрет 5-летних паспортов РФ.",
+      "sources": [
+        "https://forum.awd.ru/viewtopic.php?t=102824&start=750",
+        "https://profi.travel/news/65498/details"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "FCO": {
+      "country": "IT",
+      "risk": "medium",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Wizz Air",
+        "Ryanair",
+        "Vueling",
+        "Pegasus"
+      ],
+      "noteRu": "На едином билете ITA (T3/E) транзит работает; раздельные билеты и лоукостеры — отказ.",
+      "sources": [
+        "https://forum.awd.ru/viewtopic.php?t=433986&start=50"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "MXP": {
+      "country": "IT",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Wizz Air",
+        "Ryanair",
+        "easyJet",
+        "Neos"
+      ],
+      "noteRu": "Airside только внутри T1 по единому билету; стыковка T1 ↔ T2 идёт через границу.",
+      "sources": [
+        "https://forum.awd.ru/viewtopic.php?t=24549&start=150"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "ZRH": {
+      "country": "CH",
+      "risk": "medium",
+      "atvRequired": false,
+      "nightClosure": "23:30–05:30 (огранич.)",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Lufthansa",
+        "SWISS"
+      ],
+      "noteRu": "Единый билет через зону E; риск перестраховки Lufthansa Group и ночных ограничений.",
+      "sources": [
+        "https://forum.awd.ru/viewtopic.php?t=433986&start=100"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "GVA": {
+      "country": "CH",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "00:00–04:00",
+      "rejects5y": false,
+      "problemCarriers": [
+        "easyJet",
+        "SWISS",
+        "Lufthansa"
+      ],
+      "noteRu": "Главный терминал закрывается на ночь (00:00–04:00) — ночная стыковка без визы невозможна.",
+      "sources": [
+        "https://forum.awd.ru/viewtopic.php?t=55986&start=2200"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "VIE": {
+      "country": "AT",
+      "risk": "medium",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Wizz Air",
+        "Ryanair",
+        "Lufthansa",
+        "Austrian Airlines"
+      ],
+      "noteRu": "Единый билет в T3 до 24 ч; риск перестраховки Lufthansa Group; раздельные лоукостеры — отказ.",
+      "sources": [
+        "https://forum.awd.ru/viewtopic.php?t=433986"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "ATH": {
+      "country": "GR",
+      "risk": "medium",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Wizz Air",
+        "Ryanair",
+        "Sky Express"
+      ],
+      "noteRu": "Единый билет Aegean (зал A) работает; раздельные билеты и лоукостеры — отказ.",
+      "sources": [
+        "https://forum.awd.ru/viewtopic.php?t=55986&start=2250"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "LIS": {
+      "country": "PT",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "T2: 00:30–03:30",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Ryanair",
+        "Wizz Air",
+        "easyJet",
+        "Transavia",
+        "TAP Air Portugal"
+      ],
+      "noteRu": "Критическая ловушка T1 ↔ T2: переход в T2 идёт через границу и уличный шаттл (T2 закрыт ночью). Airside только T1→T1.",
+      "sources": [
+        "https://www.lisbonairport.pt/en/lis/access-parking/getting-to-and-from-the-airport/terminal-2",
+        "https://flyingover.app/guides/lisbon-airport-connections"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "WAW": {
+      "country": "PL",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "~23:00–06:00",
+      "rejects5y": true,
+      "problemCarriers": [
+        "LOT Polish Airlines",
+        "Wizz Air",
+        "Ryanair"
+      ],
+      "noteRu": "Фиксировались отказы LOT (путали запрет въезда в Польшу с airside-транзитом); запрет 5-летних паспортов РФ.",
+      "sources": [
+        "https://forum.awd.ru/viewtopic.php?t=399304&start=1450",
+        "https://travel.yandex.ru/journal/strany-kuda-ne-popast-bez-biometricheskogo-zagranpasporta/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "PRG": {
+      "country": "CZ",
+      "risk": "blocked",
+      "atvRequired": true,
+      "nightClosure": "",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Smartwings",
+        "Turkish Airlines",
+        "Flydubai",
+        "Emirates"
+      ],
+      "noteRu": "С 21.11.2022 обязательна виза A (ATV) для всех граждан РФ; 5-летние паспорта РФ не признаются (кроме детей до 15 лет).",
+      "sources": [
+        "https://thetrippy.travel/blog/viza-v-chehiyu",
+        "https://t-j.ru/forbidden-transit/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "HEL": {
+      "country": "FI",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "ночные ограничения",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Finnair",
+        "Norwegian"
+      ],
+      "noteRu": "Национальный запрет туризма; только немедленный airside-транзит; с 01.06.2026 запрет 5-летних паспортов РФ.",
+      "sources": [
+        "https://t-j.ru/forbidden-transit/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "ARN": {
+      "country": "SE",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "22:00–06:00 (огранич.)",
+      "rejects5y": true,
+      "problemCarriers": [
+        "SAS",
+        "Norwegian",
+        "Ryanair"
+      ],
+      "noteRu": "С 01.10.2026 запрет 5-летних паспортов РФ (переходный период до 31.12.2026); ночные ограничения.",
+      "sources": [
+        "https://profi.travel/news/65498/details",
+        "https://flightpathnoise.com/arlanda/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "OSL": {
+      "country": "NO",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "ночные ограничения",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Norwegian",
+        "SAS",
+        "Wizz Air"
+      ],
+      "noteRu": "Строгий запрет въезда туристов РФ; высокий риск перестраховки на стойках.",
+      "sources": [
+        "https://t-j.ru/forbidden-transit/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "KEF": {
+      "country": "IS",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Icelandair",
+        "PLAY"
+      ],
+      "noteRu": "Запрет 5-летних паспортов РФ (кроме детей до 15 лет); почти все нешенгенские рейсы требуют визы US/CA/GB.",
+      "sources": [
+        "https://www.envoyglobal.com/news-alert/european-commission-reports-new-schengen-restrictions-on-russian-non-biometric-passports/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "SOF": {
+      "country": "BG",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Wizz Air",
+        "Ryanair"
+      ],
+      "noteRu": "Airside только в T2 по единому билету; переход T1 ↔ T2 требует шенгенскую визу.",
+      "sources": [
+        "https://www.flyertalk.com/forum/british-airways-british-airways-club/1964325-back-back-b2b-immediate-turnarounds-ba-destinations-118.html"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "OTP": {
+      "country": "RO",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": true,
+      "problemCarriers": [
+        "Wizz Air",
+        "Ryanair",
+        "TAROM"
+      ],
+      "noteRu": "С 01.01.2026 запрет всех 5-летних паспортов РФ; лоукостеры и раздельные билеты — отказ.",
+      "sources": [
+        "https://www.envoyglobal.com/news-alert/european-commission-reports-new-schengen-restrictions-on-russian-non-biometric-passports/"
+      ],
+      "verifiedAt": "2026-12-23"
+    },
+    "ZAG": {
+      "country": "HR",
+      "risk": "high",
+      "atvRequired": false,
+      "nightClosure": "",
+      "rejects5y": false,
+      "problemCarriers": [
+        "Ryanair",
+        "Croatia Airlines"
+      ],
+      "noteRu": "Узкий нешенгенский коридор; раздельные билеты и Ryanair требуют выхода через границу.",
+      "sources": [
+        "https://www.flyertalk.com/forum/british-airways-british-airways-club/1964325-back-back-b2b-immediate-turnarounds-ba-destinations-118.html"
+      ],
+      "verifiedAt": "2026-12-23"
     }
   }
 }

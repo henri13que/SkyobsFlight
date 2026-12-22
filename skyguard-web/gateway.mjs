@@ -1,7 +1,7 @@
 // This file is bundled with the two pure modules by pages.py. No account secrets.
 import {personalRequest,personalVersion,siteVersion,endpointNames} from './personal-api.mjs'
 
-import {agentGateway,clientBot,checkAndNotifyFavtDepartures} from './agent-api.mjs'
+import {agentGateway,clientBot,checkAndNotifyFavtDepartures,runAutoPoll} from './agent-api.mjs'
 import {fetchFavtFeed} from './favt.mjs'
 const apiPrefix='/api/v1/'
 function apiReply(payload){
@@ -57,6 +57,16 @@ export default {
   async fetch(request,env,ctx){
     const p=new URL(request.url).pathname
     if(p==='/api/v1/client-bot')return clientBot(request,env)
+    if(p==='/api/v1/auto-poll'&&request.method==='POST'){
+      const secret=env?.HOOK_SECRET?.trim()
+      if(!secret||request.headers.get('X-SkyObs-Cron-Secret')!==secret)return apiReply({status:403,error:'forbidden'})
+      if(!env?.AGENT_DB)return apiReply({status:503,error:'storage'})
+      const [favt,poll]=await Promise.all([
+        fetchFavtFeed(fetch).then(data=>data.ok?checkAndNotifyFavtDepartures(env.AGENT_DB,env,data):0).catch(()=>0),
+        runAutoPoll(env.AGENT_DB,env).catch(()=>({ok:false,reason:'error',polled:0,notified:0})),
+      ])
+      return apiReply({status:200,favtNotified:favt,autoPoll:poll})
+    }
     if(p==='/api/v1/favt'&&request.method==='GET'){
       const data=await fetchFavtFeed(fetch)
       if(data.ok&&env.AGENT_DB){
@@ -78,7 +88,10 @@ export default {
   },
   async scheduled(_event,env,ctx){
     if(!env?.AGENT_DB)return
-    const task=fetchFavtFeed(fetch).then(data=>data.ok?checkAndNotifyFavtDepartures(env.AGENT_DB,env,data):0).catch(()=>{})
+    const task=Promise.all([
+      fetchFavtFeed(fetch).then(data=>data.ok?checkAndNotifyFavtDepartures(env.AGENT_DB,env,data):0).catch(()=>0),
+      runAutoPoll(env.AGENT_DB,env).catch(()=>null),
+    ])
     if(ctx?.waitUntil)ctx.waitUntil(task);else await task
   }
 }

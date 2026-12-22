@@ -19,9 +19,10 @@ class VisaRulesTest {
     }
 
     @Test
-    fun assetCovers67VerifiedRulesAndRespectsOptionARules() {
+    fun assetCovers88VerifiedRulesAndRespectsOptionARules() {
+        assertEquals(false, DocsProfile().enabled)
         val catalog = loadAsset()
-        assertTrue(catalog.rules.size >= 67)
+        assertTrue(catalog.rules.size >= 88)
         val today = LocalDate.of(2026, 12, 22)
 
         val ruBio = DocsProfile(setOf("RU"), RuPassportType.BIOMETRIC, "2030-05", emptySet())
@@ -45,6 +46,16 @@ class VisaRulesTest {
         val cu = VisaRules.evaluateDestination(ruBio, "CU", "2026-12-25", catalog, today)!!
         assertEquals(VisaCheckLevel.OK, cu.level)
         assertTrue(cu.detail.contains("D'Viajeros"))
+
+        val awWithUs = VisaRules.evaluateDestination(ruBio.copy(visas = setOf("US")), "AW", "2026-12-25", catalog, today)!!
+        assertEquals(VisaCheckLevel.ERROR, awWithUs.level)
+        val kyWithUs = VisaRules.evaluateDestination(ruBio.copy(visas = setOf("US")), "KY", "2026-12-25", catalog, today)!!
+        assertEquals(VisaCheckLevel.ERROR, kyWithUs.level)
+        val kn = VisaRules.evaluateDestination(ruBio, "KN", "2026-12-25", catalog, today)!!
+        assertEquals(VisaCheckLevel.WARN, kn.level)
+        assertTrue(kn.detail.contains("KN-eTA"))
+        val ncWithSchengen = VisaRules.evaluateDestination(ruBio.copy(visas = setOf("SCHENGEN")), "NC", "2026-12-25", catalog, today)!!
+        assertEquals(VisaCheckLevel.ERROR, ncWithSchengen.level)
         val tr = VisaRules.evaluateDestination(ruBio, "TR", "2026-12-25", catalog, today)!!
         assertEquals(VisaCheckLevel.OK, tr.level)
         assertTrue(tr.caution.contains("исключительно к прямому въезду"))
@@ -119,5 +130,22 @@ class VisaRulesTest {
         val cn = VisaRules.evaluateTransit(noVisas, "TR", "PEK", "CN", "PEK", "CN", "MX", catalog)
         assertNotNull(cn)
         assertEquals(VisaCheckLevel.WARN, cn!!.level)
+
+        val esAtv = VisaRules.evaluateTransit(noVisas, "TR", "MAD", "ES", "MAD", "ES", "MX", catalog)!!
+        assertEquals(VisaCheckLevel.ERROR, esAtv.level)
+        assertTrue(esAtv.detail.contains("12 июля 2025"))
+
+        val frFromTr = VisaRules.evaluateTransit(noVisas, "TR", "CDG", "FR", "CDG", "FR", "MX", catalog)!!
+        assertEquals(VisaCheckLevel.ERROR, frFromTr.level)
+        assertTrue(frFromTr.detail.contains("французская ATV"))
+
+        assertTrue(catalog.transitHubs.size >= 25)
+        val muc = VisaRules.evaluateTransit(noVisas.copy(ruPassportType = RuPassportType.NON_BIOMETRIC), "TR", "MUC", "DE", "MUC", "DE", "MX", catalog)!!
+        assertEquals(VisaCheckLevel.ERROR, muc.level)
+        assertTrue(muc.detail.contains("23:30–04:30"))
+        assertTrue(muc.detail.contains("НЕ принимает 5-летний"))
+        val prg = VisaRules.evaluateTransit(noVisas, "TR", "PRG", "CZ", "PRG", "CZ", "MX", catalog)!!
+        assertEquals(VisaCheckLevel.ERROR, prg.level)
+        assertTrue(prg.detail.contains("Отказ гарантирован"))
     }
 }

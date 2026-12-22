@@ -7,6 +7,7 @@ const modules={
   yandex:['Табло аэропорта','Посмотрите вылеты или прилёты аэропорта на выбранный день. Фактический вылет не подтверждается.','Яндекс Расписания · личный ключ','В «Мои API» выберите Яндекс Расписания и проверьте дату и аэропорт.','https://yandex.ru/dev/rasp/doc/ru/concepts/access'],
   sky:['Где самолёт','Проверьте последнюю точку борта по коду ICAO24. Нужны покрытие и известный код.','ADSB.lol или OpenSky','В «Мои API» выберите ADSB.lol или OpenSky при наличии разрешения. Для проверки нужен шестизначный ICAO24. Точка борта сама по себе не подтверждает рейс.','https://openskynetwork.github.io/opensky-api/rest.html'],
   oag:['Поиск и табло','Найдите рейс и сравните план с обновлённым временем, если перевозчик передал статус.','OAG, AeroDataBox или JSON','Выберите OAG или AeroDataBox в «Мои API». Введите личный ключ, номер и местную дату вылета, нажмите «Проверить и найти рейс». Для запроса по маршруту выберите OAG. Если у вас уже есть ответ Flight Instances v2, можно открыть JSON в «Поиск и табло».','https://developers.oag.com/'],
+  visa:['Визы и документы','Офлайн-проверка виз, транзитных рисков, профиль документов и сверка MRZ. По умолчанию скрыто.','Без ключа','Локальный справочник (88 стран и территорий) и сверка MRZ без отправки данных на сервер. Пока модуль выключен, визовые элементы полностью скрыты из интерфейса.','https://www.iatatravelcentre.com/'],
   alerts:['Уведомления','Получайте сообщение в Telegram при изменении рейса. На публичном сайте недоступно.','Нужен сервер','Требуется разрешение владельца. В Mini App нажмите «Подписаться» в карточке. Для отключения откройте «Подписки Telegram». На локальном Node-стенде используйте /list и /stop. Отключение плитки только скрывает кнопку. Токен в браузер не вводите.','https://t.me/BotFather']
 }
 const presets={'Минимум':[],'В дороге':['map','weather','guest','oag','yandex','sky'],'Все модули':Object.keys(modules)}
@@ -27,7 +28,7 @@ export function setupBuilder(apply,hosted,hasKey,paint){
     $('#count').textContent=picks.length+' из '+available(Object.keys(modules)).length
     for(const el of $('#sample').querySelectorAll('[data-module]'))el.hidden=!picks.includes(el.dataset.module)
     $('#badges').replaceChildren()
-    for(const k of ['calendar','guest','logos','oag','yandex','sky','alerts'])if(picks.includes(k)){
+    for(const k of ['calendar','guest','logos','oag','yandex','sky','visa','alerts'])if(picks.includes(k)){
       const part=document.createElement('span')
       part.textContent=modules[k][0]
       $('#badges').append(part)
