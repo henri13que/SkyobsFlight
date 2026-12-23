@@ -22,6 +22,8 @@ import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.updateAppWidgetState
@@ -87,10 +89,12 @@ private fun flightOpenIntent(context: Context, flight: TrackedFlight, pass: Flig
         .putExtra(SkyGuardNotifications.EXTRA_FLIGHT_ID, flight.id)
     return if (pass != null) {
         intent.setAction(FlightLiveNotifications.ACTION_OPEN_PASS)
+            .setIdentifier("widget-pass:${flight.id}:${pass.passId}:${pass.segment}")
             .putExtra(FlightLiveNotifications.EXTRA_PASS_ID, pass.passId)
             .putExtra(FlightLiveNotifications.EXTRA_SEGMENT, pass.segment)
     } else {
         intent.setAction(SkyGuardNotifications.ACTION_OPEN_FLIGHT)
+            .setIdentifier("widget:${flight.id}")
     }
 }
 
@@ -127,6 +131,7 @@ class NextFlightAction : ActionCallback {
 }
 
 class SkyGuardFlightWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -157,7 +162,7 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
         val size = LocalSize.current
         val intent = if (flight != null) flightOpenIntent(context, flight) else Intent(context, MainActivity::class.java)
         Column(
-            modifier = GlanceModifier.fillMaxSize().background(ColorProvider(WidgetNight)).cornerRadius(18.dp),
+            modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(ColorProvider(WidgetNight)).cornerRadius(18.dp),
         ) {
             if (flight == null) {
                 Box(
@@ -240,12 +245,20 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
                         WidgetBadge("${context.getString(R.string.w_term_short)} $term", WidgetMuted)
                         Spacer(GlanceModifier.width(6.dp))
                     }
+                    val delayMin = flight.departure?.delayMinutes ?: 0
+                    if (!airborne && delayMin >= DELAY_THRESHOLD_MIN) {
+                        WidgetBadge(context.getString(R.string.w_delay_plus, delayMin), WidgetAmber)
+                        Spacer(GlanceModifier.width(6.dp))
+                    }
                     Spacer(GlanceModifier.defaultWeight())
-                    Text(
-                        formatClock(now).orEmpty(),
-                        style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 10.sp),
-                        maxLines = 1,
-                    )
+                    val freshTs = flight.statusUpdatedAt ?: flight.lastUpdated ?: now
+                    formatClock(freshTs)?.let { clk ->
+                        Text(
+                            context.getString(R.string.w_updated_clock, clk),
+                            style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 10.sp),
+                            maxLines = 1,
+                        )
+                    }
                 }
                 if (size.height >= 130.dp) {
                     Spacer(GlanceModifier.height(4.dp))
@@ -294,6 +307,7 @@ class SkyGuardCoverReceiver : GlanceAppWidgetReceiver() {
 }
 
 class SkyGuardCoverWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repo = SkyGuardRepository(context)
         val flights = repo.getSavedFlights()
@@ -313,7 +327,7 @@ class SkyGuardCoverWidget : GlanceAppWidget() {
         val wide = size.width >= 200.dp
         if (flight == null) {
             Box(
-                modifier = GlanceModifier.fillMaxSize().background(ColorProvider(WidgetNight)).cornerRadius(18.dp)
+                modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(ColorProvider(WidgetNight)).cornerRadius(18.dp)
                     .clickable(actionStartActivity(Intent(context, MainActivity::class.java))).padding(10.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -341,7 +355,7 @@ class SkyGuardCoverWidget : GlanceAppWidget() {
         }
 
         Column(
-            modifier = GlanceModifier.fillMaxSize().background(ColorProvider(WidgetNight)).cornerRadius(18.dp),
+            modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(ColorProvider(WidgetNight)).cornerRadius(18.dp),
         ) {
             Row(
                 modifier = GlanceModifier.fillMaxWidth().background(ColorProvider(hdrBg))
@@ -421,6 +435,7 @@ class SkyGuardTransferReceiver : GlanceAppWidgetReceiver() {
 }
 
 class SkyGuardTransferWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repo = SkyGuardRepository(context)
         val flights = repo.getSavedFlights()
@@ -430,10 +445,11 @@ class SkyGuardTransferWidget : GlanceAppWidget() {
             val item = automaticTransfers(flights, now, archive).firstOrNull { it.info.remainingMinutes != null }
             val intent = Intent(context, MainActivity::class.java)
             if (item != null) intent.setAction(SkyGuardNotifications.ACTION_OPEN_FLIGHT)
+                .setIdentifier("widget-transfer:${item.outbound.reference.id}")
                 .putExtra(SkyGuardNotifications.EXTRA_FLIGHT_ID, item.outbound.reference.id)
             GlanceTheme {
                 Column(
-                    modifier = GlanceModifier.fillMaxSize().background(ColorProvider(WidgetNight)).cornerRadius(18.dp),
+                    modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(ColorProvider(WidgetNight)).cornerRadius(18.dp),
                 ) {
                     if (item == null) {
                         Box(

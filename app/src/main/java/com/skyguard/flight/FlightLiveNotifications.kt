@@ -132,15 +132,37 @@ internal object FlightLiveNotifications {
             ).distinct().joinToString(" · ")
         }
         val displayNum = displayFlightNumber(flight.flightNumber)
+        val delayed = flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN
+        val disrupted = flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED
+        val accentColor = when {
+            disrupted -> 0xFFFF6B6B.toInt()
+            delayed || flight.status == FlightStatus.GATE_CLOSED -> 0xFFFFB547.toInt()
+            flight.status == FlightStatus.BOARDING || arrivingSoon -> 0xFF4ADE80.toInt()
+            else -> 0xFF4CC2FF.toInt()
+        }
+        val titleText = listOf(displayNum, route).filter(String::isNotBlank).joinToString(" · ")
+        val publicStatus = context.flightStatus(flight.status, flight.statusRaw) ?: context.progressText(progress)
+        val publicVersion = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(stageIcon)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setColor(accentColor)
+            .setContentTitle(titleText)
+            .setContentText(publicStatus)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .build()
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(stageIcon)
-            .setContentTitle(listOf(displayNum, route).filter(String::isNotBlank).joinToString(" · "))
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setColor(accentColor)
+            .setContentTitle(titleText)
             .setContentText(detail)
+            .setSubText(flight.airlineName?.takeIf(String::isNotBlank))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setLocalOnly(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setTimeoutAfter((window.expiresAt - now).coerceAtLeast(1))
             .setContentIntent(flightPendingIntent(context, flight.id))
         if (eta != null) {
@@ -163,14 +185,14 @@ internal object FlightLiveNotifications {
         )
         builder.addAction(
             Notification.Action.Builder(
-                Icon.createWithResource(context, R.drawable.ic_stat_plane),
+                Icon.createWithResource(context, R.drawable.ic_stat_refresh),
                 context.getString(R.string.live_refresh),
                 refreshIntent,
             ).build(),
         )
         if (Build.VERSION.SDK_INT >= 36) {
             val appliedMetric = if (Build.VERSION.SDK_INT >= 37 && useMetricStyle) {
-                applyMetricStyle(builder, context, flight, departed, arrivingSoon, eta, depTarget)
+                applyMetricStyle(builder, context, flight, departed, arrivingSoon, eta, depTarget, now)
             } else {
                 false
             }
@@ -221,11 +243,14 @@ internal object FlightLiveNotifications {
             depPoint.setSemanticStyle(if (departed) Notification.SEMANTIC_STYLE_SAFE else activeTone)
             appPoint.setSemanticStyle(if (arrivingSoon) Notification.SEMANTIC_STYLE_INFO else Notification.SEMANTIC_STYLE_UNSPECIFIED)
         }
+        val dotIcon = Icon.createWithResource(context, R.drawable.ic_stat_dot)
         val style = Notification.ProgressStyle()
             .setProgressSegments(listOf(preFlight, cruise, approach))
             .setProgressPoints(listOf(depPoint, appPoint))
             .setProgress(percentage)
             .setStyledByProgress(true)
+            .setProgressStartIcon(dotIcon)
+            .setProgressEndIcon(dotIcon)
             .setProgressTrackerIcon(Icon.createWithResource(context, stageIcon))
         builder.setStyle(style)
     }
@@ -238,6 +263,7 @@ internal object FlightLiveNotifications {
         arrivingSoon: Boolean,
         eta: Long?,
         depTarget: Long?,
+        now: Long,
     ): Boolean {
         if (Build.VERSION.SDK_INT < 37) return false
         val delayed = flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN
@@ -269,7 +295,7 @@ internal object FlightLiveNotifications {
             )
         } else if (departed && eta != null) {
             // In flight the header already shows the ticking chronometer; avoid duplicating it.
-            val remainingKm = flight.journeyRemaining(System.currentTimeMillis())?.km
+            val remainingKm = flight.journeyRemaining(now)?.km
             if (remainingKm != null && remainingKm > 0) {
                 metrics += Notification.Metric(
                     Notification.Metric.FixedText("$remainingKm"),
@@ -314,7 +340,8 @@ internal object FlightLiveNotifications {
             destination.putExtra(EXTRA_PASS_ID, pass.passId)
             destination.putExtra(EXTRA_SEGMENT, pass.segment)
         }
-        return PendingIntent.getActivity(context, 0, destination, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val requestCode = if (pass == null) flightId.hashCode() else (flightId + ":" + pass.passId + ":" + pass.segment).hashCode()
+        return PendingIntent.getActivity(context, requestCode, destination, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 }
 

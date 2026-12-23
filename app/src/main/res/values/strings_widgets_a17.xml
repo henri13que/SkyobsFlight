@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="flight_widget_desc">Активный рейс, прогресс полёта, гейт/багаж, переключение рейсов и быстрый доступ к талону.</string>
+    <string name="cover_widget_desc">Компактная карточка ближайшего рейса для внешнего экрана и экрана блокировки.</string>
+    <string name="transfer_widget_desc">Обратный отсчёт до закрытия посадки и риск пересадки по MCT.</string>
+    <string name="w_updated_clock">↻ %1$s</string>
+    <string name="w_delay_plus">+%1$d мин</string>
+</resources>

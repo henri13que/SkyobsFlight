@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="flight_widget_desc">Active flight, progress bar, gate/belt, flight switcher, and one-tap boarding pass.</string>
+    <string name="cover_widget_desc">Compact next-flight card for cover displays and lock screen.</string>
+    <string name="transfer_widget_desc">Countdown to gate closing and MCT connection risk.</string>
+    <string name="w_updated_clock">↻ %1$s</string>
+    <string name="w_delay_plus">+%1$d min</string>
+</resources>

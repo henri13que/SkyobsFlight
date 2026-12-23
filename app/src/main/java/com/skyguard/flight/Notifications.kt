@@ -25,7 +25,7 @@ object FlightChangeDetector {
     }
 
     fun detect(o: TrackedFlight, n: TrackedFlight, context: Context? = null): List<FlightChange> = buildList {
-        val name = n.flightNumber
+        val name = displayFlightNumber(n.flightNumber)
         val route = listOfNotNull(n.departure?.iata, n.arrival?.iata).joinToString(" → ")
         fun status(status: FlightStatus) = context?.flightStatus(status) ?: status.title
 
@@ -143,10 +143,11 @@ object SkyGuardNotifications {
         if (flight.status?.isFinal == true) return null
         val registration = flight.aircraftReg?.takeIf { SkyGuardRepository.normalizeRegKey(it).isNotBlank() } ?: return null
         val age = (context?.localizedAircraftAge(flight) ?: flight.ageLabel)?.takeIf(String::isNotBlank) ?: return null
+        val name = displayFlightNumber(flight.flightNumber)
         return FlightChange(
             flight.id, FlightChange.Kind.AIRCRAFT,
-            context?.getString(R.string.notification_aircraft, flight.flightNumber, registration)
-                ?: "${flight.flightNumber} · назначен борт $registration",
+            context?.getString(R.string.notification_aircraft, name, registration)
+                ?: "$name · назначен борт $registration",
             listOfNotNull(flight.effectiveAircraftModel, age).joinToString(" · "),
         )
     }
@@ -197,6 +198,8 @@ object SkyGuardNotifications {
         val intent = PendingIntent.getActivity(context, id, destination, PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_plane)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setGroup(channel)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
