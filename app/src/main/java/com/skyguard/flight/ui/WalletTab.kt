@@ -28,6 +28,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,7 +69,9 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.FlightTakeoff
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Image as ImageIcon
@@ -80,6 +83,7 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -133,6 +137,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -160,7 +165,9 @@ import java.time.format.DateTimeFormatter
 import com.skyguard.flight.scheduledClock
 import com.skyguard.flight.localizedCabin
 import com.skyguard.flight.localizedPassSource
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import com.skyguard.flight.ui.theme.Green400
 import com.skyguard.flight.timeOf
 import com.skyguard.flight.AirportSnapshot
 import com.skyguard.flight.PkPassImport
@@ -251,7 +258,7 @@ fun WalletTab(
         resolvedActiveId
     } else null
     accessCodeToShow?.let { (title, code) ->
-        AccessCodeDialog(title, code.rawValue, code.format) { accessCodeToShow = null }
+        AccessCodeDialog(title, code.rawValue, code.format, startRevealed = true) { accessCodeToShow = null }
     }
     var showArchive by rememberSaveable { mutableStateOf(false) }
     if (showProfileScanner) {
@@ -528,123 +535,132 @@ fun WalletTab(
                                 } else {
                                     val activeGroup = groups.getOrNull(activeGroupIndex) ?: groups.first()
                                     val otherGroups = groups.filter { it.first().ticket.id != activeGroup.first().ticket.id }
-                                    if (otherGroups.isNotEmpty()) {
-                                        WalletCollapsedPeeks(
-                                            rearGroups = otherGroups.take(5),
-                                            trackedFlights = trackedFlights,
-                                            onExpand = { stackExpanded = true },
-                                        )
-                                    }
+                                    val rearGroups = otherGroups.take(5)
+                                    val peekStep = 30.dp
+                                    val activeTopPadding = if (rearGroups.isNotEmpty()) peekStep * rearGroups.size else 0.dp
                                     val groupId = activeGroup.first().ticket.id
                                     val pagerScope = rememberCoroutineScope()
                                     var chosen by rememberSaveable(groupId) { mutableStateOf(groupId) }
                                     val initialPage = activeGroup.indexOfFirst { it.ticket.id == chosen }.coerceAtLeast(0)
-                                    if (activeGroup.size > 1) {
-                                        val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { activeGroup.size })
-                                        LaunchedEffect(pagerState.currentPage, activeGroup) {
-                                            activeGroup.getOrNull(pagerState.currentPage)?.let {
-                                                chosen = it.ticket.id
-                                                if (visibleCodeId == groupId) inlineCodePassId = groupId
-                                            }
-                                        }
-                                        HorizontalPager(
-                                            state = pagerState,
-                                            pageSpacing = 12.dp,
-                                            verticalAlignment = Alignment.Top,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) { page ->
-                                            val item = activeGroup[page]
-                                            val pass = item.ticket
-                                            val switch: (Int) -> Unit = { next ->
-                                                if (next in activeGroup.indices) {
-                                                    pagerScope.launch { pagerState.animateScrollToPage(next) }
-                                                }
-                                            }
-                                            Column(Modifier.fillMaxWidth()) {
-                                                var segment by rememberSaveable(pass.id, item.segment) { mutableStateOf(item.segment) }
-                                                val shown = pass.forSegment(segment)
-                                                BoardingSegments(pass, segment) { segment = it }
-                                                BoardingPassCard(
-                                                    passengerIndex = page, passengerCount = activeGroup.size, changePassenger = switch,
-                                                    pass = shown,
-                                                    trackedFlight = trackedFlights.singleOrNull { it.matchesBoardingPass(shown) },
-                                                    onOpenAirport = onOpenAirport,
-                                                    isTrackingBusy = shown.trackingRequestKey() in busyKeys,
-                                                    loadWeather = loadWeather,
-                                                    inlineCodeVisible = visibleCodeId == groupId,
-                                                    onToggleInlineCode = {
-                                                        if (visibleCodeId == groupId) {
-                                                            inlineCodePassId = null
-                                                            onOpenFullScreen(pass, segment)
-                                                        } else {
-                                                            inlineCodePassId = groupId
-                                                        }
-                                                    },
-                                                    onShowAccessCode = { title, code ->
-                                                        inlineCodePassId = null
-                                                        accessCodeToShow = title to code
-                                                    },
-                                                    onOpenFullScreen = { inlineCodePassId = null; onOpenFullScreen(pass, segment) },
-                                                    onDoubleTapFormat = { onDoubleTapFormat(pass) },
-                                                    onChooseFormat = { onChooseFormat(pass.id, it) },
-                                                    onTrackFlight = { onTrackFlight(shown) },
-                                                    onDelete = { onDelete(pass) },
-                                                    onAttachFastTrack = { onAttachFastTrack(pass.id) },
-                                                    profileLoungeCodes = profileLoungeCodes,
-                                                    onAttachLoungeFromProfile = { code -> onAttachLoungeFromProfile(pass.id, code) },
-                                                    onAttachLounge = { onAttachLounge(pass.id) },
-                                                )
-                                                if (pass.canArchive(now, trackedFlights) { code ->
-                                                    AviationRegistry.findAirport(code)?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
-                                                }) {
-                                                    TextButton(onClick = { onSetArchived(pass, true) }) {
-                                                        Text(stringResource(R.string.wallet_archive_pass))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        val item = activeGroup.first()
-                                        val pass = item.ticket
-                                        Column(Modifier.fillMaxWidth()) {
-                                            var segment by rememberSaveable(pass.id, item.segment) { mutableStateOf(item.segment) }
-                                            val shown = pass.forSegment(segment)
-                                            BoardingSegments(pass, segment) { segment = it }
-                                            BoardingPassCard(
-                                                passengerIndex = 0, passengerCount = 1, changePassenger = {},
-                                                pass = shown,
-                                                trackedFlight = trackedFlights.singleOrNull { it.matchesBoardingPass(shown) },
-                                                onOpenAirport = onOpenAirport,
-                                                isTrackingBusy = shown.trackingRequestKey() in busyKeys,
-                                                loadWeather = loadWeather,
-                                                inlineCodeVisible = visibleCodeId == groupId,
-                                                onToggleInlineCode = {
-                                                    if (visibleCodeId == groupId) {
-                                                        inlineCodePassId = null
-                                                        onOpenFullScreen(pass, segment)
-                                                    } else {
-                                                        inlineCodePassId = groupId
-                                                    }
-                                                },
-                                                onShowAccessCode = { title, code ->
-                                                    inlineCodePassId = null
-                                                    accessCodeToShow = title to code
-                                                },
-                                                onOpenFullScreen = { inlineCodePassId = null; onOpenFullScreen(pass, segment) },
-                                                onDoubleTapFormat = { onDoubleTapFormat(pass) },
-                                                onChooseFormat = { onChooseFormat(pass.id, it) },
-                                                onTrackFlight = { onTrackFlight(shown) },
-                                                onDelete = { onDelete(pass) },
-                                                onAttachFastTrack = { onAttachFastTrack(pass.id) },
-                                                profileLoungeCodes = profileLoungeCodes,
-                                                onAttachLoungeFromProfile = { code -> onAttachLoungeFromProfile(pass.id, code) },
-                                                onAttachLounge = { onAttachLounge(pass.id) },
+                                    Box(Modifier.fillMaxWidth()) {
+                                        if (rearGroups.isNotEmpty()) {
+                                            WalletCollapsedPeeks(
+                                                rearGroups = rearGroups,
+                                                trackedFlights = trackedFlights,
+                                                peekStep = peekStep,
+                                                onExpand = { stackExpanded = true },
+                                                modifier = Modifier.zIndex(0f),
                                             )
-                                            if (pass.canArchive(now, trackedFlights) { code ->
-                                                AviationRegistry.findAirport(code)?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
-                                            }) {
-                                                TextButton(onClick = { onSetArchived(pass, true) }) {
-                                                    Text(stringResource(R.string.wallet_archive_pass))
+                                        }
+                                        Box(Modifier.fillMaxWidth().padding(top = activeTopPadding).zIndex(1f)) {
+                                            if (activeGroup.size > 1) {
+                                                val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { activeGroup.size })
+                                                LaunchedEffect(pagerState.currentPage, activeGroup) {
+                                                    activeGroup.getOrNull(pagerState.currentPage)?.let {
+                                                        chosen = it.ticket.id
+                                                        if (visibleCodeId == groupId) inlineCodePassId = groupId
+                                                    }
+                                                }
+                                                HorizontalPager(
+                                                    state = pagerState,
+                                                    pageSpacing = 12.dp,
+                                                    verticalAlignment = Alignment.Top,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) { page ->
+                                                    val item = activeGroup[page]
+                                                    val pass = item.ticket
+                                                    val switch: (Int) -> Unit = { next ->
+                                                        if (next in activeGroup.indices) {
+                                                            pagerScope.launch { pagerState.animateScrollToPage(next) }
+                                                        }
+                                                    }
+                                                    Column(Modifier.fillMaxWidth()) {
+                                                        var segment by rememberSaveable(pass.id, item.segment) { mutableStateOf(item.segment) }
+                                                        val shown = pass.forSegment(segment)
+                                                        BoardingPassCard(
+                                                            passengerIndex = page, passengerCount = activeGroup.size, changePassenger = switch,
+                                                            pass = shown,
+                                                            trackedFlight = trackedFlights.singleOrNull { it.matchesBoardingPass(shown) },
+                                                            onOpenAirport = onOpenAirport,
+                                                            isTrackingBusy = shown.trackingRequestKey() in busyKeys,
+                                                            loadWeather = loadWeather,
+                                                            inlineCodeVisible = visibleCodeId == groupId,
+                                                            onToggleInlineCode = {
+                                                                if (visibleCodeId == groupId) {
+                                                                    inlineCodePassId = null
+                                                                    onOpenFullScreen(pass, segment)
+                                                                } else {
+                                                                    inlineCodePassId = groupId
+                                                                }
+                                                            },
+                                                            onShowAccessCode = { title, code ->
+                                                                inlineCodePassId = null
+                                                                accessCodeToShow = title to code
+                                                            },
+                                                            onOpenFullScreen = { inlineCodePassId = null; onOpenFullScreen(pass, segment) },
+                                                            onDoubleTapFormat = { onDoubleTapFormat(pass) },
+                                                            onChooseFormat = { onChooseFormat(pass.id, it) },
+                                                            onTrackFlight = { onTrackFlight(shown) },
+                                                            onDelete = { onDelete(pass) },
+                                                            onAttachFastTrack = { onAttachFastTrack(pass.id) },
+                                                            profileLoungeCodes = profileLoungeCodes,
+                                                            onAttachLoungeFromProfile = { code -> onAttachLoungeFromProfile(pass.id, code) },
+                                                            onAttachLounge = { onAttachLounge(pass.id) },
+                                                            segmentsHeader = { BoardingSegments(pass, segment) { segment = it } },
+                                                        )
+                                                        if (pass.canArchive(now, trackedFlights) { code ->
+                                                            AviationRegistry.findAirport(code)?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+                                                        }) {
+                                                            TextButton(onClick = { onSetArchived(pass, true) }) {
+                                                                Text(stringResource(R.string.wallet_archive_pass))
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                val item = activeGroup.first()
+                                                val pass = item.ticket
+                                                Column(Modifier.fillMaxWidth()) {
+                                                    var segment by rememberSaveable(pass.id, item.segment) { mutableStateOf(item.segment) }
+                                                    val shown = pass.forSegment(segment)
+                                                    BoardingPassCard(
+                                                        passengerIndex = 0, passengerCount = 1, changePassenger = {},
+                                                        pass = shown,
+                                                        trackedFlight = trackedFlights.singleOrNull { it.matchesBoardingPass(shown) },
+                                                        onOpenAirport = onOpenAirport,
+                                                        isTrackingBusy = shown.trackingRequestKey() in busyKeys,
+                                                        loadWeather = loadWeather,
+                                                        inlineCodeVisible = visibleCodeId == groupId,
+                                                        onToggleInlineCode = {
+                                                            if (visibleCodeId == groupId) {
+                                                                inlineCodePassId = null
+                                                                onOpenFullScreen(pass, segment)
+                                                            } else {
+                                                                inlineCodePassId = groupId
+                                                            }
+                                                        },
+                                                        onShowAccessCode = { title, code ->
+                                                            inlineCodePassId = null
+                                                            accessCodeToShow = title to code
+                                                        },
+                                                        onOpenFullScreen = { inlineCodePassId = null; onOpenFullScreen(pass, segment) },
+                                                        onDoubleTapFormat = { onDoubleTapFormat(pass) },
+                                                        onChooseFormat = { onChooseFormat(pass.id, it) },
+                                                        onTrackFlight = { onTrackFlight(shown) },
+                                                        onDelete = { onDelete(pass) },
+                                                        onAttachFastTrack = { onAttachFastTrack(pass.id) },
+                                                        profileLoungeCodes = profileLoungeCodes,
+                                                        onAttachLoungeFromProfile = { code -> onAttachLoungeFromProfile(pass.id, code) },
+                                                        onAttachLounge = { onAttachLounge(pass.id) },
+                                                        segmentsHeader = { BoardingSegments(pass, segment) { segment = it } },
+                                                    )
+                                                    if (pass.canArchive(now, trackedFlights) { code ->
+                                                        AviationRegistry.findAirport(code)?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+                                                    }) {
+                                                        TextButton(onClick = { onSetArchived(pass, true) }) {
+                                                            Text(stringResource(R.string.wallet_archive_pass))
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -996,35 +1012,38 @@ private fun BoardingPassCard(
     profileLoungeCodes: List<ProfileLoungeCode>,
     onAttachLoungeFromProfile: (ProfileLoungeCode) -> Unit,
     onAttachLounge: () -> Unit,
+    segmentsHeader: (@Composable () -> Unit)? = null,
 ) {
     var showExtraInfo by rememberSaveable(pass.id) { mutableStateOf(false) }
     var routeOpen by rememberSaveable(pass.id) { mutableStateOf(false) }
     var accessOpen by rememberSaveable(pass.id) { mutableStateOf(false) }
+    var revealedAccessCode by remember(pass.id) { mutableStateOf<String?>(null) }
     val trackingActive = trackedFlight != null
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            BoardingPassFace(
-                passengerIndex, passengerCount, changePassenger,
-                pass = pass,
-                trackedFlight = trackedFlight,
-            ) {
-                BarcodePreviewBox(
-                    rawValue = pass.rawValue,
-                    format = pass.safeDisplayFormat,
-                    encoding = pass.pkPassEncoding ?: "UTF-8",
-                    onTap = onToggleInlineCode,
-                    onDoubleTap = onDoubleTapFormat,
-                    scannable = inlineCodeVisible,
-                    compactFrame = true,
-                    opensFullScreen = inlineCodeVisible,
-                )
-            }
-
-            PassControls(pass, trackedFlight)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BoardingPassFace(
+            passengerIndex, passengerCount, changePassenger,
+            pass = pass,
+            trackedFlight = trackedFlight,
+        ) {
+            BarcodePreviewBox(
+                rawValue = pass.rawValue,
+                format = pass.safeDisplayFormat,
+                encoding = pass.pkPassEncoding ?: "UTF-8",
+                onTap = onToggleInlineCode,
+                onDoubleTap = onDoubleTapFormat,
+                scannable = inlineCodeVisible,
+                compactFrame = true,
+                opensFullScreen = inlineCodeVisible,
+            )
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                segmentsHeader?.invoke()
+                PassControls(pass, trackedFlight)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalButton(onClick = onOpenFullScreen, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Outlined.Fullscreen, null, modifier = Modifier.size(18.dp))
@@ -1038,15 +1057,32 @@ private fun BoardingPassCard(
             PassInfoRows(pass, trackedFlight)
             MetroFold(stringResource(R.string.weather321), routeOpen) { routeOpen = !routeOpen }
             if (routeOpen) BoardingPassRoute(pass, trackedFlight, onOpenAirport, loadWeather)
-            MetroFold(stringResource(R.string.access322), accessOpen, accessSummary(pass)) { accessOpen = !accessOpen }
+            MetroFold(stringResource(R.string.access322), accessOpen, accessSummary(pass)) {
+                accessOpen = !accessOpen
+                if (!accessOpen) revealedAccessCode = null
+            }
             if (accessOpen) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PassAccessButton("Fast Track", !pass.fastTrackCode.isNullOrBlank(), Modifier.weight(1f),
+                PassAccessButton(
+                    title = "Fast Track",
+                    code = pass.fastTrackCode?.takeIf { it.isNotBlank() },
+                    format = pass.safeFastTrackFormat,
+                    revealed = revealedAccessCode == "fast_track",
+                    modifier = Modifier.weight(1f),
                     onAttach = onAttachFastTrack,
-                    onShow = { onShowAccessCode("Fast Track", DecodedBarcode(pass.fastTrackCode.orEmpty(), pass.safeFastTrackFormat)) })
-                PassAccessButton("Lounge", !pass.loungeAccessCode.isNullOrBlank(), Modifier.weight(1f),
+                    onToggleReveal = { revealedAccessCode = if (revealedAccessCode == "fast_track") null else "fast_track" },
+                    onOpenLarge = { onShowAccessCode("Fast Track", DecodedBarcode(pass.fastTrackCode.orEmpty(), pass.safeFastTrackFormat)) },
+                )
+                PassAccessButton(
+                    title = "Lounge",
+                    code = pass.loungeAccessCode?.takeIf { it.isNotBlank() },
+                    format = pass.safeLoungeFormat,
+                    revealed = revealedAccessCode == "lounge",
+                    modifier = Modifier.weight(1f),
                     onAttach = onAttachLounge,
-                    onShow = { onShowAccessCode("Lounge", DecodedBarcode(pass.loungeAccessCode.orEmpty(), pass.safeLoungeFormat)) })
+                    onToggleReveal = { revealedAccessCode = if (revealedAccessCode == "lounge") null else "lounge" },
+                    onOpenLarge = { onShowAccessCode(pass.loungeProvider ?: "Lounge", DecodedBarcode(pass.loungeAccessCode.orEmpty(), pass.safeLoungeFormat)) },
+                )
             }
             if (profileLoungeCodes.isNotEmpty()) {
                 Text(stringResource(R.string.ui_attach_saved_code), style = MaterialTheme.typography.labelSmall)
@@ -1121,6 +1157,7 @@ private fun BoardingPassCard(
                     }
                 }
 
+            }
             }
         }
     }
@@ -1216,7 +1253,12 @@ private fun BoardingPassFace(
         pass.seat?.let { R.string.ui_seat to it },
     )
     CompositionLocalProvider(LocalContentColor provides foreground) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))) {
+        Column(
+            Modifier.fillMaxWidth()
+                .shadow(elevation = 10.dp, shape = RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(22.dp))
+                .border(0.75.dp, foreground.copy(alpha = 0.14f), RoundedCornerShape(22.dp)),
+        ) {
             Column(
                 Modifier.fillMaxWidth().background(background).drawBehind {
                     if (numberBackground == null && accent != null && accent != heading) {
@@ -1464,46 +1506,123 @@ private fun ImportSourceRow(icon: ImageVector, title: Int, subtitle: Int, onClic
 @Composable
 private fun PassAccessButton(
     title: String,
-    saved: Boolean,
+    code: String?,
+    format: BarcodeDisplayFormat,
+    revealed: Boolean,
     modifier: Modifier,
     onAttach: () -> Unit,
-    onShow: () -> Unit,
+    onToggleReveal: () -> Unit,
+    onOpenLarge: () -> Unit,
 ) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    val saved = !code.isNullOrBlank()
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         FilledTonalButton(
-            onClick = if (saved) onShow else onAttach,
+            onClick = if (saved) onToggleReveal else onAttach,
             modifier = Modifier.fillMaxWidth(),
+            colors = if (saved) {
+                ButtonDefaults.filledTonalButtonColors(
+                    containerColor = Green400.copy(alpha = 0.20f),
+                    contentColor = Green400,
+                )
+            } else {
+                ButtonDefaults.filledTonalButtonColors()
+            },
+            border = if (saved) BorderStroke(1.dp, Green400.copy(alpha = 0.55f)) else null,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(if (saved) R.string.ui_show_code else R.string.wallet_attach_access_code),
-                    style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (saved) Icon(Icons.Outlined.CheckCircle, null, modifier = Modifier.size(15.dp))
+                    Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    stringResource(
+                        when {
+                            !saved -> R.string.wallet_attach_access_code
+                            revealed -> R.string.ui_hide_code
+                            else -> R.string.ui_show_code
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
             }
         }
-        if (saved) TextButton(onClick = onAttach) { Text(stringResource(R.string.ui_replace_code)) }
+        if (code != null) {
+            SmallAccessCodeBox(
+                rawValue = code,
+                format = format,
+                revealed = revealed,
+                squareSize = 116.dp,
+                onClick = if (revealed) onOpenLarge else onToggleReveal,
+                modifier = if (format == BarcodeDisplayFormat.PDF417) Modifier.fillMaxWidth() else Modifier,
+            )
+            Text(
+                stringResource(if (revealed) R.string.wallet_enlarge_barcode else R.string.ui_reveal_code_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            TextButton(
+                onClick = onAttach,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text(stringResource(R.string.ui_replace_code), fontSize = 12.sp)
+            }
+        }
     }
 }
 
 @Composable
-private fun AccessCodeDialog(title: String, code: String, format: BarcodeDisplayFormat, onDismiss: () -> Unit) {
-    var isRevealed by remember(title, code) { mutableStateOf(false) }
+private fun AccessCodeDialog(
+    title: String,
+    code: String,
+    format: BarcodeDisplayFormat,
+    startRevealed: Boolean = false,
+    onDismiss: () -> Unit,
+) {
+    var isRevealed by remember(title, code, startRevealed) { mutableStateOf(startRevealed) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = stringResource(R.string.ui_close_code)) }
                 }
                 if (isRevealed) {
-                    BarcodePreviewBox(code, format, onTap = { isRevealed = false }, onDoubleTap = {})
+                    BarcodePreviewBox(code, format, onTap = { isRevealed = false }, onDoubleTap = {}, large = true)
                     TextButton(onClick = { isRevealed = false }) { Text(stringResource(R.string.ui_hide_code)) }
                 } else {
-                    Text(stringResource(R.string.ui_reveal_code_hint))
-                    Button(onClick = { isRevealed = true }) { Text(stringResource(R.string.ui_show_code)) }
+                    SmallAccessCodeBox(
+                        rawValue = code,
+                        format = format,
+                        revealed = false,
+                        squareSize = 200.dp,
+                        onClick = { isRevealed = true },
+                        modifier = if (format == BarcodeDisplayFormat.PDF417) Modifier.fillMaxWidth() else Modifier,
+                    )
+                    Text(
+                        stringResource(R.string.ui_reveal_code_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
@@ -1515,19 +1634,42 @@ private fun SmallAccessCodeBox(
     rawValue: String,
     format: BarcodeDisplayFormat,
     modifier: Modifier = Modifier,
+    revealed: Boolean = true,
+    squareSize: Dp = 105.dp,
+    onClick: (() -> Unit)? = null,
 ) {
     val bitmap by produceState<ImageBitmap?>(initialValue = null, rawValue, format) {
         value = withContext(Dispatchers.Default) {
             BarcodeCodec.renderBarcodeBitmap(rawValue, format)?.asImageBitmap()
         }
     }
+    val blurRadius by animateDpAsState(
+        targetValue = if (revealed) 0.dp else 10.dp,
+        label = "accessCodeBlur",
+    )
+    val tapLabel = stringResource(if (revealed) R.string.ui_hide_code else R.string.ui_tap_to_reveal)
+    val sizeModifier = if (format == BarcodeDisplayFormat.PDF417) {
+        modifier.fillMaxWidth().height(if (revealed) 92.dp else 72.dp)
+    } else {
+        modifier.size(squareSize)
+    }
 
     Surface(
-        modifier = modifier
-            .size(105.dp)
-            .clip(RoundedCornerShape(12.dp)),
+        modifier = sizeModifier
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClickLabel = tapLabel, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
         shape = RoundedCornerShape(12.dp),
         color = Color.White,
+        border = BorderStroke(
+            width = if (revealed) 2.dp else 1.dp,
+            color = if (revealed) Green400.copy(alpha = 0.8f) else Green400.copy(alpha = 0.35f),
+        ),
     ) {
         Box(Modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.Center) {
             if (bitmap != null) {
@@ -1536,10 +1678,38 @@ private fun SmallAccessCodeBox(
                     contentDescription = stringResource(R.string.ui_qr_code),
                     contentScale = ContentScale.Fit,
                     filterQuality = FilterQuality.None,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(blurRadius, BlurredEdgeTreatment.Rectangle),
                 )
             } else {
-                Text("QR", color = Color.Gray, fontSize = 12.sp)
+                Text(format.title, color = Color.Gray, fontSize = 12.sp)
+            }
+            if (!revealed) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xD90B1220),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Visibility,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.ui_tap_to_reveal),
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1776,72 +1946,94 @@ internal fun FullScreenBoardingPassDialog(
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             // Fast Track
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onAttachFastTrack(pass.id) }
-                                    .padding(vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            val hasFastTrack = !pass.fastTrackCode.isNullOrBlank()
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (hasFastTrack) Green400.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = if (hasFastTrack) BorderStroke(1.dp, Green400.copy(alpha = 0.50f)) else null,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .then(if (!hasFastTrack) Modifier.clickable { onAttachFastTrack(pass.id) } else Modifier),
                             ) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Fast Track (QR)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text(
-                                        text = if (!pass.fastTrackCode.isNullOrBlank()) stringResource(R.string.ui_source_added) else stringResource(R.string.ui_source_not_added),
-                                        fontSize = 11.sp,
-                                        color = if (!pass.fastTrackCode.isNullOrBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (!pass.fastTrackCode.isNullOrBlank()) {
-                                    InlineAccessCodePreview(
-                                        title = "Fast Track",
-                                        rawValue = pass.fastTrackCode,
-                                        format = pass.fastTrackFormat ?: BarcodeDisplayFormat.QR,
-                                        revealed = revealedAccessCode == "fast_track",
-                                        onReveal = { revealedAccessCode = "fast_track" },
-                                        onHide = { revealedAccessCode = null },
-                                    )
-                                    TextButton(onClick = { onAttachFastTrack(pass.id) }) { Text(stringResource(R.string.ui_replace_code)) }
-                                } else {
-                                    Text(stringResource(R.string.ui_fast_track_add_hint), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (hasFastTrack) Icon(Icons.Outlined.CheckCircle, null, tint = Green400, modifier = Modifier.size(16.dp))
+                                            Text("Fast Track", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (hasFastTrack) Green400 else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                        Text(
+                                            text = if (hasFastTrack) stringResource(R.string.ui_source_added) else stringResource(R.string.ui_source_not_added),
+                                            fontSize = 11.sp,
+                                            color = if (hasFastTrack) Green400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (hasFastTrack) {
+                                        InlineAccessCodePreview(
+                                            title = "Fast Track",
+                                            rawValue = pass.fastTrackCode.orEmpty(),
+                                            format = pass.safeFastTrackFormat,
+                                            revealed = revealedAccessCode == "fast_track",
+                                            onReveal = { revealedAccessCode = "fast_track" },
+                                            onHide = { revealedAccessCode = null },
+                                        )
+                                        TextButton(
+                                            onClick = { onAttachFastTrack(pass.id) },
+                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                        ) { Text(stringResource(R.string.ui_replace_code)) }
+                                    } else {
+                                        Text(stringResource(R.string.ui_fast_track_add_hint), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                                    }
                                 }
                             }
 
                             // Lounge
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onAttachLounge(pass.id) }
-                                    .padding(vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            val hasLounge = !pass.loungeAccessCode.isNullOrBlank()
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (hasLounge) Green400.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = if (hasLounge) BorderStroke(1.dp, Green400.copy(alpha = 0.50f)) else null,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .then(if (!hasLounge) Modifier.clickable { onAttachLounge(pass.id) } else Modifier),
                             ) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.ui_lounge_access), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text(
-                                        text = if (!pass.loungeAccessCode.isNullOrBlank()) stringResource(R.string.ui_source_added) else stringResource(R.string.ui_source_not_added),
-                                        fontSize = 11.sp,
-                                        color = if (!pass.loungeAccessCode.isNullOrBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (!pass.loungeAccessCode.isNullOrBlank()) {
-                                    InlineAccessCodePreview(
-                                        title = pass.loungeProvider ?: "Lounge",
-                                        rawValue = pass.loungeAccessCode,
-                                        format = pass.loungeFormat ?: BarcodeDisplayFormat.QR,
-                                        revealed = revealedAccessCode == "lounge",
-                                        onReveal = { revealedAccessCode = "lounge" },
-                                        onHide = { revealedAccessCode = null },
-                                    )
-                                    TextButton(onClick = { onAttachLounge(pass.id) }) { Text(stringResource(R.string.ui_replace_code)) }
-                                } else {
-                                    Text(stringResource(R.string.ui_lounge_add_hint), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                                }
-                                if (profileLoungeCodes.isNotEmpty()) {
-                                    Text(stringResource(R.string.ui_saved_profile_codes), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                    profileLoungeCodes.forEach { savedCode ->
-                                        TextButton(onClick = { onAttachLoungeFromProfile(pass.id, savedCode) }) {
-                                            Text(stringResource(R.string.ui_use_prefix) + savedCode.service)
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (hasLounge) Icon(Icons.Outlined.CheckCircle, null, tint = Green400, modifier = Modifier.size(16.dp))
+                                            Text(stringResource(R.string.ui_lounge_access), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (hasLounge) Green400 else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                        Text(
+                                            text = if (hasLounge) stringResource(R.string.ui_source_added) else stringResource(R.string.ui_source_not_added),
+                                            fontSize = 11.sp,
+                                            color = if (hasLounge) Green400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (hasLounge) {
+                                        InlineAccessCodePreview(
+                                            title = pass.loungeProvider ?: "Lounge",
+                                            rawValue = pass.loungeAccessCode.orEmpty(),
+                                            format = pass.safeLoungeFormat,
+                                            revealed = revealedAccessCode == "lounge",
+                                            onReveal = { revealedAccessCode = "lounge" },
+                                            onHide = { revealedAccessCode = null },
+                                        )
+                                        TextButton(
+                                            onClick = { onAttachLounge(pass.id) },
+                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                        ) { Text(stringResource(R.string.ui_replace_code)) }
+                                    } else {
+                                        Text(stringResource(R.string.ui_lounge_add_hint), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    if (profileLoungeCodes.isNotEmpty()) {
+                                        Text(stringResource(R.string.ui_saved_profile_codes), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                        profileLoungeCodes.forEach { savedCode ->
+                                            TextButton(onClick = { onAttachLoungeFromProfile(pass.id, savedCode) }) {
+                                                Text(stringResource(R.string.ui_use_prefix) + savedCode.service)
+                                            }
                                         }
                                     }
                                 }
@@ -1867,19 +2059,28 @@ private fun InlineAccessCodePreview(
     onReveal: () -> Unit,
     onHide: () -> Unit,
 ) {
+    val size by animateDpAsState(targetValue = if (revealed) 176.dp else 118.dp, label = "inlineAccessSize")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-        if (revealed) {
-            SmallAccessCodeBox(rawValue, format)
-            TextButton(onClick = onHide) { Text(stringResource(R.string.ui_hide_code)) }
-        } else {
-            TextButton(onClick = onReveal) { Text(stringResource(R.string.ui_show_code)) }
-        }
+        SmallAccessCodeBox(
+            rawValue = rawValue,
+            format = format,
+            revealed = revealed,
+            squareSize = size,
+            onClick = if (revealed) onHide else onReveal,
+            modifier = if (format == BarcodeDisplayFormat.PDF417) Modifier.fillMaxWidth() else Modifier,
+        )
         Text(
             if (revealed) stringResource(R.string.ui_hide_after_scan) else stringResource(R.string.ui_reveal_code_hint),
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (revealed) {
+            TextButton(
+                onClick = onHide,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+            ) { Text(stringResource(R.string.ui_hide_code)) }
+        }
     }
 }
 
@@ -2093,47 +2294,45 @@ private fun resolvePassBrandColors(
 private fun WalletCollapsedPeeks(
     rearGroups: List<List<com.skyguard.flight.WalletTicket>>,
     trackedFlights: List<TrackedFlight>,
+    peekStep: Dp = 30.dp,
     onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val stripHeight = 28.dp
     val shown = rearGroups.reversed()
-    val totalHeight = (shown.size * 22 + 12).dp
+    val peekOverlap = 28.dp
+    val totalHeight = peekStep * shown.size + peekOverlap
+    val peekShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
     Box(
-        modifier = Modifier.fillMaxWidth().height(totalHeight).clickable { onExpand() },
-        contentAlignment = Alignment.BottomCenter,
+        modifier = modifier.fillMaxWidth().height(totalHeight).clickable { onExpand() },
+        contentAlignment = Alignment.TopCenter,
     ) {
         shown.forEachIndexed { idx, group ->
-            val depth = shown.size - 1 - idx
             val pass = group.first().ticket
             val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
             val (bg, fg, _) = resolvePassBrandColors(pass, matched)
-            val horizontalInset = (depth * 6).dp
-            val topOffset = (idx * 22).dp
+            val topOffset = peekStep * idx
             Surface(
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 6.dp),
+                shape = peekShape,
                 color = bg,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalInset)
+                    .fillMaxSize()
                     .padding(top = topOffset)
-                    .height(stripHeight + 16.dp)
-                    .align(Alignment.TopCenter)
                     .zIndex(idx.toFloat())
-                    .shadow(elevation = 3.dp, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .shadow(elevation = 4.dp, shape = peekShape)
                     .border(
                         width = 0.75.dp,
                         color = fg.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp),
+                        shape = peekShape,
                     ),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top,
                 ) {
                     Text(
                         listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { stringResource(R.string.wallet_pass_fallback) },
-                        color = fg.copy(alpha = 0.92f),
+                        color = fg.copy(alpha = 0.94f),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -2148,7 +2347,7 @@ private fun WalletCollapsedPeeks(
                             fontWeight = FontWeight.Bold,
                         )
                     } else uiDate(pass.flightDateIso)?.let {
-                        Text(it, color = fg.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Text(it, color = fg.copy(alpha = 0.88f), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
