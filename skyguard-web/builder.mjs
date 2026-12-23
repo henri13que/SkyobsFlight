@@ -46,6 +46,7 @@ export function setupBuilder(apply,hosted,hasKey,paint){
   }
   for(const [key,[title,desc,badge,info,url]] of Object.entries(modules)){
     const tile=document.createElement('label')
+    tile.dataset.moduleTile=key
     const box=document.createElement('input')
     box.type='checkbox';box.onchange=preview
     box.disabled=key==='alerts'&&!hosted

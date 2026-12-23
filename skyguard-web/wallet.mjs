@@ -1370,9 +1370,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
         const a = document.createElement('a'); a.href = url; a.download = 'skyobs-wallet.skyobs-wallet'; a.click()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
-        onNotice?.('Копия кошелька зашифрована и сохранена')
+        report('Копия кошелька зашифрована и сохранена', 'ok')
       } catch (e) {
-        onNotice?.(e?.message === 'password' ? 'Пароль должен быть не короче 12 символов' : 'Не удалось создать копию')
+        report(e?.message === 'password' ? 'Пароль должен быть не короче 12 символов' : 'Не удалось создать копию', 'error')
       }
     }
     wbImp.onchange = async () => {
@@ -1383,10 +1383,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         saveBaggageItems(decoded.baggageItems)
         saveLounges(decoded.loungeCards)
         saveTw(decoded.travelWalletItems)
-        onNotice?.(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`)
+        report(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`, 'ok')
         paint()
       } catch {
-        onNotice?.('Неверный пароль или повреждённый файл')
+        report('Неверный пароль или повреждённый файл', 'error')
       }
     }
   }

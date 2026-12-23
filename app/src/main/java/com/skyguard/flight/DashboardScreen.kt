@@ -541,7 +541,6 @@ private fun SettingsDialog(
                         onCheckOpenSky = viewModel::checkOpenSkyProxy,
                         onCheckVariFlight = viewModel::checkVariFlightProxy,
                     )
-                    ApiKeysBackupPanel(draftKeys)
                 }
                 if (section == 0) {
                     com.skyguard.flight.ui.DocsProfileSection()
@@ -581,27 +580,51 @@ private fun SettingsDialog(
                         Text(stringResource(R.string.ui_russian_alerts), fontSize = 13.sp)
                     }
                     if (android.os.Build.VERSION.SDK_INT >= 37) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                liveMetricStyle = !liveMetricStyle
-                                viewModel.setLiveMetricStyle(liveMetricStyle)
-                            },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = liveMetricStyle,
-                                onCheckedChange = {
-                                    liveMetricStyle = it
-                                    viewModel.setLiveMetricStyle(it)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    liveMetricStyle = !liveMetricStyle
+                                    viewModel.setLiveMetricStyle(liveMetricStyle)
                                 },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = liveMetricStyle,
+                                    onCheckedChange = {
+                                        liveMetricStyle = it
+                                        viewModel.setLiveMetricStyle(it)
+                                    },
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.live_metric_style_setting), fontSize = 13.sp)
+                            }
+                            Text(
+                                "Показывает ETA, оставшееся время, выход и багаж в компактном блоке Android 17 в шторке и статус-баре.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 48.dp),
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.live_metric_style_setting), fontSize = 13.sp)
                         }
                     }
 
                 }
                 if (section == 3) {
+                    val vfUsage = remember(keys) { viewModel.variFlightUsage() }
+                    if (vfUsage.first > 0) {
+                        androidx.compose.material3.Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                            color = androidx.compose.ui.graphics.Color(0xFF142938),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFF28506D)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                "VariFlight вызовов: ${vfUsage.first} (ручных: ${vfUsage.second})",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                fontSize = 12.sp,
+                                color = androidx.compose.ui.graphics.Color(0xFF9CDDF7),
+                            )
+                        }
+                    }
                     TesterKeysTabPanel(
                         currentKeys = draftKeys,
                         onApplyImportedKeys = { updated ->
@@ -611,27 +634,75 @@ private fun SettingsDialog(
                     )
                 }
                 if (section == 2) {
-                    Text("Копия JSON без шифрования включает рейсы и архив, поездки, напоминания, талоны, коды залов и аэропорты. Храните файл в закрытой папке. Ключи API не экспортируются.")
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { exportLauncher.launch("SkyObs_Backup_${today()}.json") },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.ui_export_backup))
-                        }
-                        OutlinedButton(
-                            onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.ui_import_backup))
+                    val loungeCodes = remember { viewModel.getProfileLoungeCodes() }
+                    var journalRows by remember { mutableStateOf(loadStoredJournal(context)) }
+                    var journalStatus by remember { mutableStateOf("") }
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Общая копия приложения (JSON)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(
+                                "Копия JSON без шифрования включает рейсы и архив, поездки, напоминания, талоны, багаж, коды залов, карточки кошелька и аэропорты. Ключи API не экспортируются.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { exportLauncher.launch("SkyObs_Backup_${today()}.json") },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(R.string.ui_export_backup))
+                                }
+                                OutlinedButton(
+                                    onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(R.string.ui_import_backup))
+                                }
+                            }
+                            Text(
+                                stringResource(R.string.backup_private_data_notice),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
-
-                    Text(
-                        stringResource(R.string.backup_private_data_notice),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    WalletBackupPanel(loungeCodes)
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Журнал перелётов (.skyobs)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(
+                                "Записей в журнале: ${journalRows.size} · AES-256-GCM, совместим с Web",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                JournalBackupPanel(
+                                    rows = journalRows,
+                                    blocked = false,
+                                    report = { journalStatus = it },
+                                    restore = { restored ->
+                                        saveStoredJournal(context, restored)
+                                        journalRows = restored.sortedByDescending { it.day }
+                                        journalStatus = "Восстановлено записей: ${restored.size}"
+                                    },
+                                )
+                            }
+                            if (journalStatus.isNotBlank()) {
+                                Text(journalStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                    ApiKeysBackupPanel(draftKeys)
                 }
                 if (section == 1) {
                     Text(stringResource(R.string.ui_request_stats), fontWeight = FontWeight.SemiBold)

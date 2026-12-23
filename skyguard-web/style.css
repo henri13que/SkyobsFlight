@@ -22,6 +22,12 @@ input[type=checkbox]{display:inline;width:20px;min-height:20px;vertical-align:mi
 #tiles small{letter-spacing:0;color:#ffca78;margin-top:auto}
 #tiles input{position:absolute;top:9px;right:8px;accent-color:var(--blue)}
 #tiles .unavailable{opacity:.68;cursor:default}
+#tiles label[data-module-tile=visa]{border:1.5px solid #2ce6a3;background:linear-gradient(155deg,#0f2a29,#0d1729 70%);box-shadow:0 0 0 1px rgba(44,230,163,.16) inset}
+#tiles label[data-module-tile=visa] small{color:#7af2c4;font-weight:700}
+#tiles label[data-module-tile=visa] input{accent-color:#2ce6a3;transform:scale(1.18)}
+#tiles label[data-module-tile=visa]:has(:checked){background:linear-gradient(155deg,#12433a,#0e2d33 70%);border-color:#53ffb9;box-shadow:0 0 16px rgba(44,230,163,.28)}
+#tiles label[data-module-tile=visa]:has(:checked) strong{color:#dffff1}
+#tiles label[data-module-tile=visa]:has(:checked) small{color:#53ffb9}
 #sample{margin-top:16px;padding:16px;background:#0b1629;border-top:2px solid var(--blue)}
 #sample canvas{margin-top:10px}
 #sample .route b{font-size:32px}
@@ -498,6 +504,35 @@ body[data-tab="stats"] #journal{display:block!important}
 .agentControls textarea{display:block;width:100%;min-height:76px;margin:8px 0;padding:10px;background:#091426;color:#eff5ff;border:1px solid #355977;font:inherit;resize:vertical}
 .linkLine{width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #2b425e}
 .linkLine details{width:100%;border-top:0;padding:6px 0}
+.agentMetaBar{width:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}
+.agentPill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(82,196,255,.16);color:#9ce3ff;border:1px solid rgba(82,196,255,.32);letter-spacing:0}
+.agentPill.muted{background:#15243b;color:#a7bed6;border-color:#2c4360;font-weight:500}
+.agentPill.warn{background:#342611;color:#ffd07c;border-color:#8a6328}
+.agentActionRow{width:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.agentPrimaryBtn{background:linear-gradient(135deg,#52c4ff,#39e5b6);color:#041624;font-weight:700}
+.agentFold{width:100%;margin:4px 0;padding:0 12px;background:#0d1a2e;border:1px solid #27405f;border-radius:10px}
+.agentFold>summary{padding:10px 0;font-weight:600;font-size:14px;color:#dff0ff;cursor:pointer}
+.agentFold.routeCard{margin:10px 0;background:#101f36;border-color:#2d4a6e}
+.agentFold.inner{background:#091424;border-color:#223854;margin-top:8px}
+.agentFold.inner>summary{font-size:13px;font-weight:500;color:#9ed9f7;padding:8px 0}
+.agentCheckRow{display:flex!important;align-items:center;gap:8px;margin:6px 0!important;font-size:13px;color:#dcebfa}
+.agentCheckRow input{flex-shrink:0;width:18px;min-height:18px;margin:0}
+.agentLinkCard{width:100%;display:flex;flex-direction:column;gap:8px;padding:12px;background:#0f1d32;border:1px solid #2a4668;border-radius:10px}
+.agentLinkHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.agentLinkHead strong{font-size:14px;color:#eaf4ff;font-variant-numeric:tabular-nums}
+.agentLinkCard .clientCopyLink{width:100%;text-align:left;background:#081220;color:#78dcff;border:1px solid #274464;border-radius:8px;padding:8px 10px;min-height:36px;font-size:12px;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agentFeedback{margin:6px 0 0;font-size:13px;color:#9ee3ff}
+.agentFeedback.ok{color:#7af2c4}
+.agentFeedback.error{color:#ffada6}
+.settingsHubTabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;padding-bottom:10px;border-bottom:1px solid #28405c}
+.settingsHubTabs button{min-height:34px;padding:5px 12px;font-size:12px;font-weight:600;border-radius:999px;background:#1a2b44;color:#b8d1ea;border:1px solid #2d4768}
+.settingsHubTabs button[aria-pressed=true]{background:linear-gradient(135deg,#52c4ff,#39e5b6);color:#041624;border-color:transparent}
+.dataHubCard{display:grid;gap:8px;margin:10px 0;padding:12px;background:#0e1b2f;border:1px solid #284261;border-radius:10px}
+.dataHubCard strong{font-size:14px;color:#eaf4ff}
+.dataHubCard small{letter-spacing:0;font-size:12px}
+.dataHubCard input{text-transform:none;font-size:14px;min-height:40px;padding:8px 10px}
+.dataHubCard .actions{gap:6px}
+.dataHubCard .miniBtn{min-height:36px;padding:6px 12px;font-size:12.5px}
 .osmDetails{margin:10px 0;border-top:1px solid #2c4a66;padding:8px 0}
 .osmDetails summary{color:#79dcff;cursor:pointer;padding:6px 0}
 .osmBox{position:relative;width:100%;height:260px;overflow:hidden;background:#081626;touch-action:none;margin-top:8px;border:1px solid #2d4c68}

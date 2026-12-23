@@ -10,6 +10,7 @@ import androidx.camera.mlkit.vision.MlKitAnalyzer
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -33,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -234,23 +236,63 @@ internal fun DocsProfileSection() {
         (if (saved.expiryMonth.isNotBlank()) stringResource(R.string.dp_until_part, formatExpiry(saved.expiryMonth, isEnglish, notSetText)) else "") +
         (if (saved.visas.isNotEmpty()) stringResource(R.string.dp_visas_part, saved.visas.joinToString(", ")) else "")
 
+    val visaAccent = Color(0xFF2CE6A3)
+    val visaOnContainer = Color(0xFF0E2F2A)
+    val visaOffContainer = Color(0xFF10222E)
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (saved.enabled) visaOnContainer else visaOffContainer,
+        border = BorderStroke(
+            width = if (saved.enabled) 2.dp else 1.5.dp,
+            color = if (saved.enabled) visaAccent else Color(0xFF2CE6A3).copy(alpha = 0.55f),
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val next = !saved.enabled
+                        DocsProfileStore.save(context, saved.copy(enabled = next))
+                        if (!next) {
+                            open = false
+                            scanning = false
+                            benefitCode = null
+                        }
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(stringResource(R.string.dp_toggle_title), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.dp_toggle_title),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (saved.enabled) Color(0xFFDFFFF1) else MaterialTheme.colorScheme.onSurface,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (saved.enabled) visaAccent else Color(0xFF234154),
+                        ) {
+                            Text(
+                                text = if (saved.enabled) "ON" else "OFF",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (saved.enabled) Color(0xFF042219) else Color(0xFF9CD4C0),
+                                letterSpacing = 0.6.sp,
+                            )
+                        }
+                    }
                     Text(
                         stringResource(if (saved.enabled) R.string.dp_toggle_on else R.string.dp_toggle_off),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (saved.enabled) Color(0xFFA6F5D7) else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(
@@ -263,6 +305,14 @@ internal fun DocsProfileSection() {
                             benefitCode = null
                         }
                     },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF042219),
+                        checkedTrackColor = visaAccent,
+                        checkedBorderColor = Color(0xFF6BFFC8),
+                        uncheckedThumbColor = Color(0xFFBCEEE0),
+                        uncheckedTrackColor = Color(0xFF1A3440),
+                        uncheckedBorderColor = visaAccent.copy(alpha = 0.7f),
+                    ),
                 )
             }
             if (saved.enabled) {

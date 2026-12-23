@@ -2,12 +2,23 @@ package com.skyguard.flight
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
@@ -19,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.work.*
 import com.google.gson.Gson
 import kotlinx.coroutines.*
@@ -146,6 +158,177 @@ class ClientLinkWorker(c:Context,p:WorkerParameters):CoroutineWorker(c,p) {
 }
 
 @Composable
+private fun AgentFoldCard(
+    title: String,
+    subtitle: String? = null,
+    expanded: Boolean,
+    accent: Color = profileIce,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF0E1B2E),
+        border = BorderStroke(1.dp, Color(0xFF284261)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Color(0xFFEAF4FF))
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EBBD6))
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (expanded) {
+                HorizontalDivider(color = Color(0xFF223852))
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentPill(
+    text: String,
+    bg: Color = Color(0xFF152D46),
+    fg: Color = profileIce,
+    border: Color = Color(0xFF2A5278),
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = bg,
+        border = BorderStroke(1.dp, border),
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun AgentUrlCard(
+    index: Int,
+    url: String,
+    stream: Stream,
+    tokenKey: String,
+    busy: Boolean,
+    onShare: () -> Unit,
+    onRevoke: () -> Unit,
+) {
+    val c = LocalContext.current
+    var opensText by remember(tokenKey) { mutableStateOf("…") }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF0F1D32),
+        border = BorderStroke(1.dp, Color(0xFF2A4668)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Ссылка № ${index + 1} · …${tokenKey.takeLast(5)}",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    color = Color(0xFFEAF4FF),
+                )
+                AgentPill(text = opensText)
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF081220),
+                border = BorderStroke(1.dp, Color(0xFF24405E)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("SkyObs", url))
+                        Toast.makeText(c, "Ссылка скопирована", Toast.LENGTH_SHORT).show()
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = url,
+                        color = profileIce,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = "Копировать",
+                        tint = profileIce,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalButton(
+                    onClick = onShare,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Поделиться", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = onRevoke,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    border = BorderStroke(1.dp, Color(0xFF7D3A42)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFADA6)),
+                    modifier = Modifier.heightIn(min = 36.dp),
+                ) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Отозвать", fontSize = 12.sp)
+                }
+            }
+            LinkControls(stream, tokenKey, onOpensLoaded = { opensText = it })
+        }
+    }
+}
+
+@Composable
 internal fun ClientLinks(f:TrackedFlight) {
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -162,6 +345,8 @@ internal fun ClientLinks(f:TrackedFlight) {
     var consent by remember{mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
     var msg by remember{mutableStateOf("")}
+    var routeFoldOpen by remember(f.id) { mutableStateOf(false) }
+    var createFoldOpen by remember(f.id) { mutableStateOf(true) }
     val formatter=DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.of(f.departure?.effectiveTimeZoneId ?: "UTC"))
     fun date(ms:Long)=formatter.format(Instant.ofEpochMilli(ms))
     fun act(remove:String?=null,update:Boolean=false){
@@ -231,7 +416,7 @@ internal fun ClientLinks(f:TrackedFlight) {
         FlowRow(
             horizontalArrangement=Arrangement.spacedBy(8.dp),
             verticalArrangement=Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment=androidx.compose.ui.Alignment.CenterVertically,
+            itemVerticalAlignment=Alignment.CenterVertically,
         ){
             TextButton(onClick={open=true}){Text("Отслеживание для клиента")}
             val active=stream?.takeIf { it.expires>System.currentTimeMillis() }
@@ -255,106 +440,225 @@ internal fun ClientLinks(f:TrackedFlight) {
             it.id!=f.id && start!=null && end!=null && start>=end && it.hasCompleteLeg && !it.isTripLegDisrupted
         }.sortedBy { it.departure?.scheduledInstant }
     }
-    AlertDialog(onDismissRequest={if(!busy)open=false},title={Text("Доступ к рейсу")},text={
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text(f.flightNumber+" · "+f.departure?.iata+" → "+f.arrival?.iata,color=profileIce)
-            Text(listOfNotNull(f.statusLabel,f.departure?.bestInstant?.toEpochMilli()?.let(::date),f.arrival?.bestInstant?.toEpochMilli()?.let(::date)).joinToString(" · "))
-            Text("Время по аэропорту вылета. Статус, аэропорты, борт, позиция и погода обновляются вместе с рейсом. Любой получатель ссылки сможет открыть её.",style=MaterialTheme.typography.bodySmall)
-            val s=stream
-            if(s==null){
-                if(choices.isNotEmpty()){
-                    Text("Продолжить маршрут · до четырёх рейсов")
-                    choices.forEach { leg ->
-                        val key=identity(leg)
-                        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                            Checkbox(key in selected,enabled=!busy&&(key in selected||selected.size<3),onCheckedChange={
-                                selected=if(it)selected+key else selected-key
-                            })
-                            Text(leg.flightNumber+" · "+leg.departure?.iata+" → "+leg.arrival?.iata+" · "+date(leg.departure!!.scheduledInstant!!.toEpochMilli()))
-                        }
-                    }
-                }
-                Text("До суток после прилёта, максимум 31 день с публикации.")
-                OutlinedTextField(name,{name=it.take(48)},label={Text("Подпись агента")},singleLine=true)
-                OutlinedTextField(code,{code=it.take(80)},visualTransformation=PasswordVisualTransformation(),label={Text("Личный код агента")},singleLine=true)
-                Row{ Checkbox(consent,{consent=it}); Text("Могу передавать данные клиентам по условиям моих источников") }
-                Button(enabled=!busy&&consent&&code.isNotBlank(),onClick={act()}){Text("Создать ссылку")}
-            }else{
-                Text(s.signature+" · Обновлено "+date(s.published)+" · до "+date(s.expires))
-                if(isSecondaryLeg){
-                    val prevNums=remember(s.previous){
-                        runCatching{
-                            val obj=JSONObject(s.previous)
-                            val legs=obj.optJSONArray("legs")
-                            (listOf(obj.optString("number"))+List(legs?.length()?:0){legs!!.getJSONObject(it).optString("number")}).filter(String::isNotBlank).joinToString(" → ")
-                        }.getOrDefault("")
-                    }
-                    Text(
-                        if(prevNums.isNotBlank())"Общая ссылка маршрута: $prevNums (включает этот рейс)"
-                        else "Общая ссылка маршрута включает этот рейс",
-                        style=MaterialTheme.typography.bodySmall,
-                        color=profileIce,
-                    )
-                }
-                if(!matchesStream)Text("Участок изменился. Отзовите прежние ссылки.")
-                else {
-                    val vfUsage=remember(f.id,busy){SkyGuardRepository(c).variFlightUsage()}
-                    TextButton(enabled=!busy,onClick={act(update=true)}){Text("Передать изменения")}
-                    TextButton(enabled=!busy,onClick={
-                        busy=true
-                        msg=""
-                        scope.launch {
-                            try {
-                                val summary=withContext(Dispatchers.IO){SkyGuardRepository(c).boostFlightData(f.id)}
-                                msg=summary
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                msg="Не удалось усилить данные"
-                            } finally {
-                                busy=false
+    AlertDialog(
+        onDismissRequest={if(!busy)open=false},
+        title={Text("Доступ к рейсу",fontWeight=FontWeight.SemiBold)},
+        text={
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                // Header summary card
+                Surface(
+                    shape=RoundedCornerShape(12.dp),
+                    color=Color(0xFF10243B),
+                    border=BorderStroke(1.dp,Color(0xFF2D557C)),
+                    modifier=Modifier.fillMaxWidth(),
+                ){
+                    Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                        Text(
+                            "${f.flightNumber} · ${f.departure?.iata} → ${f.arrival?.iata}",
+                            fontWeight=FontWeight.Bold,
+                            fontSize=16.sp,
+                            color=profileIce,
+                        )
+                        val metaLine=listOfNotNull(
+                            f.statusLabel,
+                            f.departure?.bestInstant?.toEpochMilli()?.let(::date),
+                            f.arrival?.bestInstant?.toEpochMilli()?.let(::date),
+                        ).joinToString(" · ")
+                        if(metaLine.isNotBlank())Text(metaLine,style=MaterialTheme.typography.bodySmall,color=Color(0xFFD6E6F5))
+                        val sHeader=stream
+                        if(sHeader!=null){
+                            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                AgentPill(text="Ссылок: ${sHeader.links.size}")
+                                AgentPill(
+                                    text="до ${date(sHeader.expires)}",
+                                    bg=Color(0xFF15243B),
+                                    fg=Color(0xFFB3CAE0),
+                                    border=Color(0xFF2B4260),
+                                )
+                                if(sHeader.signature.isNotBlank()){
+                                    AgentPill(
+                                        text=sHeader.signature,
+                                        bg=Color(0xFF15243B),
+                                        fg=Color(0xFFD6E6F5),
+                                        border=Color(0xFF2B4260),
+                                    )
+                                }
                             }
                         }
-                    }){Text("Усилить данные")}
-                    if(vfUsage.first>0){
-                        Text("VariFlight вызовов: ${vfUsage.first} (ручных: ${vfUsage.second})",style=MaterialTheme.typography.labelSmall,color=profileIce)
-                    }
-                    TextButton(enabled=!busy,onClick={act()}){Text("+ Ещё одна ссылка")}
-                }
-                s.links.forEachIndexed { i,key->
-                    key(key) {
-                        val url="$base/track#$key"
-                        LinkControls(s,key,i)
                         Text(
-                            text=url,
-                            color=profileIce,
-                            style=MaterialTheme.typography.bodySmall.copy(textDecoration=TextDecoration.Underline),
-                            maxLines=1,
-                            overflow=TextOverflow.Ellipsis,
-                            modifier=Modifier.fillMaxWidth().clickable {
-                                val cm=c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("SkyObs",url))
-                                Toast.makeText(c,"Ссылка скопирована",Toast.LENGTH_SHORT).show()
-                            }.padding(vertical=4.dp),
+                            "Время по аэропорту вылета. Любой получатель ссылки увидит статус, аэропорты, борт, позицию и погоду.",
+                            style=MaterialTheme.typography.labelSmall,
+                            color=Color(0xFF8FB0CF),
                         )
-                        Row {
-                            TextButton(onClick={
-                                val share=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url)
-                                c.startActivity(Intent.createChooser(share,"Отправить клиенту"))
-                            }){Text("Поделиться")}
-                            TextButton(enabled=!busy,onClick={act(key)}){Text("Отозвать")}
+                    }
+                }
+                val s=stream
+                if(s==null){
+                    if(choices.isNotEmpty()){
+                        AgentFoldCard(
+                            title=if(selected.isEmpty())"Продолжить маршрут (до 4 рейсов)" else "Продолжить маршрут · выбрано ${selected.size+1} из 4",
+                            subtitle="Добавьте следующие сегменты в одну ссылку",
+                            expanded=routeFoldOpen,
+                            onToggle={routeFoldOpen=!routeFoldOpen},
+                        ){
+                            choices.forEach { leg ->
+                                val key=identity(leg)
+                                Row(
+                                    modifier=Modifier.fillMaxWidth().clickable(enabled=!busy&&(key in selected||selected.size<3)){
+                                        selected=if(key in selected)selected-key else selected+key
+                                    },
+                                    verticalAlignment=Alignment.CenterVertically,
+                                ){
+                                    Checkbox(
+                                        checked=key in selected,
+                                        enabled=!busy&&(key in selected||selected.size<3),
+                                        onCheckedChange={selected=if(it)selected+key else selected-key},
+                                    )
+                                    Text(
+                                        "${leg.flightNumber} · ${leg.departure?.iata} → ${leg.arrival?.iata} · ${date(leg.departure!!.scheduledInstant!!.toEpochMilli())}",
+                                        fontSize=13.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    AgentFoldCard(
+                        title="Создать новую ссылку",
+                        subtitle="До суток после прилёта, максимум 31 день",
+                        expanded=createFoldOpen,
+                        onToggle={createFoldOpen=!createFoldOpen},
+                    ){
+                        OutlinedTextField(
+                            value=name,
+                            onValueChange={name=it.take(48)},
+                            label={Text("Подпись агента")},
+                            singleLine=true,
+                            modifier=Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value=code,
+                            onValueChange={code=it.take(80)},
+                            visualTransformation=PasswordVisualTransformation(),
+                            label={Text("Личный код агента")},
+                            singleLine=true,
+                            modifier=Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier=Modifier.fillMaxWidth().clickable{consent=!consent},
+                            verticalAlignment=Alignment.CenterVertically,
+                        ){
+                            Checkbox(consent,{consent=it})
+                            Text("Могу передавать данные клиентам по условиям моих источников",fontSize=12.sp)
+                        }
+                        Button(
+                            enabled=!busy&&consent&&code.isNotBlank(),
+                            onClick={act()},
+                            modifier=Modifier.fillMaxWidth(),
+                        ){Text(if(busy)"Создание…" else "Создать ссылку")}
+                    }
+                }else{
+                    if(isSecondaryLeg){
+                        val prevNums=remember(s.previous){
+                            runCatching{
+                                val obj=JSONObject(s.previous)
+                                val legs=obj.optJSONArray("legs")
+                                (listOf(obj.optString("number"))+List(legs?.length()?:0){legs!!.getJSONObject(it).optString("number")}).filter(String::isNotBlank).joinToString(" → ")
+                            }.getOrDefault("")
+                        }
+                        AgentPill(
+                            text=if(prevNums.isNotBlank())"Общая ссылка маршрута: $prevNums" else "Общая ссылка маршрута включает этот рейс",
+                            bg=Color(0xFF132A40),
+                            fg=profileIce,
+                            border=Color(0xFF2D557C),
+                        )
+                    }
+                    if(!matchesStream){
+                        Surface(
+                            shape=RoundedCornerShape(10.dp),
+                            color=Color(0xFF331B1F),
+                            border=BorderStroke(1.dp,Color(0xFF7D3A42)),
+                            modifier=Modifier.fillMaxWidth(),
+                        ){
+                            Text("Участок изменился. Отзовите прежние ссылки.",Modifier.padding(10.dp),color=Color(0xFFFFC1BA),fontSize=13.sp)
+                        }
+                    }else{
+                        val vfUsage=remember(f.id,busy){SkyGuardRepository(c).variFlightUsage()}
+                        FlowRow(
+                            horizontalArrangement=Arrangement.spacedBy(8.dp),
+                            verticalArrangement=Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment=Alignment.CenterVertically,
+                        ){
+                            Button(
+                                enabled=!busy,
+                                onClick={act(update=true)},
+                                contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
+                            ){Text("Передать изменения",fontSize=13.sp)}
+                            FilledTonalButton(
+                                enabled=!busy,
+                                contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),
+                                onClick={
+                                    busy=true
+                                    msg=""
+                                    scope.launch {
+                                        try {
+                                            val summary=withContext(Dispatchers.IO){SkyGuardRepository(c).boostFlightData(f.id)}
+                                            msg=summary
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            msg="Не удалось усилить данные"
+                                        } finally {
+                                            busy=false
+                                        }
+                                    }
+                                },
+                            ){Text("Усилить данные",fontSize=13.sp)}
+                            OutlinedButton(
+                                enabled=!busy,
+                                onClick={act()},
+                                contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),
+                            ){Text("+ Ещё ссылка",fontSize=13.sp)}
+                        }
+                        if(vfUsage.first>0){
+                            AgentPill(
+                                text="VariFlight вызовов: ${vfUsage.first} (ручных: ${vfUsage.second})",
+                                bg=Color(0xFF142938),
+                                fg=Color(0xFF9CDDF7),
+                                border=Color(0xFF28506D),
+                            )
+                        }
+                    }
+                    s.links.forEachIndexed { i,key->
+                        key(key) {
+                            val url="$base/track#$key"
+                            AgentUrlCard(
+                                index=i,
+                                url=url,
+                                stream=s,
+                                tokenKey=key,
+                                busy=busy,
+                                onShare={
+                                    val share=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url)
+                                    c.startActivity(Intent.createChooser(share,"Отправить клиенту"))
+                                },
+                                onRevoke={act(key)},
+                            )
                         }
                     }
                 }
+                if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(msg.isNotBlank()&&!busy){
+                    Text(msg,style=MaterialTheme.typography.bodySmall,color=Color(0xFF7AF2C4))
+                }
             }
-            Text(if(busy)"Обмен с SkyObs…" else msg)
-        }
-    },confirmButton={TextButton(enabled=!busy,onClick={open=false}){Text("Закрыть")}})
+        },
+        confirmButton={TextButton(enabled=!busy,onClick={open=false}){Text("Закрыть")}},
+    )
 }
 
 // Publication controls stay available after an archived flight leaves the main list.
 @Composable
-private fun LinkControls(s:Stream,key:String,index:Int) {
+private fun LinkControls(s:Stream,key:String,onOpensLoaded:(String)->Unit={}) {
     val scope=rememberCoroutineScope()
     var message by remember(key){mutableStateOf("")}
     var contact by remember(key){mutableStateOf("")}
@@ -370,26 +674,50 @@ private fun LinkControls(s:Stream,key:String,index:Int) {
             }
             message=info.optString("message","")
             contact=info.optString("contact","")
-            result="Открытий · "+info.optInt("opens")
+            val opensText="Открытий: "+info.optInt("opens")
+            result=opensText
+            onOpensLoaded(opensText)
             ready=true
             if(save)editing=false
         }catch(e:CancellationException){throw e}
         catch(_:Exception){
-            result=if(save)"Проверьте сеть и формат контакта" else "Не удалось загрузить данные. Проверьте сеть."
+            result=if(save)"Проверьте сеть и формат контакта" else "Нет связи"
+            onOpensLoaded("Нет связи")
             ready=save
         }
     }
     LaunchedEffect(key){request(false)}
-    Text("№ "+(index+1)+" · "+key.takeLast(5)+"   "+result,color=profileIce)
-    if(editing){
-        OutlinedTextField(message,{message=it.take(480)},label={Text("Сообщение только по этой ссылке")})
-        OutlinedTextField(contact,{contact=it.take(80)},label={Text("https://t.me/… или https://wa.me/…")})
-        Text("Оставьте поле пустым, чтобы убрать его.",style=MaterialTheme.typography.bodySmall)
-        TextButton(enabled=ready,onClick={scope.launch{request(true)}}){Text("Сохранить для клиента")}
-    }else if(ready){
-        if(message.isNotBlank())Text(message)
-        TextButton(onClick={editing=true}){Text("Сообщение и контакт")}
-    }else if(result!="Загрузка…")TextButton(onClick={scope.launch{request(false)}}){Text("Повторить")}
+    AgentFoldCard(
+        title="Сообщение и контакт",
+        subtitle=when{
+            !ready && result=="Загрузка…" -> "Загрузка…"
+            !ready -> result
+            message.isNotBlank() || contact.isNotBlank() -> "Заполнено"
+            else -> "Скрыто · нажмите, чтобы добавить"
+        },
+        expanded=editing,
+        accent=Color(0xFF8FB8D8),
+        onToggle={if(ready)editing=!editing else if(result!="Загрузка…")scope.launch{request(false)}},
+    ){
+        OutlinedTextField(
+            value=message,
+            onValueChange={message=it.take(480)},
+            label={Text("Сообщение только по этой ссылке")},
+            modifier=Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value=contact,
+            onValueChange={contact=it.take(80)},
+            label={Text("https://t.me/… или https://wa.me/…")},
+            singleLine=true,
+            modifier=Modifier.fillMaxWidth(),
+        )
+        Text("Оставьте поле пустым, чтобы убрать его.",style=MaterialTheme.typography.bodySmall,color=Color(0xFF9EBBD6))
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Button(enabled=ready,onClick={scope.launch{request(true)}}){Text("Сохранить")}
+            TextButton(onClick={editing=false}){Text("Скрыть")}
+        }
+    }
 }
 
 @Composable
@@ -400,6 +728,7 @@ internal fun AgentDashboard(){
     IconButton(onClick={open=true}){Icon(Icons.Default.Share,"Клиентские ссылки")}
     if(!open)return
     var list by remember {mutableStateOf(emptyMap<String,Stream>())}
+    var expandedRoutes by remember {mutableStateOf(setOf<String>())}
     var confirm by remember {mutableStateOf<Pair<String,String>?>(null)}
     var warning by remember {mutableStateOf("")}
     var loading by remember {mutableStateOf(true)}
@@ -407,48 +736,70 @@ internal fun AgentDashboard(){
         list=withContext(Dispatchers.IO){ ClientStreams.prefs(c).all.keys.mapNotNull { id ->
             ClientStreams.get(c,id)?.takeIf{it.expires>System.currentTimeMillis()}?.let{id to it}
         }.toMap() }
+        expandedRoutes=if(list.size<=2) list.keys else emptySet()
         loading=false
     }
-    AlertDialog(onDismissRequest={open=false},title={Text("Клиентские ссылки")},text={
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("На этом устройстве · "+list.values.sumOf { it.links.size })
-            if(loading)LinearProgressIndicator()
-            else if(list.isEmpty())Text("Откройте рейс → Отслеживание для клиента")
-            if(warning.isNotBlank())Text(warning)
-            list.entries.sortedByDescending { it.value.published }.forEach { (id,s) ->
-                val card=remember(s.previous) { runCatching { JSONObject(s.previous) }.getOrNull() }
-                val legs=card?.optJSONArray("legs")
-                val numbers=if(card==null) listOf("Рейс") else listOf(card.optString("number"))+List(legs?.length()?:0){legs!!.getJSONObject(it).optString("number")}
-                HorizontalDivider()
-                Text(numbers.joinToString(" → "),style=MaterialTheme.typography.titleMedium)
-                Text("Ссылок · "+s.links.size+" · "+java.text.DateFormat.getDateTimeInstance(3,3).format(java.util.Date(s.published)))
-                val updated=card?.optLong("updated") ?: 0L
-                if(updated==0L||System.currentTimeMillis()-updated>1800000)Text("Проверьте актуальность данных",color=profileGold)
-                s.links.forEachIndexed { i,key ->
-                    key(key){
-                        val url="$base/track#$key"
-                        LinkControls(s,key,i)
-                        Text(
-                            text=url,
-                            color=profileIce,
-                            style=MaterialTheme.typography.bodySmall.copy(textDecoration=TextDecoration.Underline),
-                            maxLines=1,
-                            overflow=TextOverflow.Ellipsis,
-                            modifier=Modifier.fillMaxWidth().clickable {
-                                val cm=c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("SkyObs",url))
-                                Toast.makeText(c,"Ссылка скопирована",Toast.LENGTH_SHORT).show()
-                            }.padding(vertical=4.dp),
-                        )
-                        FlowRow {
-                            TextButton(onClick={c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url),"Поделиться"))}){Text("Поделиться")}
-                            TextButton(onClick={confirm=id to key}){Text("Отозвать")}
+    AlertDialog(
+        onDismissRequest={open=false},
+        title={Text("Мои клиентские ссылки",fontWeight=FontWeight.SemiBold)},
+        text={
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    AgentPill(text="Маршрутов: ${list.size}")
+                    AgentPill(
+                        text="Активных ссылок: ${list.values.sumOf { it.links.size }}",
+                        bg=Color(0xFF15243B),
+                        fg=Color(0xFFB3CAE0),
+                        border=Color(0xFF2B4260),
+                    )
+                }
+                if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if(list.isEmpty())Text("Откройте рейс → Отслеживание для клиента",color=Color(0xFF9EBBD6))
+                if(warning.isNotBlank())Text(warning,color=Color(0xFFFFADA6),fontSize=13.sp)
+                list.entries.sortedByDescending { it.value.published }.forEach { (id,s) ->
+                    val card=remember(s.previous) { runCatching { JSONObject(s.previous) }.getOrNull() }
+                    val legs=card?.optJSONArray("legs")
+                    val numbers=if(card==null) listOf("Рейс") else listOf(card.optString("number"))+List(legs?.length()?:0){legs!!.getJSONObject(it).optString("number")}
+                    val updated=card?.optLong("updated") ?: 0L
+                    val isStale=updated==0L||System.currentTimeMillis()-updated>1800000
+                    val publishedText=java.text.DateFormat.getDateTimeInstance(3,3).format(java.util.Date(s.published))
+                    AgentFoldCard(
+                        title=numbers.joinToString(" → "),
+                        subtitle="Ссылок: ${s.links.size} · $publishedText" + (if(isStale)" · проверить данные" else ""),
+                        expanded=id in expandedRoutes,
+                        accent=if(isStale) profileGold else profileIce,
+                        onToggle={expandedRoutes=if(id in expandedRoutes)expandedRoutes-id else expandedRoutes+id},
+                    ){
+                        if(isStale){
+                            AgentPill(
+                                text="Проверьте актуальность данных",
+                                bg=Color(0xFF342611),
+                                fg=profileGold,
+                                border=Color(0xFF8A6328),
+                            )
+                        }
+                        s.links.forEachIndexed { i,key ->
+                            key(key){
+                                val url="$base/track#$key"
+                                AgentUrlCard(
+                                    index=i,
+                                    url=url,
+                                    stream=s,
+                                    tokenKey=key,
+                                    busy=false,
+                                    onShare={
+                                        c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,url),"Поделиться"))
+                                    },
+                                    onRevoke={confirm=id to key},
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-    },confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}})
+        },
+        confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}},
+    )
     confirm?.let { (id,k) ->
         AlertDialog(onDismissRequest={confirm=null},title={Text("Отозвать доступ · "+k.takeLast(5)+"?")},
             confirmButton={TextButton(onClick={

@@ -70,6 +70,7 @@ test('parseIcsFlights round-trips SkyObs calendar export and ignores malformed e
 test('skyobs WebCrypto backup round-trips with Cyrillic password and rejects bad password or corruption', async () => {
   const rows = [
     { day: '2026-12-22', from: 'VKO', to: 'IST', number: 'TK414', clock: '14:00', arrivalClock: '18:00', airline: 'Turkish Airlines' },
+    { day: '2026-12-23', from: 'IST', to: 'JFK', number: 'TK1', clock: '', arrivalClock: '', airline: 'Turkish Airlines' },
   ]
   const password = 'ПарольДляSkyObs2026!'
   const bytes = await encodeSkyobs(rows, password)

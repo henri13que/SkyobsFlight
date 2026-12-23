@@ -37,8 +37,8 @@ function validateRows(rows) {
   for (const row of rows) {
     if (!row || typeof row.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.day)) throw Error('day')
     if (!row.from || !row.to || row.from === row.to) throw Error('route')
-    if (row.clock != null && !/^\d{2}:\d{2}(?::\d{2})?$/.test(row.clock)) throw Error('clock')
-    if (row.arrivalClock != null && !/^\d{2}:\d{2}(?::\d{2})?$/.test(row.arrivalClock)) throw Error('arrivalClock')
+    if (row.clock != null && row.clock !== '' && !/^\d{2}:\d{2}(?::\d{2})?$/.test(row.clock)) throw Error('clock')
+    if (row.arrivalClock != null && row.arrivalClock !== '' && !/^\d{2}:\d{2}(?::\d{2})?$/.test(row.arrivalClock)) throw Error('arrivalClock')
   }
 }
 

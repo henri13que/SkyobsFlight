@@ -483,6 +483,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun requestStatistics(): String = repo.requestStatistics()
+    fun getProfileLoungeCodes(): List<ProfileLoungeCode> = repo.getProfileLoungeCodes()
+    fun variFlightUsage(): Pair<Int, Int> = repo.variFlightUsage()
 
     fun deleteFlight(id: String) = viewModelScope.launch {
         val deleted = _ui.value.flights.firstOrNull { it.id == id } ?: return@launch

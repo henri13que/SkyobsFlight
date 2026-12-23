@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/style.css"><title>SkyObs · Рейсы</title>
 <script type="module" src="/app.mjs"></script></head>
 <body data-tab="flights"><main>
-<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">1.0.2</small><small id="host">WEB</small><div class="utilIcons" aria-label="Настройки"><button id="agentPanel" class="utilBtn" hidden title="Мои ссылки" aria-label="Мои ссылки">🔗</button><button id="settings" class="utilBtn" title="Мои API" aria-label="Мои API">🔑</button><button id="custom" class="utilBtn" title="Мой SkyObs" aria-label="Мой SkyObs">⚙</button><button id="guideOpen" class="utilBtn" title="Источники" aria-label="Источники">?</button></div></header>
+<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">1.0.2</small><small id="host">WEB</small><div class="utilIcons" aria-label="Настройки"><button id="agentPanel" class="utilBtn" hidden title="Мои ссылки" aria-label="Мои ссылки">🔗</button><button id="dataHubBtn" class="utilBtn" title="Данные и копии" aria-label="Данные и копии">💾</button><button id="settings" class="utilBtn" title="Мои API" aria-label="Мои API">🔑</button><button id="custom" class="utilBtn" title="Мой SkyObs" aria-label="Мой SkyObs">⚙</button><button id="guideOpen" class="utilBtn" title="Источники" aria-label="Источники">?</button></div></header>
 <div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
 <p id="zone"></p><p role="status" id="notice"></p>
 <section id="tools">
@@ -148,6 +148,38 @@
 <p id="adsbCredit" hidden>Данные <a href="https://www.adsb.lol/docs/open-data/api/" rel="noreferrer" target="_blank">ADSB.lol</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noreferrer" target="_blank">ODbL 1.0</a></p>
 <section id="keyBackup"><p>Зашифрованный перенос ключей (.skyobs-keys) — один файл можно загружать сколько угодно раз в браузер и Telegram.</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><label class="quiet fileBtn">Загрузить из файла<input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden></label></div><details class="plainKeyFold"><summary>Выдать клиенту (JSON без пароля)</summary><p class="plainWarn">Внимание: файл сохраняется <strong>без шифрования</strong>! Не отправляйте в открытых чатах и удалите после импорта. Для личного хранения используйте <code>.skyobs-keys</code>.</p><div class="actions"><button id="exportKeysPlain" type="button" class="quiet danger">Экспорт JSON (открытый)</button><label class="quiet fileBtn">Импорт JSON<input id="keysPlainFile" type="file" accept=".json,application/json" hidden></label></div></details></section>
 <button id="closeKeys">Применить и закрыть</button></dialog>
+<dialog id="dataHub" aria-labelledby="dataHubTitle">
+<div class="bar keyTitle"><h2 id="dataHubTitle">Данные и копии</h2><button type="button" id="closeDataHub" class="quiet" aria-label="Закрыть">×</button></div>
+<p class="muted">Единый центр резервных копий. Все файлы шифруются AES-256-GCM прямо в браузере и совместимы с Android APK.</p>
+<div class="dataHubCard">
+  <strong>Журнал перелётов (<code>.skyobs</code>)</strong>
+  <small id="dhJournalCount" class="muted"></small>
+  <div class="actions">
+    <button type="button" id="dhExportJournal" class="quiet miniBtn">Экспорт .skyobs</button>
+    <button type="button" id="dhImportJournal" class="quiet miniBtn">Импорт .skyobs</button>
+    <button type="button" id="dhOpenStats" class="quiet miniBtn">CSV и статистика</button>
+  </div>
+</div>
+<div class="dataHubCard">
+  <strong>Кошелёк и багаж (<code>.skyobs-wallet</code>)</strong>
+  <small id="dhWalletCount" class="muted"></small>
+  <input type="password" id="dhWalletPwd" placeholder="Пароль (от 12 символов)" autocomplete="off">
+  <div class="actions">
+    <button type="button" id="dhExportWallet" class="quiet miniBtn">Экспорт кошелька</button>
+    <label class="quiet fileBtn miniBtn">Импорт кошелька<input id="dhImportWallet" type="file" accept=".skyobs-wallet,application/octet-stream" hidden></label>
+  </div>
+</div>
+<div class="dataHubCard">
+  <strong>Личные API-ключи (<code>.skyobs-keys</code>)</strong>
+  <small class="muted">Один файл для браузера, Telegram Mini App и Android APK.</small>
+  <div class="actions">
+    <button type="button" id="dhExportKeys" class="quiet miniBtn">Выгрузить ключи</button>
+    <button type="button" id="dhImportKeys" class="quiet miniBtn">Загрузить ключи</button>
+    <button type="button" id="dhOpenKeys" class="quiet miniBtn">Открыть Мои API</button>
+  </div>
+</div>
+<p id="dataHubStatus" class="walletStatus" role="status" hidden></p>
+</dialog>
 <dialog id="finder"><form id="find"><h2>Поиск и табло</h2>
 <label>Источник<select id="findProvider" autocomplete="off"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="yandex">Яндекс Расписания · табло</option></select></label>
 <div class="providerState"><span id="findStatus"></span><button type="button" id="findKeys" class="quiet">Мои API</button></div>

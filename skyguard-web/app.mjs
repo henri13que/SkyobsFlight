@@ -7,6 +7,8 @@ import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
 import {renderWalletView} from './wallet.mjs'
+import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
+import {loadBaggageItems,saveBaggageItems} from './baggage.mjs'
 import {qrSvgElement} from './qr.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
 import {VISA_OPTIONS,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
@@ -1752,6 +1754,116 @@ async function pollApproachingFlights(){
     }
   }
 }
+function setupSettingsHub(){
+  const hubMap=[
+    ['builder','Модули',()=>{$('#custom')?.click()}],
+    ['keys','API и ключи',()=>{$('#settings')?.click()}],
+    ['dataHub','Данные и копии',()=>{openDataHub()}],
+    ['directory','Справочник',()=>{$('#guideOpen')?.click()}],
+  ]
+  const attachNav=dialogId=>{
+    const dlg=document.getElementById(dialogId)
+    if(!dlg||dlg.querySelector('.settingsHubTabs'))return
+    const bar=document.createElement('nav')
+    bar.className='settingsHubTabs'
+    bar.setAttribute('aria-label','Разделы настроек')
+    for(const [id,label,openFn] of hubMap){
+      const b=document.createElement('button')
+      b.type='button'
+      b.textContent=label
+      b.setAttribute('aria-pressed',String(id===dialogId))
+      b.onclick=()=>{
+        if(id===dialogId)return
+        if(dlg.open)dlg.close()
+        openFn()
+      }
+      bar.append(b)
+    }
+    if(canPublish&&!viewKey){
+      const linkBtn=document.createElement('button')
+      linkBtn.type='button'
+      linkBtn.textContent='Ссылки'
+      linkBtn.onclick=()=>{if(dlg.open)dlg.close();dashboard(rows.map(clientRow),catalog)}
+      bar.append(linkBtn)
+    }
+    dlg.prepend(bar)
+  }
+  const dlg=$('#dataHub'),st=$('#dataHubStatus'),pwd=$('#dhWalletPwd')
+  const showHubStatus=(text,kind='info')=>{
+    if(!st)return
+    st.textContent=text
+    st.className='walletStatus '+kind
+    st.hidden=!text
+  }
+  const readArr=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[]}catch{return []}}
+  const refreshHubCounts=()=>{
+    const jCount=$('#dhJournalCount'),wCount=$('#dhWalletCount')
+    if(jCount)jCount.textContent='Перелётов в журнале: '+readArr('skyobs-history-1').length
+    if(wCount)wCount.textContent='Багаж: '+loadBaggageItems().length+' · Лаунж-карты: '+readArr('skyobs.loungeCards.v1').length+' · Карточки: '+readArr('skyobs.travelWallet.v1').length
+  }
+  const openDataHub=()=>{
+    if(!dlg)return
+    refreshHubCounts()
+    showHubStatus('')
+    dlg.showModal()
+    dlg.scrollTop=0
+  }
+  for(const [id] of hubMap)attachNav(id)
+  if($('#dataHubBtn'))$('#dataHubBtn').onclick=openDataHub
+  if($('#closeDataHub'))$('#closeDataHub').onclick=()=>dlg?.close()
+  if($('#dhExportJournal'))$('#dhExportJournal').onclick=()=>{
+    const src=$('#exportSkyobs')
+    if(!src){showHubStatus('Раздел журнала недоступен в этом режиме.','error');return}
+    src.click()
+    showHubStatus('Запущен экспорт журнала .skyobs.','ok')
+  }
+  if($('#dhImportJournal'))$('#dhImportJournal').onclick=()=>$('#skyobsFile')?.click()
+  if($('#dhOpenStats'))$('#dhOpenStats').onclick=()=>{
+    dlg?.close()
+    switchTab('stats')
+    if($('#dataToggle')?.getAttribute('aria-expanded')==='false')$('#dataToggle').click()
+  }
+  if($('#dhExportKeys'))$('#dhExportKeys').onclick=()=>{
+    const src=$('#exportKeys')
+    if(!src){showHubStatus('Экспорт ключей недоступен.','error');return}
+    src.click()
+    showHubStatus('Проверьте запрос пароля для .skyobs-keys.','info')
+  }
+  if($('#dhImportKeys'))$('#dhImportKeys').onclick=()=>$('#keysFile')?.click()
+  if($('#dhOpenKeys'))$('#dhOpenKeys').onclick=()=>{dlg?.close();$('#settings')?.click()}
+  if($('#dhExportWallet'))$('#dhExportWallet').onclick=async()=>{
+    try{
+      const bundle={
+        baggageItems:loadBaggageItems(),
+        loungeCards:readArr('skyobs.loungeCards.v1'),
+        travelWalletItems:readArr('skyobs.travelWallet.v1'),
+      }
+      const bytes=await encodeWalletBackup(bundle,pwd?.value||'')
+      const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
+      const a=document.createElement('a');a.href=url;a.download='skyobs-wallet.skyobs-wallet';a.click()
+      setTimeout(()=>URL.revokeObjectURL(url),1000)
+      showHubStatus('Копия кошелька .skyobs-wallet сохранена.','ok')
+    }catch(e){
+      showHubStatus(e?.message==='password'?'Пароль должен быть не короче 12 символов.':'Не удалось создать копию кошелька.','error')
+    }
+  }
+  if($('#dhImportWallet'))$('#dhImportWallet').onchange=async()=>{
+    const file=$('#dhImportWallet').files?.[0];$('#dhImportWallet').value=''
+    if(!file)return
+    try{
+      const decoded=await decodeWalletBackup(new Uint8Array(await file.arrayBuffer()),pwd?.value||'')
+      saveBaggageItems(decoded.baggageItems)
+      localStorage.setItem('skyobs.loungeCards.v1',JSON.stringify(decoded.loungeCards))
+      localStorage.setItem('skyobs.travelWallet.v1',JSON.stringify(decoded.travelWalletItems))
+      refreshHubCounts()
+      showHubStatus(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`,'ok')
+      if(currentTab==='wallet')renderWallet()
+    }catch{
+      showHubStatus('Неверный пароль или повреждённый файл .skyobs-wallet.','error')
+    }
+  }
+}
+setupSettingsHub()
 start()
 setInterval(()=>{if(!document.hidden){refresh();pollApproachingFlights()}},30000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})

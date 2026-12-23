@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.core.content.edit
 import com.google.gson.Gson
 import kotlinx.coroutines.*
 import java.security.SecureRandom
@@ -47,10 +48,28 @@ internal object JournalBackup {
         rows.forEach {
             java.time.LocalDate.parse(it.day)
             require(it.from.isNotBlank() && it.to.isNotBlank() && it.from!=it.to)
-            it.clock?.let(java.time.LocalTime::parse)
-            it.arrivalClock?.let(java.time.LocalTime::parse)
+            it.clock?.takeIf(String::isNotBlank)?.let(java.time.LocalTime::parse)
+            it.arrivalClock?.takeIf(String::isNotBlank)?.let(java.time.LocalTime::parse)
         }
         return rows
+    }
+}
+
+internal fun loadStoredJournal(context: android.content.Context): List<JournalLeg> {
+    val prefs = context.getSharedPreferences("skyguard_prefs", 0).takeIf { it.contains("journal") }
+        ?: context.getSharedPreferences("skyobs.personal", 0)
+    val gson = Gson()
+    return prefs.getStringSet("journal", emptySet()).orEmpty().mapNotNull { json ->
+        runCatching { gson.fromJson(json, JournalLeg::class.java) }.getOrNull()
+    }.sortedByDescending { it.day }
+}
+
+internal fun saveStoredJournal(context: android.content.Context, rows: List<JournalLeg>) {
+    val prefs = context.getSharedPreferences("skyguard_prefs", 0).takeIf { it.contains("journal") }
+        ?: context.getSharedPreferences("skyobs.personal", 0)
+    val gson = Gson()
+    prefs.edit {
+        putStringSet("journal", rows.map { gson.toJson(it) }.toSet())
     }
 }
 
