@@ -5,6 +5,8 @@ import com.skyguard.flight.R
 import com.skyguard.flight.flightStatus
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -69,7 +71,10 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.FlightTakeoff
@@ -134,6 +139,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1565,6 +1571,9 @@ private fun PassAccessButton(
                 onClick = if (revealed) onOpenLarge else onToggleReveal,
                 modifier = if (format == BarcodeDisplayFormat.PDF417) Modifier.fillMaxWidth() else Modifier,
             )
+            if (revealed) {
+                AccessCodeValueBox(code, compact = true)
+            }
             Text(
                 stringResource(if (revealed) R.string.wallet_enlarge_barcode else R.string.ui_reveal_code_hint),
                 style = MaterialTheme.typography.labelSmall,
@@ -1607,6 +1616,7 @@ private fun AccessCodeDialog(
                 }
                 if (isRevealed) {
                     BarcodePreviewBox(code, format, onTap = { isRevealed = false }, onDoubleTap = {}, large = true)
+                    AccessCodeValueBox(code)
                     TextButton(onClick = { isRevealed = false }) { Text(stringResource(R.string.ui_hide_code)) }
                 } else {
                     SmallAccessCodeBox(
@@ -1624,6 +1634,87 @@ private fun AccessCodeDialog(
                         textAlign = TextAlign.Center,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccessCodeValueBox(
+    value: String,
+    compact: Boolean = false,
+) {
+    val context = LocalContext.current
+    val copyLabel = stringResource(R.string.ui_copy_code)
+    val copiedLabel = stringResource(R.string.ui_code_copied)
+    var copied by remember(value) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1500)
+            copied = false
+        }
+    }
+    val shortCode = value.length <= 24
+    if (compact) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = value,
+                fontFamily = FontFamily.Monospace,
+                fontSize = if (shortCode) 11.sp else 10.sp,
+                lineHeight = 13.sp,
+                fontWeight = if (shortCode) FontWeight.SemiBold else FontWeight.Normal,
+                textAlign = if (value.length <= 16) TextAlign.Center else TextAlign.Start,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        return
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SelectionContainer(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(max = 96.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = value,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = if (shortCode) 15.sp else 11.sp,
+                    lineHeight = if (shortCode) 20.sp else 15.sp,
+                    fontWeight = if (shortCode) FontWeight.Bold else FontWeight.Normal,
+                    letterSpacing = if (shortCode) 0.8.sp else 0.sp,
+                    textAlign = if (shortCode) TextAlign.Center else TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            IconButton(
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText(copyLabel, value))
+                    copied = true
+                },
+            ) {
+                Icon(
+                    imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    contentDescription = if (copied) copiedLabel else copyLabel,
+                    tint = if (copied) Green400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
@@ -2070,6 +2161,9 @@ private fun InlineAccessCodePreview(
             onClick = if (revealed) onHide else onReveal,
             modifier = if (format == BarcodeDisplayFormat.PDF417) Modifier.fillMaxWidth() else Modifier,
         )
+        if (revealed) {
+            AccessCodeValueBox(rawValue)
+        }
         Text(
             if (revealed) stringResource(R.string.ui_hide_after_scan) else stringResource(R.string.ui_reveal_code_hint),
             fontSize = 11.sp,

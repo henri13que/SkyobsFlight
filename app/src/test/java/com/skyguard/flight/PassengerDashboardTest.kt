@@ -43,16 +43,43 @@ class PassengerDashboardTest {
         assertTrue(weatherDue(now, false, now + WEATHER_INTERVAL_MS))
     }
 
-    @Test fun walletGroupsOnlyCompleteMatchingTicketsAndMovesPastFlightsDown() {
+    @Test fun walletGroupsOnlyCompleteMatchingTicketsAndArchivesPastFlights() {
         val pass = BoardingPass("first", "abc", flightNumber = flight.flightNumber,
             flightDateIso = flight.date, fromIata = "TGD", toIata = "IST")
-        val groups = walletGroups(listOf(pass.copy(id = "old", flightDateIso = "2026-12-10"),
+        val old = pass.copy(id = "old", flightDateIso = "2026-12-10")
+        assertTrue(old.isCompletedForWallet(listOf(flight), Instant.ofEpochMilli(now)))
+        val groups = walletGroups(listOf(old,
             pass, pass.copy(id = "second"), pass.copy(id = "other", toIata = "SAW"),
             pass.copy(id = "x", fromIata = null), pass.copy(id = "y", fromIata = null),
             pass.copy(id = "archived", archivedAt = now)), listOf(flight), Instant.ofEpochMilli(now))
-        assertEquals(5, groups.size)
+        assertEquals(4, groups.size)
         assertEquals(listOf("first", "second"), groups.first().map { it.ticket.id })
-        assertEquals("old", groups.last().single().ticket.id)
+        assertTrue(groups.flatten().none { it.ticket.id == "old" })
+    }
+
+    @Test fun walletGroupsSortByUtcAcrossDateLine() {
+        val nanCxi = TrackedFlight(
+            id = "f1", flightNumber = "FJ822", date = "2027-03-16",
+            departure = FlightEndpoint(iata = "NAN", scheduledUtc = "2027-03-16T11:50:00Z"),
+            arrival = FlightEndpoint(iata = "CXI", scheduledUtc = "2027-03-16T16:35:00Z"),
+        )
+        val cxiHnl = TrackedFlight(
+            id = "f2", flightNumber = "FJ822", date = "2027-03-17",
+            departure = FlightEndpoint(iata = "CXI", scheduledUtc = "2027-03-16T17:50:00Z"),
+            arrival = FlightEndpoint(iata = "HNL", scheduledUtc = "2027-03-16T20:45:00Z"),
+        )
+        val hnlSfo = TrackedFlight(
+            id = "f3", flightNumber = "UA1346", date = "2027-03-16",
+            departure = FlightEndpoint(iata = "HNL", scheduledUtc = "2027-03-17T08:05:00Z"),
+            arrival = FlightEndpoint(iata = "SFO", scheduledUtc = "2027-03-17T13:03:00Z"),
+        )
+        val passes = listOf(
+            BoardingPass("p3", "c", flightNumber = "UA1346", flightDateIso = "2027-03-16", fromIata = "HNL", toIata = "SFO"),
+            BoardingPass("p2", "b", flightNumber = "FJ822", flightDateIso = "2027-03-17", fromIata = "CXI", toIata = "HNL"),
+            BoardingPass("p1", "a", flightNumber = "FJ822", flightDateIso = "2027-03-16", fromIata = "NAN", toIata = "CXI"),
+        )
+        val groups = walletGroups(passes, listOf(nanCxi, cxiHnl, hnlSfo), Instant.parse("2026-12-23T01:41:00Z"))
+        assertEquals(listOf("p1", "p2", "p3"), groups.map { it.single().ticket.id })
     }
 
     @Test fun missingFieldsAreNotDifferences() {

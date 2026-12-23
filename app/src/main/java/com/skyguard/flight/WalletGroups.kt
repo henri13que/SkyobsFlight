@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 internal data class WalletTicket(val ticket: BoardingPass, val segment: Int) {
     val pass get() = ticket.forSegment(segment)
@@ -43,8 +44,8 @@ internal fun BoardingPass.isCompletedForWallet(flights: List<TrackedFlight>, now
 
 internal fun walletGroups(passes: List<BoardingPass>, flights: List<TrackedFlight>, now: Instant): List<List<WalletTicket>> {
     val order = compareBy<Pair<WalletTicket, WalletOrder>> { it.second.past }
+        .thenBy { it.second.time ?: it.second.date?.atTime(23, 59, 59)?.toInstant(ZoneOffset.UTC) ?: Instant.MAX }
         .thenBy { it.second.date ?: LocalDate.MAX }
-        .thenBy { it.second.time ?: Instant.MAX }
         .thenBy { it.first.ticket.id }
     return passes
         .filter { it.archivedAt == null && !it.isCompletedForWallet(flights, now) }

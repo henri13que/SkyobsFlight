@@ -82,6 +82,23 @@ class FlightPollingTest {
         ), now))
     }
 
+    @Test fun earlyLandingThirtyMinutesBeforeEtaTriggersFastPoll() {
+        // Without ADS-B: ETA - 30 min switches from 10 min to 5 min approach polling.
+        assertEquals(5 * 60_000L, FlightPolling.intervalMillis(flight(-90, FlightStatus.EN_ROUTE), now))
+        // With ADS-B touchdown 30 min early: triggers 3 min confirming poll immediately.
+        val earlyTouchdown = flight(-90, FlightStatus.EN_ROUTE).copy(
+            arrival = FlightEndpoint(
+                iata = "LHR",
+                lat = 51.47,
+                lon = -0.454,
+                scheduled = Instant.ofEpochMilli(now + 30 * 60_000).toString(),
+            ),
+            live = LiveTelemetry(lat = 51.472, lon = -0.455, onGround = true, source = "adsb.lol", fetchedAt = now - 5_000L),
+        )
+        assertTrue(FlightPolling.detectLandingTrigger(earlyTouchdown, now))
+        assertEquals(FlightPolling.LANDING_TRIGGER_COOLDOWN, FlightPolling.intervalMillis(earlyTouchdown, now))
+    }
+
     @Test fun variFlightControlAndFollowUpRunAtTenAndFifteenMinuteBoundaries() {
         val f = flight(10)
         val control = variFlightPhase(f, FlightPollState(), now)

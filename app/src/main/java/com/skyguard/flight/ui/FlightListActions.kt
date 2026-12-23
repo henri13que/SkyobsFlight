@@ -129,7 +129,20 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(listOfNotNull(uiDate(flight.date), flight.departure?.departureClock(),
+                val depDate = flight.departure?.scheduledDate ?: flight.date
+                val depClock = flight.departure?.departureClock()
+                val arrClock = flight.arrival?.let { arr ->
+                    airportClock(arr.actual ?: arr.revised ?: arr.scheduled, arr.actualUtc ?: arr.revisedUtc ?: arr.scheduledUtc, arr.effectiveTimeZoneId)
+                }
+                val arrRaw = flight.arrival?.let { arr ->
+                    airportDisplayTime(arr.actual ?: arr.revised ?: arr.scheduled, arr.bestInstant, arr.effectiveTimeZoneId)
+                }
+                val arrMark = dayMark(arrRaw, depDate)
+                val timeRange = when {
+                    depClock != null && arrClock != null -> "$depClock → $arrClock$arrMark"
+                    else -> depClock
+                }
+                Text(listOfNotNull(uiDate(depDate), timeRange,
                     LocalContext.current.flightStatus(flight.status, flight.statusRaw)
                         ?: stringResource(R.string.plan321),
                     stringResource(R.string.source_saved).takeIf { flight.isSavedStatus(now) }

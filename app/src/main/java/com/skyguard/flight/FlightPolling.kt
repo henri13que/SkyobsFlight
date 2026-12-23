@@ -85,7 +85,7 @@ internal fun TrackedFlight.shouldArchiveAfterLanding(now: Long): Boolean {
 internal object FlightPolling {
     const val MANUAL_COOLDOWN = 120_000L
     const val LANDING_TRIGGER_COOLDOWN = 180_000L
-    const val APPROACH_WINDOW_BEFORE_ETA_MS = 5 * 60_000L
+    const val APPROACH_WINDOW_BEFORE_ETA_MS = 35 * 60_000L
     const val APPROACH_WINDOW_AFTER_ETA_MS = 20 * 60_000L
     val DISTANT_INTERVAL = TimeUnit.HOURS.toMillis(6)
 
@@ -174,10 +174,11 @@ internal object FlightPolling {
         if (obs.source.contains("район приёмника", ignoreCase = true)) return false
         val distKm = haversineKm(obs.lat, obs.lon, arrLat, arrLon)
         if (obs.onGround == true && distKm <= 25.0) return true
-        val alt = obs.altitudeM
+        val fieldElevationM = flight.arrival?.resolvedAirport?.elevationMeters ?: 0
+        val agl = obs.altitudeM?.let { it - fieldElevationM }
         val speed = obs.speedKmh
-        if (alt != null && alt <= 300 && speed != null && speed <= 120 && distKm <= 25.0) return true
-        if (now - obs.fetchedAt > 45_000L && alt != null && alt <= 1000 && distKm <= 15.0) return true
+        if (agl != null && agl <= 300 && speed != null && speed <= 120 && distKm <= 25.0) return true
+        if (now - obs.fetchedAt > 45_000L && agl != null && agl <= 1000 && distKm <= 15.0) return true
         return false
     }
 

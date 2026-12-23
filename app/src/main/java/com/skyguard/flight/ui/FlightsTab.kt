@@ -902,6 +902,41 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
             RouteTimeDifference(time)
         }
 
+        val depDate = departure?.scheduledDate ?: flight.date
+        val arrDate = dateOf(arrivalTime?.raw)
+        val depInstant = departure?.bestInstant
+        val arrInstant = arrival?.bestInstant
+        val depZone = departure?.effectiveTimeZoneId?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+        val arrZone = arrival?.effectiveTimeZoneId?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+        val tzDiffMin = if (depZone != null && arrZone != null && (arrInstant ?: depInstant) != null) {
+            com.skyguard.flight.airportTimeDifferenceMinutes(depZone, arrZone, (arrInstant ?: depInstant)!!)
+        } else null
+        val crossedBackward = depDate != null && arrDate != null && runCatching {
+            java.time.LocalDate.parse(arrDate).isBefore(java.time.LocalDate.parse(depDate))
+        }.getOrDefault(false)
+        if (crossedBackward || (tzDiffMin != null && kotlin.math.abs(tzDiffMin) >= 720)) {
+            val diffText = tzDiffMin?.let { minutes ->
+                val sign = if (minutes > 0) "+" else "−"
+                val absMin = kotlin.math.abs(minutes)
+                val h = absMin / 60
+                val m = absMin % 60
+                val unit = if (LocalContext.current.uiLocale().language == "en") "h" else "ч"
+                if (m == 0) "$sign$h $unit" else "$sign$h:$m $unit"
+            } ?: "±12+"
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.fl_date_line_badge, diffText),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+
         Spacer(Modifier.height(4.dp))
 
         RoutePair(verticalAlignment = Alignment.CenterVertically) { isDeparture ->
@@ -1117,12 +1152,20 @@ private fun formatSignedMinutes(diff: Int): String = when {
     else -> uiDuration(0)
 }
 
-/** Пометка даты, только если время относится к другому дню, чем дата рейса. */
+/** Пометка даты, только если время относится к другому дню, чем дата рейса (включая переход линии перемены дат). */
 @Composable
 internal fun dayMark(raw: String?, flightDate: String?): String {
     val d = dateOf(raw) ?: return ""
     if (flightDate == null || d == flightDate) return ""
-    return " (${uiDate(d)})"
+    val delta = runCatching {
+        java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(flightDate), java.time.LocalDate.parse(d))
+    }.getOrNull()
+    val shift = when {
+        delta == null || delta == 0L -> ""
+        delta > 0L -> ", +$delta"
+        else -> ", −${-delta}"
+    }
+    return " (${uiDate(d)}$shift)"
 }
 
 @Composable
