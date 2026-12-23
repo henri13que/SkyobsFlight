@@ -712,6 +712,9 @@ fun WalletTab(
                 item(key = "travel_wallet_cards") {
                     TravelWalletSection()
                 }
+                item(key = "wallet_backup_panel") {
+                    com.skyguard.flight.WalletBackupPanel(profileLoungeCodes)
+                }
                 if (archivedPasses.isNotEmpty()) {
                     item {
                         OutlinedButton(onClick = { showArchive = !showArchive }, modifier = Modifier.fillMaxWidth()) {

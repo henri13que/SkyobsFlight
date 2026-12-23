@@ -46,4 +46,18 @@
     <string name="bag_default_cabin">Carry-on</string>
     <string name="bag_default_special">Special item</string>
     <string name="bag_status_hint">Tap status to advance</string>
+    <string name="wb_title">Transfer wallet &amp; baggage (.skyobs-wallet)</string>
+    <string name="wb_hint">Encrypted file compatible with SkyObs Web: baggage, lounge cards, and 6 categories (no tag photos).</string>
+    <string name="wb_export">Export</string>
+    <string name="wb_import">Import</string>
+    <string name="wb_password_hint">Password of at least 12 characters. It cannot be recovered.</string>
+    <string name="wb_password">Password</string>
+    <string name="wb_password_repeat">Confirm password</string>
+    <string name="wb_choose_file">Choose file</string>
+    <string name="wb_saved">Encrypted wallet backup saved.</string>
+    <string name="wb_restored">Wallet restored (reopen the tab to refresh lists).</string>
+    <string name="wb_error">Check your password and backup file.</string>
+    <string name="wb_confirm_title">Restore wallet?</string>
+    <string name="wb_confirm_body">In file: baggage · %1$d, lounge cards · %2$d, items · %3$d. Current lists will be replaced.</string>
+    <string name="wb_restore">Restore</string>
 </resources>

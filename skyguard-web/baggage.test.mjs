@@ -7,6 +7,14 @@ import {
   parseBagTag,
   totalBaggageWeightKg,
 } from './baggage.mjs'
+import {
+  bcbpDocCheckStatusRu,
+  bcbpDocTypeRu,
+  bcbpPassengerDescriptionRu,
+  bcbpPassengerStatusRu,
+  bcbpSourceRu,
+} from './pass-enrich.mjs'
+import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
 
 test('formatBaggageRu decodes multipliers, NIL, pounds and pieces', () => {
   assert.equal(formatBaggageRu('2x23KG'), '2 × 23 кг (46 кг)')
@@ -48,4 +56,27 @@ test('baggageRulesFor, nextBaggageStatus and totalBaggageWeightKg work cleanly',
   assert.equal(nextBaggageStatus('received'), 'home')
   assert.equal(nextBaggageStatus('delayed'), 'received')
   assert.equal(totalBaggageWeightKg([{ weightKg: 18.4 }, { weightKg: 12.1 }, { weightKg: null }]), 30.5)
+})
+
+test('BCBP human-readable decoders match Android BcbpCodes', () => {
+  assert.equal(bcbpPassengerStatusRu('1'), 'Зарегистрирован')
+  assert.equal(bcbpPassengerDescriptionRu('2'), 'Женщина')
+  assert.equal(bcbpDocCheckStatusRu('1'), 'Требуется проверка на стойке')
+  assert.equal(bcbpSourceRu('W'), 'Веб-сайт')
+  assert.equal(bcbpSourceRu('M'), 'Мобильное приложение')
+  assert.equal(bcbpDocTypeRu('B'), 'Посадочный талон')
+})
+
+test('encodeWalletBackup / decodeWalletBackup round-trips baggage, lounge and travel wallet', async () => {
+  const bundle = {
+    baggageItems: [{ id: 'b1', passId: 'p1', kind: 'checked', status: 'dropped', tagNumber: '0235123456', weightKg: 19.5 }],
+    loungeCards: [{ id: 'l1', service: 'LoungeKey', rawValue: 'LK123456' }],
+    travelWalletItems: [{ id: 't1', kind: 'insurance', title: 'Полис VZR' }],
+  }
+  const bytes = await encodeWalletBackup(bundle, 'сильный-пароль-2026')
+  const restored = await decodeWalletBackup(bytes, 'сильный-пароль-2026')
+  assert.deepEqual(restored.baggageItems, bundle.baggageItems)
+  assert.deepEqual(restored.loungeCards, bundle.loungeCards)
+  assert.deepEqual(restored.travelWalletItems, bundle.travelWalletItems)
+  await assert.rejects(() => decodeWalletBackup(bytes, 'wrong-password-123'))
 })

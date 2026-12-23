@@ -46,4 +46,18 @@
     <string name="bag_default_cabin">Ручная кладь</string>
     <string name="bag_default_special">Спецбагаж</string>
     <string name="bag_status_hint">Нажмите на статус, чтобы обновить</string>
+    <string name="wb_title">Перенос кошелька и багажа (.skyobs-wallet)</string>
+    <string name="wb_hint">Зашифрованный файл, совместимый с веб-версией SkyObs: багаж, лаунж-карты и 6 категорий (без фото бирок).</string>
+    <string name="wb_export">Экспортировать</string>
+    <string name="wb_import">Импортировать</string>
+    <string name="wb_password_hint">Пароль от 12 символов. Восстановить пароль нельзя.</string>
+    <string name="wb_password">Пароль</string>
+    <string name="wb_password_repeat">Повторите пароль</string>
+    <string name="wb_choose_file">Выбрать файл</string>
+    <string name="wb_saved">Зашифрованная копия кошелька сохранена.</string>
+    <string name="wb_restored">Кошелёк восстановлен (переоткройте вкладку, чтобы обновить списки).</string>
+    <string name="wb_error">Проверьте пароль и файл копии.</string>
+    <string name="wb_confirm_title">Восстановить кошелёк?</string>
+    <string name="wb_confirm_body">В файле: багаж · %1$d, лаунж-карты · %2$d, карточки · %3$d. Текущие списки будут заменены.</string>
+    <string name="wb_restore">Восстановить</string>
 </resources>

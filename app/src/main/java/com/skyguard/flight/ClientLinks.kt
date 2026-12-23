@@ -298,7 +298,27 @@ internal fun ClientLinks(f:TrackedFlight) {
                 }
                 if(!matchesStream)Text("Участок изменился. Отзовите прежние ссылки.")
                 else {
+                    val vfUsage=remember(f.id,busy){SkyGuardRepository(c).variFlightUsage()}
                     TextButton(enabled=!busy,onClick={act(update=true)}){Text("Передать изменения")}
+                    TextButton(enabled=!busy,onClick={
+                        busy=true
+                        msg=""
+                        scope.launch {
+                            try {
+                                val summary=withContext(Dispatchers.IO){SkyGuardRepository(c).boostFlightData(f.id)}
+                                msg=summary
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                msg="Не удалось усилить данные"
+                            } finally {
+                                busy=false
+                            }
+                        }
+                    }){Text("Усилить данные")}
+                    if(vfUsage.first>0){
+                        Text("VariFlight вызовов: ${vfUsage.first} (ручных: ${vfUsage.second})",style=MaterialTheme.typography.labelSmall,color=profileIce)
+                    }
                     TextButton(enabled=!busy,onClick={act()}){Text("+ Ещё одна ссылка")}
                 }
                 s.links.forEachIndexed { i,key->

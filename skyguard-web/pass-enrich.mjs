@@ -74,6 +74,74 @@ export function airlineByNumericCode(code) {
   return AIRLINE_TICKET_PREFIXES[clean] || ''
 }
 
+// Official IATA Resolution 792 human-readable BCBP field decoders (parity with Android BcbpCodes).
+export function bcbpPassengerStatusRu(code) {
+  const c = String(code || '').trim().toUpperCase()
+  if (!c) return ''
+  const map = {
+    '0': 'Не зарегистрирован',
+    '1': 'Зарегистрирован',
+    '2': 'Багаж сдан (без регистрации)',
+    '3': 'Зарегистрирован, талон выдан',
+    '4': 'Багаж сдан, досмотр пройден',
+    '5': 'Не прошёл досмотр',
+    '6': 'Ожидание / резерв',
+    '7': 'Переоформлен на другой рейс',
+    '8': 'Пересадка',
+    '9': 'Особый статус',
+  }
+  return map[c] || c
+}
+
+export function bcbpPassengerDescriptionRu(code) {
+  const c = String(code || '').trim().toUpperCase()
+  if (!c) return ''
+  const map = {
+    '0': 'Взрослый',
+    '1': 'Мужчина',
+    '2': 'Женщина',
+    '3': 'Ребёнок',
+    '4': 'Младенец',
+    '5': 'Без места',
+    '6': 'Взрослый с младенцем',
+    '7': 'Сопровождаемый ребёнок',
+  }
+  return map[c] || c
+}
+
+export function bcbpDocCheckStatusRu(code) {
+  const c = String(code || '').trim().toUpperCase()
+  if (!c) return ''
+  const map = {
+    '0': 'Не требуется',
+    '1': 'Требуется проверка на стойке',
+    '2': 'Документы уже проверены',
+  }
+  return map[c] || c
+}
+
+export function bcbpSourceRu(code) {
+  const c = String(code || '').trim().toUpperCase()
+  if (!c) return ''
+  const map = {
+    W: 'Веб-сайт',
+    M: 'Мобильное приложение',
+    K: 'Киоск саморегистрации',
+    O: 'Стойка в аэропорту',
+    R: 'Удалённая регистрация',
+    T: 'Трансферная стойка',
+    V: 'По телефону / агентство',
+  }
+  return map[c] || c
+}
+
+export function bcbpDocTypeRu(code) {
+  const c = String(code || '').trim().toUpperCase()
+  if (!c) return ''
+  const map = { B: 'Посадочный талон', I: 'Маршрутная квитанция' }
+  return map[c] || c
+}
+
 export function parsePassText(rawText) {
   const text = String(rawText || '')
   if (!text.trim()) return null

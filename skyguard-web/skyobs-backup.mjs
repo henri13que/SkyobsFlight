@@ -134,3 +134,55 @@ export async function decodeApiKeys(input, password) {
   ))
   return validateKeys(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain)))
 }
+
+const WALLET_HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x57, 0x61, 0x6c, 0x30, 0x31]) // "SkyWal01"
+
+function validateWalletBundle(bundle) {
+  if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle)) throw Error('format')
+  return {
+    schemaVersion: 1,
+    timestamp: Date.now(),
+    baggageItems: Array.isArray(bundle.baggageItems) ? bundle.baggageItems : [],
+    loungeCards: Array.isArray(bundle.loungeCards) ? bundle.loungeCards : [],
+    travelWalletItems: Array.isArray(bundle.travelWalletItems) ? bundle.travelWalletItems : [],
+  }
+}
+
+export async function encodeWalletBackup(bundle, password) {
+  if (typeof password !== 'string' || password.length < 12) throw Error('password')
+  const clean = validateWalletBundle(bundle)
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12))
+  const key = await deriveKey(password, salt, 'encrypt')
+  const payload = new TextEncoder().encode(JSON.stringify(clean))
+  if (payload.length + 52 > LIMIT) throw Error('size')
+  const encrypted = new Uint8Array(await subtle().encrypt(
+    { name: 'AES-GCM', iv, additionalData: WALLET_HEADER, tagLength: 128 },
+    key,
+    payload,
+  ))
+  const out = new Uint8Array(8 + 16 + 12 + encrypted.length)
+  out.set(WALLET_HEADER, 0)
+  out.set(salt, 8)
+  out.set(iv, 24)
+  out.set(encrypted, 36)
+  return out
+}
+
+export async function decodeWalletBackup(input, password) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  if (bytes.length < 53 || bytes.length > LIMIT || !bytesEqual(bytes.subarray(0, 8), WALLET_HEADER)) {
+    throw Error('format')
+  }
+  if (typeof password !== 'string' || !password.length) throw Error('password')
+  const salt = bytes.subarray(8, 24)
+  const iv = bytes.subarray(24, 36)
+  const cipher = bytes.subarray(36)
+  const key = await deriveKey(password, salt, 'decrypt')
+  const plain = new Uint8Array(await subtle().decrypt(
+    { name: 'AES-GCM', iv, additionalData: WALLET_HEADER, tagLength: 128 },
+    key,
+    cipher,
+  ))
+  return validateWalletBundle(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain)))
+}

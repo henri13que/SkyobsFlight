@@ -1260,6 +1260,7 @@ class SkyGuardRepository(context: Context) {
         val result = call("VariFlight") {
             openSkyApi(config).variFlight(config.authorization, number, date, dep, arr, scheduled, phase.wireValue)
         }
+        recordVariFlightUsage(manual = false)
         val observation = result.value
         val nextAttemptAt = now + VARIFLIGHT_FOLLOW_UP_INTERVAL_MS
         if (observation == null) {
@@ -1282,6 +1283,85 @@ class SkyGuardRepository(context: Context) {
 
     suspend fun refreshRadarOnly(flightId: String): List<TrackedFlight> = withContext(Dispatchers.IO) {
         refreshRadarLocked(flightId)
+    }
+
+    /**
+     * Agent-only one-tap cascade: checks OAG/AeroDataBox -> VariFlight (manual bypass for
+     * pay-as-you-go non-expiring credits) -> ADSB.lol/OpenSky strictly for missing fields.
+     */
+    /** Records real VariFlight proxy calls (manual Boost vs automatic slots) for pay-as-you-go tracking. */
+    private fun recordVariFlightUsage(manual: Boolean) {
+        val total = prefs.getInt(KEY_VF_TOTAL, 0) + 1
+        val manualTotal = prefs.getInt(KEY_VF_MANUAL, 0) + if (manual) 1 else 0
+        prefs.edit {
+            putInt(KEY_VF_TOTAL, total)
+            putInt(KEY_VF_MANUAL, manualTotal)
+            putLong(KEY_VF_LAST_AT, System.currentTimeMillis())
+        }
+    }
+
+    fun variFlightUsage(): Pair<Int, Int> =
+        prefs.getInt(KEY_VF_TOTAL, 0) to prefs.getInt(KEY_VF_MANUAL, 0)
+
+    suspend fun boostFlightData(flightId: String): String = withContext(Dispatchers.IO) {
+        refreshMutex.withLock {
+            val snapshot = getSavedFlights()
+            val original = snapshot.firstOrNull { it.id == flightId }
+                ?: return@withLock "Рейс не найден в активном списке."
+            val now = System.currentTimeMillis()
+            val gaps = flightDataGaps(original, now)
+            if (!gaps.any) {
+                return@withLock "Все ключевые данные уже свежие — платные запросы не тратились."
+            }
+            val sourcesUsed = mutableListOf<String>()
+            var current = original
+            val settings = keys
+
+            // 1. OAG / AeroDataBox (only when status, gate or aircraft is missing/stale)
+            if (gaps.needsScheduleOrStatus && (settings.oagKey.isNotBlank() || settings.oagEnabled || settings.rapidApi.isNotBlank())) {
+                val afterPrimary = refreshSchedule(current, trackedRefresh = true, manual = true, refreshStatus = true)
+                if (afterPrimary != current) {
+                    if (settings.oagKey.isNotBlank() || settings.oagEnabled) sourcesUsed += "OAG"
+                    if (settings.rapidApi.isNotBlank()) sourcesUsed += "AeroDataBox"
+                    current = afterPrimary
+                }
+            }
+
+            // 2. VariFlight manual cascade (bypasses T-5/3/1h auto slots when agent explicitly taps Boost)
+            val afterPrimaryGaps = flightDataGaps(current, System.currentTimeMillis())
+            if (afterPrimaryGaps.needsScheduleOrStatus && settings.variFlightEnabled) {
+                val scheduled = current.departure?.scheduledInstant?.epochSecond
+                val dep = variFlightIata(current.departure)
+                val arr = variFlightIata(current.arrival)
+                val number = variFlightQueryNumber(current)?.let(::variFlightProviderNumber)
+                val date = current.date ?: current.departure?.scheduledDate
+                val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
+                if (scheduled != null && dep != null && arr != null && number != null && date != null && config != null) {
+                    val result = call("VariFlight") {
+                        openSkyApi(config).variFlight(
+                            config.authorization, number, date, dep, arr, scheduled, VariFlightPhase.CONTROL.wireValue,
+                        )
+                    }
+                    recordVariFlightUsage(manual = true)
+                    sourcesUsed += "VariFlight"
+                    result.value?.let { obs ->
+                        current = obs.applyTo(current).checked("VariFlight", result, result.providerDiagnostic?.parsedRows, true)
+                    }
+                }
+            }
+
+            // 3. Free/configured live position (ADSB.lol / ADSB.fi / OpenSky)
+            if (flightDataGaps(current, System.currentTimeMillis()).needsLive && current.canLocate()) {
+                current = locateAirborne(current, aircraftLookup = !current.hasDeparted(System.currentTimeMillis()))
+                sourcesUsed += "ADS-B"
+            }
+
+            val filled = diffBoostFields(original, current)
+            if (current != original) {
+                mergeIntoSaved(snapshot, listOf(current), detectChanges = false)
+            }
+            BoostReport(sourcesUsed.distinct(), filled).summary()
+        }
     }
 
     private suspend fun refreshRadarLocked(flightId: String): List<TrackedFlight> = refreshMutex.withLock {
@@ -2454,10 +2534,11 @@ class SkyGuardRepository(context: Context) {
         val subscribedAirports: List<String?>?,
         val profileLoungeCodes: List<ProfileLoungeCode?>? = null,
         val travelWalletItems: List<TravelWalletItem?>? = null,
+        val baggageItems: List<BaggageItem?>? = null,
         val trips: List<PassengerTrip?>? = null,
         val favoriteAirports: List<String?>? = null,
         val reminders: List<TripReminder?>? = null,
-        val schemaVersion: Int? = 5,
+        val schemaVersion: Int? = 6,
         val timestamp: Long = System.currentTimeMillis(),
     )
 
@@ -2471,6 +2552,7 @@ class SkyGuardRepository(context: Context) {
             subscribedAirports = getSubscribedAirports().toList(),
             profileLoungeCodes = getProfileLoungeCodes(),
             travelWalletItems = TravelWalletStore.load(appContext),
+            baggageItems = BaggageStore.loadAll(appContext),
             trips = journeys,
             reminders = getTripReminders().filter { reminder -> journeys.any { it.id == reminder.tripId } },
             favoriteAirports = getFavoriteAirports().toList(),
@@ -2480,7 +2562,7 @@ class SkyGuardRepository(context: Context) {
 
     private fun parseBackup(json: String): AppBackup? {
         val backup = runCatching { gson.fromJson(json, AppBackup::class.java) }.getOrNull() ?: return null
-        if (backup.schemaVersion != null && backup.schemaVersion !in 1..5) return null
+        if (backup.schemaVersion != null && backup.schemaVersion !in 1..6) return null
         val flights = backup.flights ?: return null
         val archived = backup.archivedFlights ?: return null
         val passes = backup.boardingPasses ?: return null
@@ -2520,6 +2602,7 @@ class SkyGuardRepository(context: Context) {
                 backup.archivedFlights.orEmpty().size, backup.boardingPasses.orEmpty().size),
             backup.profileLoungeCodes?.let { appContext.getString(R.string.backup_lounge_items, it.size) },
             backup.travelWalletItems?.let { appContext.getString(R.string.tw_backup_items, it.size) },
+            backup.baggageItems?.let { appContext.getString(R.string.backup_baggage_items, it.size) },
             backup.reminders?.let { "Напоминания · " + it.size },
             backup.trips?.let { appContext.getString(R.string.backup_trip_items, it.size) },
         ).joinToString(" · ")
@@ -2546,6 +2629,9 @@ class SkyGuardRepository(context: Context) {
                 if (loungeCodes != null) putString(KEY_PROFILE_LOUNGE_CODES, gson.toJson(loungeCodes))
                 backup.travelWalletItems?.let { raw ->
                     TravelWalletStore.replaceAll(appContext, raw.filterNotNull())
+                }
+                backup.baggageItems?.let { raw ->
+                    BaggageStore.saveAll(appContext, raw.filterNotNull())
                 }
                 backup.trips?.let { putString(KEY_TRIPS, gson.toJson(it)) }
                 backup.reminders?.let { putString(KEY_TRIP_REMINDERS, gson.toJson(it)) }
@@ -3396,6 +3482,9 @@ class SkyGuardRepository(context: Context) {
         private const val KEY_TRIPS = "passenger_trips_v1"
         private const val KEY_TRIP_REMINDERS = "trip_reminders_v1"
         private const val KEY_PROFILE_LOUNGE_CODES = "profile_lounge_codes_v1"
+        private const val KEY_VF_TOTAL = "variflight_calls_total_v1"
+        private const val KEY_VF_MANUAL = "variflight_calls_manual_v1"
+        private const val KEY_VF_LAST_AT = "variflight_calls_last_at_v1"
         private const val KEY_SUBS = "subscribed_airports_set"
         private const val KEY_FAVORITE_AIRPORTS = "favorite_airports_set"
         private const val KEY_RAPID = "key_rapidapi"

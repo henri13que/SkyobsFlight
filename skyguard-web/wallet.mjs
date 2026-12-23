@@ -9,7 +9,20 @@ import { wall } from './routes.mjs'
 import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
 import { loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
 import { isRuAirportCode } from './country-info.mjs'
-import { airlineByNumericCode, parsePassText, describeSeat, extractPdfTextBestEffort } from './pass-enrich.mjs'
+import {
+  airlineByNumericCode,
+  bcbpDocCheckStatusRu,
+  bcbpDocTypeRu,
+  bcbpPassengerDescriptionRu,
+  bcbpPassengerStatusRu,
+  bcbpSourceRu,
+  parsePassText,
+  describeSeat,
+  extractPdfTextBestEffort,
+} from './pass-enrich.mjs'
+import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
+import { computeBoardingDeadlines, extractEmbeddedJpegsFromPdf, groupPassesByFlight, haversineKm } from './boarding-rules.mjs'
+import { formatBaggageI18n, getWebLang, setWebLang, tr } from './i18n.mjs'
 import { qrSvgElement } from './qr.mjs'
 import { decodeBarcodeFromFile } from './barcode-scan.mjs'
 import {
@@ -203,6 +216,10 @@ export function parseBcbp(raw, refDate = new Date()) {
     if (date) dateHint = new Date(date + 'T00:00:00Z')
     const airlineNumericCode = /^\d{3}$/.test(field(repeated, 0, 3)) ? field(repeated, 0, 3) : ''
     const docCheckStatus = field(repeated, 14, 1)
+    const passengerDescription = i === 0 ? field(unique, 0, 1) : ''
+    const checkInSource = i === 0 ? field(unique, 1, 1) : ''
+    const issueSource = i === 0 ? field(unique, 2, 1) : ''
+    const docType = i === 0 ? field(unique, 7, 1) : ''
     const bagRaw = field(repeated, 38, 3).toUpperCase()
     const baggageInfo = /^(\d{2}[KL]|\dPC)$/.test(bagRaw) ? bagRaw : ''
     segments.push({
@@ -216,6 +233,10 @@ export function parseBcbp(raw, refDate = new Date()) {
       seat: seatRaw.replace(/^0+/, '') || seatRaw,
       sequence,
       passengerStatus,
+      passengerDescription,
+      checkInSource,
+      issueSource,
+      docType,
       docCheckStatus,
       airlineNumericCode,
       validatingCarrier: airlineByNumericCode(airlineNumericCode),
@@ -313,6 +334,11 @@ export function parsePkPassObject(json, extras = {}) {
     eTicket: textExtra.eTicket || '',
     airlineNumericCode: bcbp?.airlineNumericCode || textExtra.airlineNumericCode || '',
     validatingCarrier: bcbp?.validatingCarrier || textExtra.validatingCarrier || '',
+    passengerStatus: bcbp?.segments?.[0]?.passengerStatus || '',
+    passengerDescription: bcbp?.segments?.[0]?.passengerDescription || '',
+    checkInSource: bcbp?.segments?.[0]?.checkInSource || '',
+    issueSource: bcbp?.segments?.[0]?.issueSource || '',
+    docType: bcbp?.segments?.[0]?.docType || '',
     docCheckStatus: bcbp?.docCheckStatus || '',
     ticketLinkType: textExtra.ticketLinkType || '',
     relevantDate: String(json.relevantDate || '').slice(0, 32),
@@ -390,6 +416,11 @@ export function normalizePass(input) {
     eTicket: String(input.eTicket || '').trim().slice(0, 20),
     airlineNumericCode: numCode,
     validatingCarrier: String(input.validatingCarrier || airlineByNumericCode(numCode) || '').trim().slice(0, 64),
+    passengerStatus: String(input.passengerStatus || '').trim().slice(0, 4),
+    passengerDescription: String(input.passengerDescription || '').trim().slice(0, 4),
+    checkInSource: String(input.checkInSource || '').trim().slice(0, 4),
+    issueSource: String(input.issueSource || '').trim().slice(0, 4),
+    docType: String(input.docType || '').trim().slice(0, 4),
     docCheckStatus: String(input.docCheckStatus || '').trim().slice(0, 4),
     ticketLinkType: input.ticketLinkType === 'self_transfer' || input.ticketLinkType === 'single' ? input.ticketLinkType : '',
     relevantDate: String(input.relevantDate || '').trim().slice(0, 32),
@@ -401,6 +432,9 @@ export function normalizePass(input) {
     source: String(input.source || '').trim().slice(0, 16),
     barcodeFormat: String(input.barcodeFormat || '').trim().slice(0, 24),
     raw: String(input.raw || '').trim().slice(0, 520),
+    fastTrackCode: String(input.fastTrackCode || '').trim().slice(0, 240),
+    loungeAccessCode: String(input.loungeAccessCode || '').trim().slice(0, 240),
+    loungeProvider: String(input.loungeProvider || '').trim().slice(0, 48),
     archivedAt: Number.isFinite(input.archivedAt) ? input.archivedAt : 0,
     createdAt: Number.isFinite(input.createdAt) ? input.createdAt : Date.now(),
   }
@@ -441,17 +475,26 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
   const favtState = getFavtState?.() || {}
   let passes = loadPasses()
   const activeSegByPass = new Map()
+  let activeGroupKey = ''
+  const activePaxByGroup = new Map()
+  const revealedAccessByPass = new Map()
 
   let statusMessage = ''
   let statusKind = 'info'
 
   const paint = () => {
+    const lang = getWebLang()
+    const t = (ru, en) => tr(ru, en, lang)
     container.replaceChildren()
     const head = el(container, 'div', '', 'bar walletHead')
-    el(head, 'h1', 'Кошелёк')
-    const addBtn = el(head, 'button', '＋ Добавить', '')
+    el(head, 'h1', t('Кошелёк', 'Wallet'))
+    const headActs = el(head, 'div', '', 'actions')
+    const langBtn = el(headActs, 'button', lang === 'en' ? 'RU' : 'EN', 'quiet miniBtn')
+    langBtn.type = 'button'
+    langBtn.onclick = () => { setWebLang(lang === 'en' ? 'ru' : 'en'); paint() }
+    const addBtn = el(headActs, 'button', t('＋ Добавить', '＋ Add'), '')
     addBtn.type = 'button'
-    el(container, 'p', 'Талоны, карты и проходы · хранятся только в этом браузере.', 'statsNote')
+    el(container, 'p', t('Талоны, карты и проходы · хранятся только в этом браузере.', 'Passes, cards, and access codes · stored locally in this browser.'), 'statsNote')
     const statusBox = el(container, 'p', statusMessage, 'walletStatus ' + statusKind)
     statusBox.hidden = !statusMessage
     const report = (msg, kind = 'info') => {
@@ -603,7 +646,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
       if (isPdf) {
         try {
-          const pdfText = await extractPdfTextBestEffort(new Uint8Array(await file.arrayBuffer()))
+          const pdfBytes = new Uint8Array(await file.arrayBuffer())
+          const pdfText = await extractPdfTextBestEffort(pdfBytes)
           const bcbpHit = /(M[1-9][A-Z /]{20}[A-Z0-9 ]{30,})/i.exec(pdfText || '')
           const extra = parsePassText(pdfText) || {}
           if (bcbpHit) {
@@ -613,9 +657,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
               return
             }
           }
+          // Fallback: scan embedded JPEG images inside the PDF (zero-dependency, CSP-safe)
+          const jpegs = extractEmbeddedJpegsFromPdf(pdfBytes)
+          for (const jpeg of jpegs) {
+            try {
+              const hit = await decodeBarcodeFromFile(new Blob([jpeg], { type: 'image/jpeg' }))
+              if (hit?.rawValue) {
+                const parsed = parseBcbp(hit.rawValue)
+                if (parsed) {
+                  commitPass(normalizePass({ ...extra, ...pendingMeta, ...parsed, source: 'PDF', barcodeFormat: hit.format }), `QR распознан внутри PDF (${hit.engine})`)
+                  return
+                }
+              }
+            } catch {}
+          }
           const msg = extra.eTicket || extra.pnr
-            ? 'В PDF найден текст билета, но нет строки BCBP — импортируйте .pkpass или вставьте QR-код / строку M1….'
-            : 'Не удалось распознать QR/BCBP внутри PDF. В браузере загрузите скриншот QR-кода, .pkpass или строку M1….'
+            ? 'В PDF найден текст билета, но нет строки или JPEG QR BCBP — импортируйте .pkpass или скриншот QR.'
+            : 'Не удалось распознать QR/BCBP внутри PDF. Загрузите скриншот QR-кода, .pkpass или строку M1….'
           imgStatus.textContent = msg
           report(msg, 'error')
         } catch {
@@ -655,10 +713,39 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       return
     }
 
+    const isCompletedPass = p => {
+      if (p.archivedAt) return true
+      const m = rows.find(r => normNum(r.number) === normNum(p.number) && (!p.from || r.from === p.from) && (!p.to || r.to === p.to) && (!p.date || wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10) === p.date))
+      if (!m) return false
+      const arrMs = m.arr?.actual ? m.arr.time : (m.arr?.time ?? m.arrival)
+      const finished = Boolean(m.arr?.actual || /прибыл|приземлился|отмен|arrived|landed|cancel/i.test(m.status || ''))
+      return finished && Number.isFinite(arrMs) && Date.now() - arrMs >= 3600000
+    }
+    const activePasses = passes.filter(p => !isCompletedPass(p))
+    const archivedPasses = passes.filter(p => isCompletedPass(p))
+    const groups = groupPassesByFlight(activePasses).sort((a, b) => String(a.items[0]?.date || '9999').localeCompare(String(b.items[0]?.date || '9999')))
+    if (!activeGroupKey || !groups.some(g => g.key === activeGroupKey)) activeGroupKey = groups[0]?.key || ''
+    const selectedGroup = groups.find(g => g.key === activeGroupKey) || null
+    const rearGroups = groups.filter(g => g.key !== activeGroupKey)
+    if (rearGroups.length) {
+      const spineBox = el(container, 'div', '', 'walletDeckSpines')
+      for (const grp of rearGroups) {
+        const rep = grp.items[0]
+        const repCode = rep.number.match(/^[A-Z]{3}(?=\d)/)?.[0] || rep.number.slice(0, 2)
+        const repBrand = airlineBrand(rep.number, catalog?.airlines?.[repCode] || '', catalog)
+        const btn = el(spineBox, 'button', '', 'walletSpine')
+        btn.type = 'button'
+        if (rep.passBg) { btn.style.setProperty('--brand-bg', rep.passBg); btn.style.setProperty('--brand-fg', rep.passFg || '#fff') }
+        else if (repBrand) { btn.style.setProperty('--brand-bg', repBrand.primary); btn.style.setProperty('--brand-fg', repBrand.foreground) }
+        el(btn, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
+        if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
+        else if (rep.date) el(btn, 'small', rep.date.split('-').reverse().join('.'))
+        btn.onclick = () => { activeGroupKey = grp.key; paint() }
+      }
+    }
     const list = el(container, 'div', '', 'passList')
-    const activePasses = passes.filter(p => !p.archivedAt)
-    const archivedPasses = passes.filter(p => p.archivedAt)
-    for (const pass of activePasses) {
+    const displayPasses = selectedGroup ? [selectedGroup.items[Math.min(activePaxByGroup.get(selectedGroup.key) || 0, selectedGroup.items.length - 1)]] : []
+    for (const pass of displayPasses) {
       const segIdx = activeSegByPass.get(pass.id) || 0
       const seg = pass.segments?.[segIdx] || null
       const view = seg ? { ...pass, ...seg } : pass
@@ -700,6 +787,18 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       el(right, 'strong', view.date ? view.date.split('-').reverse().join('.') : (matched ? wall(matched.departure, catalog?.airports?.[matched.from]?.[2] || 'UTC').slice(0, 10).split('-').reverse().join('.') : '—'))
       if (matched?.status) el(right, 'small', matched.status)
 
+      // Family ticket switcher (×N passengers on the same flight)
+      if (selectedGroup && selectedGroup.items.length > 1) {
+        const paxBar = el(card, 'div', '', 'passSegBar')
+        selectedGroup.items.forEach((fp, i) => {
+          const curIdx = Math.min(activePaxByGroup.get(selectedGroup.key) || 0, selectedGroup.items.length - 1)
+          const label = fp.passenger ? `${i + 1}: ${fp.passenger.split(' ')[0]}` : `Пассажир ${i + 1}`
+          const pBtn = el(paxBar, 'button', label, i === curIdx ? 'segChip active' : 'segChip')
+          pBtn.type = 'button'
+          pBtn.onclick = () => { activePaxByGroup.set(selectedGroup.key, i); paint() }
+        })
+      }
+
       // Multi-segment switcher (M2/M3...)
       if (pass.segments?.length > 1) {
         const segBar = el(card, 'div', '', 'passSegBar')
@@ -719,30 +818,16 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const toPort = catalog?.airports?.[view.to || matched?.to]
       const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
       const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
-      const boardingLeadMin = (() => {
-        const depCode = (view.from || matched?.from || '').toUpperCase()
-        const c = (view.number || matched?.number || '').match(/^[A-Z0-9]{2}(?=\d)/)?.[0] || ''
-        let distKm = 0
-        if (fromPort && toPort && Number.isFinite(fromPort[3]) && Number.isFinite(fromPort[4]) && Number.isFinite(toPort[3]) && Number.isFinite(toPort[4])) {
-          const r = Math.PI / 180
-          const dLat = (toPort[3] - fromPort[3]) * r
-          const dLon = (toPort[4] - fromPort[4]) * r
-          const a = Math.sin(dLat / 2) ** 2 + Math.cos(fromPort[3] * r) * Math.cos(toPort[3] * r) * Math.sin(dLon / 2) ** 2
-          distKm = 2 * 6371 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-        }
-        let gateClose = 20
-        if (c === 'B2') gateClose = 40
-        else if (/^(W6|W9|W4|5W|FR|RK|RR|AL|LW|U2|EC|DS|G9|3L|E5)$/.test(c)) gateClose = 30
-        else if (c === 'JU' && distKm >= 4000) gateClose = 40
-        else if (c === 'FZ' || c === 'U6') gateClose = 25
-        else if (c === 'DP') gateClose = /^(VKO|SVO|AER)$/.test(depCode) ? 20 : 25
-        if (depCode === 'SIN') gateClose = Math.max(gateClose, 30)
-        let baseStart = 45
-        if (/\b(A33[02389]|33[02389]|A34[0-9]|A35[09K]|35[09K]|A38[08]|B74[0-9]|74[48]|B76[0-9]|76[234]|B77[0-9W]|77[23W]|B78[0-9X]|78[89X])\b/i.test(matched?.model || '')) baseStart = 60
-        else if (distKm >= 4000) baseStart = 60
-        else if (fromPort?.[6] && toPort?.[6] && fromPort[6] === toPort[6]) baseStart = 40
-        return Math.max(baseStart, gateClose + 15)
-      })()
+      const distKm = fromPort && toPort ? haversineKm(fromPort[3], fromPort[4], toPort[3], toPort[4]) : 0
+      const isDomestic = Boolean(fromPort?.[6] && toPort?.[6] && fromPort[6] === toPort[6])
+      const deadlines = computeBoardingDeadlines({
+        flightNumber: view.number || matched?.number || '',
+        depCode: view.from || matched?.from || '',
+        distKm,
+        model: matched?.model || '',
+        isDomestic,
+      })
+      const boardingLeadMin = deadlines.boardingStartMin
       const boardingTile = view.boarding || (matched && !depDone && Number.isFinite(depMs)
         ? '≈' + wall(depMs - boardingLeadMin * 60000, fromPort?.[2] || 'UTC').slice(11, 16)
         : '—')
@@ -802,16 +887,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '')
       if (seatInfo) el(card, 'small', `Место ${view.seat}: ${seatInfo.label}`, 'passHintLine')
       if (view.docCheckStatus) {
-        const dcMap = { '0': 'Документы: проверка не требуется (0)', '1': 'Документы: нужна проверка на стойке (1)', '2': 'Документы: уже проверены (2)' }
-        el(card, 'small', dcMap[view.docCheckStatus] || `Проверка документов: ${view.docCheckStatus}`, view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')
+        const dcTxt = bcbpDocCheckStatusRu(view.docCheckStatus)
+        el(card, 'small', 'Документы: ' + dcTxt, view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')
       }
+      const bcbpMeta = [
+        view.passengerStatus && ('Статус: ' + bcbpPassengerStatusRu(view.passengerStatus)),
+        view.passengerDescription && ('Пассажир: ' + bcbpPassengerDescriptionRu(view.passengerDescription)),
+        view.checkInSource && ('Регистрация: ' + bcbpSourceRu(view.checkInSource)),
+        view.issueSource && ('Оформлен: ' + bcbpSourceRu(view.issueSource)),
+        view.docType && ('Документ: ' + bcbpDocTypeRu(view.docType)),
+      ].filter(Boolean)
+      if (bcbpMeta.length) el(card, 'small', bcbpMeta.join(' · '), 'passHintLine')
 
       // Live bindings: BeforeBoarding, Rosaviatsia (RU departures only), weather
       if (matched) {
         if (!depDone && Number.isFinite(depMs) && depMs > Date.now() && depMs - Date.now() <= 86400000) {
-          const dom = isRuAirportCode(matched.from) && isRuAirportCode(matched.to)
           const fmt = t => wall(t, fromPort?.[2] || 'UTC').replace(/^(\d+)-(\d+)-(\d+)T/, '$3.$2 ')
-          el(card, 'small', `Регистрация до ≈ ${fmt(depMs - (dom ? 40 : 60) * 60000)} · Посадка до ≈ ${fmt(depMs - 20 * 60000)}`, 'passHintLine live')
+          el(card, 'small', `Регистрация до ≈ ${fmt(depMs - deadlines.checkInCloseMin * 60000)} · Начало посадки ≈ ${fmt(depMs - deadlines.boardingStartMin * 60000)} · Выход до ≈ ${fmt(depMs - deadlines.gateCloseMin * 60000)}`, 'passHintLine live')
         }
         if (!depDone && isRuAirportCode(matched.from)) {
           const favt = favtState?.byAirport?.[matched.from]
@@ -825,6 +917,69 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
 
       if (pass.passenger) el(card, 'small', 'Пассажир: ' + pass.passenger, 'passPax')
 
+      // Fast Track & Lounge access buttons with blurred inline QR preview (click to reveal)
+      {
+        const accRow = el(card, 'div', '', 'accessBtnRow')
+        const revKey = revealedAccessByPass.get(pass.id) || ''
+        const ftBtn = el(accRow, 'button', pass.fastTrackCode ? '✓ Fast Track' : '+ Fast Track', 'accessBtn' + (pass.fastTrackCode ? ' active' : ''))
+        ftBtn.type = 'button'
+        ftBtn.onclick = () => {
+          if (pass.fastTrackCode) {
+            revealedAccessByPass.set(pass.id, revKey === 'ft' ? '' : 'ft')
+            paint()
+          } else {
+            const val = prompt('Вставьте код Fast Track (QR):')
+            if (val && val.trim()) {
+              passes = passes.map(p => p.id === pass.id ? { ...p, fastTrackCode: val.trim().slice(0, 240) } : p)
+              savePasses(passes); paint()
+            }
+          }
+        }
+        const lgBtn = el(accRow, 'button', pass.loungeAccessCode ? '✓ ' + (pass.loungeProvider || 'Lounge') : '+ Lounge', 'accessBtn' + (pass.loungeAccessCode ? ' active' : ''))
+        lgBtn.type = 'button'
+        lgBtn.onclick = () => {
+          if (pass.loungeAccessCode) {
+            revealedAccessByPass.set(pass.id, revKey === 'lg' ? '' : 'lg')
+            paint()
+          } else {
+            const val = prompt('Вставьте код доступа в бизнес-зал (QR):')
+            if (val && val.trim()) {
+              passes = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val.trim().slice(0, 240), loungeProvider: 'Lounge' } : p)
+              savePasses(passes); paint()
+            }
+          }
+        }
+        const activeCode = revKey === 'ft' ? pass.fastTrackCode : revKey === 'lg' ? pass.loungeAccessCode : (pass.fastTrackCode || pass.loungeAccessCode)
+        if (activeCode) {
+          const isRevealed = Boolean(revKey)
+          const wrap = el(card, 'div', '', 'accessQrBlur' + (isRevealed ? ' revealed' : ''))
+          const svg = qrSvgElement(activeCode, 118)
+          if (svg) wrap.append(svg)
+          el(wrap, 'small', isRevealed ? 'Нажмите, чтобы скрыть' : 'Коснитесь кода, чтобы открыть')
+          wrap.onclick = () => {
+            revealedAccessByPass.set(pass.id, isRevealed ? '' : (pass.fastTrackCode ? 'ft' : 'lg'))
+            paint()
+          }
+        }
+        // Quick attach from persistent lounge cards (accepts both Web `payload` and Android `rawValue`)
+        let savedLounges = []
+        try { savedLounges = JSON.parse(localStorage.getItem('skyobs.loungeCards.v1') || '[]') } catch {}
+        if (Array.isArray(savedLounges) && savedLounges.length) {
+          const lChips = el(card, 'div', '', 'passSegBar')
+          for (const lc of savedLounges.slice(0, 4)) {
+            const val = lc?.rawValue || lc?.payload
+            if (!val) continue
+            const active = pass.loungeAccessCode === val
+            const ch = el(lChips, 'button', (active ? '✓ ' : '') + (lc.service || 'Lounge'), active ? 'segChip active' : 'segChip')
+            ch.type = 'button'
+            ch.onclick = () => {
+              passes = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val, loungeProvider: lc.service || 'Lounge' } : p)
+              savePasses(passes); paint()
+            }
+          }
+        }
+      }
+
       // Baggage & LP10 tags fold (local-only, auto-decodes IATA 10-digit tag numbers)
       {
         const allBags = loadBaggageItems()
@@ -835,7 +990,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         if (passBags.length) bagSumParts.push(`${passBags.length} шт.`)
         if (totalKg > 0) bagSumParts.push(`${totalKg} кг`)
         el(bagFold, 'summary', bagSumParts.join(' · '))
-        el(bagFold, 'small', 'Норма по талону: ' + formatBaggageRu(view.baggage), 'passHintLine')
+        el(bagFold, 'small', t('Норма по талону: ', 'Pass allowance: ') + formatBaggageI18n(view.baggage, lang), 'passHintLine')
         if (matched?.baggage) el(bagFold, 'small', 'Лента выдачи: ' + matched.baggage, 'passHintLine live')
         const rulesUrl = baggageRulesFor(view.number || matched?.number || '')
         if (rulesUrl) {
@@ -1046,7 +1201,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       for (const cardItem of loungeCards) {
         const lc = el(lgList, 'article', '', 'passCard')
         el(lc, 'strong', cardItem.service)
-        const svg = qrSvgElement(cardItem.payload, 112)
+        const svg = qrSvgElement(cardItem.payload || cardItem.rawValue || '', 112)
         if (svg) el(lc, 'div', '', 'passQrFrame').append(svg)
         const rm = el(lc, 'button', 'Удалить', 'quiet danger'); rm.type = 'button'
         rm.onclick = () => { if (saveLounges(loadLounges().filter(x => x.id !== cardItem.id))) paint() }
@@ -1088,8 +1243,40 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const tCode = inp('Номер / код брони / полис')
     const tValid = inp('Срок действия / даты')
     const tPhone = inp('Телефон ассистанса / контакты')
-    const tQr = inp('Данные QR-кода (необязательно)')
-    twForm.append(kindSel, kindHint, tTitle, tSub, tCode, tValid, tPhone, tQr)
+    const tQr = inp(t('Данные QR-кода (необязательно)', 'QR payload (optional)'))
+    const tQrScanLbl = el(twForm, 'label', t('Сканировать QR из фото / PDF', 'Scan QR from photo / PDF'), 'quiet fileBtn miniBtn')
+    const tQrFile = document.createElement('input')
+    tQrFile.type = 'file'
+    tQrFile.accept = 'image/*,application/pdf,.pdf'
+    tQrFile.hidden = true
+    tQrScanLbl.append(tQrFile)
+    tQrFile.onchange = async () => {
+      const file = tQrFile.files?.[0]; tQrFile.value = ''
+      if (!file) return
+      try {
+        let hit = null
+        if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+          const jpegs = extractEmbeddedJpegsFromPdf(new Uint8Array(await file.arrayBuffer()))
+          for (const jpeg of jpegs) {
+            try {
+              const cand = await decodeBarcodeFromFile(new Blob([jpeg], { type: 'image/jpeg' }))
+              if (cand?.rawValue) { hit = cand; break }
+            } catch {}
+          }
+        } else {
+          hit = await decodeBarcodeFromFile(file)
+        }
+        if (hit?.rawValue) {
+          tQr.value = hit.rawValue.slice(0, 512)
+          report(t('QR-код считан в форму карточки.', 'QR code scanned into card form.'), 'ok')
+        } else {
+          report(t('Не удалось найти QR-код в файле.', 'Could not find a QR code in the file.'), 'error')
+        }
+      } catch {
+        report(t('Не удалось прочитать файл.', 'Could not read the file.'), 'error')
+      }
+    }
+    twForm.append(kindSel, kindHint, tTitle, tSub, tCode, tValid, tPhone, tQr, tQrScanLbl)
     const twSaveBtn = el(twForm, 'button', 'Сохранить карточку', '')
     twSaveBtn.type = 'button'
     twSaveBtn.onclick = () => {
@@ -1162,6 +1349,46 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
     }
     drawTwList()
+
+    // Encrypted backup of Web Wallet extras (baggage tags, lounge cards, 6-category travel wallet)
+    const wbFold = el(container, 'details', '', 'walletTextFold')
+    el(wbFold, 'summary', 'Резервная копия кошелька и багажа (.skyobs-wallet)')
+    el(wbFold, 'small', 'Шифруется AES-256-GCM прямо в браузере (багаж, лаунж-карты, 6 категорий). Пароль от 12 символов.', 'passHintLine')
+    const wbPwd = el(wbFold, 'input'); wbPwd.type = 'password'; wbPwd.placeholder = 'Пароль (от 12 символов)'
+    const wbRow = el(wbFold, 'div', '', 'actions')
+    const wbExp = el(wbRow, 'button', 'Экспортировать кошелёк', 'quiet miniBtn'); wbExp.type = 'button'
+    const wbImpLbl = el(wbRow, 'label', 'Импортировать кошелёк', 'quiet miniBtn')
+    const wbImp = el(wbImpLbl, 'input'); wbImp.type = 'file'; wbImp.accept = '.skyobs-wallet,application/octet-stream'; wbImp.hidden = true
+    wbExp.onclick = async () => {
+      try {
+        const bundle = {
+          baggageItems: loadBaggageItems(),
+          loungeCards: loadLounges(),
+          travelWalletItems: loadTw(),
+        }
+        const bytes = await encodeWalletBackup(bundle, wbPwd.value)
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+        const a = document.createElement('a'); a.href = url; a.download = 'skyobs-wallet.skyobs-wallet'; a.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+        onNotice?.('Копия кошелька зашифрована и сохранена')
+      } catch (e) {
+        onNotice?.(e?.message === 'password' ? 'Пароль должен быть не короче 12 символов' : 'Не удалось создать копию')
+      }
+    }
+    wbImp.onchange = async () => {
+      const file = wbImp.files?.[0]; wbImp.value = ''
+      if (!file) return
+      try {
+        const decoded = await decodeWalletBackup(new Uint8Array(await file.arrayBuffer()), wbPwd.value)
+        saveBaggageItems(decoded.baggageItems)
+        saveLounges(decoded.loungeCards)
+        saveTw(decoded.travelWalletItems)
+        onNotice?.(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`)
+        paint()
+      } catch {
+        onNotice?.('Неверный пароль или повреждённый файл')
+      }
+    }
   }
 
   paint()

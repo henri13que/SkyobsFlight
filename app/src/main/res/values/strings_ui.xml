@@ -316,6 +316,7 @@
     <string name="tw_qr_loaded">QR-код распознан и подставлен</string>
     <string name="tw_scan_qr_file">Загрузить QR из фото или PDF</string>
     <string name="tw_backup_items">Кошелёк · %1$d</string>
+    <string name="backup_baggage_items">Багаж · %1$d</string>
     <string name="pe_mrz_failed">MRZ не распознана или не сошлась контрольная сумма (7-3-1). Попробуйте более чёткое фото нижней строки паспорта.</string>
     <string name="pe_mrz_expired">⚠️ Просрочен на дату рейса (%1$s)</string>
     <string name="pe_mrz_exp_soon">⚠️ До окончания менее 6 мес. (%1$d дн., до %2$s)</string>

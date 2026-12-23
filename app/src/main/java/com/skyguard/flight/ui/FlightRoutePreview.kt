@@ -173,8 +173,23 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
             position?.let {
                 val point = project(PreviewPoint(it.lat.toFloat(), it.lon.toFloat()))
                 if (point.x in 0f..size.width && point.y in 0f..size.height) {
-
-                    drawCircle(Color.White.copy(alpha = 0.2f), 11.dp.toPx(), point)
+                    val isApprox = it.source.contains("район приёмника", ignoreCase = true) ||
+                        it.source.contains("receiver area", ignoreCase = true)
+                    if (isApprox) {
+                        val rPx = (scale * 1.35f).coerceIn(18.dp.toPx(), 42.dp.toPx())
+                        drawCircle(Color(0xFFFFBD58).copy(alpha = 0.14f), rPx, point)
+                        drawCircle(
+                            Color(0xFFFFBD58).copy(alpha = 0.78f),
+                            rPx,
+                            point,
+                            style = Stroke(
+                                width = 1.6.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())),
+                            ),
+                        )
+                    } else {
+                        drawCircle(Color.White.copy(alpha = 0.2f), 11.dp.toPx(), point)
+                    }
                     drawCircle(Color.White, 5.dp.toPx(), point)
                 }
             }

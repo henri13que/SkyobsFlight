@@ -316,6 +316,7 @@
     <string name="tw_qr_loaded">QR code detected and filled in</string>
     <string name="tw_scan_qr_file">Load QR from photo or PDF</string>
     <string name="tw_backup_items">Wallet · %1$d</string>
+    <string name="backup_baggage_items">Baggage · %1$d</string>
     <string name="pe_mrz_failed">Could not read MRZ or check digit (7-3-1) failed. Try a clearer photo of the bottom passport lines.</string>
     <string name="pe_mrz_expired">⚠️ Expired by flight date (%1$s)</string>
     <string name="pe_mrz_exp_soon">⚠️ Less than 6 months left (%1$d days, until %2$s)</string>
