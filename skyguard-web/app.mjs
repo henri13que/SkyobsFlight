@@ -1068,7 +1068,12 @@ async function autoRefreshStatuses(){
     if(!client.has(k))continue
     try{
       const data=await client.run(k,flightArgs(k,{number:row.number,from:row.from,to:row.to,date:wall(row.departure,tz(row.from)).slice(0,10)}))
-      if(data.error){if(data.status===429||data.status===401||data.status===403)break;continue}
+      if(data.error){
+        const codeTxt=data.status?'HTTP '+data.status:explain(k,data,client.mode(k))
+        checksByFlight.set(checkKey(row),providerLabels[k]+' · попытка '+format(Date.now())+' · '+codeTxt)
+        if(data.status===429||data.status===401||data.status===403)break
+        continue
+      }
       const matches=data.data.rows.filter(r=>r.from===row.from&&r.to===row.to&&canonical(r.number)===canonical(row.number)&&r.departure===row.departure)
       if(matches.length===1&&rows.includes(row)){
         const merged=mergeFacts(row,{...matches[0],imported:false})
@@ -1085,8 +1090,12 @@ async function autoRefreshStatuses(){
         if(changes.length)merged.history=[...changes,...(Array.isArray(row.history)?row.history:[])].slice(0,20)
         save(rows.map(r=>r===row?merged:r))
       }
-    }catch{break}
+    }catch{
+      checksByFlight.set(checkKey(row),providerLabels[k]+' · попытка '+format(Date.now())+' · ошибка сети')
+      break
+    }
   }
+  render()
 }
 async function update(row){
   const {number,from,to}=row

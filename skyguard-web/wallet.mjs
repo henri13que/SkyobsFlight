@@ -12,6 +12,18 @@ import { isRuAirportCode } from './country-info.mjs'
 import { airlineByNumericCode, parsePassText, describeSeat, extractPdfTextBestEffort } from './pass-enrich.mjs'
 import { qrSvgElement } from './qr.mjs'
 import { decodeBarcodeFromFile } from './barcode-scan.mjs'
+import {
+  BAGGAGE_KINDS,
+  BAGGAGE_STATUSES,
+  baggageRulesFor,
+  formatBaggageRu,
+  loadBaggageItems,
+  nextBaggageStatus,
+  parseBagTag,
+  saveBaggageItems,
+  totalBaggageWeightKg,
+} from './baggage.mjs'
+export { formatBaggageRu }
 
 const PASS_STORE = 'skyobs_passes_v1'
 const MAX_LOGO_BYTES = 140 * 1024
@@ -420,31 +432,7 @@ function el(parent, tag, text = '', cls = '') {
   return node
 }
 
-export function formatBaggageRu(raw) {
-  const clean = String(raw || '').trim().toUpperCase()
-  if (!clean) return 'Не указан в талоне'
-  const kg = /^(\d{1,2})\s*(?:K|KG|КГ)$/.exec(clean)
-  if (kg) {
-    const n = Number(kg[1])
-    return n === 0 ? 'Без багажа' : `${n} кг`
-  }
-  const lb = /^(\d{1,2})\s*L$/.exec(clean)
-  if (lb) {
-    const n = Number(lb[1])
-    if (n === 0) return 'Без багажа'
-    const approxKg = Math.round(n * 0.453592)
-    const unit = n % 100 >= 11 && n % 100 <= 14 ? 'фунтов' : n % 10 === 1 ? 'фунт' : n % 10 >= 2 && n % 10 <= 4 ? 'фунта' : 'фунтов'
-    return `${n} ${unit} (≈ ${approxKg} кг)`
-  }
-  const pc = /^(\d{1,2})\s*PC$/.exec(clean)
-  if (pc) {
-    const n = Number(pc[1])
-    if (n === 0) return 'Без багажа'
-    const unit = n % 100 >= 11 && n % 100 <= 14 ? 'мест' : n % 10 === 1 ? 'место' : n % 10 >= 2 && n % 10 <= 4 ? 'места' : 'мест'
-    return `${n} ${unit}`
-  }
-  return String(raw).trim()
-}
+// formatBaggageRu re-exported from ./baggage.mjs (supports 2x23KG, NIL, LB, PC, etc.)
 
 export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled = false, onNotice, onOpenPassViewer, onPassAdded, onTrackPass }) {
   if (!container) return
@@ -836,6 +824,81 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
 
       if (pass.passenger) el(card, 'small', 'Пассажир: ' + pass.passenger, 'passPax')
+
+      // Baggage & LP10 tags fold (local-only, auto-decodes IATA 10-digit tag numbers)
+      {
+        const allBags = loadBaggageItems()
+        const passBags = allBags.filter(b => b.passId === pass.id)
+        const totalKg = totalBaggageWeightKg(passBags)
+        const bagFold = el(card, 'details', '', 'walletDocCheck')
+        const bagSumParts = ['Багаж и бирки']
+        if (passBags.length) bagSumParts.push(`${passBags.length} шт.`)
+        if (totalKg > 0) bagSumParts.push(`${totalKg} кг`)
+        el(bagFold, 'summary', bagSumParts.join(' · '))
+        el(bagFold, 'small', 'Норма по талону: ' + formatBaggageRu(view.baggage), 'passHintLine')
+        if (matched?.baggage) el(bagFold, 'small', 'Лента выдачи: ' + matched.baggage, 'passHintLine live')
+        const rulesUrl = baggageRulesFor(view.number || matched?.number || '')
+        if (rulesUrl) {
+          const a = el(bagFold, 'a', `Правила багажа · ${(view.number || matched?.number || '').slice(0, 2).toUpperCase()}`, 'miniBtn')
+          a.href = rulesUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'
+        }
+        const statusLabels = Object.fromEntries(BAGGAGE_STATUSES)
+        const kindLabels = Object.fromEntries(BAGGAGE_KINDS)
+        for (const bag of passBags) {
+          const row = el(bagFold, 'div', '', 'docRow')
+          const decoded = parseBagTag(bag.tagNumber)
+          const title = bag.label || (bag.kind === 'cabin' ? 'Ручная кладь' : bag.kind === 'special' ? 'Спецбагаж' : 'Чемодан')
+          el(row, 'strong', `${title} · ${kindLabels[bag.kind] || ''}${bag.weightKg ? ` · ${bag.weightKg} кг` : ''}`)
+          if (decoded) {
+            el(row, 'small', `Бирка ${decoded.formattedPlate} · ${decoded.airlineName || 'код ' + decoded.airlineCode}`, 'passHintLine')
+          } else if (bag.tagNumber) {
+            el(row, 'small', `Бирка ${bag.tagNumber}`, 'passHintLine')
+          }
+          if (bag.notes) el(row, 'small', bag.notes, 'passHintLine')
+          const acts = el(row, 'div', '', 'walletActions')
+          const stBtn = el(acts, 'button', statusLabels[bag.status] || bag.status, 'docChip' + (bag.status === 'received' ? ' active' : ''))
+          stBtn.type = 'button'
+          stBtn.onclick = () => {
+            const nextList = loadBaggageItems().map(x => x.id === bag.id ? { ...x, status: nextBaggageStatus(x.status), updatedAt: Date.now() } : x)
+            saveBaggageItems(nextList)
+            renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled, onNotice, onOpenPassViewer, onPassAdded, onTrackPass })
+          }
+          const delBtn = el(acts, 'button', 'Удалить', 'quiet miniBtn')
+          delBtn.type = 'button'
+          delBtn.onclick = () => {
+            saveBaggageItems(loadBaggageItems().filter(x => x.id !== bag.id))
+            renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled, onNotice, onOpenPassViewer, onPassAdded, onTrackPass })
+          }
+        }
+        const addForm = el(bagFold, 'details', '', 'walletTextFold')
+        el(addForm, 'summary', '+ Добавить чемодан / бирку')
+        const lblIn = el(addForm, 'input'); lblIn.placeholder = 'Описание (например, чёрный Samsonite)'; lblIn.maxLength = 80
+        const tagIn = el(addForm, 'input'); tagIn.placeholder = 'Номер бирки (10 цифр, напр. 0235123456)'; tagIn.maxLength = 24
+        const wtIn = el(addForm, 'input'); wtIn.placeholder = 'Вес, кг'; wtIn.type = 'number'; wtIn.step = '0.1'; wtIn.min = '0'; wtIn.max = '200'
+        const noteIn = el(addForm, 'input'); noteIn.placeholder = 'Заметка (хрупкое, self-transfer...)'; noteIn.maxLength = 180
+        const tagHint = el(addForm, 'small', '', 'passHintLine')
+        tagIn.oninput = () => {
+          const p = parseBagTag(tagIn.value)
+          tagHint.textContent = p ? `Распознано: ${p.formattedPlate} · ${p.airlineName || 'код ' + p.airlineCode}` : (tagIn.value.trim() ? 'Ожидается 9–10 цифр IATA' : '')
+        }
+        const kindSel = el(addForm, 'select')
+        for (const [k, v] of BAGGAGE_KINDS) { const o = el(kindSel, 'option', v); o.value = k }
+        const saveBagBtn = el(addForm, 'button', 'Сохранить багаж', 'primary miniBtn')
+        saveBagBtn.type = 'button'
+        saveBagBtn.onclick = () => {
+          const id = 'b_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6)
+          const list = loadBaggageItems()
+          list.unshift({
+            id, passId: pass.id, kind: kindSel.value, status: 'dropped',
+            label: lblIn.value, tagNumber: tagIn.value,
+            weightKg: wtIn.value ? Number(wtIn.value) : null,
+            notes: noteIn.value, updatedAt: Date.now(),
+          })
+          saveBaggageItems(list)
+          onNotice?.('Багаж сохранён локально')
+          renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled, onNotice, onOpenPassViewer, onPassAdded, onTrackPass })
+        }
+      }
 
       // PKPass backFields fold
       if (pass.backFields?.length) {

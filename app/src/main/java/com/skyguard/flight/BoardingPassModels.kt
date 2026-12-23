@@ -320,6 +320,28 @@ internal fun formatBaggageAllowanceRu(raw: String?): String = formatBaggageAllow
 internal fun formatBaggageAllowance(raw: String?, english: Boolean): String {
     val clean = raw?.trim()?.uppercase()?.takeIf(String::isNotBlank)
         ?: return if (english) "Not listed on pass" else "Не указан в талоне"
+    if (clean in setOf("NIL", "NO", "NON", "NONE", "0", "00")) {
+        return if (english) "No checked bag" else "Без багажа"
+    }
+    // Multiplier format: e.g. 2X23KG, 2×23K, 1X20KG, 2X1PC
+    val mult = Regex("""^(\d{1,2})\s*[X×]\s*(\d{1,2})\s*(K|KG|КГ|L|LB|LBS|P|PC)$""").matchEntire(clean)
+    if (mult != null) {
+        val count = mult.groupValues[1].toIntOrNull() ?: return raw.trim()
+        val amount = mult.groupValues[2].toIntOrNull() ?: return raw.trim()
+        val unit = mult.groupValues[3]
+        if (count == 0 || amount == 0) return if (english) "No checked bag" else "Без багажа"
+        return when (unit) {
+            "K", "KG", "КГ" -> {
+                val total = count * amount
+                if (english) "$count × $amount kg ($total kg)" else "$count × $amount кг ($total кг)"
+            }
+            "L", "LB", "LBS" -> {
+                val approxKg = kotlin.math.round(amount * 0.453592).toInt()
+                if (english) "$count × $amount lb (≈ $approxKg kg)" else "$count × $amount фунтов (≈ $approxKg кг)"
+            }
+            else -> formatBaggageAllowance("${count * amount}PC", english)
+        }
+    }
     val kg = Regex("""^(\d{1,2})\s*(?:K|KG|КГ)$""").matchEntire(clean)
     if (kg != null) {
         val n = kg.groupValues[1].toIntOrNull() ?: return clean
@@ -327,7 +349,7 @@ internal fun formatBaggageAllowance(raw: String?, english: Boolean): String {
             if (english) "No checked bag" else "Без багажа"
         } else if (english) "$n kg" else "$n кг"
     }
-    val lb = Regex("""^(\d{1,2})\s*L$""").matchEntire(clean)
+    val lb = Regex("""^(\d{1,2})\s*(?:L|LB|LBS)$""").matchEntire(clean)
     if (lb != null) {
         val n = lb.groupValues[1].toIntOrNull() ?: return clean
         if (n == 0) return if (english) "No checked bag" else "Без багажа"
@@ -341,7 +363,7 @@ internal fun formatBaggageAllowance(raw: String?, english: Boolean): String {
         }
         return "$n $unit (≈ $approxKg кг)"
     }
-    val pc = Regex("""^(\d{1,2})\s*PC$""").matchEntire(clean)
+    val pc = Regex("""^(\d{1,2})\s*(?:PC|P)$""").matchEntire(clean)
     if (pc != null) {
         val n = pc.groupValues[1].toIntOrNull() ?: return clean
         if (n == 0) return if (english) "No checked bag" else "Без багажа"

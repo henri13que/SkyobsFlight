@@ -1,35 +1,33 @@
 # SkyObs · статус и план следующей сессии
 
 **Актуальное состояние (23.12.2026):**
-- **Git HEAD (`origin/main`):** **`1ccb236`** (удалён захардкоженный резервный `AGENT_HASH` из `skyguard-web/gateway.mjs`, fail-closed).
-- **Android:** **`4.0.10 (410)`** — Android 16/17 Live Updates (`ProgressStyle` + `semanticStyle` + опциональный `MetricStyle`), `SkyGuardCoverWidget`, чистые алерты (было → стало для выхода/терминала), вкладка `Ключи` (`.skyobs-keys`), даталайн UTC-сортировка, ранний триггер посадки (`-35 мин`, AGL), RU/EN локализация.
+- **Git HEAD (`origin/main`):** **`9cbb60a`** (Android **`4.0.11 (411)`**).
+- **Android (`Latest` на GitHub Releases, под Obtainium):**
+  - Релиз: https://github.com/henri13que/SkyobsFlight/releases/tag/v4.0.11
+  - APK: `SkyObs-v4.0.11-arm64-debug.apk` (`119 419 473` Б, SHA-256 `53BA7D9502AB5579969A84356CC7A39C1117FFC9E6540A06C7F1AB0B0C1E6E51`).
+  - Установлен на `motorola_razr_70_ultra` (`192.168.1.60:36453`). Батарея/WorkManager проверены: bucket `10 (ACTIVE)`, `RUN_IN_BACKGROUND=allow`, `RUN_ANY_IN_BACKGROUND=allow`.
+  - Паритет строк: **`RU=1255 EN=1255`**.
+  - Последние правки: фикс ложной ошибки `"network"` при `HTTP 429` от `adsb.fi` после пустого `200 OK` от `adsb.lol` (Android + Web), честная ветка `fl_sig_quota`, показ причины/HTTP-кода и времени последней попытки OAG (`statusAttemptedAt` / `statusErrorDetail`), исключение `skyobs_docs_profile_v1.xml` и `skyobs_travel_wallet_v1.xml` из автобэкапа, `app/proguard-rules.pro`, декомпозиция `WalletDeckAndScanner.kt` / `WalletBarcodeComponents.kt` / `WeatherParsers.kt` / `AirportRegistryParsers.kt`.
 - **Web (`TEST 1.0.2`):**
-  - `build/skyobs-pages.zip` (`701 042` Б, SHA-256 `5988C07DDAA0F8D710CF4CF7324610795C4AE1E662CF8E686E8A81B89CD60C6A`, `116/116 pass`).
-  - `build/SkyObs-Web-1.0.2-local.zip` (`701 315` Б, SHA-256 `5E93FF57807F5A6F6FECD5B12AA0325D73BAD3111570B0BE53769029C60F67DE`).
-  - **Домены (работают параллельно):** `https://skyobs.fly/` и `https://skyobs.pages.dev/` (оба `200 OK`, SSL Google Trust Services).
-- **Документация и PDF:** [DEEP_AUDIT_2026-12-23.md](DEEP_AUDIT_2026-12-23.md), [WALLET_COMPARISON_2026-12-23.md](WALLET_COMPARISON_2026-12-23.md), а также 7 кириллических MD/PDF от 23.12.2026 (`Брошюра_SkyObs`, `Руководство_пользователя_SkyObs`, `Технический_обзор_GitHub_SkyObs`, `Сравнение_платформ_SkyObs`, `Без_установки_ссылка_и_Telegram`, `Функционал_по_вкладкам_Telegram`, `Ключи_для_тестеров`).
+  - Локально: фикс `adsb.fi 429`, радиус неопределённости при `approx === true`, индикатор свежести Росавиации, проверка SHA-256 трёх копий `visa-rules.json` в `verify-packages.py`, показ времени последней попытки и HTTP-кода ошибки в карточке рейса.
+  - **Домены (работают параллельно на текущей рабочей версии):** `https://skyobs.fly/` и `https://skyobs.pages.dev/`.
+- **Автоматизация:** `.github/workflows/android-release.yml` (автосборка APK и выпуск `Latest` релиза при пуше тега `v*`).
+- **Документация:** [DEEP_AUDIT_2026-12-23.md](DEEP_AUDIT_2026-12-23.md), [WALLET_COMPARISON_2026-12-23.md](WALLET_COMPARISON_2026-12-23.md), [RELEASE_AUDIT_2026-12-23.md](RELEASE_AUDIT_2026-12-23.md).
 
 ---
 
-## 1. Отложено до выхода в релиз (не трогаем прод)
+## 1. Отложено до публичного релиза (не трогаем несколько месяцев)
 
-- [ ] Задать `AGENT_HASH` в Cloudflare Pages (*Variables and Secrets*), затем выгрузить свежий `build/skyobs-pages.zip` и проверить `/api/v1/health`.
+- [ ] Задать `AGENT_HASH` в Cloudflare Pages (*Variables and Secrets*), выгрузить свежий `build/skyobs-pages.zip` и проверить `/api/v1/health`.
 - [ ] Настроить 24/7 опрос: `OAG_KEY` в Cloudflare Pages + `skyguard-web/cron-favt/` с `HOOK_SECRET`.
 - [ ] Смена/настройка Telegram-бота, опциональный `www.skyobs.fly` и переключение дефолтных URL в 7 файлах кода на `https://skyobs.fly/`.
-- [ ] Публикация GitHub Releases (`v4.0.10` как Latest для Obtainium + `web-v1.0.2` без флага Latest) и `.github/workflows/android-release.yml`.
+- [ ] Постоянный release keystore и проверка полного R8 (`packageScope` → `com.skyguard.flight.**`).
 
 ---
 
-## 2. Текущий технический план (выполняется локально)
+## 2. Текущие проверки и плановые напоминания
 
-- [x] `backup_rules.xml` и `data_extraction_rules.xml`: исключены `skyguard_prefs.xml`, `skyobs.personal.xml`, `skyobs.streams.xml`, `skyobs_docs_profile_v1.xml`, `skyobs_travel_wallet_v1.xml`.
-- [x] `skyguard-web/verify-packages.py`: добавлена проверка SHA-256 трёх копий `visa-rules.json`.
-- [ ] EN-локализация `JournalDialogs.kt` и `OpenMeteoWeather.kt` / `AirportsTab.kt` (RU/EN паритет).
-- [ ] Release-аудит Android: стратегия `minSdk = 35`, шаблон безопасной release-подписи из env/local.properties, аудит R8.
-- [ ] Безопасная декомпозиция `WalletTab.kt` и `SkyGuardRepository.kt`.
-- [ ] Web (локально): индикатор свежести Росавиации и радиус неопределённости при `approx === true` на мини-картах.
+- [ ] На телефоне в `4.0.11` нажать *Обновить* на `VJ775` (или любом активном рейсе) и зафиксировать фактический HTTP-код/причину OAG.
 - [ ] **Плановая ревизия виз (Google Calendar `3450100@gmail.com`):**
   - **`05.01.2027 10:00 MSK`** — проверка после окончания переходного периода 5-летних паспортов в `NL`/`SE`.
   - **`20.06.2027 10:00 MSK`** — полугодовая ревизия 88 правил РФ и 25 хабов Шенгена.
-
-Подробный разбор: [docs/DEEP_AUDIT_2026-12-23.md](DEEP_AUDIT_2026-12-23.md) · [docs/WALLET_COMPARISON_2026-12-23.md](WALLET_COMPARISON_2026-12-23.md).

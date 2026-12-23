@@ -60,7 +60,24 @@ internal object BaggageTagPhoto {
 internal fun baggageRulesFor(flightNumber: String): String? =
     when (SkyGuardRepository.normalizeFlightNumber(flightNumber).take(2)) {
         "SU" -> "https://www.aeroflot.ru/info/baggage/"
+        "S7" -> "https://www.s7.ru/info/baggage/"
+        "DP" -> "https://www.pobeda.aero/information/transport_rules/baggage"
+        "U6" -> "https://www.uralairlines.ru/passengers-info/about/baggage/"
+        "B2" -> "https://belavia.by/baggage/"
         "LH" -> "https://www.lufthansa.com/us/en/baggage"
         "TK" -> "https://www.turkishairlines.com/en-int/any-questions/?faqKey=Turkish+Airlines+baggage+policy"
+        "EK" -> "https://www.emirates.com/english/before-you-fly/baggage/"
+        "QR" -> "https://www.qatarairways.com/en/baggage/allowance.html"
+        "EY" -> "https://www.etihad.com/en/fly-etihad/baggage"
+        "AF" -> "https://wwws.airfrance.com/information/bagages"
+        "KL" -> "https://www.klm.com/information/baggage"
+        "BA" -> "https://www.britishairways.com/content/information/baggage-essentials"
+        "W6", "W9" -> "https://wizzair.com/en-gb/help-centre/booking-information-and-services/baggage"
+        "FR", "RK" -> "https://help.ryanair.com/hc/en-gb/categories/12489112419089-Bag-Rules"
+        "U2" -> "https://www.easyjet.com/en/help/baggage/cabin-bags"
+        "FZ" -> "https://www.flydubai.com/en/flying-with-us/baggage/"
+        "G9" -> "https://www.airarabia.com/en/baggage-allowance"
+        "JU" -> "https://www.airserbia.com/en/information/baggage"
+        "VJ" -> "https://www.vietjetair.com/en/pages/baggage-service-1600049642029"
         else -> null
     }

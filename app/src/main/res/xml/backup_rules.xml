@@ -5,4 +5,5 @@
         <exclude domain="sharedpref" path="skyobs.streams.xml" />
     <exclude domain="sharedpref" path="skyobs_docs_profile_v1.xml" />
     <exclude domain="sharedpref" path="skyobs_travel_wallet_v1.xml" />
+    <exclude domain="sharedpref" path="skyobs_baggage_v1.xml" />
 </full-backup-content>
