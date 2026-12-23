@@ -22,7 +22,7 @@ import {
 } from './pass-enrich.mjs'
 import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
 import { computeBoardingDeadlines, extractEmbeddedJpegsFromPdf, groupPassesByFlight, haversineKm } from './boarding-rules.mjs'
-import { formatBaggageI18n, getWebLang, setWebLang, tr } from './i18n.mjs'
+import { formatBaggageI18n, getWebLang, setWebLang, tr, applyWebLang } from './i18n.mjs'
 import { qrSvgElement } from './qr.mjs'
 import { decodeBarcodeFromFile } from './barcode-scan.mjs'
 import {
@@ -491,7 +491,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const headActs = el(head, 'div', '', 'actions')
     const langBtn = el(headActs, 'button', lang === 'en' ? 'RU' : 'EN', 'quiet miniBtn')
     langBtn.type = 'button'
-    langBtn.onclick = () => { setWebLang(lang === 'en' ? 'ru' : 'en'); paint() }
+    langBtn.onclick = () => {
+      const next = setWebLang(lang === 'en' ? 'ru' : 'en')
+      if (typeof window !== 'undefined' && typeof window.skyobsApplyLang === 'function') window.skyobsApplyLang(next)
+      else { applyWebLang(document, next); paint() }
+    }
     const addBtn = el(headActs, 'button', t('＋ Добавить', '＋ Add'), '')
     addBtn.type = 'button'
     el(container, 'p', t('Талоны, карты и проходы · хранятся только в этом браузере.', 'Passes, cards, and access codes · stored locally in this browser.'), 'statsNote')

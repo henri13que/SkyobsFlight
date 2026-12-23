@@ -10,6 +10,8 @@ import {renderWalletView} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems} from './baggage.mjs'
 import {qrSvgElement} from './qr.mjs'
+import {loadPdf417Tables,pdf417SvgElement} from './pdf417.mjs'
+import {applyWebLang,getWebLang,setWebLang} from './i18n.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
 import {VISA_OPTIONS,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
 import {setupJournal} from './journal.mjs'
@@ -1216,9 +1218,33 @@ function openPassViewer(pass){
   if(pass.raw){
     const qrBox=document.createElement('div')
     qrBox.className='scannerQrBox'
-    const svg=qrSvgElement(pass.raw,250)
-    if(svg)qrBox.append(svg)
-    card.append(qrBox)
+    const fmtBar=document.createElement('div')
+    fmtBar.className='passSegBar'
+    fmtBar.style.justifyContent='center'
+    let mode=/pdf417/i.test(pass.barcodeFormat||'')?'pdf417':'qr'
+    const qrBtn=document.createElement('button')
+    qrBtn.type='button';qrBtn.textContent='QR'
+    const pdfBtn=document.createElement('button')
+    pdfBtn.type='button';pdfBtn.textContent='PDF417'
+    const paintCode=async()=>{
+      qrBtn.className=mode==='qr'?'segChip active':'segChip'
+      pdfBtn.className=mode==='pdf417'?'segChip active':'segChip'
+      qrBox.replaceChildren()
+      if(mode==='pdf417'){
+        try{
+          const tables=await loadPdf417Tables()
+          const svg=pdf417SvgElement(pass.raw,280,tables)
+          if(svg){qrBox.append(svg);return}
+        }catch{}
+      }
+      const fallback=qrSvgElement(pass.raw,250)
+      if(fallback)qrBox.append(fallback)
+    }
+    qrBtn.onclick=()=>{mode='qr';paintCode()}
+    pdfBtn.onclick=()=>{mode='pdf417';paintCode()}
+    fmtBar.append(qrBtn,pdfBtn)
+    card.append(qrBox,fmtBar)
+    paintCode()
   }
   body.append(card)
   $('#closePassViewer').onclick=()=>dlg.close()
@@ -1864,6 +1890,15 @@ function setupSettingsHub(){
   }
 }
 setupSettingsHub()
+window.skyobsApplyLang=(lang=getWebLang())=>{
+  applyWebLang(document,lang)
+  if(currentTab==='wallet')renderWallet()
+}
+if($('#langToggleBtn'))$('#langToggleBtn').onclick=()=>{
+  const next=setWebLang(getWebLang()==='en'?'ru':'en')
+  window.skyobsApplyLang(next)
+}
+applyWebLang(document,getWebLang())
 start()
 setInterval(()=>{if(!document.hidden){refresh();pollApproachingFlights()}},30000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})

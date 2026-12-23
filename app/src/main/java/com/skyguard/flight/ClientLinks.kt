@@ -28,6 +28,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -271,7 +272,7 @@ private fun AgentUrlCard(
                     .clickable {
                         val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("SkyObs", url))
-                        Toast.makeText(c, "Ссылка скопирована", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(c, c.getString(R.string.agent_copied), Toast.LENGTH_SHORT).show()
                     },
             ) {
                 Row(
@@ -290,7 +291,7 @@ private fun AgentUrlCard(
                     )
                     Icon(
                         imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = "Копировать",
+                        contentDescription = stringResource(R.string.agent_copy),
                         tint = profileIce,
                         modifier = Modifier.size(16.dp),
                     )
@@ -308,7 +309,7 @@ private fun AgentUrlCard(
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Поделиться", fontSize = 12.sp)
+                    Text(stringResource(R.string.agent_share), fontSize = 12.sp)
                 }
                 OutlinedButton(
                     enabled = !busy,
@@ -320,7 +321,7 @@ private fun AgentUrlCard(
                 ) {
                     Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Отозвать", fontSize = 12.sp)
+                    Text(stringResource(R.string.agent_revoke), fontSize = 12.sp)
                 }
             }
             LinkControls(stream, tokenKey, onOpensLoaded = { opensText = it })
@@ -442,7 +443,7 @@ internal fun ClientLinks(f:TrackedFlight) {
     }
     AlertDialog(
         onDismissRequest={if(!busy)open=false},
-        title={Text("Доступ к рейсу",fontWeight=FontWeight.SemiBold)},
+        title={Text(stringResource(R.string.agent_access_title),fontWeight=FontWeight.SemiBold)},
         text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 // Header summary card
@@ -468,7 +469,7 @@ internal fun ClientLinks(f:TrackedFlight) {
                         val sHeader=stream
                         if(sHeader!=null){
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                                AgentPill(text="Ссылок: ${sHeader.links.size}")
+                                AgentPill(text=stringResource(R.string.agent_links_count,sHeader.links.size))
                                 AgentPill(
                                     text="до ${date(sHeader.expires)}",
                                     bg=Color(0xFF15243B),
@@ -523,15 +524,15 @@ internal fun ClientLinks(f:TrackedFlight) {
                         }
                     }
                     AgentFoldCard(
-                        title="Создать новую ссылку",
-                        subtitle="До суток после прилёта, максимум 31 день",
+                        title=stringResource(R.string.agent_create_fold_title),
+                        subtitle=stringResource(R.string.agent_create_fold_sub),
                         expanded=createFoldOpen,
                         onToggle={createFoldOpen=!createFoldOpen},
                     ){
                         OutlinedTextField(
                             value=name,
                             onValueChange={name=it.take(48)},
-                            label={Text("Подпись агента")},
+                            label={Text(stringResource(R.string.agent_signature_label))},
                             singleLine=true,
                             modifier=Modifier.fillMaxWidth(),
                         )
@@ -539,7 +540,7 @@ internal fun ClientLinks(f:TrackedFlight) {
                             value=code,
                             onValueChange={code=it.take(80)},
                             visualTransformation=PasswordVisualTransformation(),
-                            label={Text("Личный код агента")},
+                            label={Text(stringResource(R.string.agent_code_label))},
                             singleLine=true,
                             modifier=Modifier.fillMaxWidth(),
                         )
@@ -548,13 +549,13 @@ internal fun ClientLinks(f:TrackedFlight) {
                             verticalAlignment=Alignment.CenterVertically,
                         ){
                             Checkbox(consent,{consent=it})
-                            Text("Могу передавать данные клиентам по условиям моих источников",fontSize=12.sp)
+                            Text(stringResource(R.string.agent_consent),fontSize=12.sp)
                         }
                         Button(
                             enabled=!busy&&consent&&code.isNotBlank(),
                             onClick={act()},
                             modifier=Modifier.fillMaxWidth(),
-                        ){Text(if(busy)"Создание…" else "Создать ссылку")}
+                        ){Text(stringResource(if(busy)R.string.agent_creating else R.string.agent_create_link))}
                     }
                 }else{
                     if(isSecondaryLeg){
@@ -592,7 +593,7 @@ internal fun ClientLinks(f:TrackedFlight) {
                                 enabled=!busy,
                                 onClick={act(update=true)},
                                 contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
-                            ){Text("Передать изменения",fontSize=13.sp)}
+                            ){Text(stringResource(R.string.agent_push_changes),fontSize=13.sp)}
                             FilledTonalButton(
                                 enabled=!busy,
                                 contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),
@@ -612,16 +613,16 @@ internal fun ClientLinks(f:TrackedFlight) {
                                         }
                                     }
                                 },
-                            ){Text("Усилить данные",fontSize=13.sp)}
+                            ){Text(stringResource(R.string.agent_boost_data),fontSize=13.sp)}
                             OutlinedButton(
                                 enabled=!busy,
                                 onClick={act()},
                                 contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),
-                            ){Text("+ Ещё ссылка",fontSize=13.sp)}
+                            ){Text(stringResource(R.string.agent_add_link),fontSize=13.sp)}
                         }
                         if(vfUsage.first>0){
                             AgentPill(
-                                text="VariFlight вызовов: ${vfUsage.first} (ручных: ${vfUsage.second})",
+                                text=stringResource(R.string.variflight_calls_badge,vfUsage.first,vfUsage.second),
                                 bg=Color(0xFF142938),
                                 fg=Color(0xFF9CDDF7),
                                 border=Color(0xFF28506D),
@@ -688,12 +689,12 @@ private fun LinkControls(s:Stream,key:String,onOpensLoaded:(String)->Unit={}) {
     }
     LaunchedEffect(key){request(false)}
     AgentFoldCard(
-        title="Сообщение и контакт",
+        title=stringResource(R.string.agent_msg_fold_title),
         subtitle=when{
             !ready && result=="Загрузка…" -> "Загрузка…"
             !ready -> result
-            message.isNotBlank() || contact.isNotBlank() -> "Заполнено"
-            else -> "Скрыто · нажмите, чтобы добавить"
+            message.isNotBlank() || contact.isNotBlank() -> stringResource(R.string.agent_msg_filled_hint)
+            else -> stringResource(R.string.agent_msg_hidden_hint)
         },
         expanded=editing,
         accent=Color(0xFF8FB8D8),
@@ -714,8 +715,8 @@ private fun LinkControls(s:Stream,key:String,onOpensLoaded:(String)->Unit={}) {
         )
         Text("Оставьте поле пустым, чтобы убрать его.",style=MaterialTheme.typography.bodySmall,color=Color(0xFF9EBBD6))
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Button(enabled=ready,onClick={scope.launch{request(true)}}){Text("Сохранить")}
-            TextButton(onClick={editing=false}){Text("Скрыть")}
+            Button(enabled=ready,onClick={scope.launch{request(true)}}){Text(stringResource(R.string.agent_save))}
+            TextButton(onClick={editing=false}){Text(stringResource(R.string.agent_hide))}
         }
     }
 }
@@ -741,13 +742,13 @@ internal fun AgentDashboard(){
     }
     AlertDialog(
         onDismissRequest={open=false},
-        title={Text("Мои клиентские ссылки",fontWeight=FontWeight.SemiBold)},
+        title={Text(stringResource(R.string.agent_links_dashboard_title),fontWeight=FontWeight.SemiBold)},
         text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    AgentPill(text="Маршрутов: ${list.size}")
+                    AgentPill(text=stringResource(R.string.agent_routes_count,list.size))
                     AgentPill(
-                        text="Активных ссылок: ${list.values.sumOf { it.links.size }}",
+                        text=stringResource(R.string.agent_active_links_count,list.values.sumOf { it.links.size }),
                         bg=Color(0xFF15243B),
                         fg=Color(0xFFB3CAE0),
                         border=Color(0xFF2B4260),
@@ -798,7 +799,7 @@ internal fun AgentDashboard(){
                 }
             }
         },
-        confirmButton={TextButton(onClick={open=false}){Text("Закрыть")}},
+        confirmButton={TextButton(onClick={open=false}){Text(stringResource(R.string.agent_close))}},
     )
     confirm?.let { (id,k) ->
         AlertDialog(onDismissRequest={confirm=null},title={Text("Отозвать доступ · "+k.takeLast(5)+"?")},

@@ -599,7 +599,7 @@ private fun SettingsDialog(
                                 Text(stringResource(R.string.live_metric_style_setting), fontSize = 13.sp)
                             }
                             Text(
-                                "Показывает ETA, оставшееся время, выход и багаж в компактном блоке Android 17 в шторке и статус-баре.",
+                                stringResource(R.string.live_metric_style_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 48.dp),
@@ -618,7 +618,7 @@ private fun SettingsDialog(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                "VariFlight вызовов: ${vfUsage.first} (ручных: ${vfUsage.second})",
+                                stringResource(R.string.variflight_calls_badge, vfUsage.first, vfUsage.second),
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 fontSize = 12.sp,
                                 color = androidx.compose.ui.graphics.Color(0xFF9CDDF7),
@@ -644,9 +644,9 @@ private fun SettingsDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Общая копия приложения (JSON)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(stringResource(R.string.data_hub_json_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(
-                                "Копия JSON без шифрования включает рейсы и архив, поездки, напоминания, талоны, багаж, коды залов, карточки кошелька и аэропорты. Ключи API не экспортируются.",
+                                stringResource(R.string.data_hub_json_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -679,9 +679,9 @@ private fun SettingsDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Журнал перелётов (.skyobs)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(stringResource(R.string.data_hub_journal_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(
-                                "Записей в журнале: ${journalRows.size} · AES-256-GCM, совместим с Web",
+                                stringResource(R.string.data_hub_journal_desc, journalRows.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -693,7 +693,7 @@ private fun SettingsDialog(
                                     restore = { restored ->
                                         saveStoredJournal(context, restored)
                                         journalRows = restored.sortedByDescending { it.day }
-                                        journalStatus = "Восстановлено записей: ${restored.size}"
+                                        journalStatus = context.getString(R.string.data_hub_journal_restored, restored.size)
                                     },
                                 )
                             }

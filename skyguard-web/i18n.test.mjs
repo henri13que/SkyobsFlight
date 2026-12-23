@@ -1,10 +1,37 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatBaggageI18n, tr } from './i18n.mjs'
+import { applyWebLang, formatBaggageI18n, tKey, tr } from './i18n.mjs'
 
 test('tr switches cleanly between RU and EN', () => {
   assert.equal(tr('Кошелёк', 'Wallet', 'ru'), 'Кошелёк')
   assert.equal(tr('Кошелёк', 'Wallet', 'en'), 'Wallet')
+})
+
+test('tKey and applyWebLang translate navigation and hub controls cleanly', () => {
+  assert.equal(tKey('nav.flights', 'en'), 'Flights')
+  assert.equal(tKey('nav.wallet', 'ru'), 'Кошелёк')
+  assert.equal(tKey('hub.data', 'en'), 'Data & backups')
+  const nodes = new Map()
+  const makeNode = () => ({
+    textContent: '',
+    attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v },
+  })
+  for (const sel of ['#flightPage span', '#walletTab span', '#dataHubBtn', '#langToggleBtn', '#dataHubTitle']) {
+    nodes.set(sel, makeNode())
+  }
+  const fakeDoc = {
+    documentElement: { attrs: {}, setAttribute(k, v) { this.attrs[k] = v } },
+    querySelector(sel) { return nodes.get(sel) || null },
+    querySelectorAll() { return [] },
+  }
+  applyWebLang(fakeDoc, 'en')
+  assert.equal(fakeDoc.documentElement.attrs.lang, 'en')
+  assert.equal(nodes.get('#flightPage span').textContent, 'Flights')
+  assert.equal(nodes.get('#walletTab span').textContent, 'Wallet')
+  assert.equal(nodes.get('#dataHubBtn').attrs.title, 'Data & backups')
+  assert.equal(nodes.get('#langToggleBtn').textContent, 'RU')
+  assert.equal(nodes.get('#dataHubTitle').textContent, 'Data & backups')
 })
 
 test('formatBaggageI18n handles EN and RU allowances symmetrically', () => {

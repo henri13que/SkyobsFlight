@@ -2563,37 +2563,36 @@ class SkyGuardRepository(context: Context) {
     private fun parseBackup(json: String): AppBackup? {
         val backup = runCatching { gson.fromJson(json, AppBackup::class.java) }.getOrNull() ?: return null
         if (backup.schemaVersion != null && backup.schemaVersion !in 1..6) return null
-        val flights = backup.flights ?: return null
-        val archived = backup.archivedFlights ?: return null
-        val passes = backup.boardingPasses ?: return null
+        val rawFlights = backup.flights ?: return null
+        val rawArchived = backup.archivedFlights ?: return null
+        val rawPasses = backup.boardingPasses ?: return null
         val subscriptions = backup.subscribedAirports ?: return null
-        val loungeCodes = backup.profileLoungeCodes
-        fun validFlights(items: List<TrackedFlight?>): Boolean {
-            if (items.any { it == null || it.id.isNullOrBlank() || it.flightNumber.isNullOrBlank() }) return false
-            val values = items.filterNotNull()
-            return values.map { it.id }.toSet().size == values.size &&
-                values.map { it.legKey }.toSet().size == values.size
-        }
-        if (!validFlights(flights) || !validFlights(archived) ||
-            passes.any { it == null || it.id.isNullOrBlank() || it.rawValue.isNullOrBlank() } ||
-            passes.map { it?.id }.toSet().size != passes.size ||
-            subscriptions.any { !AviationRegistry.isValidIata(it) } ||
-            backup.favoriteAirports?.any { !AviationRegistry.isValidAirportCode(it) } == true ||
-            loungeCodes?.any { it == null || it.id.isNullOrBlank() || it.rawValue.isNullOrBlank() || it.service.isNullOrBlank() } == true ||
-            (loungeCodes != null && loungeCodes.map { it?.id }.toSet().size != loungeCodes.size)
+        val flights = BackupSanitizer.sanitizeFlights(rawFlights) ?: return null
+        val archived = BackupSanitizer.sanitizeFlights(rawArchived) ?: return null
+        val passes = BackupSanitizer.sanitizePasses(rawPasses) ?: return null
+        if (subscriptions.any { !AviationRegistry.isValidIata(it) } ||
+            backup.favoriteAirports?.any { !AviationRegistry.isValidAirportCode(it) } == true
         ) return null
+        val cleanLounges = BackupSanitizer.sanitizeLounges(backup.profileLoungeCodes)
         val trips = backup.trips
         if (trips != null && (trips.size > 100 || trips.any { trip ->
                 trip == null || !runCatching { trip.isValidTrip() }.getOrDefault(false)
             } || trips.map { it?.id }.distinct().size != trips.size)
         ) return null
-        backup.reminders?.let { reminders ->
+        val cleanReminders = backup.reminders?.let { reminders ->
             @Suppress("SENSELESS_COMPARISON")
             if (reminders.size > 250 || reminders.map { it?.id }.distinct().size != reminders.size ||
                 reminders.any { row -> row == null || row.id.isNullOrBlank() || row.kind == null || row.basis == null ||
                     trips.orEmpty().none { it?.id == row.tripId } }) return null
+            reminders
         }
-        return backup
+        return backup.copy(
+            flights = flights,
+            archivedFlights = archived,
+            boardingPasses = passes,
+            profileLoungeCodes = cleanLounges,
+            reminders = cleanReminders,
+        )
     }
 
     fun inspectBackup(json: String): String? = parseBackup(json)?.let { backup ->

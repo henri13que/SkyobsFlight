@@ -1,16 +1,14 @@
-# SkyObs · Актуальное ревью и сравнение платформ (Android vs Web) — 23.12.2026
+# SkyObs · Актуальное ревью и сравнение платформ (Android vs Web) — 23.12.2026 (после `77c14c9`)
 
-**Актуальный срез кодовой базы:**
-- **Android (`4.0.11 (411)`):** `96` core + `34` UI = **`130` Kotlin-файлов, `33 156` строк**, **`60` файлов юнит-тестов**, паритет локализации **`RU=1302 EN=1302`** (`0` пропусков, `0` лишних).
-- **Web (`TEST 1.0.2`):** **`34` `.mjs`-модуля, `10 293` строки**, **`19` тест-файлов (`127/127 pass`)**, `verify-packages.py` → **`Pages and portable Node distribution OK. 40 45`** (включая побайтовую сверку SHA-256 всех 3 копий `visa-rules.json`).
-- **Артефакты (готовы к локальному использованию и ручному деплою Web):**
-  - `build/skyobs-pages.zip`: **`711 726` Б**, SHA-256 `C05D874D0C52C0D9C10813D8A29B9155C8CE86B436FE8CEFE35EA13F58B7D645` *(40 файлов)*
-  - `build/SkyObs-Web-1.0.2-local.zip`: **`711 999` Б**, SHA-256 `0FB5CB1B2E458FEE584D0DCAF58E772AED5C7D26E7830DA28ABD72F3036C7743` *(45 файлов)*
-  - `SkyObs-v4.0.11-arm64-debug.apk`: **`130 189 509` Б**, SHA-256 `849C4EA37C250980B4414FBA53C00D4757966A398EBFA3559354F4CF9A2FDE36`
-- **Домены (прод работает стабильно параллельно):** `https://skyobs.fly/` и `https://skyobs.pages.dev/`.
-
-> **Важно перед ручной загрузкой `build/skyobs-pages.zip` на Cloudflare Pages:**  
-> В коммите `1ccb236` из `skyguard-web/gateway.mjs` удалён резервный захардкоженный `AGENT_HASH`. Перед выкладкой убедись, что переменная/секрет **`AGENT_HASH`** задана в Cloudflare Dashboard → *Workers & Pages → skyobs → Settings → Variables and Secrets* (Production + Preview).
+**Актуальный срез кодовой базы (`origin/main` = `77c14c9`):**
+- **Android (`4.0.11 (411)`):** **`133` Kotlin-файлов, `33 758` строк**, **`60` файлов юнит-тестов**, паритет локализации **`RU=1303 EN=1303`** (`0` пропусков, `0` лишних).
+- **Web (`TEST 1.0.2`):** **`34` `.mjs`-модуля, `10 445` строк**, **`19` тест-файлов (`127/127 pass`)**, `verify-packages.py` → **`Pages and portable Node distribution OK. 40 45`** (включая побайтовую сверку SHA-256 всех 3 копий `visa-rules.json`).
+- **Артефакты (свежие от `77c14c9`):**
+  - `build/skyobs-pages.zip`: **`715 195` Б**, SHA-256 `88E904CB0177D411D22FAC1F9D6BB1105B945FE5FFBCBCCD6A34F09640ADEAA6` *(40 файлов)*
+  - `build/SkyObs-Web-1.0.2-local.zip`: **`715 468` Б**, SHA-256 `2532737EC13F8E8C84FD1C47EC7EB356084EA26B3DE8D59A076E2045F1A3A20E` *(45 файлов)*
+  - `SkyObs-v4.0.11-arm64-debug.apk`: **`130 321 213` Б**, SHA-256 `8B9AED6A3E6F59247137E743CBD69CCCC5939FB3CC18B0C7BB701AD12185A15C` *(установлен на Motorola `192.168.1.60:36453`)*
+- **Прод Cloudflare Pages:** деплой **`509bbee2-79e0-4a73-92f0-2eb057a9c4da`** (`production`, `success`) — секрет **`AGENT_HASH`** обновлён и работает (создание/открытие ссылок подтверждено). Свежий архив с окном `#dataHub` готов к следующей загрузке.
+- **Домены:** `https://skyobs.fly/` и `https://skyobs.pages.dev/` (оба `200 OK`; дефолтные ссылки до публичного релиза остаются на `skyobs.pages.dev`).
 
 ---
 
@@ -33,7 +31,10 @@
 | **6 категорий тревел-кошелька** | Фильтры, добавление, редактирование, удаление, QR-скан из фото/PDF, `ACTION_DIAL`, предупреждение приватности | Фильтры, добавление, редактирование, удаление, **QR-скан из фото/PDF** (включая JPEG QR из PDF), `tel:` | **Полный паритет** *(новое 23.12)* |
 | **Зашифрованный бэкап** | `.skyobs` **`schemaVersion = 6`** (включает `baggageItems`, `travelWalletItems`, `profileLoungeCodes`, совместим с `1..5`) + **`.skyobs-wallet`** (`SkyWal01`, телефон ↔ ПК) | `.skyobs` (журнал) + **`.skyobs-wallet`** (`SkyWal01`, багаж, лаунж-карты, 6 категорий — побайтно совместим с Android) | **Полный паритет по кошельку и багажу** *(новое 23.12)* |
 | **Аэропорты, погода, Росавиация** | Esri/OSM, `DaylightTimeline`, Open-Meteo (5 дней, `AQI`/`PM2.5`/пыльца), Росавиация `@favt_info`, локализованные хелперы ветра/AQI | Esri + OSM, `DaylightTimeline`, 5 дней Open-Meteo, Росавиация на вылетах РФ + **индикатор свежести сводки** (`обновлено … / устарело`) | **Высокий паритет** |
-| **Визы и MRZ (выключен по умолчанию)** | `88` правил РФ + `25` хабов Шенгена, ML Kit фото MRZ, дисклеймер | Та же база `88` + `25`, текстовая проверка MRZ, дисклеймер | Паритет по правилам |
+| **Визы и MRZ (выключен по умолчанию)** | `88` правил РФ + `25` хабов Шенгена, ML Kit фото MRZ, **яркий изумрудный тогл `ON/OFF`**, дисклеймер | Та же база `88` + `25`, текстовая проверка MRZ, **яркая акцентная плитка в `Мой SkyObs`**, дисклеймер | **Паритет по правилам** *(обновлено `77c14c9`)* |
+| **Окно агентских ссылок** | Сводка, пилюли статуса, `Усилить данные` + счётчик `VariFlight`, сворачиваемые блоки (`AgentFoldCard`), карточки ссылок с копированием/шарингом/отзывом и **скрытым** блоком `Сообщение и контакт` | Мета-бар, сворачиваемые `<details class="agentFold">` для сегментов/создания/маршрутов, карточки `.agentLinkCard`, счётчик открытий в заголовке и скрытые `Сообщение и контакт` | **Полный паритет UX** *(новое `77c14c9`)* |
+| **Единый центр «Настройки / Данные»** | `Данные` объединяет JSON (`schemaVersion = 6`), `.skyobs-wallet`, `.skyobs`, `.skyobs-keys`; `Общие` (с пояснением метрик Android 17); `Источники` без дубля ключей; `Ключи` со счётчиком `VariFlight` | Иконка + окно **`Данные и копии` (`#dataHub`)** + единая полоса `.settingsHubTabs` (`Модули`, `API и ключи`, `Данные и копии`, `Справочник`, `Ссылки`) во всех 4 диалогах | **Высокий паритет** *(новое `77c14c9`)* |
+| **Экспорт / бэкап (`.skyobs`, `.skyobs-wallet`)** | `.skyobs` v6 (JSON, багаж + кошелёк), `.skyobs-wallet` (`SkyWal01`), `.skyobs` журнал (`takeIf(isNotBlank)` для пустого `clock`), `.skyobs-keys` | `.skyobs` (исправлен баг с пустым `clock`/`arrivalClock`), `.skyobs-wallet` (статус внутри вкладки Кошелёк + `#dataHub`), `.skyobs-keys` | **Полный паритет по шифрованным копиям** *(исправлено `77c14c9`)* |
 | **Локализация (RU / EN)** | **`RU=1302 EN=1302`** (`0` пропусков), включая `JournalDialogs.kt`, `OpenMeteoWeather.kt`, `BaggageSection.kt`, `WalletBackup.kt` | Новый базовый **`i18n.mjs`** + переключатель **`RU / EN`** в шапке `Кошелька` (`localStorage`) | Частичный паритет *(Web пока переведён частично — шапка, багаж, скан QR)* |
 | **Защита бэкапов и секретов** | `backup_rules.xml` / `data_extraction_rules.xml` исключают API-ключи, `docs_profile`, `travel_wallet`, `baggage`; есть `app/proguard-rules.pro` | Нет захардкоженного `AGENT_HASH`, `verify-packages.py` проверяет SHA-256 3 копий `visa-rules.json` и CSP | **Высокий уровень** |
 
@@ -45,8 +46,10 @@
 | --- | ---: | ---: | --- |
 | `ui/WalletTab.kt` | `2 624` LOC | **`1 514` LOC** | `WalletDeckAndScanner.kt`, `WalletBarcodeComponents.kt`, `BaggageSection.kt` |
 | `SkyGuardRepository.kt` | `3 879` LOC | `3 898` LOC *(+новые `boostFlightData`, `variFlightUsage`, `baggageItems`)* | `WeatherParsers.kt`, `AirportRegistryParsers.kt`, `FlightBoost.kt`, `BaggageModels.kt`, `WalletBackup.kt` |
-| `skyguard-web/app.mjs` | `1 742` LOC | `1 757` LOC | Выделены `baggage.mjs`, `boarding-rules.mjs`, `i18n.mjs` |
+| `ClientLinks.kt` | `471` LOC | **`822` LOC** | Структурированные `AgentFoldCard`, `AgentPill`, `AgentUrlCard`, обновлённый `AgentDashboard` |
+| `skyguard-web/app.mjs` | `1 742` LOC | **`1 869` LOC** | Выделены `baggage.mjs`, `boarding-rules.mjs`, `i18n.mjs`, добавлен `setupSettingsHub()` |
 | `skyguard-web/wallet.mjs` | `1 081` LOC | `1 395` LOC *(+стопка, `×N`, Fast Track, lounge, багаж, `.skyobs-wallet`, QR-скан)* | `baggage.mjs`, `boarding-rules.mjs`, `i18n.mjs` |
+| `skyguard-web/agent.mjs` | `639` LOC | **`678` LOC** | Сворачиваемые блоки `.agentFold`, карточки `.agentLinkCard`, мета-бар и счётчики открытий |
 
 ---
 

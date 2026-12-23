@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="data_hub_json_title">Full app backup (JSON)</string>
+    <string name="data_hub_json_desc">Unencrypted JSON includes flights and archive, trips, reminders, passes, baggage, lounge cards, travel wallet cards, and airports. API keys are not exported.</string>
+    <string name="data_hub_journal_title">Flight journal (.skyobs)</string>
+    <string name="data_hub_journal_desc">Journal entries: %1$d · AES-256-GCM, Web compatible</string>
+    <string name="data_hub_journal_restored">Restored entries: %1$d</string>
+    <string name="live_metric_style_hint">Shows ETA, time left, gate, and belt inside Android 17 compact live metrics in the shade and status bar.</string>
+    <string name="variflight_calls_badge">VariFlight calls: %1$d (manual: %2$d)</string>
+    <string name="agent_access_title">Flight tracking access</string>
+    <string name="agent_links_dashboard_title">My client links</string>
+    <string name="agent_links_count">Links: %1$d</string>
+    <string name="agent_routes_count">Routes: %1$d</string>
+    <string name="agent_active_links_count">Active links: %1$d</string>
+    <string name="agent_push_changes">Push updates</string>
+    <string name="agent_boost_data">Boost data</string>
+    <string name="agent_add_link">+ Another link</string>
+    <string name="agent_copy">Copy</string>
+    <string name="agent_copied">Link copied</string>
+    <string name="agent_share">Share</string>
+    <string name="agent_revoke">Revoke</string>
+    <string name="agent_close">Close</string>
+    <string name="agent_create_link">Create link</string>
+    <string name="agent_creating">Creating…</string>
+    <string name="agent_create_fold_title">Create new link</string>
+    <string name="agent_create_fold_sub">Up to 24h after arrival, max 31 days</string>
+    <string name="agent_route_fold_title">Extend route (up to 4 flights)</string>
+    <string name="agent_route_fold_sub">Add onward segments to the same link</string>
+    <string name="agent_signature_label">Agent signature</string>
+    <string name="agent_code_label">Personal agent code</string>
+    <string name="agent_consent">I am authorized to share data with clients under my source terms</string>
+    <string name="agent_msg_fold_title">Message and contact</string>
+    <string name="agent_msg_hidden_hint">Hidden · tap to add</string>
+    <string name="agent_msg_filled_hint">Filled</string>
+    <string name="agent_save">Save</string>
+    <string name="agent_hide">Hide</string>
+</resources>

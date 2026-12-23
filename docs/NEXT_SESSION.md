@@ -1,13 +1,13 @@
 # SkyObs · статус и план следующей сессии
 
-**Актуальное состояние (23.12.2026):**
-- **Android (`4.0.11 (411)`):** `130` `.kt` файлов (`33 156` LOC), `60` тест-файлов, паритет строк **`RU=1302 EN=1302`**.
+**Актуальное состояние (23.12.2026, `origin/main` = `77c14c9`):**
+- **Android (`4.0.11 (411)`):** `133` `.kt` файлов (`33 758` LOC), `60` тест-файлов, паритет строк **`RU=1303 EN=1303`**.
   - Последний опубликованный релиз GitHub (`Latest`, под Obtainium): https://github.com/henri13que/SkyobsFlight/releases/tag/v4.0.11
-  - Свежая локальная сборка APK: `SkyObs-v4.0.11-arm64-debug.apk` (`130 189 509` Б, SHA-256 `849C4EA37C250980B4414FBA53C00D4757966A398EBFA3559354F4CF9A2FDE36`).
-- **Web (`TEST 1.0.2`):** `34` `.mjs` модуля (`10 293` LOC), `19` тест-файлов (**`127/127 pass`**), `verify-packages.py` → **`40 45 OK`**.
-  - **Выложено в прод (23.12.2026):** деплой Cloudflare Pages `e4cf5c2e-b016-4423-9a13-3e086a492849` (`success`), секрет **`AGENT_HASH`** задан в Production.
-  - **`build/skyobs-pages.zip`:** `711 726` Б, SHA-256 `C05D874D0C52C0D9C10813D8A29B9155C8CE86B436FE8CEFE35EA13F58B7D645` *(40 файлов)*.
-  - **`build/SkyObs-Web-1.0.2-local.zip`:** `711 999` Б, SHA-256 `0FB5CB1B2E458FEE584D0DCAF58E772AED5C7D26E7830DA28ABD72F3036C7743` *(45 файлов)*.
+  - Свежая сборка APK (установлена на Motorola `192.168.1.60:36453`): `SkyObs-v4.0.11-arm64-debug.apk` (`130 321 213` Б, SHA-256 `8B9AED6A3E6F59247137E743CBD69CCCC5939FB3CC18B0C7BB701AD12185A15C`).
+- **Web (`TEST 1.0.2`):** `34` `.mjs` модуля (`10 445` LOC), `19` тест-файлов (**`127/127 pass`**), `verify-packages.py` → **`40 45 OK`**.
+  - **Выложено в прод (23.12.2026):** деплой Cloudflare Pages **`509bbee2-79e0-4a73-92f0-2eb057a9c4da`** (`success`), **`AGENT_HASH`** обновлён и работает (создание/открытие ссылок подтверждено).
+  - **`build/skyobs-pages.zip` (свежий с `#dataHub`):** `715 195` Б, SHA-256 `88E904CB0177D411D22FAC1F9D6BB1105B945FE5FFBCBCCD6A34F09640ADEAA6` *(40 файлов)*.
+  - **`build/SkyObs-Web-1.0.2-local.zip`:** `715 468` Б, SHA-256 `2532737EC13F8E8C84FD1C47EC7EB356084EA26B3DE8D59A076E2045F1A3A20E` *(45 файлов)*.
   - **Домены:** `https://skyobs.fly/` и `https://skyobs.pages.dev/` (оба `200 OK`; генерация новых ссылок и кнопок Telegram пока остаётся на `skyobs.pages.dev` — чеклист переключения зафиксирован в [RELEASE_AUDIT_2026-12-23.md](RELEASE_AUDIT_2026-12-23.md#4-переключение-на-домен-httpsskyobsfly-отложено-до-релиза)).
 - **Актуальное ревью и полная таблица паритета:** [PLATFORM_PARITY_REVIEW_2026-12-23.md](PLATFORM_PARITY_REVIEW_2026-12-23.md).
 - **Предыдущие документы:** [DEEP_AUDIT_2026-12-23.md](DEEP_AUDIT_2026-12-23.md), [WALLET_COMPARISON_2026-12-23.md](WALLET_COMPARISON_2026-12-23.md), [RELEASE_AUDIT_2026-12-23.md](RELEASE_AUDIT_2026-12-23.md).

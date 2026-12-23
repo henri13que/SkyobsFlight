@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="data_hub_json_title">Общая копия приложения (JSON)</string>
+    <string name="data_hub_json_desc">Копия JSON без шифрования включает рейсы и архив, поездки, напоминания, талоны, багаж, коды залов, карточки кошелька и аэропорты. Ключи API не экспортируются.</string>
+    <string name="data_hub_journal_title">Журнал перелётов (.skyobs)</string>
+    <string name="data_hub_journal_desc">Записей в журнале: %1$d · AES-256-GCM, совместим с Web</string>
+    <string name="data_hub_journal_restored">Восстановлено записей: %1$d</string>
+    <string name="live_metric_style_hint">Показывает ETA, оставшееся время, выход и багаж в компактном блоке Android 17 в шторке и статус-баре.</string>
+    <string name="variflight_calls_badge">VariFlight вызовов: %1$d (ручных: %2$d)</string>
+    <string name="agent_access_title">Доступ к рейсу</string>
+    <string name="agent_links_dashboard_title">Мои клиентские ссылки</string>
+    <string name="agent_links_count">Ссылок: %1$d</string>
+    <string name="agent_routes_count">Маршрутов: %1$d</string>
+    <string name="agent_active_links_count">Активных ссылок: %1$d</string>
+    <string name="agent_push_changes">Передать изменения</string>
+    <string name="agent_boost_data">Усилить данные</string>
+    <string name="agent_add_link">+ Ещё ссылка</string>
+    <string name="agent_copy">Копировать</string>
+    <string name="agent_copied">Ссылка скопирована</string>
+    <string name="agent_share">Поделиться</string>
+    <string name="agent_revoke">Отозвать</string>
+    <string name="agent_close">Закрыть</string>
+    <string name="agent_create_link">Создать ссылку</string>
+    <string name="agent_creating">Создание…</string>
+    <string name="agent_create_fold_title">Создать новую ссылку</string>
+    <string name="agent_create_fold_sub">До суток после прилёта, максимум 31 день</string>
+    <string name="agent_route_fold_title">Продолжить маршрут (до 4 рейсов)</string>
+    <string name="agent_route_fold_sub">Добавьте следующие сегменты в одну ссылку</string>
+    <string name="agent_signature_label">Подпись агента</string>
+    <string name="agent_code_label">Личный код агента</string>
+    <string name="agent_consent">Могу передавать данные клиентам по условиям моих источников</string>
+    <string name="agent_msg_fold_title">Сообщение и контакт</string>
+    <string name="agent_msg_hidden_hint">Скрыто · нажмите, чтобы добавить</string>
+    <string name="agent_msg_filled_hint">Заполнено</string>
+    <string name="agent_save">Сохранить</string>
+    <string name="agent_hide">Скрыть</string>
+</resources>
