@@ -13,6 +13,8 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -38,6 +40,7 @@ data class BarcodeImportResult(
     val codes: List<DecodedBarcode>,
     val unscannedPages: Int = 0,
     val pkPass: BoardingPass? = null,
+    val extractedDetails: ExtractedPassDetails? = null,
 )
 
 object BarcodeCodec {
@@ -119,17 +122,24 @@ object BarcodeCodec {
             return@withContext BarcodeImportResult(listOf(DecodedBarcode(pass.rawValue, pass.safeOriginalFormat)), pkPass = pass)
         }
         val scanner = BarcodeScanning.getClient(allFormatsOptions)
+        val ocrReader = if (allowPkPass) TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) else null
         try {
             val found = mutableListOf<DecodedBarcode>()
+            val extractedHolder = arrayOfNulls<ExtractedPassDetails>(1)
             val unscanned = if (isPdfUri(context, uri)) {
-                decodePdf(context, uri, scanner, found)
+                decodePdf(context, uri, scanner, ocrReader, found, extractedHolder)
             } else {
-                decodeImage(context, uri, scanner, found)
+                decodeImage(context, uri, scanner, ocrReader, found, extractedHolder)
                 0
             }
-            BarcodeImportResult(found.distinctBy { it.rawValue }, unscanned)
+            BarcodeImportResult(
+                codes = found.distinctBy { it.rawValue },
+                unscannedPages = unscanned,
+                extractedDetails = extractedHolder[0],
+            )
         } finally {
             runCatching { scanner.close() }
+            runCatching { ocrReader?.close() }
         }
     }
 
@@ -137,12 +147,15 @@ object BarcodeCodec {
         context: Context,
         uri: Uri,
         scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+        ocrReader: com.google.mlkit.vision.text.TextRecognizer?,
         out: MutableList<DecodedBarcode>,
+        extractedHolder: Array<ExtractedPassDetails?>,
     ): Int {
         val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return 0
         return pfd.use { fd ->
             PdfRenderer(fd).use { renderer ->
                 val maxPages = minOf(renderer.pageCount, 24)
+                var ocrPages = 0
                 for (i in 0 until maxPages) {
                     renderer.openPage(i).use { page ->
                         val targetWidth = 1800
@@ -155,7 +168,16 @@ object BarcodeCodec {
                             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             val pageCodes = mutableListOf<DecodedBarcode>()
                             extractBarcodesFromBitmap(bitmap, scanner, pageCodes)
-                            out += pageCodes
+                            if (pageCodes.isNotEmpty()) {
+                                out += pageCodes
+                                // Read surrounding text only on pages carrying a boarding pass barcode (max 3 pages).
+                                if (ocrReader != null && ocrPages < 3) {
+                                    ocrPages++
+                                    extractDetailsFromBitmap(bitmap, ocrReader)?.let { details ->
+                                        extractedHolder[0] = extractedHolder[0]?.mergeWith(details) ?: details
+                                    }
+                                }
+                            }
                         } finally {
                             bitmap.recycle()
                         }
@@ -170,7 +192,9 @@ object BarcodeCodec {
         context: Context,
         uri: Uri,
         scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+        ocrReader: com.google.mlkit.vision.text.TextRecognizer?,
         out: MutableList<DecodedBarcode>,
+        extractedHolder: Array<ExtractedPassDetails?>,
     ) {
         runCatching {
             val image = InputImage.fromFilePath(context, uri)
@@ -180,16 +204,39 @@ object BarcodeCodec {
                     DecodedBarcode(raw, BarcodeDisplayFormat.fromMlKitFormat(b.format))
                 }
             }
+            if (out.isNotEmpty() && ocrReader != null) {
+                extractDetailsFromImage(image, ocrReader)?.let { details ->
+                    extractedHolder[0] = extractedHolder[0]?.mergeWith(details) ?: details
+                }
+            }
         }
         if (out.isNotEmpty()) return
 
         val bitmap = decodeSampledBitmap(context, uri, maxDim = 2400) ?: return
         try {
             extractBarcodesFromBitmap(bitmap, scanner, out)
+            if (out.isNotEmpty() && ocrReader != null) {
+                extractDetailsFromBitmap(bitmap, ocrReader)?.let { details ->
+                    extractedHolder[0] = extractedHolder[0]?.mergeWith(details) ?: details
+                }
+            }
         } finally {
             bitmap.recycle()
         }
     }
+
+    private suspend fun extractDetailsFromBitmap(
+        bitmap: Bitmap,
+        ocrReader: com.google.mlkit.vision.text.TextRecognizer,
+    ): ExtractedPassDetails? = extractDetailsFromImage(InputImage.fromBitmap(bitmap, 0), ocrReader)
+
+    private suspend fun extractDetailsFromImage(
+        image: InputImage,
+        ocrReader: com.google.mlkit.vision.text.TextRecognizer,
+    ): ExtractedPassDetails? = runCatching {
+        val text = ocrReader.awaitText(image)
+        PassTextExtractor.extract(text)
+    }.getOrNull()
 
     private suspend fun extractBarcodesFromBitmap(
         bitmap: Bitmap,
@@ -266,6 +313,17 @@ object BarcodeCodec {
             process(image)
                 .addOnSuccessListener { result ->
                     if (cont.isActive) cont.resume(result)
+                }
+                .addOnFailureListener { e ->
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+        }
+
+    private suspend fun com.google.mlkit.vision.text.TextRecognizer.awaitText(image: InputImage): String =
+        suspendCancellableCoroutine { cont ->
+            process(image)
+                .addOnSuccessListener { result ->
+                    if (cont.isActive) cont.resume(result.text.orEmpty())
                 }
                 .addOnFailureListener { e ->
                     if (cont.isActive) cont.resumeWithException(e)

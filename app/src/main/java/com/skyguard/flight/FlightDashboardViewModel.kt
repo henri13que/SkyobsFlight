@@ -90,6 +90,7 @@ data class BoardingImportPreview(
     val passId: String?,
     val unscannedPages: Int,
     val pkPass: BoardingPass? = null,
+    val extractedDetails: ExtractedPassDetails? = null,
 )
 
 data class DashboardUiState(
@@ -1095,7 +1096,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             return
         }
         val passes = if (kind == ScanKind.BOARDING_PASS) codes.map {
-            document.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
+            val base = document.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
+            document.extractedDetails?.applyTo(base) ?: base
         } else emptyList()
         val selected = if (kind == ScanKind.BOARDING_PASS) {
             passes.indices.filter { document.pkPass != null || passes[it].isIataBcbp }.toSet()
@@ -1108,7 +1110,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         _ui.update { it.copy(
             isImportingPass = false,
             showScanner = false,
-            boardingImport = BoardingImportPreview(codes, labels, selected, kind, passId, document.unscannedPages, document.pkPass),
+            boardingImport = BoardingImportPreview(codes, labels, selected, kind, passId, document.unscannedPages, document.pkPass, document.extractedDetails),
         ) }
     }
 
@@ -1136,7 +1138,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             val passId = preview.passId
             val importedPasses = if ((preview.kind != ScanKind.FAST_TRACK && preview.kind != ScanKind.LOUNGE) || passId == null) {
                 selected.map {
-                    preview.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
+                    val base = preview.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
+                    preview.extractedDetails?.applyTo(base) ?: base
                 }
             } else emptyList()
             val updated = when {

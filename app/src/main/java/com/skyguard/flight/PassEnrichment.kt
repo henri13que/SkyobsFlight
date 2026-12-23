@@ -91,7 +91,59 @@ data class ExtractedPassDetails(
     val pnr: String? = null,
     val ticketLinkType: String? = null, // "self_transfer" | "single"
     val securityScreening: String? = null,
-)
+) {
+    fun mergeWith(other: ExtractedPassDetails?): ExtractedPassDetails {
+        if (other == null) return this
+        return ExtractedPassDetails(
+            eTicket = eTicket ?: other.eTicket,
+            airlineNumericCode = airlineNumericCode ?: other.airlineNumericCode,
+            validatingCarrier = validatingCarrier ?: other.validatingCarrier,
+            boardingTime = boardingTime ?: other.boardingTime,
+            boardingGroup = boardingGroup ?: other.boardingGroup,
+            baggage = baggage ?: other.baggage,
+            carryOn = carryOn ?: other.carryOn,
+            fareCode = fareCode ?: other.fareCode,
+            gate = gate ?: other.gate,
+            terminal = terminal ?: other.terminal,
+            pnr = pnr ?: other.pnr,
+            ticketLinkType = if (ticketLinkType == "self_transfer" || other.ticketLinkType == "self_transfer") {
+                "self_transfer"
+            } else ticketLinkType ?: other.ticketLinkType,
+            securityScreening = securityScreening ?: other.securityScreening,
+        )
+    }
+
+    fun applyTo(pass: BoardingPass): BoardingPass {
+        val current = pass.pkPassFlightFields ?: PkPassFlightFields()
+        val mergedFields = current.copy(
+            boardingTime = current.boardingTime ?: boardingTime,
+            boardingGroup = current.boardingGroup ?: boardingGroup,
+            departureGate = current.departureGate ?: gate,
+            departureTerminal = current.departureTerminal ?: terminal,
+            fareClass = current.fareClass ?: fareCode,
+            securityScreening = current.securityScreening ?: securityScreening,
+        )
+        val extraDetails = buildList {
+            carryOn?.let { add(PkPassDetail("Ручная кладь", it)) }
+            eTicket?.let { add(PkPassDetail("e-ticket", it)) }
+            validatingCarrier?.let { add(PkPassDetail("Билет выписан", it)) }
+            when (ticketLinkType) {
+                "self_transfer" -> add(PkPassDetail("Пересадка", "Самостоятельная пересадка (self-transfer)"))
+                "single" -> add(PkPassDetail("Пересадка", "Единый билет"))
+            }
+        }
+        val existingLabels = pass.pkPassDetails.orEmpty().map { it.label.lowercase() }.toSet()
+        val mergedDetails = (pass.pkPassDetails.orEmpty() + extraDetails.filter { it.label.lowercase() !in existingLabels })
+            .takeIf { it.isNotEmpty() }
+        return pass.copy(
+            pnr = pass.pnr ?: pnr,
+            baggageInfo = pass.baggageInfo ?: baggage,
+            airlineNumericCode = pass.airlineNumericCode ?: airlineNumericCode,
+            pkPassFlightFields = mergedFields.takeIf { it != PkPassFlightFields() },
+            pkPassDetails = mergedDetails,
+        )
+    }
+}
 
 object PassTextExtractor {
     private val eTicketRe = Regex("""\b(\d{3})[\s-]?(\d{10})\b""")
@@ -138,6 +190,19 @@ object PassTextExtractor {
 object SeatHint {
     private val seatRe = Regex("""^(\d{1,2})([A-K])$""")
 
+    private enum class CabinLayout { REGIONAL_2_2, REGIONAL_2_3, NARROW_3_3, WIDE_BODY, UNKNOWN }
+
+    private fun detectLayout(model: String?): CabinLayout {
+        val m = model?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return CabinLayout.UNKNOWN
+        return when {
+            Regex("""\b(E170|E175|E190|E195|E290|E295|E75|E90|E95|ERJ|CRJ|ATR|DH8|Q400|DHC)\b""").containsMatchIn(m) || m.contains("EMBRAER") -> CabinLayout.REGIONAL_2_2
+            Regex("""\b(A220|BCS|RRJ|SSJ|B717|MD-?8|MD-?9)\b""").containsMatchIn(m) || m.contains("SUPERJET") -> CabinLayout.REGIONAL_2_3
+            Regex("""\b(A318|A319|A320|A321|A19N|A20N|A21N|B73[0-9]|73[3-9]|B3[789]M|737|738|739|B75[237]|75[23]|MC-?21|MS-?21|TU-?204|TU-?214)\b""").containsMatchIn(m) -> CabinLayout.NARROW_3_3
+            Regex("""\b(A33[02389]|33[02389]|A34[0-9]|A35[09K]|35[09K]|A38[08]|B74[0-9]|74[48]|B76[0-9]|76[234]|B77[0-9W]|77[23W]|B78[0-9X]|78[89X])\b""").containsMatchIn(m) -> CabinLayout.WIDE_BODY
+            else -> CabinLayout.UNKNOWN
+        }
+    }
+
     fun describe(
         seat: String?,
         fromLat: Double? = null,
@@ -145,32 +210,75 @@ object SeatHint {
         toLat: Double? = null,
         toLon: Double? = null,
         depInstantMs: Long? = null,
+        aircraftModel: String? = null,
+        aircraftReg: String? = null,
     ): String? {
         val cleaned = seat?.trim()?.uppercase()?.trimStart('0').orEmpty()
         val m = seatRe.matchEntire(cleaned) ?: return null
         val col = m.groupValues[2][0]
-        val position = when (col) {
-            'A', 'F', 'K' -> "окно"
-            'C', 'D', 'G', 'H' -> "проход (или у окна на малых бортах)"
-            else -> "середина"
+        val layout = detectLayout(aircraftModel)
+        val position = when (layout) {
+            CabinLayout.REGIONAL_2_2 -> when (col) {
+                'A', 'D' -> "окно"
+                'B', 'C' -> "проход"
+                else -> "место $col"
+            }
+            CabinLayout.REGIONAL_2_3 -> when (col) {
+                'A', 'F', 'E' -> if (col == 'E') "у окна / середина" else "окно"
+                'C', 'D' -> "проход"
+                else -> "середина / проход"
+            }
+            CabinLayout.NARROW_3_3 -> when (col) {
+                'A', 'F' -> "окно"
+                'B', 'E' -> "середина"
+                'C', 'D' -> "проход"
+                else -> "место $col"
+            }
+            CabinLayout.WIDE_BODY -> when (col) {
+                'A', 'K' -> "окно"
+                'C', 'D', 'G', 'H' -> "проход"
+                'E', 'F' -> "середина"
+                else -> "середина / окно (зависит от компоновки)"
+            }
+            CabinLayout.UNKNOWN -> when (col) {
+                'A', 'F', 'K' -> "окно"
+                'C', 'D', 'G', 'H' -> "проход (или у окна на малых бортах)"
+                else -> "середина"
+            }
         }
-        val side = if (col <= 'C') "left" else "right"
-        val sideLabel = if (side == "left") "левый борт" else "правый борт"
-        val sunNote = if (fromLat != null && fromLon != null && toLat != null && toLon != null && depInstantMs != null && depInstantMs > 0L) {
+        val side = when (layout) {
+            CabinLayout.REGIONAL_2_2 -> if (col <= 'B') "left" else "right"
+            CabinLayout.WIDE_BODY -> if (col <= 'C') "left" else if (col >= 'H') "right" else "center"
+            else -> if (col <= 'C') "left" else "right"
+        }
+        val sideLabel = when (side) {
+            "left" -> "левый борт"
+            "right" -> "правый борт"
+            else -> "центральный блок"
+        }
+        val sunNote = if (side != "center" && fromLat != null && fromLon != null && toLat != null && toLon != null && depInstantMs != null && depInstantMs > 0L) {
             val brg = initialBearing(fromLat, fromLon, toLat, toLon)
             val sun = approxSolarAzimuth((fromLat + toLat) / 2.0, (fromLon + toLon) / 2.0, depInstantMs + 3_600_000L)
             if (sun == null) {
-                "в полёте вероятно темно"
+                "в полёте темно"
             } else {
                 val rel = ((sun - brg) + 360.0) % 360.0
                 when {
-                    rel in 20.0..160.0 -> if (side == "right") "солнце может светить в окно" else "солнце с другого борта (тень)"
-                    rel in 200.0..340.0 -> if (side == "left") "солнце может светить в окно" else "солнце с другого борта (тень)"
+                    rel in 20.0..160.0 -> if (side == "right") "солнце справа (в окно)" else "тень (солнце с другого борта)"
+                    rel in 200.0..340.0 -> if (side == "left") "солнце слева (в окно)" else "тень (солнце с другого борта)"
                     else -> "солнце по курсу / сзади"
                 }
             }
         } else null
-        return listOfNotNull(position, sideLabel, sunNote).joinToString(" · ") + " (приблизительно)"
+        val modelTrim = aircraftModel?.trim()?.takeIf(String::isNotBlank)
+        val regTrim = aircraftReg?.trim()?.takeIf(String::isNotBlank)
+        val sourceTag = when {
+            regTrim != null && modelTrim != null -> "подтверждено: $regTrim ($modelTrim)"
+            regTrim != null -> "подтверждено по борту $regTrim"
+            modelTrim != null -> "предполагаемый борт: $modelTrim"
+            else -> "приблизительно, тип борта пока неизвестен"
+        }
+        return listOfNotNull(position, sideLabel, sunNote).joinToString(" · ") + " · $sourceTag"
     }
 
     private fun initialBearing(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

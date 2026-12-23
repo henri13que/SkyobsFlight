@@ -37,5 +37,34 @@ class PassEnrichmentTest {
         assertTrue(hint!!.contains("окно"))
         assertTrue(hint.contains("левый борт"))
         assertTrue(hint.contains("приблизительно"))
+
+        val sched = SeatHint.describe("12D", aircraftModel = "Airbus A321")!!
+        assertTrue(sched.contains("проход"))
+        assertTrue(sched.contains("предполагаемый борт: Airbus A321"))
+
+        val confirmed = SeatHint.describe("12D", aircraftModel = "Embraer E195", aircraftReg = "VP-BZZ")!!
+        assertTrue(confirmed.contains("окно"))
+        assertTrue(confirmed.contains("подтверждено: VP-BZZ (Embraer E195)"))
+
+        assertEquals("Зарегистрирован", BcbpCodes.passengerStatusRu("1"))
+        assertEquals("Пассажир: Женщина", BcbpCodes.passengerDescriptionRu("2"))
+        assertEquals("Требуется проверка на стойке", BcbpCodes.docCheckStatusRu("1"))
+        assertEquals("Веб-сайт", BcbpCodes.sourceRu("W"))
+        assertEquals("Мобильное приложение", BcbpCodes.sourceRu("M"))
+        assertEquals("Посадочный талон", BcbpCodes.docTypeRu("B"))
+    }
+
+    @Test
+    fun formatsBaggageAllowanceHumanReadable() {
+        assertEquals("20 кг", formatBaggageAllowanceRu("20K"))
+        assertEquals("Без багажа", formatBaggageAllowanceRu("00K"))
+        assertEquals("Без багажа", formatBaggageAllowanceRu("0PC"))
+        assertEquals("1 место", formatBaggageAllowanceRu("1PC"))
+        assertEquals("2 места", formatBaggageAllowanceRu("2PC"))
+        assertEquals("5 мест", formatBaggageAllowanceRu("5PC"))
+        assertEquals("30 фунтов (≈ 14 кг)", formatBaggageAllowanceRu("30L"))
+        assertEquals("23 кг", formatBaggageAllowanceRu("23 КГ"))
+        assertEquals("Не указан в талоне", formatBaggageAllowanceRu(null))
+        assertEquals("Не указан в талоне", formatBaggageAllowanceRu(""))
     }
 }

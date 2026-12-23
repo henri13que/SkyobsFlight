@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { parseFavtHtml, summarizeFavtByAirport, fetchFavtFeed, isRussianAirport, resetFavtCacheForTest } from './favt.mjs'
-import { parseBcbp, normalizePass, parsePkPassObject, extractPkPassJson } from './wallet.mjs'
+import { parseBcbp, normalizePass, parsePkPassObject, extractPkPassJson, formatBaggageRu } from './wallet.mjs'
 import { windCompassRu, hpaToMmHg, aqiLabelRu, daylightSummary } from './live-extras.mjs'
 import { countryForAirport, formatCountryTip, formatCountryShortTip, isRuAirportCode } from './country-info.mjs'
 import { gateway } from './gateway.mjs'
@@ -243,4 +243,17 @@ test('Telegram deep-link token encryption and inline keyboard buttons work safel
   const noTok = buildAlertReplyMarkup('TK414', ['SVO'], null)
   assert.equal(noTok.inline_keyboard.length, 1)
   assert.equal(noTok.inline_keyboard[0][0].url, 'https://skyobs.pages.dev/track#airport=SVO')
+})
+
+test('formatBaggageRu formats BCBP codes cleanly and flags missing baggage explicitly', () => {
+  assert.equal(formatBaggageRu('20K'), '20 кг')
+  assert.equal(formatBaggageRu('00K'), 'Без багажа')
+  assert.equal(formatBaggageRu('0PC'), 'Без багажа')
+  assert.equal(formatBaggageRu('1PC'), '1 место')
+  assert.equal(formatBaggageRu('2PC'), '2 места')
+  assert.equal(formatBaggageRu('5PC'), '5 мест')
+  assert.equal(formatBaggageRu('30L'), '30 фунтов (≈ 14 кг)')
+  assert.equal(formatBaggageRu('23 КГ'), '23 кг')
+  assert.equal(formatBaggageRu(''), 'Не указан в талоне')
+  assert.equal(formatBaggageRu(null), 'Не указан в талоне')
 })

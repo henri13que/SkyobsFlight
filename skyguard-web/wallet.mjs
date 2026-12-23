@@ -419,6 +419,32 @@ function el(parent, tag, text = '', cls = '') {
   return node
 }
 
+export function formatBaggageRu(raw) {
+  const clean = String(raw || '').trim().toUpperCase()
+  if (!clean) return 'Не указан в талоне'
+  const kg = /^(\d{1,2})\s*(?:K|KG|КГ)$/.exec(clean)
+  if (kg) {
+    const n = Number(kg[1])
+    return n === 0 ? 'Без багажа' : `${n} кг`
+  }
+  const lb = /^(\d{1,2})\s*L$/.exec(clean)
+  if (lb) {
+    const n = Number(lb[1])
+    if (n === 0) return 'Без багажа'
+    const approxKg = Math.round(n * 0.453592)
+    const unit = n % 100 >= 11 && n % 100 <= 14 ? 'фунтов' : n % 10 === 1 ? 'фунт' : n % 10 >= 2 && n % 10 <= 4 ? 'фунта' : 'фунтов'
+    return `${n} ${unit} (≈ ${approxKg} кг)`
+  }
+  const pc = /^(\d{1,2})\s*PC$/.exec(clean)
+  if (pc) {
+    const n = Number(pc[1])
+    if (n === 0) return 'Без багажа'
+    const unit = n % 100 >= 11 && n % 100 <= 14 ? 'мест' : n % 10 === 1 ? 'место' : n % 10 >= 2 && n % 10 <= 4 ? 'места' : 'мест'
+    return `${n} ${unit}`
+  }
+  return String(raw).trim()
+}
+
 export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled = false, onNotice, onOpenPassViewer, onPassAdded, onTrackPass }) {
   if (!container) return
   const catalog = getCatalog()
@@ -456,6 +482,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     }
 
     const bcbpRow = el(formWrap, 'div', '', 'walletBcbp')
+    el(bcbpRow, 'small', 'По возможности загружайте полный файл (.pkpass или PDF) — так автоматически подтянутся посадка, зона, багаж и детали билета. Скриншоты и строка кода — запасной вариант.', 'muted')
     el(bcbpRow, 'small', 'Сырые фото и PDF не сохраняются и не открываются: код автоматически преобразуется в карточку талона SkyObs с чистым QR-кодом (как в APK).', 'muted')
 
     const toolsRow = el(bcbpRow, 'div', '', 'actions')
@@ -697,16 +724,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       el(route, 'span', '✈︎')
       el(route, 'b', view.to || matched?.to || '—')
 
+      const fromPort = catalog?.airports?.[view.from || matched?.from]
+      const toPort = catalog?.airports?.[view.to || matched?.to]
+      const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
+      const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
+      const boardingTile = view.boarding || (matched && !depDone && Number.isFinite(depMs)
+        ? '≈' + wall(depMs - 20 * 60000, fromPort?.[2] || 'UTC').slice(11, 16)
+        : '—')
       const tiles = el(card, 'div', '', 'passTiles')
       const baseTiles = [
         ['Место', view.seat || '—'],
         ['Выход', matched?.gate || view.gate || '—'],
         ['Терминал', matched?.departureTerminal || view.terminal || '—'],
-        ['Посадка', view.boarding || '—'],
+        ['Посадка', boardingTile],
         ['PNR', view.pnr || '—'],
       ]
       if (view.boardingGroup) baseTiles.push(['Зона/группа', view.boardingGroup])
-      if (view.baggageInfo) baseTiles.push(['Багаж', view.baggageInfo])
+      baseTiles.push(['Багаж', formatBaggageRu(view.baggageInfo)])
       if (view.carryOn) baseTiles.push(['Ручн. кладь', view.carryOn])
       if (view.fareClass) baseTiles.push(['Тариф', view.fareClass])
       if (view.arrivalTerminal || view.arrivalGate) {
@@ -750,15 +784,15 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
 
       // Seat & approximate sun-side heuristic
-      const fromPort = catalog?.airports?.[view.from || matched?.from]
-      const toPort = catalog?.airports?.[view.to || matched?.to]
-      const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0)
+      const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '')
       if (seatInfo) el(card, 'small', `Место ${view.seat}: ${seatInfo.label}`, 'passHintLine')
+      if (view.docCheckStatus) {
+        const dcMap = { '0': 'Документы: проверка не требуется (0)', '1': 'Документы: нужна проверка на стойке (1)', '2': 'Документы: уже проверены (2)' }
+        el(card, 'small', dcMap[view.docCheckStatus] || `Проверка документов: ${view.docCheckStatus}`, view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')
+      }
 
       // Live bindings: BeforeBoarding, Rosaviatsia (RU departures only), weather
       if (matched) {
-        const depDone = Boolean(matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || ''))
-        const depMs = matched.dep?.time ?? matched.departure
         if (!depDone && Number.isFinite(depMs) && depMs > Date.now() && depMs - Date.now() <= 86400000) {
           const dom = isRuAirportCode(matched.from) && isRuAirportCode(matched.to)
           const fmt = t => wall(t, fromPort?.[2] || 'UTC').replace(/^(\d+)-(\d+)-(\d+)T/, '$3.$2 ')

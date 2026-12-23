@@ -158,42 +158,78 @@ function approxSolarAzimuth(lat, lon, tsMs) {
   return { night: false, azimuth: (toDeg(Math.atan2(y, x)) + 360) % 360 }
 }
 
-export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0) {
+function detectCabinLayout(model) {
+  const m = String(model || '').trim().toUpperCase()
+  if (!m) return 'unknown'
+  if (/\b(E170|E175|E190|E195|E290|E295|E75|E90|E95|ERJ|CRJ|ATR|DH8|Q400|DHC)\b/.test(m) || m.includes('EMBRAER')) return 'regional_2_2'
+  if (/\b(A220|BCS|RRJ|SSJ|B717|MD-?8|MD-?9)\b/.test(m) || m.includes('SUPERJET')) return 'regional_2_3'
+  if (/\b(A318|A319|A320|A321|A19N|A20N|A21N|B73[0-9]|73[3-9]|B3[789]M|737|738|739|B75[237]|75[23]|MC-?21|MS-?21|TU-?204|TU-?214)\b/.test(m)) return 'narrow_3_3'
+  if (/\b(A33[02389]|33[02389]|A34[0-9]|A35[09K]|35[09K]|A38[08]|B74[0-9]|74[48]|B76[0-9]|76[234]|B77[0-9W]|77[23W]|B78[0-9X]|78[89X])\b/.test(m)) return 'wide'
+  return 'unknown'
+}
+
+export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, aircraftModel = '', aircraftReg = '') {
   const s = String(seat || '').trim().toUpperCase().replace(/^0+/, '')
   const m = /^(\d{1,2})([A-K])$/.exec(s)
   if (!m) return null
   const col = m[2]
-  const position = (col === 'A' || col === 'F' || col === 'K') ? 'окно'
-    : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? 'проход (или у окна на малых бортах)'
-      : 'середина'
-  const side = (col <= 'C') ? 'left' : (col >= 'D' && col <= 'K') ? 'right' : ''
-  const sideLabel = side === 'left' ? 'левый борт' : side === 'right' ? 'правый борт' : ''
+  const layout = detectCabinLayout(aircraftModel)
+  let position
+  if (layout === 'regional_2_2') {
+    position = (col === 'A' || col === 'D') ? 'окно' : (col === 'B' || col === 'C') ? 'проход' : `место ${col}`
+  } else if (layout === 'regional_2_3') {
+    position = (col === 'A' || col === 'F') ? 'окно' : col === 'E' ? 'у окна / середина' : (col === 'C' || col === 'D') ? 'проход' : 'середина / проход'
+  } else if (layout === 'narrow_3_3') {
+    position = (col === 'A' || col === 'F') ? 'окно' : (col === 'B' || col === 'E') ? 'середина' : (col === 'C' || col === 'D') ? 'проход' : `место ${col}`
+  } else if (layout === 'wide') {
+    position = (col === 'A' || col === 'K') ? 'окно' : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? 'проход' : (col === 'E' || col === 'F') ? 'середина' : 'середина / окно (зависит от компоновки)'
+  } else {
+    position = (col === 'A' || col === 'F' || col === 'K') ? 'окно' : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? 'проход (или у окна на малых бортах)' : 'середина'
+  }
+  const side = layout === 'regional_2_2'
+    ? (col <= 'B' ? 'left' : 'right')
+    : layout === 'wide'
+      ? (col <= 'C' ? 'left' : col >= 'H' ? 'right' : 'center')
+      : (col <= 'C' ? 'left' : 'right')
+  const sideLabel = side === 'left' ? 'левый борт' : side === 'right' ? 'правый борт' : 'центральный блок'
 
   let sunNote = ''
-  if (fromPort && toPort && Number.isFinite(fromPort[3]) && Number.isFinite(toPort[3]) && Number.isFinite(depMs) && depMs > 0) {
+  if (side !== 'center' && fromPort && toPort && Number.isFinite(fromPort[3]) && Number.isFinite(toPort[3]) && Number.isFinite(depMs) && depMs > 0) {
     const brg = initialBearing(fromPort[3], fromPort[4], toPort[3], toPort[4])
     const midLat = (fromPort[3] + toPort[3]) / 2
     const midLon = (fromPort[4] + toPort[4]) / 2
     const sun = approxSolarAzimuth(midLat, midLon, depMs + 3600000)
     if (sun.night) {
-      sunNote = 'в полёте вероятно темно'
+      sunNote = 'в полёте темно'
     } else {
       const rel = ((sun.azimuth - brg) + 360) % 360
       if (rel > 20 && rel < 160) {
-        sunNote = side === 'right' ? 'солнце может светить в окно' : 'солнце с другого борта (тень)'
+        sunNote = side === 'right' ? 'солнце справа (в окно)' : 'тень (солнце с другого борта)'
       } else if (rel > 200 && rel < 340) {
-        sunNote = side === 'left' ? 'солнце может светить в окно' : 'солнце с другого борта (тень)'
+        sunNote = side === 'left' ? 'солнце слева (в окно)' : 'тень (солнце с другого борта)'
       } else {
         sunNote = 'солнце по курсу / сзади'
       }
     }
   }
 
+  const modelTrim = String(aircraftModel || '').trim()
+  const regTrim = String(aircraftReg || '').trim()
+  const sourceTag = regTrim && modelTrim
+    ? `подтверждено: ${regTrim} (${modelTrim})`
+    : regTrim
+      ? `подтверждено по борту ${regTrim}`
+      : modelTrim
+        ? `предполагаемый борт: ${modelTrim}`
+        : 'приблизительно, тип борта пока неизвестен'
+
   return {
     position,
     side,
     sunNote,
-    label: [position, sideLabel, sunNote].filter(Boolean).join(' · ') + ' (приблизительно)',
+    layout,
+    confirmed: Boolean(regTrim),
+    label: [position, sideLabel, sunNote].filter(Boolean).join(' · ') + ' · ' + sourceTag,
   }
 }
 

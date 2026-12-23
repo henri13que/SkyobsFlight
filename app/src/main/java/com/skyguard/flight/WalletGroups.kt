@@ -25,8 +25,14 @@ private fun BoardingPass.order(flights: List<TrackedFlight>, now: Instant): Wall
     val time = flight?.departure?.expectedInstant ?: pkPassFlightFields?.departureTime?.let {
         runCatching { date?.atTime(LocalTime.parse(it))?.atZone(zone)?.toInstant() }.getOrNull()
     }
-    val past = flight?.status?.isFinal == true || flight?.hasDeparted(now.toEpochMilli()) == true ||
-        (time?.isBefore(now) ?: (date?.isBefore(now.atZone(zone).toLocalDate()) == true))
+    val nowMs = now.toEpochMilli()
+    val landed = flight?.hasLandedAtDestination(nowMs) == true || flight?.status == FlightStatus.CANCELED
+    val past = when {
+        landed -> true
+        flight != null -> flight.status?.isFinal == true
+        time != null -> time.plus(java.time.Duration.ofHours(12)).isBefore(now)
+        else -> date?.isBefore(now.atZone(zone).toLocalDate()) == true
+    }
     return WalletOrder(past, date, time)
 }
 

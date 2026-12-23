@@ -203,6 +203,109 @@ internal fun BoardingPass.canArchive(
     }
 }
 
+internal object BcbpCodes {
+    fun passengerStatusRu(code: String?): String? {
+        val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
+        return when (c) {
+            "0" -> "Не зарегистрирован"
+            "1" -> "Зарегистрирован"
+            "2" -> "Багаж сдан (без регистрации)"
+            "3" -> "Зарегистрирован, талон выдан"
+            "4" -> "Багаж сдан, досмотр пройден"
+            "5" -> "Не прошёл досмотр"
+            "6" -> "Ожидание / резерв"
+            "7" -> "Переоформлен на другой рейс"
+            "8" -> "Пересадка"
+            "9" -> "Особый статус"
+            else -> c
+        }
+    }
+
+    fun passengerDescriptionRu(code: String?): String? {
+        val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
+        return when (c) {
+            "0" -> "Пассажир: Взрослый"
+            "1" -> "Пассажир: Мужчина"
+            "2" -> "Пассажир: Женщина"
+            "3" -> "Пассажир: Ребёнок"
+            "4" -> "Пассажир: Младенец"
+            "5" -> "Пассажир: Без места"
+            "6" -> "Пассажир: Взрослый с младенцем"
+            "7" -> "Пассажир: Сопровождаемый ребёнок"
+            else -> "Тип пассажира: $c"
+        }
+    }
+
+    // Official IATA Resolution 792 International Documentation Verification.
+    fun docCheckStatusRu(code: String?): String? {
+        val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
+        return when (c) {
+            "0" -> "Не требуется"
+            "1" -> "Требуется проверка на стойке"
+            "2" -> "Документы уже проверены"
+            else -> c
+        }
+    }
+
+    fun sourceRu(code: String?): String? {
+        val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
+        return when (c) {
+            "W" -> "Веб-сайт"
+            "M" -> "Мобильное приложение"
+            "K" -> "Киоск саморегистрации"
+            "O" -> "Стойка в аэропорту"
+            "R" -> "Удалённая регистрация"
+            "T" -> "Трансферная стойка"
+            "V" -> "По телефону / агентство"
+            else -> c
+        }
+    }
+
+    fun docTypeRu(code: String?): String? {
+        val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
+        return when (c) {
+            "B" -> "Посадочный талон"
+            "I" -> "Маршрутная квитанция"
+            else -> c
+        }
+    }
+}
+
+internal fun formatBaggageAllowanceRu(raw: String?): String {
+    val clean = raw?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return "Не указан в талоне"
+    val kg = Regex("""^(\d{1,2})\s*(?:K|KG|КГ)$""").matchEntire(clean)
+    if (kg != null) {
+        val n = kg.groupValues[1].toIntOrNull() ?: return clean
+        return if (n == 0) "Без багажа" else "$n кг"
+    }
+    val lb = Regex("""^(\d{1,2})\s*L$""").matchEntire(clean)
+    if (lb != null) {
+        val n = lb.groupValues[1].toIntOrNull() ?: return clean
+        if (n == 0) return "Без багажа"
+        val approxKg = kotlin.math.round(n * 0.453592).toInt()
+        val unit = when {
+            n % 100 in 11..14 -> "фунтов"
+            n % 10 == 1 -> "фунт"
+            n % 10 in 2..4 -> "фунта"
+            else -> "фунтов"
+        }
+        return "$n $unit (≈ $approxKg кг)"
+    }
+    val pc = Regex("""^(\d{1,2})\s*PC$""").matchEntire(clean)
+    if (pc != null) {
+        val n = pc.groupValues[1].toIntOrNull() ?: return clean
+        if (n == 0) return "Без багажа"
+        val unit = when {
+            n % 100 in 11..14 -> "мест"
+            n % 10 == 1 -> "место"
+            n % 10 in 2..4 -> "места"
+            else -> "мест"
+        }
+        return "$n $unit"
+    }
+    return raw.trim()
+}
+
 internal fun normalizedBcbpPassengerName(value: String?): String? {
     val cleaned = value?.replace(Regex("""\s+"""), " ")?.trim()?.takeIf(String::isNotBlank) ?: return null
     val slash = cleaned.indexOf('/')

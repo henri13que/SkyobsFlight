@@ -16,11 +16,26 @@ import androidx.camera.mlkit.vision.MlKitAnalyzer
 import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -45,6 +60,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
@@ -135,7 +152,10 @@ import com.skyguard.flight.BoardingPass
 import com.skyguard.flight.ProfileLoungeCode
 import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.matchesBoardingPass
+import com.skyguard.flight.hasDeparted
+import com.skyguard.flight.passengerDeadline
 import com.skyguard.flight.trackingRequestKey
+import java.time.format.DateTimeFormatter
 import com.skyguard.flight.scheduledClock
 import com.skyguard.flight.localizedCabin
 import com.skyguard.flight.localizedPassSource
@@ -207,6 +227,9 @@ fun WalletTab(
     var profileCodeToShow by remember { mutableStateOf<ProfileLoungeCode?>(null) }
     var profileImport by remember { mutableStateOf<Pair<String, BarcodeImportResult>?>(null) }
     var profileImportError by remember { mutableStateOf(false) }
+    var showLoungeSheet by rememberSaveable { mutableStateOf(false) }
+    var stackExpanded by rememberSaveable { mutableStateOf(false) }
+    var activeGroupId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val now = Instant.ofEpochMilli(sourceClock())
     val groups = remember(passes, trackedFlights, now.epochSecond / 60) {
@@ -214,16 +237,15 @@ fun WalletTab(
     }
     val archivedPasses = passes.filter { it.archivedAt != null }
     val groupIds = groups.map { it.first().ticket.id }
+    val resolvedActiveId = activeGroupId?.takeIf { it in groupIds } ?: groupIds.firstOrNull()
+    val activeGroupIndex = groupIds.indexOf(resolvedActiveId).coerceAtLeast(0)
     LaunchedEffect(canRevealInlineCode) {
         if (!canRevealInlineCode) inlineCodePassId = null
     }
-    val autoCodeId = groupIds.getOrNull(walletListState.firstVisibleItemIndex)
-    val visibleCodeId = if (canRevealInlineCode && accessCodeToShow == null && profileCodeToShow == null &&
-        !showImportSources && !showShareHelp && !showProfileScanner && profileImport == null && !profileImportError
+    val visibleCodeId = if (canRevealInlineCode && !stackExpanded && accessCodeToShow == null && profileCodeToShow == null &&
+        !showImportSources && !showShareHelp && !showProfileScanner && !showLoungeSheet && profileImport == null && !profileImportError
     ) {
-        inlineCodePassId?.takeIf { id ->
-            walletListState.layoutInfo.visibleItemsInfo.any { it.key == id } && id in groupIds
-        } ?: autoCodeId
+        resolvedActiveId
     } else null
     accessCodeToShow?.let { (title, code) ->
         AccessCodeDialog(title, code.rawValue, code.format) { accessCodeToShow = null }
@@ -292,7 +314,21 @@ fun WalletTab(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(stringResource(R.string.wallet_import_title), style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(bottom = 8.dp))
+                    modifier = Modifier.padding(bottom = 4.dp))
+                Text(
+                    stringResource(R.string.wallet_import_prefer_full),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                ImportSourceRow(Icons.Outlined.AccountBalanceWallet, R.string.wallet_pick_pkpass, R.string.wallet_import_pkpass_hint) {
+                    showImportSources = false
+                    filePicker.launch(arrayOf("*/*"))
+                }
+                ImportSourceRow(Icons.Outlined.UploadFile, R.string.wallet_pick_file, R.string.wallet_import_file_hint) {
+                    showImportSources = false
+                    filePicker.launch(arrayOf("application/pdf", "image/*", PkPassImport.MIME_TYPE))
+                }
                 ImportSourceRow(Icons.Outlined.MailOutline, R.string.wallet_import_email, R.string.wallet_import_email_hint) {
                     showImportSources = false
                     showShareHelp = true
@@ -300,14 +336,6 @@ fun WalletTab(
                 ImportSourceRow(Icons.Outlined.ImageIcon, R.string.wallet_pick_screenshot, R.string.wallet_import_screenshot_hint) {
                     showImportSources = false
                     filePicker.launch(arrayOf("image/*"))
-                }
-                ImportSourceRow(Icons.Outlined.UploadFile, R.string.wallet_pick_file, R.string.wallet_import_file_hint) {
-                    showImportSources = false
-                    filePicker.launch(arrayOf("application/pdf", "image/*", PkPassImport.MIME_TYPE))
-                }
-                ImportSourceRow(Icons.Outlined.AccountBalanceWallet, R.string.wallet_pick_pkpass, R.string.wallet_import_pkpass_hint) {
-                    showImportSources = false
-                    filePicker.launch(arrayOf("*/*"))
                 }
                 ImportSourceRow(Icons.Outlined.QrCodeScanner, R.string.wallet_import_camera, R.string.ui_scan_hint) {
                     showImportSources = false
@@ -320,6 +348,54 @@ fun WalletTab(
             }
         }
     }
+    if (showLoungeSheet) {
+        ModalBottomSheet(onDismissRequest = { showLoungeSheet = false }) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(stringResource(R.string.ui_profile_lounge), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (profileLoungeCodes.isEmpty()) {
+                    Text(
+                        "Сохраните постоянную карту LoungeKey, Visa Airport Companion или Priority Pass для быстрого показа в аэропорту.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                profileLoungeCodes.forEach { loungeCode ->
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                showLoungeSheet = false
+                                inlineCodePassId = null
+                                profileCodeToShow = loungeCode
+                            }, modifier = Modifier.weight(1f)) {
+                                Text(stringResource(R.string.text_show_service_code, loungeCode.service))
+                            }
+                            IconButton(onClick = { onDeleteProfileLoungeCode(loungeCode.id) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.text_delete_service_code, loungeCode.service))
+                            }
+                        }
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("LoungeKey", "Visa Airport Companion", "Priority Pass").forEach { service ->
+                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, label = { Text(service, maxLines = 1) })
+                    }
+                }
+                Button(onClick = {
+                    showLoungeSheet = false
+                    inlineCodePassId = null
+                    showProfileScanner = true
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.QrCodeScanner, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.ui_add_lounge))
+                }
+            }
+        }
+    }
+
     if (showShareHelp) {
         AlertDialog(
             onDismissRequest = { showShareHelp = false },
@@ -332,12 +408,25 @@ fun WalletTab(
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding),
     ) {
-        // Панель действий: камера и файл/PDF
+        // Панель действий: сначала полный файл (.pkpass / PDF), сканер кода — второй вариант
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Button(
+                onClick = { inlineCodePassId = null; showImportSources = true },
+                enabled = !isImporting,
+                modifier = Modifier.weight(1.25f).semantics(mergeDescendants = true) {},
+            ) {
+                if (isImporting) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                } else {
+                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.wallet_file_pdf_screenshot), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            FilledTonalButton(
                 onClick = onOpenScanner,
                 modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
             ) {
@@ -345,46 +434,17 @@ fun WalletTab(
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.ui_scan), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            FilledTonalButton(
-                onClick = { inlineCodePassId = null; showImportSources = true },
-                enabled = !isImporting,
-                modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
-            ) {
-                if (isImporting) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.wallet_file_pdf_screenshot), textAlign = TextAlign.Center)
-            }
         }
 
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.ui_profile_lounge), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                profileLoungeCodes.forEach { loungeCode ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { inlineCodePassId = null; profileCodeToShow = loungeCode }, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.text_show_service_code, loungeCode.service))
-                        }
-                        IconButton(onClick = { onDeleteProfileLoungeCode(loungeCode.id) }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.text_delete_service_code, loungeCode.service))
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("LoungeKey", "Visa Airport Companion", "Priority Pass").forEach { service ->
-                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, label = { Text(service, maxLines = 1) })
-                    }
-                }
-                OutlinedButton(onClick = { inlineCodePassId = null; showProfileScanner = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.QrCodeScanner, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.ui_add_lounge))
-                }
-            }
-
         if (passes.isEmpty()) {
+            // Compact lounge shortcut when no boarding passes yet
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                LoungeQuickTile(
+                    profileLoungeCodes = profileLoungeCodes,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showLoungeSheet = true },
+                )
+            }
             EmptyState(
                 icon = Icons.Outlined.QrCode2,
                 title = stringResource(R.string.ui_no_boarding_passes),
@@ -394,15 +454,15 @@ fun WalletTab(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(onClick = onOpenScanner) {
-                            Icon(Icons.Outlined.QrCodeScanner, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.ui_scan_camera))
-                        }
-                        OutlinedButton(onClick = { showImportSources = true }) {
+                        Button(onClick = { showImportSources = true }) {
                             Icon(Icons.Outlined.UploadFile, null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.wallet_file_pdf_screenshot))
+                        }
+                        OutlinedButton(onClick = onOpenScanner) {
+                            Icon(Icons.Outlined.QrCodeScanner, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.wallet_import_camera))
                         }
                     }
                 },
@@ -414,55 +474,208 @@ fun WalletTab(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                groups.forEach { group ->
-                    val groupId = group.first().ticket.id
-                    item(key = groupId) {
-                        var chosen by rememberSaveable(groupId) { mutableStateOf(groupId) }
-                        val index = group.indexOfFirst { it.ticket.id == chosen }.coerceAtLeast(0)
-                        val item = group[index]
-                        val pass = item.ticket
-                        val switch: (Int) -> Unit = { next ->
-                            group.getOrNull(next)?.let { chosen = it.ticket.id; inlineCodePassId = groupId }
-                        }
-                        Column(Modifier.fillMaxWidth().passSwipe(index, group.size, switch)) {
-                            var segment by rememberSaveable(pass.id, item.segment) { mutableStateOf(item.segment) }
-                            val shown = pass.forSegment(segment)
-                            BoardingSegments(pass, segment) { segment = it }
-                            BoardingPassCard(
-                                passengerIndex = index, passengerCount = group.size, changePassenger = switch,
-                                pass = shown,
-                                trackedFlight = trackedFlights.singleOrNull { it.matchesBoardingPass(shown) },
-                                onOpenAirport = onOpenAirport,
-                                isTrackingBusy = shown.trackingRequestKey() in busyKeys,
-                                loadWeather = loadWeather,
-                                inlineCodeVisible = visibleCodeId == groupId,
-                                onToggleInlineCode = {
-                                    if (visibleCodeId == groupId) {
-                                        inlineCodePassId = null
-                                        onOpenFullScreen(pass, segment)
-                                    } else {
-                                        inlineCodePassId = groupId
+                if (groups.isNotEmpty()) {
+                    val showFan = stackExpanded && groups.size > 1
+                    item(key = "wallet_deck") {
+                        AnimatedContent(
+                            targetState = showFan,
+                            transitionSpec = {
+                                if (targetState) {
+                                    (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                                        slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { -it / 8 })
+                                        .togetherWith(
+                                            fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 12 },
+                                        )
+                                } else {
+                                    (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                                        scaleIn(initialScale = 0.96f, animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)))
+                                        .togetherWith(
+                                            fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 10 },
+                                        )
+                                } using SizeTransform(clip = false) { _, _ ->
+                                    spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+                                }
+                            },
+                            label = "walletDeckTransition",
+                        ) { expanded ->
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (expanded) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("Все посадочные (${groups.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        IconButton(onClick = { stackExpanded = false }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Свернуть стопку")
+                                        }
                                     }
-                                },
-                                onShowAccessCode = { title, code ->
-                                    inlineCodePassId = null
-                                    accessCodeToShow = title to code
-                                },
-                                onOpenFullScreen = { inlineCodePassId = null; onOpenFullScreen(pass, segment) },
-                                onDoubleTapFormat = { onDoubleTapFormat(pass) },
-                                onChooseFormat = { onChooseFormat(pass.id, it) },
-                                onTrackFlight = { onTrackFlight(shown) },
-                                onDelete = { onDelete(pass) },
-                                onAttachFastTrack = { onAttachFastTrack(pass.id) },
-                                profileLoungeCodes = profileLoungeCodes,
-                                onAttachLoungeFromProfile = { code -> onAttachLoungeFromProfile(pass.id, code) },
-                                onAttachLounge = { onAttachLounge(pass.id) },
-                            )
-                            if (pass.canArchive(now, trackedFlights) { code ->
-                                AviationRegistry.findAirport(code)?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
-                            }) {
-                                TextButton(onClick = { onSetArchived(pass, true) }) {
-                                    Text(stringResource(R.string.wallet_archive_pass))
+                                    WalletExpandedFan(
+                                        groups = groups,
+                                        trackedFlights = trackedFlights,
+                                        activeGroupId = resolvedActiveId,
+                                        onSelectGroup = { id ->
+                                            activeGroupId = id
+                                            stackExpanded = false
+                                        },
+                                    )
+                                } else {
+                                    val activeGroup = groups.getOrNull(activeGroupIndex) ?: groups.first()
+                                    val otherGroups = groups.filter { it.first().ticket.id != activeGroup.first().ticket.id }
+                                    if (otherGroups.isNotEmpty()) {
+                                        WalletCollapsedPeeks(
+                                            rearGroups = otherGroups.take(5),
+                                            trackedFlights = trackedFlights,
+                                            onExpand = { stackExpanded = true },
+                                        )
+                                    }
+                                    val groupId = activeGroup.first().ticket.id
+                                    val pagerScope = rememberCoroutineScope()
+                                    var chosen by rememberSaveable(groupId) { mutableStateOf(groupId) }
+                                    val initialPage = activeGroup.indexOfFirst { it.ticket.id == chosen }.coerceAtLeast(0)
+                                    if (activeGroup.size > 1) {
+                                        val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { activeGroup.size })
+                                        LaunchedEffect(pagerState.currentPage, activeGroup) {
+                                            activeGroup.getOrNull(pagerState.currentPage)?.let {
+                                                chosen = it.ticket.id
+                                                if (visibleCodeId == groupId) inlineCodePassId = groupId
+                                            }
+                                        }
+                                        HorizontalPager(
+                                            state = pagerState,
+                                            pageSpacing = 12.dp,
+                                            verticalAlignment = Alignment.Top,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) { page ->
+                                            val item = activeGroup[page]
+                                            val pass = item.ticket
+                                            val switch: (Int) -> Unit = { next ->
+                                                if (next in activeGroup.indices) {
+                                                    pagerScope.launch { pagerState.animateScrollToPage(next) }
+                                                }
+                                            }
+                                            Column(Modifier.fillMaxWidth()) {
+                                                var segment by rememberSaveable(pass.id, item.segment) { mutableStateOf(item.segment) }
+                                                val shown = pass.forSegment(segment)
+                                                BoardingSegments(pass, segment) { segment = it }
+                                                BoardingPassCard(
+                                                    passengerIndex = page, passengerCount = activeGroup.size, changePassenger = switch,
+                                                    pass = shown,
+                                                    trackedFlight = trackedFlights.singleOrNull { it.matchesBoardingPass(shown) },
+                                                    onOpenAirport = onOpenAirport,
+                                                    isTrackingBusy = shown.trackingRequestKey() in busyKeys,
+                                                    loadWeather = loadWeather,
+                                                    inlineCodeVisible = visibleCodeId == groupId,
+                                                    onToggleInlineCode = {
+                                                        if (visibleCodeId == groupId) {
+                                                            inlineCodePassId = null
+                                                            onOpenFullScreen(pass, segment)
+                                                        } else {
+                                                            inlineCodePassId = groupId
+                                                        }
+                                                    },
+                                                    onShowAccessCode = { title, code ->
+                                                        inlineCodePassId = null
+                                                        accessCodeToShow = title to code
+                                                    },
+                                                    onOpenFullScreen = { inlineCodePassId = null; onOpenFullScreen(pass, segment) },
+                                                    onDoubleTapFormat = { onDoubleTapFormat(pass) },
+                                                    onChooseFormat = { onChooseFormat(pass.id, it) },
+                                                    onTrackFlight = { onTrackFlight(shown) },
+                                                    onDelete = { onDelete(pass) },
+                                                    onAttachFastTrack = { onAttachFastTrack(pass.id) },
+                                                    profileLoungeCodes = profileLoungeCodes,
+                                                    onAttachLoungeFromProfile = { code -> onAttachLoungeFromProfile(pass.id, code) },
+                                                    onAttachLounge = { onAttachLounge(pass.id) },
+                                                )
+                                                if (pass.canArchive(now, trackedFlights) { code ->
+                                                    AviationRegistry.findAirport(code)?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+                                                }) {
+                                                    TextButton(onClick = { onSetArchived(pass, true) }) {
+                                                        Text(stringResource(R.string.wallet_archive_pass))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        val item = activeGroup.first()
+                                        val pass = item.ticket
+                                        Column(Modifier.fillMaxWidth()) {
+                                            var segment by rememberSaveable(pass.id, item.segment) { mutableStateOf(item.segment) }
+                                            val shown = pass.forSegment(segment)
+                                            BoardingSegments(pass, segment) { segment = it }
+                                            BoardingPassCard(
+                                                passengerIndex = 0, passengerCount = 1, changePassenger = {},
+                                                pass = shown,
+                                                trackedFlight = trackedFlights.singleOrNull { it.matchesBoardingPass(shown) },
+                                                onOpenAirport = onOpenAirport,
+                                                isTrackingBusy = shown.trackingRequestKey() in busyKeys,
+                                                loadWeather = loadWeather,
+                                                inlineCodeVisible = visibleCodeId == groupId,
+                                                onToggleInlineCode = {
+                                                    if (visibleCodeId == groupId) {
+                                                        inlineCodePassId = null
+                                                        onOpenFullScreen(pass, segment)
+                                                    } else {
+                                                        inlineCodePassId = groupId
+                                                    }
+                                                },
+                                                onShowAccessCode = { title, code ->
+                                                    inlineCodePassId = null
+                                                    accessCodeToShow = title to code
+                                                },
+                                                onOpenFullScreen = { inlineCodePassId = null; onOpenFullScreen(pass, segment) },
+                                                onDoubleTapFormat = { onDoubleTapFormat(pass) },
+                                                onChooseFormat = { onChooseFormat(pass.id, it) },
+                                                onTrackFlight = { onTrackFlight(shown) },
+                                                onDelete = { onDelete(pass) },
+                                                onAttachFastTrack = { onAttachFastTrack(pass.id) },
+                                                profileLoungeCodes = profileLoungeCodes,
+                                                onAttachLoungeFromProfile = { code -> onAttachLoungeFromProfile(pass.id, code) },
+                                                onAttachLounge = { onAttachLounge(pass.id) },
+                                            )
+                                            if (pass.canArchive(now, trackedFlights) { code ->
+                                                AviationRegistry.findAirport(code)?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+                                            }) {
+                                                TextButton(onClick = { onSetArchived(pass, true) }) {
+                                                    Text(stringResource(R.string.wallet_archive_pass))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    // Two-column Google Wallet quick tiles right beneath the active card
+                                    val nextGroup = otherGroups.firstOrNull()
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (nextGroup != null) {
+                                            NextFlightQuickTile(
+                                                group = nextGroup,
+                                                trackedFlights = trackedFlights,
+                                                totalOthers = otherGroups.size,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    if (otherGroups.size > 1) stackExpanded = true
+                                                    else activeGroupId = nextGroup.first().ticket.id
+                                                },
+                                            )
+                                        } else {
+                                            Surface(
+                                                onClick = { showImportSources = true },
+                                                shape = RoundedCornerShape(18.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                modifier = Modifier.weight(1f).heightIn(min = 78.dp),
+                                            ) {
+                                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text("Добавить талон", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                                    Text("PDF · pkpass · фото", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                        LoungeQuickTile(
+                                            profileLoungeCodes = profileLoungeCodes,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { showLoungeSheet = true },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -777,7 +990,7 @@ private fun BoardingPassCard(
                 )
             }
 
-            PassControls(pass, trackedFlight, onChooseFormat)
+            PassControls(pass, trackedFlight)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalButton(onClick = onOpenFullScreen, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Outlined.Fullscreen, null, modifier = Modifier.size(18.dp))
@@ -947,10 +1160,20 @@ private fun BoardingPassFace(
     } ?: foreground
     val carrier = if (ambiguous) com.skyguard.flight.internationalName(suppliedName, "Air Montenegro".takeIf { colors != null }, carrierCode)
         else com.skyguard.flight.carrierLabel(carrierCode, suppliedName)
-    val badges = listOfNotNull(issued?.membershipStatus, issued?.priorityStatus, issued?.fareClass ?: context.localizedCabin(pass))
+    val baggageBadge = com.skyguard.flight.formatBaggageAllowanceRu(pass.baggageInfo).takeUnless { pass.baggageInfo.isNullOrBlank() }
+    val badges = listOfNotNull(issued?.membershipStatus, issued?.priorityStatus, issued?.fareClass ?: context.localizedCabin(pass), baggageBadge)
         .distinct()
+    val boardingDisplay = issued?.boardingTime ?: trackedFlight
+        ?.takeUnless { it.status?.isFinal == true || it.hasDeparted(System.currentTimeMillis()) }
+        ?.let { flight ->
+            val zone = flight.departure?.effectiveTimeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+                ?: return@let null
+            val deadline = flight.passengerDeadline(com.skyguard.flight.PassengerDeadlineKind.GATE) ?: return@let null
+            val clock = DateTimeFormatter.ofPattern("HH:mm").format(deadline.at.atZone(zone))
+            if (deadline.basis == com.skyguard.flight.PassengerDeadlineBasis.ESTIMATED) "≈$clock" else clock
+        }
     val fields = listOfNotNull(
-        issued?.boardingTime?.let { R.string.wallet_boarding_time to it },
+        boardingDisplay?.let { R.string.wallet_boarding_time to it },
         (trackedFlight?.departure?.displayTerminal ?: issued?.departureTerminal)?.let { R.string.ui_terminal to it },
         (trackedFlight?.departure?.displayGate ?: issued?.departureGate)?.let { R.string.ui_gate to it },
         issued?.boardingGroup?.let { R.string.wallet_boarding_group to it },
@@ -1114,12 +1337,12 @@ private fun PassInfoRows(pass: BoardingPass, flight: TrackedFlight?) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (!pass.pnr.isNullOrBlank() || !pass.sequence.isNullOrBlank() || !pass.baggageInfo.isNullOrBlank()) {
-        HorizontalDivider()
+    HorizontalDivider()
+    if (!pass.pnr.isNullOrBlank() || !pass.sequence.isNullOrBlank()) {
         KeyValueRow(stringResource(R.string.ui_booking), pass.pnr)
         KeyValueRow(stringResource(R.string.sequence322), pass.sequence)
-        KeyValueRow(stringResource(R.string.ui_baggage), pass.baggageInfo)
     }
+    KeyValueRow(stringResource(R.string.ui_baggage), com.skyguard.flight.formatBaggageAllowanceRu(pass.baggageInfo))
 }
 
 @Composable
@@ -1132,15 +1355,32 @@ private fun accessSummary(pass: BoardingPass): String? = listOfNotNull(
 private fun PassDocumentRows(pass: BoardingPass) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         LocalContext.current.localizedCabin(pass)?.let { Text(stringResource(R.string.text_bcbp_cabin, it)) }
-        pass.passengerStatus?.let { Text(stringResource(R.string.text_bcbp_status, it)) }
-        pass.passengerDescription?.let { Text(it) }
-        pass.docCheckStatus?.let { Text(stringResource(R.string.text_bcbp_document_check, it)) }
-        pass.checkInSource?.let { Text(stringResource(R.string.text_bcbp_check_in, it)) }
-        pass.issueSource?.let { Text(stringResource(R.string.text_bcbp_issue, it)) }
-        pass.docType?.let { Text(stringResource(R.string.text_bcbp_document, it)) }
+        pass.passengerStatus?.let {
+            val label = com.skyguard.flight.BcbpCodes.passengerStatusRu(it) ?: it
+            Text(stringResource(R.string.text_bcbp_status, "$label ($it)"))
+        }
+        pass.passengerDescription?.let {
+            Text(com.skyguard.flight.BcbpCodes.passengerDescriptionRu(it) ?: it)
+        }
+        pass.docCheckStatus?.let {
+            val label = com.skyguard.flight.BcbpCodes.docCheckStatusRu(it) ?: it
+            Text(stringResource(R.string.text_bcbp_document_check, "$label ($it)"))
+        }
+        pass.checkInSource?.let {
+            val label = com.skyguard.flight.BcbpCodes.sourceRu(it) ?: it
+            Text(stringResource(R.string.text_bcbp_check_in, "$label ($it)"))
+        }
+        pass.issueSource?.let {
+            val label = com.skyguard.flight.BcbpCodes.sourceRu(it) ?: it
+            Text(stringResource(R.string.text_bcbp_issue, "$label ($it)"))
+        }
+        pass.docType?.let {
+            val label = com.skyguard.flight.BcbpCodes.docTypeRu(it) ?: it
+            Text(stringResource(R.string.text_bcbp_document, "$label ($it)"))
+        }
         pass.airlineNumericCode?.let {
             val carrier = com.skyguard.flight.AirlineTicketPrefix.nameFor(it)
-            Text(stringResource(R.string.text_bcbp_airline, if (carrier != null) "$it · $carrier" else it))
+            Text(if (carrier != null) "Билет выписан: $carrier ($it)" else stringResource(R.string.text_bcbp_airline, it))
         }
         ImportedPassDetails(pass)
     }
@@ -1320,7 +1560,7 @@ private fun BarcodePreviewBox(
             Box(Modifier.heightIn(min = 28.dp), contentAlignment = Alignment.Center) {
                 Text(
                     when {
-                        large && scannable -> format.title
+                        large && scannable -> stringResource(R.string.wallet_barcode_double_tap, format.title)
                         large -> stringResource(R.string.ui_boarding_code_hidden)
                         opensFullScreen -> stringResource(R.string.wallet_enlarge_barcode)
                         scannable -> format.title
@@ -1328,7 +1568,7 @@ private fun BarcodePreviewBox(
                     },
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
+                    maxLines = if (large && scannable) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1475,7 +1715,7 @@ internal fun FullScreenBoardingPassDialog(
                     }
                 }
 
-                item { PassControls(pass, trackedFlight, onSelectFormat) }
+                item { PassControls(pass, trackedFlight) }
                 item {
                     SectionCard {
                         PassInfoRows(pass, trackedFlight)
@@ -1785,6 +2025,269 @@ fun BoardingPassScannerDialog(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun resolvePassBrandColors(
+    pass: BoardingPass,
+    trackedFlight: TrackedFlight?,
+): Triple<Color, Color, String?> {
+    val issued = pass.pkPassFlightFields
+    val carrierCode = pass.carrierCode?.takeIf(String::isNotBlank)
+        ?: pass.flightNumber?.takeWhile(Char::isLetter)?.takeIf { it.length == 3 }
+        ?: pass.flightNumber?.take(2)
+    val palette by AviationRegistry.airlineBrandAccents.collectAsStateWithLifecycle()
+    val suppliedName = issued?.carrierName ?: trackedFlight?.airlineName
+    val brandCode = com.skyguard.flight.boardingBrand(carrierCode, suppliedName)
+    val colors = carrierPalette(brandCode, suppliedName)
+    val ambiguous = carrierCode?.trim()?.uppercase() in setOf("4O", "MNE")
+    val brand = (colors?.primary ?: AviationRegistry.airlineBrandColor(brandCode, palette)
+        ?.takeUnless { ambiguous })?.let { Color(it) }
+    val scheme = MaterialTheme.colorScheme
+    val background = brand ?: scheme.primaryContainer
+    val foreground = if (brand == null) scheme.onPrimaryContainer
+    else if (background.luminance() > 0.179f) Color.Black else Color.White
+    return Triple(background, foreground, brandCode)
+}
+
+@Composable
+private fun WalletCollapsedPeeks(
+    rearGroups: List<List<com.skyguard.flight.WalletTicket>>,
+    trackedFlights: List<TrackedFlight>,
+    onExpand: () -> Unit,
+) {
+    val stripHeight = 28.dp
+    val shown = rearGroups.reversed()
+    val totalHeight = (shown.size * 22 + 12).dp
+    Box(
+        modifier = Modifier.fillMaxWidth().height(totalHeight).clickable { onExpand() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        shown.forEachIndexed { idx, group ->
+            val depth = shown.size - 1 - idx
+            val pass = group.first().ticket
+            val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
+            val (bg, fg, _) = resolvePassBrandColors(pass, matched)
+            val horizontalInset = (depth * 6).dp
+            val topOffset = (idx * 22).dp
+            Surface(
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 6.dp),
+                color = bg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalInset)
+                    .padding(top = topOffset)
+                    .height(stripHeight + 16.dp)
+                    .align(Alignment.TopCenter)
+                    .zIndex(idx.toFloat())
+                    .shadow(elevation = 3.dp, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .border(
+                        width = 0.75.dp,
+                        color = fg.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp),
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { "Посадочный" },
+                        color = fg.copy(alpha = 0.92f),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (group.size > 1) {
+                        Text(
+                            "×${group.size}",
+                            color = fg,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    } else uiDate(pass.flightDateIso)?.let {
+                        Text(it, color = fg.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WalletExpandedFan(
+    groups: List<List<com.skyguard.flight.WalletTicket>>,
+    trackedFlights: List<TrackedFlight>,
+    activeGroupId: String?,
+    onSelectGroup: (String) -> Unit,
+) {
+    var fannedOut by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { fannedOut = true }
+    val step by animateDpAsState(
+        targetValue = if (fannedOut) 68.dp else 22.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "walletFanStep",
+    )
+    val cardHeight = 104.dp
+    val totalHeight = cardHeight + step * (groups.size - 1).coerceAtLeast(0)
+    Box(Modifier.fillMaxWidth().height(totalHeight)) {
+        groups.forEachIndexed { idx, group ->
+            val pass = group.first().ticket
+            val groupId = pass.id
+            val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
+            val (bg, fg, brandCode) = resolvePassBrandColors(pass, matched)
+            val isSelected = groupId == activeGroupId
+            Surface(
+                onClick = { onSelectGroup(groupId) },
+                shape = RoundedCornerShape(22.dp),
+                color = bg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = step * idx)
+                    .height(cardHeight)
+                    .zIndex(idx.toFloat())
+                    .shadow(elevation = if (isSelected) 10.dp else 5.dp, shape = RoundedCornerShape(22.dp))
+                    .then(
+                        if (isSelected) Modifier.border(1.5.dp, fg.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+                        else Modifier.border(0.75.dp, fg.copy(alpha = 0.16f), RoundedCornerShape(22.dp)),
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (com.skyguard.flight.BuildConfig.DEBUG) {
+                        CarrierLogo(brandCode, carrierPalette(brandCode, matched?.airlineName)?.mark, fg)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { "Посадочный" },
+                            color = fg,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val sub = listOfNotNull(
+                            uiDate(pass.flightDateIso),
+                            matched?.departure?.displayGate?.let { "выход $it" },
+                            if (group.size > 1) "${group.size} пасс." else pass.seat?.let { "место $it" },
+                        ).joinToString(" · ")
+                        if (sub.isNotBlank()) {
+                            Text(sub, color = fg.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                    }
+                    if (group.size > 1) {
+                        Surface(
+                            color = fg.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                "×${group.size}",
+                                color = fg,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NextFlightQuickTile(
+    group: List<com.skyguard.flight.WalletTicket>,
+    trackedFlights: List<TrackedFlight>,
+    totalOthers: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val pass = group.first().ticket
+    val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
+    val (bg, fg, brandCode) = resolvePassBrandColors(pass, matched)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = bg.copy(alpha = 0.92f),
+        modifier = modifier.heightIn(min = 78.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (com.skyguard.flight.BuildConfig.DEBUG) {
+                CarrierLogo(brandCode, carrierPalette(brandCode, matched?.airlineName)?.mark, fg)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    if (totalOthers > 1) "Ещё рейсов: $totalOthers" else (pass.flightNumber ?: "Следующий"),
+                    color = fg,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val info = listOfNotNull(
+                    pass.routeLabel ?: uiDate(pass.flightDateIso),
+                    if (group.size > 1) "×${group.size}" else null,
+                ).joinToString(" · ")
+                Text(
+                    info.ifBlank { "Показать все" },
+                    color = fg.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoungeQuickTile(
+    profileLoungeCodes: List<ProfileLoungeCode>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val first = profileLoungeCodes.firstOrNull()
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.heightIn(min = 78.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                first?.service ?: "Бизнес-залы",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                when {
+                    profileLoungeCodes.isEmpty() -> "Добавить LoungeKey / PP"
+                    profileLoungeCodes.size == 1 -> "Показать постоянный код"
+                    else -> "${profileLoungeCodes.size} постоянных кода"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

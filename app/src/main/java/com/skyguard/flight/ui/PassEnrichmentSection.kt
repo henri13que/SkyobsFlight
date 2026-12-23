@@ -70,7 +70,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
 
     val validatingCode = pass.airlineNumericCode ?: extractedFromDetails?.airlineNumericCode
     val validatingName = remember(validatingCode) { AirlineTicketPrefix.nameFor(validatingCode) }
-    val seatHint = remember(pass.seat, fromPort, toPort, flight?.departure?.bestInstant) {
+    val seatHint = remember(pass.seat, fromPort, toPort, flight?.departure?.bestInstant, flight?.aircraftModel, flight?.aircraftReg) {
         SeatHint.describe(
             seat = pass.seat,
             fromLat = fromPort?.lat,
@@ -78,6 +78,8 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             toLat = toPort?.lat,
             toLon = toPort?.lon,
             depInstantMs = flight?.departure?.bestInstant?.toEpochMilli(),
+            aircraftModel = flight?.aircraftModel,
+            aircraftReg = flight?.aircraftReg,
         )
     }
     val isInternational = fromPort != null && toPort != null && !fromPort.country.equals(toPort.country, true)

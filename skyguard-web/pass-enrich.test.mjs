@@ -40,4 +40,14 @@ test('describeSeat gives offline side, position and approximate sun hint', () =>
   assert.equal(hint.side, 'left')
   assert.match(hint.label, /левый борт/)
   assert.match(hint.label, /приблизительно/)
+
+  const sched = describeSeat('12D', svo, ist, day, 'Airbus A321', '')
+  assert.equal(sched.position, 'проход')
+  assert.equal(sched.confirmed, false)
+  assert.match(sched.label, /предполагаемый борт: Airbus A321/)
+
+  const conf = describeSeat('12D', svo, ist, day, 'Embraer E195', 'VP-BZZ')
+  assert.equal(conf.position, 'окно')
+  assert.equal(conf.confirmed, true)
+  assert.match(conf.label, /подтверждено: VP-BZZ \(Embraer E195\)/)
 })
