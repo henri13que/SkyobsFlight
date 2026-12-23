@@ -119,6 +119,8 @@ header small#host{margin-left:0}
 .utilBtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-width:36px;min-height:36px;padding:0;border-radius:50%;background:rgba(36,51,75,.85);color:#dceaff;font-size:16px;border:1px solid rgba(120,220,255,.18);letter-spacing:0}
 .utilBtn:hover,.utilBtn:focus-visible{background:rgba(82,196,255,.2);border-color:rgba(82,196,255,.45)}
 .utilBtn.langPill{width:auto;min-width:36px;padding:0 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em}
+.utilBtn.settingsPill{width:auto;height:36px;min-height:36px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:600;letter-spacing:0;gap:5px;white-space:nowrap}
+.utilHook{display:none!important}
 #mainTabs{position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:20;width:min(100%,700px);display:grid;grid-template-columns:repeat(5,1fr);margin:0;padding:6px 6px calc(6px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)));background:rgba(11,18,33,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid rgba(120,220,255,.18);border-bottom:0;gap:2px}
 #mainTabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;padding:6px 2px;background:transparent;border-radius:10px;border:0;color:#8faac7;font-size:11px;font-weight:600;letter-spacing:0}
 #mainTabs button svg{width:22px;height:22px;fill:currentColor}

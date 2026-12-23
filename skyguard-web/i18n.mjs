@@ -14,7 +14,7 @@ export const WEB_DICT = {
   'hdr.links': ['Мои ссылки', 'My links'],
   'hdr.data': ['Данные и копии', 'Data & backups'],
   'hdr.api': ['Мои API', 'My APIs'],
-  'hdr.modules': ['Мой SkyObs', 'My SkyObs'],
+  'hdr.modules': ['⚙ Настройки', '⚙ Settings'],
   'hdr.guide': ['Источники', 'Sources'],
   // Headings & primary actions
   'flights.title': ['Рейсы', 'Flights'],
@@ -106,6 +106,7 @@ export function applyWebLang(doc = globalThis.document, lang = getWebLang()) {
   setTitle('#dataHubBtn', 'hdr.data')
   setTitle('#settings', 'hdr.api')
   setTitle('#custom', 'hdr.modules')
+  setText('#custom', 'hdr.modules')
   setTitle('#guideOpen', 'hdr.guide')
   setText('#flightHeading h1', 'flights.title')
   setText('#add', 'flights.add')
