@@ -1,35 +1,35 @@
 # SkyObs · статус и план следующей сессии
 
 **Актуальное состояние (23.12.2026):**
-- **Релиз Android:** **`4.0.7 (407)`** — автоархив завершённых талонов + удаление из архива, хронологический веер, единый расчёт **начала посадки** и **закрытия выхода** по официальным правилам 15+ групп авиакомпаний/хабов (`B2`, `W6/W9`, `FR/RK`, `U2`, `G9`, `JU`, `FZ`, `DP`, `U6`, `SIN`, `TK/EK/QR/EY/LH/SU/S7`), полная EN-локализация UI (**`RU=1169 EN=1169`**).
-- **Свежий Web-пакет (`TEST 1.0.2`):** `build/skyobs-pages.zip` (`701 108` Б, SHA-256 `B1049174012BFD8796BBF5F8945A5493517BA905502654087971C21FC7A32B3F`, **`116/116 pass`**, `verify-packages.py` ОК).
-- **Отчёты (в репозитории и на `3450100@gmail.com`):** [DEEP_AUDIT_2026-12-23.md](DEEP_AUDIT_2026-12-23.md), [WALLET_COMPARISON_2026-12-23.md](WALLET_COMPARISON_2026-12-23.md), а также пакет материалов от 23.12.2026: [Брошюра_SkyObs.md](Брошюра_SkyObs.md), [Руководство_пользователя_SkyObs.md](Руководство_пользователя_SkyObs.md), [Технический_обзор_GitHub_SkyObs.md](Технический_обзор_GitHub_SkyObs.md), [Сравнение_платформ_SkyObs.md](Сравнение_платформ_SkyObs.md), [Без_установки_ссылка_и_Telegram.md](Без_установки_ссылка_и_Telegram.md), [Функционал_по_вкладкам_Telegram.md](Функционал_по_вкладкам_Telegram.md), [Ключи_для_тестеров.md](Ключи_для_тестеров.md).
+- **Git HEAD (`origin/main`):** **`1ccb236`** (удалён захардкоженный резервный `AGENT_HASH` из `skyguard-web/gateway.mjs`, fail-closed).
+- **Android:** **`4.0.10 (410)`** — Android 16/17 Live Updates (`ProgressStyle` + `semanticStyle` + опциональный `MetricStyle`), `SkyGuardCoverWidget`, чистые алерты (было → стало для выхода/терминала), вкладка `Ключи` (`.skyobs-keys`), даталайн UTC-сортировка, ранний триггер посадки (`-35 мин`, AGL), RU/EN локализация.
+- **Web (`TEST 1.0.2`):**
+  - `build/skyobs-pages.zip` (`701 042` Б, SHA-256 `5988C07DDAA0F8D710CF4CF7324610795C4AE1E662CF8E686E8A81B89CD60C6A`, `116/116 pass`).
+  - `build/SkyObs-Web-1.0.2-local.zip` (`701 315` Б, SHA-256 `5E93FF57807F5A6F6FECD5B12AA0325D73BAD3111570B0BE53769029C60F67DE`).
+  - **Домены (работают параллельно):** `https://skyobs.fly/` и `https://skyobs.pages.dev/` (оба `200 OK`, SSL Google Trust Services).
+- **Документация и PDF:** [DEEP_AUDIT_2026-12-23.md](DEEP_AUDIT_2026-12-23.md), [WALLET_COMPARISON_2026-12-23.md](WALLET_COMPARISON_2026-12-23.md), а также 7 кириллических MD/PDF от 23.12.2026 (`Брошюра_SkyObs`, `Руководство_пользователя_SkyObs`, `Технический_обзор_GitHub_SkyObs`, `Сравнение_платформ_SkyObs`, `Без_установки_ссылка_и_Telegram`, `Функционал_по_вкладкам_Telegram`, `Ключи_для_тестеров`).
 
 ---
 
-## 1. Первые действия утром (P0)
+## 1. Отложено до выхода в релиз (не трогаем прод)
 
-- [ ] Загрузить **`build/skyobs-pages.zip`** на `skyobs.pages.dev` и проверить `/api/v1/health`.
-- [ ] Одноразово настроить 24/7 опрос: добавить **`OAG_KEY`** в Cloudflare Pages + задеплоить `skyguard-web/cron-favt/` с **`HOOK_SECRET`**.
-- [ ] Закоммитить и запушить локальную EN-локализацию (`RU=1168 EN=1168`) + отчёт `DEEP_AUDIT_2026-12-23.md`.
-- [ ] Проверить `SkyObs-v4.0.6-arm64-debug.apk` на телефоне:
-  - вкладка **`Кошелёк`** / **`Wallet`** и 6 категорий карточек (фильтры, редактирование, QR-скан из фото/PDF, `ACTION_DIAL`, бэкап `.skyobs`);
-  - стопка с `spring`-анимацией, **`HorizontalPager`** с точками, двойной тап формата, **`≈HH:mm`**;
-  - приоритет **`Файл (.pkpass / PDF)`** и авторазбор текста из PDF через ML Kit OCR;
-  - английский интерфейс `Кошелёк`, `Рейсы`, `Аэропорты`.
+- [ ] Задать `AGENT_HASH` в Cloudflare Pages (*Variables and Secrets*), затем выгрузить свежий `build/skyobs-pages.zip` и проверить `/api/v1/health`.
+- [ ] Настроить 24/7 опрос: `OAG_KEY` в Cloudflare Pages + `skyguard-web/cron-favt/` с `HOOK_SECRET`.
+- [ ] Смена/настройка Telegram-бота, опциональный `www.skyobs.fly` и переключение дефолтных URL в 7 файлах кода на `https://skyobs.fly/`.
+- [ ] Публикация GitHub Releases (`v4.0.10` как Latest для Obtainium + `web-v1.0.2` без флага Latest) и `.github/workflows/android-release.yml`.
 
 ---
 
-## 2. Следующие задачи (из `DEEP_AUDIT_2026-12-23.md`)
+## 2. Текущий технический план (выполняется локально)
 
-1. Проверка SHA-256 трёх копий `visa-rules.json` в `verify-packages.py`.
-2. Аудит `backup_rules.xml` / `data_extraction_rules.xml` (исключить API-ключи при `android:allowBackup="true"`).
-3. Решение по `minSdk = 35` (Android 15+), release keystore и расширению R8.
-4. Дочистка EN в системных/модельных слоях (`Notifications.kt`, `FlightModels.kt`, `JournalDialogs.kt`, `TimeZoneLabels.kt`, `OpenMeteoWeather.kt`).
-5. Декомпозиция `SkyGuardRepository.kt` (`3 875` LOC) и `WalletTab.kt` (`2 301` LOC).
-6. **Плановая ревизия виз (Google Calendar `3450100@gmail.com`):**
-   - **`05.01.2027 10:00 MSK`** — проверка после истечения переходного периода 5-летних паспортов в `NL`/`SE`.
-   - **`20.06.2027 10:00 MSK`** — полугодовая ревизия 88 правил РФ и 25 хабов Шенгена.
+- [x] `backup_rules.xml` и `data_extraction_rules.xml`: исключены `skyguard_prefs.xml`, `skyobs.personal.xml`, `skyobs.streams.xml`, `skyobs_docs_profile_v1.xml`, `skyobs_travel_wallet_v1.xml`.
+- [x] `skyguard-web/verify-packages.py`: добавлена проверка SHA-256 трёх копий `visa-rules.json`.
+- [ ] EN-локализация `JournalDialogs.kt` и `OpenMeteoWeather.kt` / `AirportsTab.kt` (RU/EN паритет).
+- [ ] Release-аудит Android: стратегия `minSdk = 35`, шаблон безопасной release-подписи из env/local.properties, аудит R8.
+- [ ] Безопасная декомпозиция `WalletTab.kt` и `SkyGuardRepository.kt`.
+- [ ] Web (локально): индикатор свежести Росавиации и радиус неопределённости при `approx === true` на мини-картах.
+- [ ] **Плановая ревизия виз (Google Calendar `3450100@gmail.com`):**
+  - **`05.01.2027 10:00 MSK`** — проверка после окончания переходного периода 5-летних паспортов в `NL`/`SE`.
+  - **`20.06.2027 10:00 MSK`** — полугодовая ревизия 88 правил РФ и 25 хабов Шенгена.
 
-Подробный разбор всех 9 разделов, ограничений и рисков: [docs/DEEP_AUDIT_2026-12-23.md](DEEP_AUDIT_2026-12-23.md).  
-Подробное сравнение «Кошелька» и проседаний Web: [docs/WALLET_COMPARISON_2026-12-23.md](WALLET_COMPARISON_2026-12-23.md).
+Подробный разбор: [docs/DEEP_AUDIT_2026-12-23.md](DEEP_AUDIT_2026-12-23.md) · [docs/WALLET_COMPARISON_2026-12-23.md](WALLET_COMPARISON_2026-12-23.md).

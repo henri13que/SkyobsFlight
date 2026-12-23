@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jr_summary">New %1$d · update %2$d · remove %3$d</string>
+    <string name="jr_step_past">Past · %1$d</string>
+    <string name="jr_step_future">Upcoming · %1$d</string>
+    <string name="jr_step_review">Review import</string>
+    <string name="jr_past">Past</string>
+    <string name="jr_future">Upcoming</string>
+    <string name="jr_missing_coords">Missing coordinates in log · %1$d %2$s</string>
+    <string name="jr_skipped_rows">Skipped rows · %1$d</string>
+    <string name="jr_enrich_stats">Existing entries will get models · %1$d · registrations · %2$d</string>
+    <string name="jr_conflicts">Ambiguous rows · %1$d. Pick an entry to fill empty fields or leave unchanged.</string>
+    <string name="jr_future_track_hint">Upcoming flights with a number and time will be tracked. Insufficient data · %1$d.</string>
+    <string name="jr_future_removed_hint">Outdated plans added by import will be untracked. Pinned and trip flights are kept.</string>
+    <string name="jr_replace_invalid">Select at least one row to replace, or skip this section.</string>
+    <string name="jr_no_changes">No changes.</string>
+    <string name="jr_csv_row">CSV · %1$s</string>
+    <string name="jr_enrich_choice">Enrich · %1$s</string>
+    <string name="jr_future_current_q">Are the upcoming plans in this file current?</string>
+    <string name="jr_no">No</string>
+    <string name="jr_yes">Yes</string>
+    <string name="jr_mode_add">Merge</string>
+    <string name="jr_mode_replace">Replace</string>
+    <string name="jr_mode_fill">Enrich only</string>
+    <string name="jr_mode_skip">Skip</string>
+    <string name="jr_hint_fill">Only empty fields of matched flights. No additions or removals.</string>
+    <string name="jr_hint_add">Fills empty fields of matched flights. Existing values are kept.</string>
+    <string name="jr_hint_replace">Keeps selected file rows and your manual entries. Other imported rows in this section will be removed.</string>
+    <string name="jr_hint_skip">Existing entries will not change.</string>
+    <string name="jr_check_duration">Check duration · %1$d</string>
+    <string name="jr_file_flights">Flights from file</string>
+    <string name="jr_search_label">Number, date, or airport</string>
+    <string name="jr_select">Select</string>
+    <string name="jr_deselect">Clear</string>
+    <string name="jr_duration_warn">CSV %1$s min · scheduled %2$s min</string>
+    <string name="jr_apply">Apply</string>
+    <string name="jr_next">Next</string>
+    <string name="jr_back">Back</string>
+    <string name="jr_cancel">Cancel</string>
+    <string name="jr_save">Save</string>
+
+    <string name="jr_edit_add_title">Add flight</string>
+    <string name="jr_edit_title">Edit flight</string>
+    <string name="jr_src_manual">Manual entry or edit</string>
+    <string name="jr_src_csv">CSV import</string>
+    <string name="jr_src_archive">From archive</string>
+    <string name="jr_meta_arrival">Arrival %1$s</string>
+    <string name="jr_meta_seat">Seat %1$s</string>
+    <string name="jr_meta_reason">Purpose %1$s</string>
+    <string name="jr_meta_csv_min">Original duration %1$d min</string>
+    <string name="jr_meta_ids">ID dep / arr / airline / aircraft · %1$s</string>
+    <string name="jr_meta_cabin_note">Type code and model variant do not determine cabin layout.</string>
+    <string name="jr_edit_error">Check the date, codes, time, and duplicates.</string>
+
+    <string name="jr_fld_date">Date YYYY-MM-DD</string>
+    <string name="jr_fld_from">From · IATA</string>
+    <string name="jr_fld_to">To · IATA</string>
+    <string name="jr_fld_number">Flight number</string>
+    <string name="jr_fld_dep_time">Departure HH:MM</string>
+    <string name="jr_fld_minutes">Duration (min)</string>
+    <string name="jr_fld_airline">Airline</string>
+    <string name="jr_fld_model">Model</string>
+    <string name="jr_fld_reg">Registration</string>
+    <string name="jr_fld_seat">Seat · type</string>
+    <string name="jr_fld_cabin">Cabin</string>
+</resources>

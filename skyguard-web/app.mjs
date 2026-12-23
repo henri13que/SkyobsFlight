@@ -1290,7 +1290,13 @@ function renderBoards(){
   favtCard.classList.toggle('hasRestricted',restrictedCount>0)
   if(!favtState.loaded)favtSum.textContent='Росавиация (@favt_info) · загрузка…'
   else if(!favtState.ok)favtSum.textContent='Росавиация (@favt_info) · сводка временно недоступна'
-  else favtSum.textContent='Росавиация (@favt_info) · '+(restrictedCount?'ограничения: '+restrictedCount+' аэроп.':'ограничений не найдено')+' · сообщений: '+posts.length
+  else{
+    const ageMs=favtState.fetchedAt?Math.max(0,Date.now()-favtState.fetchedAt):null
+    const ageMin=ageMs==null?null:Math.floor(ageMs/60000)
+    const freshTxt=ageMin==null?'':ageMin<1?'обновлено только что':ageMin>=60?'обновлено '+Math.floor(ageMin/60)+' ч '+(ageMin%60?ageMin%60+' мин ':'')+'назад':'обновлено '+ageMin+' мин назад'
+    const staleWarn=ageMs!=null&&ageMs>1800000?' (устарело)':''
+    favtSum.textContent='Росавиация (@favt_info) · '+(restrictedCount?'ограничения: '+restrictedCount+' аэроп.':'ограничений не найдено')+' · сообщений: '+posts.length+(freshTxt?' · '+freshTxt+staleWarn:'')
+  }
   favtList.replaceChildren()
   if(favtState.ok&&posts.length){
     for(const p of posts.slice(0,8)){

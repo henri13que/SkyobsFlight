@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jr_summary">Новых %1$d · обновить %2$d · убрать %3$d</string>
+    <string name="jr_step_past">Прошлые · %1$d</string>
+    <string name="jr_step_future">Будущие · %1$d</string>
+    <string name="jr_step_review">Проверка импорта</string>
+    <string name="jr_past">Прошлые</string>
+    <string name="jr_future">Будущие</string>
+    <string name="jr_missing_coords">Без координат в журнале · %1$d %2$s</string>
+    <string name="jr_skipped_rows">Пропущено строк · %1$d</string>
+    <string name="jr_enrich_stats">В существующих записях появятся модели · %1$d · регистрации · %2$d</string>
+    <string name="jr_conflicts">Спорных строк · %1$d. Выберите запись для заполнения пустых полей или оставьте без изменений.</string>
+    <string name="jr_future_track_hint">Будущие рейсы с номером и временем попадут в отслеживание. Без достаточных данных · %1$d.</string>
+    <string name="jr_future_removed_hint">Устаревшие планы, добавленные импортом, будут сняты с отслеживания. Закреплённые рейсы и рейсы поездок сохранятся.</string>
+    <string name="jr_replace_invalid">Для замены выберите хотя бы одну строку или пропустите раздел.</string>
+    <string name="jr_no_changes">Изменений нет.</string>
+    <string name="jr_csv_row">CSV · %1$s</string>
+    <string name="jr_enrich_choice">Дополнить · %1$s</string>
+    <string name="jr_future_current_q">Будущие планы из файла актуальны?</string>
+    <string name="jr_no">Нет</string>
+    <string name="jr_yes">Да</string>
+    <string name="jr_mode_add">Дополнить</string>
+    <string name="jr_mode_replace">Заменить</string>
+    <string name="jr_mode_fill">Только обогатить</string>
+    <string name="jr_mode_skip">Пропустить</string>
+    <string name="jr_hint_fill">Только пустые поля совпавших рейсов. Без добавления и удаления.</string>
+    <string name="jr_hint_add">Заполним пустые поля совпавших рейсов. Существующие значения останутся.</string>
+    <string name="jr_hint_replace">Останутся выбранные строки файла и ваши ручные отметки. Остальные импортированные записи этого раздела будут удалены.</string>
+    <string name="jr_hint_skip">Существующие записи не изменятся.</string>
+    <string name="jr_check_duration">Проверьте длительность · %1$d</string>
+    <string name="jr_file_flights">Рейсы из файла</string>
+    <string name="jr_search_label">Номер, дата или аэропорт</string>
+    <string name="jr_select">Выбрать</string>
+    <string name="jr_deselect">Снять</string>
+    <string name="jr_duration_warn">CSV %1$s мин · по часам %2$s мин</string>
+    <string name="jr_apply">Применить</string>
+    <string name="jr_next">Далее</string>
+    <string name="jr_back">Назад</string>
+    <string name="jr_cancel">Отмена</string>
+    <string name="jr_save">Сохранить</string>
+
+    <string name="jr_edit_add_title">Добавить перелёт</string>
+    <string name="jr_edit_title">Изменить перелёт</string>
+    <string name="jr_src_manual">Ручная запись или правка</string>
+    <string name="jr_src_csv">Импорт CSV</string>
+    <string name="jr_src_archive">Из архива</string>
+    <string name="jr_meta_arrival">Прилёт %1$s</string>
+    <string name="jr_meta_seat">Место %1$s</string>
+    <string name="jr_meta_reason">Цель %1$s</string>
+    <string name="jr_meta_csv_min">Исходная длительность %1$d мин</string>
+    <string name="jr_meta_ids">ID вылета / прилёта / компании / ВС · %1$s</string>
+    <string name="jr_meta_cabin_note">Код типа и вариант модели не определяют схему салона.</string>
+    <string name="jr_edit_error">Проверьте дату, коды, время и повторы.</string>
+
+    <string name="jr_fld_date">Дата ГГГГ-ММ-ДД</string>
+    <string name="jr_fld_from">Откуда · IATA</string>
+    <string name="jr_fld_to">Куда · IATA</string>
+    <string name="jr_fld_number">Номер</string>
+    <string name="jr_fld_dep_time">Вылет ЧЧ:ММ</string>
+    <string name="jr_fld_minutes">Минут в пути</string>
+    <string name="jr_fld_airline">Авиакомпания</string>
+    <string name="jr_fld_model">Модель</string>
+    <string name="jr_fld_reg">Регистрация</string>
+    <string name="jr_fld_seat">Место · тип</string>
+    <string name="jr_fld_cabin">Класс</string>
+</resources>

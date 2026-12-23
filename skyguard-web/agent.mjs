@@ -140,7 +140,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       :t('✅ Росавиация · '+r.from+': ограничения сняты','✅ Rosaviatsia · '+r.from+': restrictions lifted'))
     if(depFavt.text)element(fBox,'small',String(depFavt.text).slice(0,180))
   }
-  const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000]:null
+  const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000,Boolean(r.approx)]:null
   if(a&&b&&!preview&&opts.map!==false){
     const map=element(card,'canvas');map.width=660;map.height=206
     draw(map,a,b,catalog.lines,point,en)

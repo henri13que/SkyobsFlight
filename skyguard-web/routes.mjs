@@ -188,6 +188,14 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   }
   if(point){
     const [x,y]=xy([point[4],point[3]])
+    if(point[7]){
+      const rPx=Math.max(24,Math.min(54,scale*1.35))
+      ctx.save()
+      ctx.beginPath();ctx.arc(x,y,rPx,0,2*Math.PI)
+      ctx.fillStyle='rgba(255,189,88,0.14)';ctx.fill()
+      ctx.setLineDash([6,5]);ctx.strokeStyle='rgba(255,189,88,0.75)';ctx.lineWidth=2;ctx.stroke()
+      ctx.restore()
+    }
     ctx.save();ctx.translate(x,y);ctx.rotate((point[5]??90)*Math.PI/180)
     drawTu204(ctx,'#ffffff',Boolean(point[6]))
     ctx.restore()

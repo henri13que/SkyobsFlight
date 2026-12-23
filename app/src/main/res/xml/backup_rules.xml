@@ -3,4 +3,6 @@
     <exclude domain="sharedpref" path="skyguard_prefs.xml" />
     <exclude domain="sharedpref" path="skyobs.personal.xml" />
         <exclude domain="sharedpref" path="skyobs.streams.xml" />
+    <exclude domain="sharedpref" path="skyobs_docs_profile_v1.xml" />
+    <exclude domain="sharedpref" path="skyobs_travel_wallet_v1.xml" />
 </full-backup-content>

@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.LocalTime
@@ -40,40 +41,41 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
     val visible = remember(rows,query,rowsOpen) { if (rowsOpen) rows.filter { it.matchesJournalQuery(query) } else emptyList() }
     val count = rows.count { it.key !in excluded }
     fun change(v: JournalMode) { if (step == 0) historyMode = v else futureMode = v }
-    fun summary(p: JournalChange) = "Новых " + p.added + " · обновить " + p.updated + " · убрать " + p.removed
+    @Composable
+    fun summary(p: JournalChange) = stringResource(R.string.jr_summary, p.added, p.updated, p.removed)
     val invalid = (historyMode == JournalMode.REPLACE && selection.none { it.planned != true }) ||
         (futureMode == JournalMode.REPLACE && selection.none { it.planned == true })
     val changed = listOf(history,plans).any { it.added + it.removed + it.updated > 0 }
     AlertDialog(onDismissRequest = close, title = { Text(when(step) {
-        0 -> "Прошлые · " + past.size
-        1 -> "Будущие · " + future.size
-        else -> "Проверка импорта"
+        0 -> stringResource(R.string.jr_step_past, past.size)
+        1 -> stringResource(R.string.jr_step_future, future.size)
+        else -> stringResource(R.string.jr_step_review)
     }) }, text = {
         LazyColumn(Modifier.heightIn(max = 390.dp), state = key(step) { rememberLazyListState() }) {
             if (step == 2) {
                 item {
-                    Text("Прошлые", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.jr_past), style = MaterialTheme.typography.titleMedium)
                     Text(summary(history))
-                    Text("Будущие", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.jr_future), style = MaterialTheme.typography.titleMedium)
                     Text(summary(plans))
                     val combined = history.next + plans.next
                     val missing = remember(combined) { combined.flatMap { listOf(it.from,it.to) }.distinct().filter { journalAirport(it)==null } }
-                    Text("Без координат в журнале · "+missing.size+"  "+missing.take(8).joinToString())
-                    Text("Пропущено строк · " + preview.skipped)
+                    Text(stringResource(R.string.jr_missing_coords, missing.size, missing.take(8).joinToString()).trimEnd())
+                    Text(stringResource(R.string.jr_skipped_rows, preview.skipped))
                     if (listOf(historyMode,futureMode).any { it==JournalMode.ADD || it==JournalMode.FILL })
-                        Text("В существующих записях появятся модели · "+(plans.models+history.models)+" · регистрации · "+(plans.tails+history.tails))
+                        Text(stringResource(R.string.jr_enrich_stats, plans.models + history.models, plans.tails + history.tails))
                     val conflicts = history.conflicts + plans.conflicts
-                    if (conflicts.isNotEmpty()) Text("Спорных строк · "+conflicts.size+". Выберите запись для заполнения пустых полей или оставьте без изменений.",color=profileGold)
+                    if (conflicts.isNotEmpty()) Text(stringResource(R.string.jr_conflicts, conflicts.size), color = profileGold)
                     if (futureMode == JournalMode.ADD || futureMode == JournalMode.REPLACE) {
-                        val missing = selection.count { it.planned == true && it.trackingFlight() == null }
-                        Text("Будущие рейсы с номером и временем попадут в отслеживание. Без достаточных данных · $missing.")
-                        if (plans.removed > 0) Text("Устаревшие планы, добавленные импортом, будут сняты с отслеживания. Закреплённые рейсы и рейсы поездок сохранятся.")
+                        val missingFuture = selection.count { it.planned == true && it.trackingFlight() == null }
+                        Text(stringResource(R.string.jr_future_track_hint, missingFuture))
+                        if (plans.removed > 0) Text(stringResource(R.string.jr_future_removed_hint))
                     }
-                    if (invalid) Text("Для замены выберите хотя бы одну строку или пропустите раздел.")
-                    else if (!changed) Text("Изменений нет.")
+                    if (invalid) Text(stringResource(R.string.jr_replace_invalid))
+                    else if (!changed) Text(stringResource(R.string.jr_no_changes))
                 }
                 items((history.conflicts + plans.conflicts).entries.toList()) { (source,targets) ->
-                    Text("CSV · "+source.label()+" "+source.model.orEmpty()+" "+source.registration.orEmpty())
+                    Text(stringResource(R.string.jr_csv_row, listOfNotNull(source.label(), source.model, source.registration).filter(String::isNotBlank).joinToString(" ")))
                     targets.forEach { dest ->
                         TextButton(onClick={
                             if (chosen[source]==dest) chosen.remove(source)
@@ -81,50 +83,60 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
                                 chosen.entries.firstOrNull { it.value==dest }?.key?.let { chosen.remove(it) }
                                 chosen[source]=dest
                             }
-                        }) { Text((if(chosen[source]==dest) "✓ " else "Дополнить · ")+dest.label()) }
+                        }) { Text((if(chosen[source]==dest) "✓ " + dest.label() else stringResource(R.string.jr_enrich_choice, dest.label()))) }
                     }
                 }
             } else {
                 item {
                     if (step == 1) {
-                        Text("Будущие планы из файла актуальны?")
+                        Text(stringResource(R.string.jr_future_current_q))
                         Row {
-                            TextButton(onClick = { change(JournalMode.SKIP) }) { Text(if (mode == JournalMode.SKIP) "✓ Нет" else "Нет") }
-                            TextButton(onClick = { change(JournalMode.ADD) }) { Text(if (mode != null && mode != JournalMode.SKIP) "✓ Да" else "Да") }
+                            val noLabel = stringResource(R.string.jr_no)
+                            val yesLabel = stringResource(R.string.jr_yes)
+                            TextButton(onClick = { change(JournalMode.SKIP) }) { Text(if (mode == JournalMode.SKIP) "✓ $noLabel" else noLabel) }
+                            TextButton(onClick = { change(JournalMode.ADD) }) { Text(if (mode != null && mode != JournalMode.SKIP) "✓ $yesLabel" else yesLabel) }
                         }
                     }
                     if (step == 0 || mode != null && mode != JournalMode.SKIP) {
+                        val addLabel = stringResource(R.string.jr_mode_add)
+                        val replaceLabel = stringResource(R.string.jr_mode_replace)
+                        val fillLabel = stringResource(R.string.jr_mode_fill)
+                        val skipLabel = stringResource(R.string.jr_mode_skip)
                         Row {
-                            TextButton(onClick = { change(JournalMode.ADD) }) { Text(if (mode == JournalMode.ADD) "✓ Дополнить" else "Дополнить") }
-                            TextButton(onClick = { change(JournalMode.REPLACE) }) { Text(if (mode == JournalMode.REPLACE) "✓ Заменить" else "Заменить") }
+                            TextButton(onClick = { change(JournalMode.ADD) }) { Text(if (mode == JournalMode.ADD) "✓ $addLabel" else addLabel) }
+                            TextButton(onClick = { change(JournalMode.REPLACE) }) { Text(if (mode == JournalMode.REPLACE) "✓ $replaceLabel" else replaceLabel) }
                         }
-                        TextButton(onClick = { change(JournalMode.FILL) }) { Text(if (mode == JournalMode.FILL) "✓ Только обогатить" else "Только обогатить") }
-                        if (step == 0) TextButton(onClick = { change(JournalMode.SKIP) }) { Text(if (mode == JournalMode.SKIP) "✓ Пропустить" else "Пропустить") }
+                        TextButton(onClick = { change(JournalMode.FILL) }) { Text(if (mode == JournalMode.FILL) "✓ $fillLabel" else fillLabel) }
+                        if (step == 0) TextButton(onClick = { change(JournalMode.SKIP) }) { Text(if (mode == JournalMode.SKIP) "✓ $skipLabel" else skipLabel) }
                     }
-                    if (mode == JournalMode.FILL) Text("Только пустые поля совпавших рейсов. Без добавления и удаления.",style=MaterialTheme.typography.bodySmall)
-                    if (mode == JournalMode.ADD) Text("Заполним пустые поля совпавших рейсов. Существующие значения останутся.",style=MaterialTheme.typography.bodySmall)
-                    if (mode == JournalMode.REPLACE) Text("Останутся выбранные строки файла и ваши ручные отметки. Остальные импортированные записи этого раздела будут удалены.", color = MaterialTheme.colorScheme.error)
-                    if (mode == JournalMode.SKIP) Text("Существующие записи не изменятся.")
+                    if (mode == JournalMode.FILL) Text(stringResource(R.string.jr_hint_fill), style = MaterialTheme.typography.bodySmall)
+                    if (mode == JournalMode.ADD) Text(stringResource(R.string.jr_hint_add), style = MaterialTheme.typography.bodySmall)
+                    if (mode == JournalMode.REPLACE) Text(stringResource(R.string.jr_hint_replace), color = MaterialTheme.colorScheme.error)
+                    if (mode == JournalMode.SKIP) Text(stringResource(R.string.jr_hint_skip))
                     if (mode != null && mode != JournalMode.SKIP) {
                         Text(summary(if (step == 0) history else plans))
                         val warnings = rows.count { it.key !in excluded && it.timeWarning() }
-                        if (warnings > 0) Text("Проверьте длительность · " + warnings, color = profileGold)
+                        if (warnings > 0) Text(stringResource(R.string.jr_check_duration, warnings), color = profileGold)
                         Spacer(Modifier.height(8.dp))
-                        JournalFold("Рейсы из файла","$count / " + rows.size,rowsOpen) { rowsOpen = !rowsOpen }
+                        JournalFold(stringResource(R.string.jr_file_flights), "$count / " + rows.size, rowsOpen) { rowsOpen = !rowsOpen }
                         if (rowsOpen) {
-                            OutlinedTextField(query, { query = it.take(96) },Modifier.fillMaxWidth(),singleLine = true,
-                                label = { Text("Номер, дата или аэропорт") })
+                            OutlinedTextField(query, { query = it.take(96) }, Modifier.fillMaxWidth(), singleLine = true,
+                                label = { Text(stringResource(R.string.jr_search_label)) })
                             val allOff = visible.all { it.key in excluded }
-                            TextButton(enabled = visible.isNotEmpty(),onClick = {
+                            val toggleLabel = if (allOff) stringResource(R.string.jr_select) else stringResource(R.string.jr_deselect)
+                            TextButton(enabled = visible.isNotEmpty(), onClick = {
                                 visible.forEach { if (allOff) excluded.remove(it.key) else excluded[it.key] = true }
-                            }) { Text((if (allOff) "Выбрать" else "Снять") + " · " + visible.size) }
+                            }) { Text("$toggleLabel · ${visible.size}") }
                         }
                     }
                 }
                 if (mode != null && mode != JournalMode.SKIP && rowsOpen) items(visible) { row ->
+                    val warnText = if (row.timeWarning()) {
+                        " · " + stringResource(R.string.jr_duration_warn, row.minutes?.toString() ?: "—", row.trackingFlight()?.scheduledFlightMinutes?.toString() ?: "—")
+                    } else ""
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(row.key !in excluded, onCheckedChange = { if (it) excluded.remove(row.key) else excluded[row.key] = true })
-                        Text(row.label() + if (row.timeWarning()) " · CSV "+row.minutes+" мин · по часам "+row.trackingFlight()?.scheduledFlightMinutes+" мин" else "", style = MaterialTheme.typography.bodySmall)
+                        Text(row.label() + warnText, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -133,35 +145,51 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
         TextButton(enabled = if (step == 2) changed && !invalid else step == 0 || mode != null || future.isEmpty(),
             onClick = { if (step == 2) apply(history.next + plans.next)
                 else step = if (step == 0 && future.isNotEmpty()) 1 else 2 }) {
-            Text(if (step == 2) "Применить" else "Далее")
+            Text(stringResource(if (step == 2) R.string.jr_apply else R.string.jr_next))
         }
     }, dismissButton = {
         Row {
             if (step > 0 && (past.isNotEmpty() || step == 2 && future.isNotEmpty())) TextButton(onClick = {
                 step = if (step == 2 && future.isNotEmpty()) 1 else 0
-            }) { Text("Назад") }
-            TextButton(onClick = close) { Text("Отмена") }
+            }) { Text(stringResource(R.string.jr_back)) }
+            TextButton(onClick = close) { Text(stringResource(R.string.jr_cancel)) }
         }
     })
 }
 
 @Composable
 internal fun EditJournal(row: JournalLeg?, old: List<JournalLeg>, close: () -> Unit, save: (JournalLeg) -> Unit) {
-    val labels = listOf("Дата ГГГГ-ММ-ДД","Откуда · IATA","Куда · IATA","Номер","Вылет ЧЧ:ММ","Минут в пути","Авиакомпания","Модель","Регистрация","Место · тип","Класс")
+    val labels = listOf(
+        stringResource(R.string.jr_fld_date),
+        stringResource(R.string.jr_fld_from),
+        stringResource(R.string.jr_fld_to),
+        stringResource(R.string.jr_fld_number),
+        stringResource(R.string.jr_fld_dep_time),
+        stringResource(R.string.jr_fld_minutes),
+        stringResource(R.string.jr_fld_airline),
+        stringResource(R.string.jr_fld_model),
+        stringResource(R.string.jr_fld_reg),
+        stringResource(R.string.jr_fld_seat),
+        stringResource(R.string.jr_fld_cabin),
+    )
     val fields = remember { mutableStateListOf(row?.day ?: LocalDate.now().toString(),row?.from.orEmpty(),row?.to.orEmpty(),
         row?.number.orEmpty(),row?.clock.orEmpty(),row?.minutes?.toString().orEmpty(),row?.airline.orEmpty(),row?.model.orEmpty(),
         row?.registration.orEmpty(),row?.seat.orEmpty(),row?.cabin.orEmpty()) }
     var error by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = close, title = { Text(if (row == null) "Добавить перелёт" else "Изменить перелёт") },
+    val errorText = stringResource(R.string.jr_edit_error)
+    AlertDialog(onDismissRequest = close, title = { Text(stringResource(if (row == null) R.string.jr_edit_add_title else R.string.jr_edit_title)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             if (row!=null) {
-                Text(if(row.manual==true) "Ручная запись или правка" else if(row.imported) "Импорт CSV" else "Из архива")
-                Text(listOfNotNull(row.equipmentCode,row.airlineCodes,row.arrivalClock?.let { "Прилёт $it" },
-                    row.seatNumber?.let { "Место $it" },row.reason?.let { "Цель $it" },row.note,
-                    row.csvMinutes?.let { "Исходная длительность $it мин" },
-                    row.sourceFrom?.let { "$it → "+row.from },row.sourceTo?.let { "$it → "+row.to }).joinToString(" · "))
-                Text("ID вылета / прилёта / компании / ВС · "+listOf(row.depId,row.arrId,row.airlineId,row.aircraftId).joinToString(" / ") { it ?: "—" },style=MaterialTheme.typography.bodySmall)
-                Text("Код типа и вариант модели не определяют схему салона.",style=MaterialTheme.typography.bodySmall)
+                Text(stringResource(if(row.manual==true) R.string.jr_src_manual else if(row.imported) R.string.jr_src_csv else R.string.jr_src_archive))
+                val arrMeta = row.arrivalClock?.let { stringResource(R.string.jr_meta_arrival, it) }
+                val seatMeta = row.seatNumber?.let { stringResource(R.string.jr_meta_seat, it) }
+                val reasonMeta = row.reason?.let { stringResource(R.string.jr_meta_reason, it) }
+                val csvMinMeta = row.csvMinutes?.let { stringResource(R.string.jr_meta_csv_min, it) }
+                Text(listOfNotNull(row.equipmentCode, row.airlineCodes, arrMeta,
+                    seatMeta, reasonMeta, row.note, csvMinMeta,
+                    row.sourceFrom?.let { "$it → " + row.from }, row.sourceTo?.let { "$it → " + row.to }).joinToString(" · "))
+                Text(stringResource(R.string.jr_meta_ids, listOf(row.depId,row.arrId,row.airlineId,row.aircraftId).joinToString(" / ") { it ?: "—" }), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.jr_meta_cabin_note), style = MaterialTheme.typography.bodySmall)
             }
             labels.forEachIndexed { i,name -> OutlinedTextField(fields[i],{ fields[i] = it.take(96) },singleLine = true,label = { Text(name) }) }
             Text(error,color = MaterialTheme.colorScheme.error)
@@ -186,6 +214,6 @@ internal fun EditJournal(row: JournalLeg?, old: List<JournalLeg>, close: () -> U
                     airlineCodes=row.airlineCodes.takeIf { entry.airline==row.airline },equipmentCode=row.equipmentCode.takeIf { entry.model==row.model },arrivalClock = row.arrivalClock.takeIf { clock == row.clock && minutes == row.minutes }, airborne = row.airborne, delay = row.delay,
                     observedKm = row.observedKm, km = row.km) else entry
             }
-            result.onSuccess(save).onFailure { error = "Проверьте дату, коды, время и повторы." }
-        }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = close) { Text("Отмена") } })
+            result.onSuccess(save).onFailure { error = errorText }
+        }) { Text(stringResource(R.string.jr_save)) } }, dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.jr_cancel)) } })
 }

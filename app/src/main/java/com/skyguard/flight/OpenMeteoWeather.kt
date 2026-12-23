@@ -136,7 +136,7 @@ object WuWeatherUtils {
         return null
     }
 
-    fun calculateDaylightHours(sunriseIso: String?, sunsetIso: String?): String? {
+    fun calculateDaylightHours(sunriseIso: String?, sunsetIso: String?, isEn: Boolean = false): String? {
         val srTime = parseClockTime(sunriseIso) ?: return null
         val ssTime = parseClockTime(sunsetIso) ?: return null
         val sr = runCatching { LocalTime.parse(srTime) }.getOrNull() ?: return null
@@ -144,7 +144,7 @@ object WuWeatherUtils {
         val duration = Duration.between(sr, ss)
         val hours = duration.toHours()
         val minutes = duration.toMinutes() % 60
-        return "$hours ч $minutes мин"
+        return if (isEn) "${hours}h ${minutes}m" else "$hours ч $minutes мин"
     }
 
     fun weatherCodeToGlyph(code: Int?): String = when (code) {
@@ -160,6 +160,31 @@ object WuWeatherUtils {
         95, 96, 99 -> "⛈️"
         else -> "🌤️"
     }
+
+    fun weatherCodeLabel(code: Int?, isEn: Boolean = false): String = if (isEn) {
+        when (code) {
+            0 -> "Clear"
+            1 -> "Mainly clear"
+            2 -> "Partly cloudy"
+            3 -> "Overcast"
+            45, 48 -> "Fog"
+            51, 53, 55 -> "Drizzle"
+            56, 57 -> "Freezing drizzle"
+            61 -> "Light rain"
+            63 -> "Moderate rain"
+            65 -> "Heavy rain"
+            66, 67 -> "Freezing rain"
+            71 -> "Light snow"
+            73 -> "Moderate snow"
+            75 -> "Heavy snowfall"
+            77 -> "Snow grains"
+            80, 81, 82 -> "Rain showers"
+            85, 86 -> "Snow showers"
+            95 -> "Thunderstorm"
+            96, 99 -> "Thunderstorm with hail"
+            else -> "Partly cloudy"
+        }
+    } else weatherCodeToRu(code)
 
     fun weatherCodeToRu(code: Int?): String = when (code) {
         0 -> "Ясно"
@@ -184,15 +209,32 @@ object WuWeatherUtils {
         else -> "Переменная облачность"
     }
 
-    fun windCompassRu(deg: Double?): String? {
+    fun windCompassLabel(deg: Double?, isEn: Boolean = false): String? {
         val d = deg?.takeIf(Double::isFinite) ?: return null
-        val dirs = arrayOf("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")
+        val dirs = if (isEn) {
+            arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+        } else {
+            arrayOf("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")
+        }
         val idx = ((((d % 360.0) + 360.0) % 360.0) / 45.0).roundToInt() % 8
         return dirs[idx]
     }
 
+    fun windCompassRu(deg: Double?): String? = windCompassLabel(deg, isEn = false)
+
     fun hpaToMmHg(hpa: Double?): Int? =
         hpa?.takeIf(Double::isFinite)?.let { (it * 0.75006).roundToInt() }
+
+    fun aqiLabel(aqi: Int?, isEn: Boolean = false): String? = if (isEn) {
+        when {
+            aqi == null -> null
+            aqi <= 20 -> "Good"
+            aqi <= 40 -> "Fair"
+            aqi <= 60 -> "Moderate"
+            aqi <= 80 -> "Poor"
+            else -> "Very poor"
+        }
+    } else aqiLabelRu(aqi)
 
     fun aqiLabelRu(aqi: Int?): String? = when {
         aqi == null -> null

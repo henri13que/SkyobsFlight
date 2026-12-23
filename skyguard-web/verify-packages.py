@@ -1,4 +1,5 @@
 """Offline release checks for both distributions. Run after python pages.py."""
+import hashlib
 import json
 import re
 import subprocess
@@ -6,7 +7,16 @@ import tempfile
 from pathlib import Path
 from zipfile import ZipFile
 
-build = Path(__file__).resolve().parents[1] / 'build'
+root = Path(__file__).resolve().parents[1]
+visa_copies = [
+    root / 'data' / 'visa-rules.json',
+    root / 'app' / 'src' / 'main' / 'assets' / 'visa-rules.json',
+    root / 'skyguard-web' / 'visa-rules.json',
+]
+visa_hashes = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in visa_copies}
+assert len(set(visa_hashes.values())) == 1, f'visa-rules.json mismatch: {visa_hashes}'
+
+build = root / 'build'
 with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.0.2-local.zip') as local:
     for archive in (pages, local):
         files = set(archive.namelist())
