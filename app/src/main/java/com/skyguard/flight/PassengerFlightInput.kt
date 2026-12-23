@@ -100,7 +100,10 @@ internal fun TrackedFlight.passengerDeadline(kind: PassengerDeadlineKind): Passe
         "TK" -> turkishDeadline(airport, arrival?.iata, kind)?.let { it to PassengerDeadlineBasis.TURKISH_AIRLINES }
         else -> null
     }
-    val minutes = published?.first ?: if (kind == PassengerDeadlineKind.GATE) 20 else 60
+    val minutes = published?.first ?: when (kind) {
+        PassengerDeadlineKind.GATE -> estimatedGateCloseMinutes(airport)
+        PassengerDeadlineKind.CHECK_IN, PassengerDeadlineKind.BAG_DROP -> 60
+    }
     return PassengerDeadline(scheduled.minus(minutes.toLong(), ChronoUnit.MINUTES), published?.second ?: PassengerDeadlineBasis.ESTIMATED)
 }
 
@@ -124,4 +127,61 @@ private fun turkishDeadline(airport: String, destination: String?, kind: Passeng
     val originCountry = AviationRegistry.findAirport(airport)?.country?.takeIf(String::isNotBlank) ?: return null
     val destinationCountry = AviationRegistry.findAirport(destination)?.country?.takeIf(String::isNotBlank) ?: return null
     return if (originCountry == "TR" && destinationCountry == "TR") 45 else 60
+}
+
+private val wideBodyPattern = Regex("""\b(A33[02389]|33[02389]|A34[0-9]|A35[09K]|35[09K]|A38[08]|B74[0-9]|74[48]|B76[0-9]|76[234]|B77[0-9W]|77[23W]|B78[0-9X]|78[89X])\b""", RegexOption.IGNORE_CASE)
+
+private fun TrackedFlight.approxDistanceKm(): Int? {
+    distanceKm?.let { return it }
+    val dep = AviationRegistry.findAirport(departure.airportKey()) ?: return null
+    val arr = AviationRegistry.findAirport(arrival.airportKey()) ?: return null
+    val r = 6371.0
+    val dLat = Math.toRadians(arr.lat - dep.lat)
+    val dLon = Math.toRadians(arr.lon - dep.lon)
+    val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+        kotlin.math.cos(Math.toRadians(dep.lat)) * kotlin.math.cos(Math.toRadians(arr.lat)) *
+        kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+    return (2 * r * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))).toInt()
+}
+
+/**
+ * Official-practice gate-close lead times (minutes before departure) across major carriers and hubs.
+ */
+internal fun TrackedFlight.estimatedGateCloseMinutes(airport: String = departure.airportKey().orEmpty()): Int {
+    val carrier = operatingCarrierIata?.trim()?.uppercase().orEmpty()
+    val dist = approxDistanceKm()
+    val byCarrier = when (carrier) {
+        "B2" -> 40                                      // Belavia
+        "W6", "W9", "W4", "5W" -> 30                    // Wizz Air group
+        "FR", "RK", "RR", "AL", "LW" -> 30              // Ryanair group
+        "U2", "EC", "DS" -> 30                          // easyJet group
+        "G9", "3L", "E5" -> 30                          // Air Arabia group
+        "JU" -> if (dist != null && dist >= 4000) 40 else 20 // Air Serbia long-haul vs standard
+        "FZ" -> 25                                      // flydubai
+        "DP" -> if (airport in setOf("VKO", "SVO", "AER")) 20 else 25 // Pobeda
+        "U6" -> 25                                      // Ural Airlines
+        else -> 20                                      // TK, EK, QR, EY, BA, SU, S7, AF, KL, LH, LO, etc.
+    }
+    // Changi (SIN) performs security screening at the gate itself.
+    return if (airport == "SIN") maxOf(byCarrier, 30) else byCarrier
+}
+
+/**
+ * Estimated boarding START lead time (minutes before departure) so passengers arrive before boarding opens,
+ * never confused with gate-close cutoff (GATE = -20..-40 min).
+ */
+internal fun TrackedFlight.estimatedBoardingStartMinutes(): Int {
+    val model = aircraftModel.orEmpty()
+    val dep = AviationRegistry.findAirport(departure.airportKey())
+    val arr = AviationRegistry.findAirport(arrival.airportKey())
+    val dist = approxDistanceKm()
+    val baseStart = when {
+        model.isNotBlank() && wideBodyPattern.containsMatchIn(model) -> 60
+        dist != null && dist >= 4000 -> 60
+        dep?.country?.isNotBlank() == true && arr?.country?.isNotBlank() == true &&
+            dep.country.equals(arr.country, ignoreCase = true) -> 40
+        else -> 45
+    }
+    // Guarantee boarding start is always at least 15 minutes before gate closes (e.g. B2=-55, W6/FR=-45).
+    return maxOf(baseStart, estimatedGateCloseMinutes() + 15)
 }

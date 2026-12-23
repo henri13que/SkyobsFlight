@@ -17,9 +17,9 @@ android {
         minSdk = 35
         targetSdk = 37
         buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"\"")
-        versionCode = 406
+        versionCode = 407
         if (armOnly) ndk { abiFilters.add("arm64-v8a") }
-        versionName = "4.0.6"
+        versionName = "4.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

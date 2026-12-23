@@ -44,6 +44,7 @@ import com.skyguard.flight.PassengerDeadlineBasis
 import com.skyguard.flight.PassengerDeadlineKind
 import com.skyguard.flight.PassengerDeadlineOverrides
 import com.skyguard.flight.R
+import com.skyguard.flight.estimatedBoardingStartMinutes
 import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.airportKey
 import com.skyguard.flight.manualFlight
@@ -142,6 +143,16 @@ internal fun PassengerDeadlineRows(
     gateOverride: Instant? = null,
 ) {
     val zone = flight.departure?.effectiveTimeZoneId
+    val referenceDate = flight.departure?.scheduledDate ?: flight.date
+    val depBase = flight.departure?.expectedInstant ?: flight.departure?.scheduledInstant
+    if (depBase != null) {
+        val startAt = depBase.minusSeconds(flight.estimatedBoardingStartMinutes() * 60L)
+        val startDeadline = PassengerDeadline(startAt, PassengerDeadlineBasis.ESTIMATED)
+        KeyValueRow(
+            stringResource(R.string.pf_boarding_start),
+            "≈" + passengerDeadlineText(startDeadline, zone, referenceDate),
+        )
+    }
     val deadlines = PassengerDeadlineKind.entries.mapNotNull { kind ->
         val deadline = if (kind == PassengerDeadlineKind.GATE && gateOverride != null) {
             PassengerDeadline(gateOverride, PassengerDeadlineBasis.MANUAL)
@@ -149,7 +160,7 @@ internal fun PassengerDeadlineRows(
         deadline?.let { kind to it }
     }
     for ((kind, deadline) in deadlines) {
-        KeyValueRow(stringResource(kind.label()), passengerDeadlineText(deadline, zone, flight.departure?.scheduledDate ?: flight.date))
+        KeyValueRow(stringResource(kind.label()), passengerDeadlineText(deadline, zone, referenceDate))
     }
     if (deadlines.any { it.second.basis == PassengerDeadlineBasis.ESTIMATED }) {
         Text(stringResource(R.string.flight_deadline_estimated_hint), style = MaterialTheme.typography.bodySmall)
@@ -242,7 +253,7 @@ internal fun passengerDeadlineText(deadline: PassengerDeadline, zone: String?, r
         PassengerDeadlineBasis.MANUAL -> stringResource(R.string.flight_manual_source)
         PassengerDeadlineBasis.AIR_MONTENEGRO -> "Air Montenegro"
         PassengerDeadlineBasis.TURKISH_AIRLINES -> "Turkish Airlines"
-        PassengerDeadlineBasis.ESTIMATED -> "расч."
+        PassengerDeadlineBasis.ESTIMATED -> stringResource(R.string.pf_estimated)
     }
     return "$time · $basis"
 }

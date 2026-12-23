@@ -731,8 +731,32 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const toPort = catalog?.airports?.[view.to || matched?.to]
       const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
       const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
+      const boardingLeadMin = (() => {
+        const depCode = (view.from || matched?.from || '').toUpperCase()
+        const c = (view.number || matched?.number || '').match(/^[A-Z0-9]{2}(?=\d)/)?.[0] || ''
+        let distKm = 0
+        if (fromPort && toPort && Number.isFinite(fromPort[3]) && Number.isFinite(fromPort[4]) && Number.isFinite(toPort[3]) && Number.isFinite(toPort[4])) {
+          const r = Math.PI / 180
+          const dLat = (toPort[3] - fromPort[3]) * r
+          const dLon = (toPort[4] - fromPort[4]) * r
+          const a = Math.sin(dLat / 2) ** 2 + Math.cos(fromPort[3] * r) * Math.cos(toPort[3] * r) * Math.sin(dLon / 2) ** 2
+          distKm = 2 * 6371 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+        }
+        let gateClose = 20
+        if (c === 'B2') gateClose = 40
+        else if (/^(W6|W9|W4|5W|FR|RK|RR|AL|LW|U2|EC|DS|G9|3L|E5)$/.test(c)) gateClose = 30
+        else if (c === 'JU' && distKm >= 4000) gateClose = 40
+        else if (c === 'FZ' || c === 'U6') gateClose = 25
+        else if (c === 'DP') gateClose = /^(VKO|SVO|AER)$/.test(depCode) ? 20 : 25
+        if (depCode === 'SIN') gateClose = Math.max(gateClose, 30)
+        let baseStart = 45
+        if (/\b(A33[02389]|33[02389]|A34[0-9]|A35[09K]|35[09K]|A38[08]|B74[0-9]|74[48]|B76[0-9]|76[234]|B77[0-9W]|77[23W]|B78[0-9X]|78[89X])\b/i.test(matched?.model || '')) baseStart = 60
+        else if (distKm >= 4000) baseStart = 60
+        else if (fromPort?.[6] && toPort?.[6] && fromPort[6] === toPort[6]) baseStart = 40
+        return Math.max(baseStart, gateClose + 15)
+      })()
       const boardingTile = view.boarding || (matched && !depDone && Number.isFinite(depMs)
-        ? '≈' + wall(depMs - 20 * 60000, fromPort?.[2] || 'UTC').slice(11, 16)
+        ? '≈' + wall(depMs - boardingLeadMin * 60000, fromPort?.[2] || 'UTC').slice(11, 16)
         : '—')
       const tiles = el(card, 'div', '', 'passTiles')
       const baseTiles = [

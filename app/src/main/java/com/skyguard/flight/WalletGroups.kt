@@ -36,17 +36,29 @@ private fun BoardingPass.order(flights: List<TrackedFlight>, now: Instant): Wall
     return WalletOrder(past, date, time)
 }
 
+internal fun BoardingPass.isCompletedForWallet(flights: List<TrackedFlight>, now: Instant): Boolean {
+    val segCount = segments?.size?.coerceAtLeast(1) ?: 1
+    return (0 until segCount).all { segIndex -> forSegment(segIndex).order(flights, now).past }
+}
+
 internal fun walletGroups(passes: List<BoardingPass>, flights: List<TrackedFlight>, now: Instant): List<List<WalletTicket>> {
     val order = compareBy<Pair<WalletTicket, WalletOrder>> { it.second.past }
         .thenBy { it.second.date ?: LocalDate.MAX }
         .thenBy { it.second.time ?: Instant.MAX }
         .thenBy { it.first.ticket.id }
-    return passes.filter { it.archivedAt == null }.map { ticket ->
-        (0 until (ticket.segments?.size?.coerceAtLeast(1) ?: 1)).map { segment ->
-            val item = WalletTicket(ticket, segment)
-            item to item.pass.order(flights, now)
-        }.minWith(order)
-    }.sortedWith(order).map { it.first }.groupBy { it.pass.walletKey() }.values.toList()
+    return passes
+        .filter { it.archivedAt == null && !it.isCompletedForWallet(flights, now) }
+        .map { ticket ->
+            (0 until (ticket.segments?.size?.coerceAtLeast(1) ?: 1)).map { segment ->
+                val item = WalletTicket(ticket, segment)
+                item to item.pass.order(flights, now)
+            }.filterNot { it.second.past }.minWith(order)
+        }
+        .sortedWith(order)
+        .map { it.first }
+        .groupBy { it.pass.walletKey() }
+        .values
+        .toList()
 }
 
 internal fun BoardingPass.passDifferences(flight: TrackedFlight?): List<Pair<Int, Pair<String, String>>> {

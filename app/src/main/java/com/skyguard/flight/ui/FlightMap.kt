@@ -177,11 +177,11 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
             }
         }
     }
-    dep?.let { endpoint(it,"Вылет · "+listOfNotNull(flight.departure?.effectiveCity,flight.departure?.iata).joinToString(" "),true) }
-    arr?.let { endpoint(it,"Прилёт · "+listOfNotNull(flight.arrival?.effectiveCity,flight.arrival?.iata).joinToString(" "),false) }
+    dep?.let { endpoint(it, map.context.getString(com.skyguard.flight.R.string.fm_dep_marker, listOfNotNull(flight.departure?.effectiveCity, flight.departure?.iata).joinToString(" ")), true) }
+    arr?.let { endpoint(it, map.context.getString(com.skyguard.flight.R.string.fm_arr_marker, listOfNotNull(flight.arrival?.effectiveCity, flight.arrival?.iata).joinToString(" ")), false) }
 
     val heading = observation?.headingDeg ?: 0.0
-    if (!current && plane != null) map.overlays += airportMarker(plane, "Последнее местоположение").apply {
+    if (!current && plane != null) map.overlays += airportMarker(plane, map.context.getString(com.skyguard.flight.R.string.fm_last_pos)).apply {
         icon = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
             setColor(0xffc46a00.toInt())

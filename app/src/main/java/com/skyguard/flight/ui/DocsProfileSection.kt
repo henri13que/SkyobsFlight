@@ -72,23 +72,26 @@ import com.skyguard.flight.MrzDocument
 import com.skyguard.flight.MrzParser
 import com.skyguard.flight.RuPassportType
 import com.skyguard.flight.VisaBenefits
+import com.skyguard.flight.R
+import com.skyguard.flight.uiLocale
+import androidx.compose.ui.res.stringResource
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val visaOptions = listOf(
-    "SCHENGEN" to "Шенген",
-    "US" to "США",
-    "GB" to "GB",
-    "CA" to "Канада",
-    "JP" to "Япония",
-    "AU" to "AU",
-    "NZ" to "NZ",
+private val visaOptionSpecs = listOf(
+    "SCHENGEN" to R.string.dp_visa_schengen,
+    "US" to R.string.dp_visa_us,
+    "GB" to null,
+    "CA" to R.string.dp_visa_ca,
+    "JP" to R.string.dp_visa_jp,
+    "AU" to null,
+    "NZ" to null,
 )
 
-private val citizenshipQuickOptions = listOf(
-    "RU" to "🇷🇺 РФ",
+private val citizenshipQuickCodes = listOf(
+    "RU" to null,
     "BY" to "🇧🇾 BY",
     "KZ" to "🇰🇿 KZ",
     "AM" to "🇦🇲 AM",
@@ -101,22 +104,27 @@ private val citizenshipQuickOptions = listOf(
     "US" to "🇺🇸 US",
 )
 
-private val monthNamesRu = listOf(
+private fun monthNames(english: Boolean): List<String> = if (english) listOf(
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+) else listOf(
     "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
     "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
 )
 
-private fun formatExpiryRu(yyyyMm: String): String {
-    val m = Regex("""^(\d{4})-(\d{2})$""").matchEntire(yyyyMm) ?: return "не указано"
+private fun formatExpiry(yyyyMm: String, english: Boolean, notSet: String): String {
+    val m = Regex("""^(\d{4})-(\d{2})$""").matchEntire(yyyyMm) ?: return notSet
     val year = m.groupValues[1]
-    val month = m.groupValues[2].toIntOrNull()?.takeIf { it in 1..12 } ?: return "не указано"
-    return "${monthNamesRu[month - 1]} $year"
+    val month = m.groupValues[2].toIntOrNull()?.takeIf { it in 1..12 } ?: return notSet
+    return "${monthNames(english)[month - 1]} $year"
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DocsProfileSection() {
     val context = LocalContext.current
+    val isEnglish = context.uiLocale().language.equals("en", ignoreCase = true)
+    val months = remember(isEnglish) { monthNames(isEnglish) }
     val scope = rememberCoroutineScope()
     val saved by DocsProfileStore.observe(context).collectAsState()
     var open by remember { mutableStateOf(false) }
@@ -159,14 +167,14 @@ internal fun DocsProfileSection() {
                         visas = visas,
                     ),
                 )
-                feedback = "Виза распознана и добавлена: $flag (номер и ФИО не сохраняются)."
+                feedback = context.getString(R.string.dp_visa_added, flag)
                 benefitCode = flag
             } else {
-                feedback = "Виза распознана (${mrz.issuerIso2.ifBlank { mrz.issuer }}), выберите флаг вручную ниже."
+                feedback = context.getString(R.string.dp_visa_pick_manual, mrz.issuerIso2.ifBlank { mrz.issuer })
                 manualOpen = true
             }
         } else {
-            benefitCode = null // Справка показывается только для виз и ВНЖ, НЕ для паспорта.
+            benefitCode = null
             val nat = mrz.nationalityIso2.ifBlank { mrz.issuerIso2 }
             val nextCits = if (nat.length == 2) setOf(nat) + (citizenships - "RU").takeIf { nat != "RU" }.orEmpty() else citizenships
             val expY = mrz.expiryDate.year.coerceIn(years.first(), years.last())
@@ -185,15 +193,15 @@ internal fun DocsProfileSection() {
                     visas = visas,
                 ),
             )
-            feedback = "Паспорт считан: ${nextCits.joinToString("/")} · до ${monthNamesRu[expM - 1]} $expY. ФИО и номер не сохраняются." +
-                (if ("RU" in nextCits && ruType == RuPassportType.UNKNOWN) " Ниже укажите тип паспорта РФ (10 л. био / 5 л.)." else "")
+            feedback = context.getString(R.string.dp_passport_read, nextCits.joinToString("/"), months[expM - 1], expY) +
+                (if ("RU" in nextCits && ruType == RuPassportType.UNKNOWN) context.getString(R.string.dp_passport_pick_ru_type) else "")
             if ("RU" in nextCits && ruType == RuPassportType.UNKNOWN) manualOpen = true
         }
     }
 
     val camPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scanning = true
-        else feedback = "Нет доступа к камере. Выберите фото паспорта или визы."
+        else feedback = context.getString(R.string.dp_no_camera)
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -210,20 +218,21 @@ internal fun DocsProfileSection() {
             }
             val mrz = MrzParser.parse(text)
             if (mrz != null) applyScannedMrz(mrz)
-            else feedback = "MRZ не распознана. Наведите на нижние 2–3 строки паспорта или визы."
+            else feedback = context.getString(R.string.dp_mrz_not_found)
             busyPhoto = false
         }
     }
 
-    val typeShort = when (saved.ruPassportType) {
-        RuPassportType.BIOMETRIC -> "10 л. био"
-        RuPassportType.NON_BIOMETRIC -> "5 л. небио"
-        RuPassportType.UNKNOWN -> "тип не указан"
-    }
+    val typeShort = stringResource(when (saved.ruPassportType) {
+        RuPassportType.BIOMETRIC -> R.string.dp_ru_bio
+        RuPassportType.NON_BIOMETRIC -> R.string.dp_ru_nonbio
+        RuPassportType.UNKNOWN -> R.string.dp_ru_unknown
+    })
+    val notSetText = stringResource(R.string.dp_not_set)
     val summary = saved.citizenships.joinToString("/") +
         (if ("RU" in saved.citizenships) " · $typeShort" else "") +
-        (if (saved.expiryMonth.isNotBlank()) " · до ${formatExpiryRu(saved.expiryMonth)}" else "") +
-        (if (saved.visas.isNotEmpty()) " · визы: ${saved.visas.joinToString(", ")}" else "")
+        (if (saved.expiryMonth.isNotBlank()) stringResource(R.string.dp_until_part, formatExpiry(saved.expiryMonth, isEnglish, notSetText)) else "") +
+        (if (saved.visas.isNotEmpty()) stringResource(R.string.dp_visas_part, saved.visas.joinToString(", ")) else "")
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -237,10 +246,9 @@ internal fun DocsProfileSection() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Визы и документы", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.dp_toggle_title), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        if (saved.enabled) "Показаны подсказки на рейсах, пересадках и талонах"
-                        else "Скрыто из интерфейса. Включите для доступа к проверке виз и MRZ.",
+                        stringResource(if (saved.enabled) R.string.dp_toggle_on else R.string.dp_toggle_off),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -258,7 +266,7 @@ internal fun DocsProfileSection() {
                 )
             }
             if (saved.enabled) {
-                MetroFold("Мои документы и визы", open, summary) { open = !open }
+                MetroFold(stringResource(R.string.dp_fold_title), open, summary) { open = !open }
                 if (open) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -266,7 +274,7 @@ internal fun DocsProfileSection() {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        "🔒 Считывание нужно только для удобства ввода. Сканер просто смотрит цифры в нижней строчке, чтобы подставить страну, месяц/год окончания или тип визы — само фото, ФИО, дата рождения и номер документа не сохраняются и никуда не отправляются.",
+                        stringResource(R.string.dp_privacy_note),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFA6E9CA),
@@ -283,12 +291,12 @@ internal fun DocsProfileSection() {
                             else camPermission.launch(Manifest.permission.CAMERA)
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text(if (scanning) "Стоп" else "Сканер MRZ", fontSize = 13.sp) }
+                    ) { Text(stringResource(if (scanning) R.string.dp_stop else R.string.dp_scanner_btn), fontSize = 13.sp) }
                     OutlinedButton(
                         enabled = !busyPhoto && !scanning,
                         onClick = { runCatching { photoPicker.launch("image/*") } },
                         modifier = Modifier.weight(1f),
-                    ) { Text(if (busyPhoto) "Читаю…" else "Фото", fontSize = 13.sp) }
+                    ) { Text(stringResource(if (busyPhoto) R.string.dp_reading else R.string.dp_photo_btn), fontSize = 13.sp) }
                 }
 
                 if (scanning) {
@@ -318,7 +326,7 @@ internal fun DocsProfileSection() {
                         )
                         runCatching { controller.bindToLifecycle(lifecycleOwner) }.onFailure {
                             scanning = false
-                            feedback = "Камера недоступна."
+                            feedback = context.getString(R.string.dp_cam_unavailable)
                         }
                         onDispose {
                             active = false
@@ -337,7 +345,7 @@ internal fun DocsProfileSection() {
                         modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(12.dp)),
                     )
                     Text(
-                        "Наведите на 2–3 нижние строки (2 совпадающих кадра). Кадр обрабатывается в памяти и сразу удаляется — сохраняется только страна / срок.",
+                        stringResource(R.string.dp_cam_hint),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -360,7 +368,7 @@ internal fun DocsProfileSection() {
                                 Text("• $pt", fontSize = 11.5.sp, color = Color(0xFFDCEBFA), lineHeight = 15.sp)
                             }
                             Text(
-                                "Сведения носят справочный характер: условия въезда зависят от кратности визы, типа ВНЖ и конкретного маршрута. Рекомендуется уточнить актуальные требования в системе IATA Timatic.",
+                                stringResource(R.string.dp_benefits_disclaimer),
                                 fontSize = 10.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -369,11 +377,12 @@ internal fun DocsProfileSection() {
                 }
 
                 // SECONDARY: manual entry with circular wheels & chips
-                MetroFold("Указать / поправить вручную (ролеты)", manualOpen) { manualOpen = !manualOpen }
+                MetroFold(stringResource(R.string.dp_manual_fold), manualOpen) { manualOpen = !manualOpen }
                 if (manualOpen) {
-                    Text("Гражданство", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text(stringResource(R.string.dp_citizenship), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        citizenshipQuickOptions.forEach { (code, label) ->
+                        citizenshipQuickCodes.forEach { (code, fixedLabel) ->
+                            val label = fixedLabel ?: stringResource(R.string.dp_cit_ru)
                             val active = code in citizenships
                             FilterChip(
                                 selected = active,
@@ -387,7 +396,7 @@ internal fun DocsProfileSection() {
                         FilterChip(
                             selected = showOtherCit,
                             onClick = { showOtherCit = !showOtherCit },
-                            label = { Text("+ другое", fontSize = 12.sp) },
+                            label = { Text(stringResource(R.string.dp_other_cit), fontSize = 12.sp) },
                         )
                     }
                     if (showOtherCit) {
@@ -395,7 +404,7 @@ internal fun DocsProfileSection() {
                             OutlinedTextField(
                                 value = otherCitText,
                                 onValueChange = { otherCitText = it.uppercase().take(2) },
-                                label = { Text("ISO2 (напр. CY)") },
+                                label = { Text(stringResource(R.string.dp_iso2_label)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -406,22 +415,22 @@ internal fun DocsProfileSection() {
                                     otherCitText = ""
                                     showOtherCit = false
                                 }
-                            }) { Text("Добавить") }
+                            }) { Text(stringResource(R.string.dp_add)) }
                         }
                     }
 
                     if ("RU" in citizenships) {
-                        Text("Тип паспорта РФ", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text(stringResource(R.string.dp_ru_type_title), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
-                                RuPassportType.UNKNOWN to "Не указано",
-                                RuPassportType.BIOMETRIC to "10 л. био",
-                                RuPassportType.NON_BIOMETRIC to "5 л. небио",
-                            ).forEach { (type, lbl) ->
+                                RuPassportType.UNKNOWN to R.string.dp_not_set_cap,
+                                RuPassportType.BIOMETRIC to R.string.dp_ru_bio,
+                                RuPassportType.NON_BIOMETRIC to R.string.dp_ru_nonbio,
+                            ).forEach { (type, lblRes) ->
                                 FilterChip(
                                     selected = ruType == type,
                                     onClick = { ruType = type },
-                                    label = { Text(lbl, fontSize = 12.sp) },
+                                    label = { Text(stringResource(lblRes), fontSize = 12.sp) },
                                 )
                             }
                         }
@@ -433,12 +442,15 @@ internal fun DocsProfileSection() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Срок действия: " + if (hasExpiry) "${monthNamesRu[selectedMonth - 1]} $selectedYear" else "не указано",
+                            stringResource(
+                                R.string.dp_expiry_label,
+                                if (hasExpiry) "${months[selectedMonth - 1]} $selectedYear" else notSetText,
+                            ),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
                         )
                         TextButton(onClick = { hasExpiry = !hasExpiry }) {
-                            Text(if (hasExpiry) "Сбросить" else "Выбрать", fontSize = 12.sp)
+                            Text(stringResource(if (hasExpiry) R.string.fl_reset else R.string.dp_choose), fontSize = 12.sp)
                         }
                     }
 
@@ -447,14 +459,16 @@ internal fun DocsProfileSection() {
                             month = selectedMonth,
                             year = selectedYear,
                             years = years,
+                            months = months,
                             onMonthChange = { selectedMonth = it },
                             onYearChange = { selectedYear = it },
                         )
                     }
 
-                    Text("Действующие визы / ВНЖ", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text(stringResource(R.string.dp_visas_title), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        visaOptions.forEach { (code, label) ->
+                        visaOptionSpecs.forEach { (code, lblRes) ->
+                            val label = lblRes?.let { stringResource(it) } ?: code
                             val active = code in visas
                             FilterChip(
                                 selected = active,
@@ -485,8 +499,8 @@ internal fun DocsProfileSection() {
                                     visas = visas,
                                 ),
                             )
-                            feedback = "Сохранено локально"
-                        }) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+                            feedback = context.getString(R.string.dp_saved_local)
+                        }) { Text(stringResource(R.string.ui_save), fontWeight = FontWeight.Bold) }
                         TextButton(onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(IATA_TIMATIC_URL)))
@@ -506,6 +520,7 @@ private fun MonthYearWheelPicker(
     month: Int,
     year: Int,
     years: List<Int>,
+    months: List<String>,
     onMonthChange: (Int) -> Unit,
     onYearChange: (Int) -> Unit,
 ) {
@@ -529,6 +544,7 @@ private fun MonthYearWheelPicker(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 CircularMonthWheel(
                     selectedMonth = month,
+                    months = months,
                     itemHeight = itemHeight,
                     onSelect = onMonthChange,
                     modifier = Modifier.weight(1.2f),
@@ -557,6 +573,7 @@ private fun MonthYearWheelPicker(
 @Composable
 private fun CircularMonthWheel(
     selectedMonth: Int,
+    months: List<String>,
     itemHeight: androidx.compose.ui.unit.Dp,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -591,7 +608,7 @@ private fun CircularMonthWheel(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = monthNamesRu[m - 1],
+                    text = months[m - 1],
                     fontSize = if (active) 16.sp else 13.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),

@@ -153,7 +153,8 @@ import com.skyguard.flight.ProfileLoungeCode
 import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.matchesBoardingPass
 import com.skyguard.flight.hasDeparted
-import com.skyguard.flight.passengerDeadline
+import com.skyguard.flight.isCompletedForWallet
+import com.skyguard.flight.estimatedBoardingStartMinutes
 import com.skyguard.flight.trackingRequestKey
 import java.time.format.DateTimeFormatter
 import com.skyguard.flight.scheduledClock
@@ -235,7 +236,9 @@ fun WalletTab(
     val groups = remember(passes, trackedFlights, now.epochSecond / 60) {
         walletGroups(passes, trackedFlights, now)
     }
-    val archivedPasses = passes.filter { it.archivedAt != null }
+    val archivedPasses = remember(passes, trackedFlights, now.epochSecond / 60) {
+        passes.filter { it.archivedAt != null || it.isCompletedForWallet(trackedFlights, now) }
+    }
     val groupIds = groups.map { it.first().ticket.id }
     val resolvedActiveId = activeGroupId?.takeIf { it in groupIds } ?: groupIds.firstOrNull()
     val activeGroupIndex = groupIds.indexOf(resolvedActiveId).coerceAtLeast(0)
@@ -700,8 +703,10 @@ fun WalletTab(
                             item(key = pass.id) {
                                 ArchivedBoardingPassCard(
                                     pass,
+                                    canRestore = pass.archivedAt != null && !pass.isCompletedForWallet(trackedFlights, now),
                                     onOpen = { inlineCodePassId = null; onOpenFullScreen(pass, 0) },
                                     onRestore = { onSetArchived(pass, false) },
+                                    onDelete = { onDelete(pass) },
                                 )
                             }
                         }
@@ -926,7 +931,13 @@ private fun routeWeather(
 }
 
 @Composable
-private fun ArchivedBoardingPassCard(pass: BoardingPass, onOpen: () -> Unit, onRestore: () -> Unit) {
+private fun ArchivedBoardingPassCard(
+    pass: BoardingPass,
+    canRestore: Boolean,
+    onOpen: () -> Unit,
+    onRestore: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val locale = LocalContext.current.uiLocale()
     val fromCity = walletAirport(pass.fromIata)?.displayCity(locale)
     val toCity = walletAirport(pass.toIata)?.displayCity(locale)
@@ -935,15 +946,32 @@ private fun ArchivedBoardingPassCard(pass: BoardingPass, onOpen: () -> Unit, onR
         pass.toIata?.let { code -> toCity?.let { "$it ($code)" } ?: code },
     ).joinToString(" → ")
     Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(
-                listOfNotNull(pass.flightNumber, uiDate(pass.flightDateIso)).joinToString(" · ")
-                    .ifBlank { stringResource(R.string.ui_boarding_pass) },
-                style = MaterialTheme.typography.titleSmall,
-            )
-            if (cities.isNotBlank()) Text(cities, style = MaterialTheme.typography.bodyMedium)
-            pass.passengerName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            TextButton(onClick = onRestore) { Text(stringResource(R.string.wallet_restore_pass)) }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    listOfNotNull(pass.flightNumber, uiDate(pass.flightDateIso)).joinToString(" · ")
+                        .ifBlank { stringResource(R.string.ui_boarding_pass) },
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (cities.isNotBlank()) Text(cities, style = MaterialTheme.typography.bodyMedium)
+                pass.passengerName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (canRestore) {
+                    TextButton(
+                        onClick = onRestore,
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                    ) { Text(stringResource(R.string.wallet_restore_pass)) }
+                }
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Outlined.DeleteOutline,
+                    contentDescription = stringResource(R.string.ui_delete_pass),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }
@@ -1175,9 +1203,10 @@ private fun BoardingPassFace(
         ?.let { flight ->
             val zone = flight.departure?.effectiveTimeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
                 ?: return@let null
-            val deadline = flight.passengerDeadline(com.skyguard.flight.PassengerDeadlineKind.GATE) ?: return@let null
-            val clock = DateTimeFormatter.ofPattern("HH:mm").format(deadline.at.atZone(zone))
-            if (deadline.basis == com.skyguard.flight.PassengerDeadlineBasis.ESTIMATED) "≈$clock" else clock
+            val depInstant = flight.departure?.expectedInstant ?: flight.departure?.scheduledInstant ?: return@let null
+            val leadMinutes = flight.estimatedBoardingStartMinutes()
+            val startInstant = depInstant.minusSeconds(leadMinutes * 60L)
+            "≈" + DateTimeFormatter.ofPattern("HH:mm").format(startInstant.atZone(zone))
         }
     val fields = listOfNotNull(
         boardingDisplay?.let { R.string.wallet_boarding_time to it },
@@ -2142,9 +2171,10 @@ private fun WalletExpandedFan(
         label = "walletFanStep",
     )
     val cardHeight = 104.dp
-    val totalHeight = cardHeight + step * (groups.size - 1).coerceAtLeast(0)
+    val fanOrder = remember(groups) { groups.reversed() }
+    val totalHeight = cardHeight + step * (fanOrder.size - 1).coerceAtLeast(0)
     Box(Modifier.fillMaxWidth().height(totalHeight)) {
-        groups.forEachIndexed { idx, group ->
+        fanOrder.forEachIndexed { idx, group ->
             val pass = group.first().ticket
             val groupId = pass.id
             val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
