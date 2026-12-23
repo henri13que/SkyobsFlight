@@ -51,5 +51,10 @@ with ZipFile(output) as site, ZipFile(portable, "w", ZIP_DEFLATED) as archive:
     manual = (web / 'README.md').read_text('utf8').split('## Для разработки')[0]
     archive.writestr("README.md", manual.replace('../docs/WEB_PLAN.md','API.md'))
     info = (web.parent / 'docs/WEB_PLAN.md').read_text('utf8')
-    archive.writestr("API.md", "## Как подключить источник" + info.split("## Как подключить источник")[1].split("## Что проверено")[0].replace('../skyguard-web/README.md','README.md'))
+    api_doc = (
+        "## Как подключить источник" + info.split("## Как подключить источник", 1)[1].split("## Что проверено", 1)[0]
+        if "## Как подключить источник" in info and "## Что проверено" in info
+        else info
+    )
+    archive.writestr("API.md", api_doc.replace('../skyguard-web/README.md','README.md'))
 print(portable)

@@ -357,7 +357,7 @@ fun WalletTab(
                 Text(stringResource(R.string.ui_profile_lounge), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (profileLoungeCodes.isEmpty()) {
                     Text(
-                        "Сохраните постоянную карту LoungeKey, Visa Airport Companion или Priority Pass для быстрого показа в аэропорту.",
+                        stringResource(R.string.wallet_lounge_sheet_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -467,6 +467,9 @@ fun WalletTab(
                     }
                 },
             )
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                TravelWalletSection()
+            }
         } else {
             LazyColumn(
                 state = walletListState,
@@ -505,9 +508,9 @@ fun WalletTab(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text("Все посадочные (${groups.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.wallet_all_passes, groups.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                         IconButton(onClick = { stackExpanded = false }) {
-                                            Icon(Icons.Default.Close, contentDescription = "Свернуть стопку")
+                                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.wallet_collapse_stack))
                                         }
                                     }
                                     WalletExpandedFan(
@@ -665,8 +668,8 @@ fun WalletTab(
                                                 modifier = Modifier.weight(1f).heightIn(min = 78.dp),
                                             ) {
                                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Text("Добавить талон", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                                                    Text("PDF · pkpass · фото", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(stringResource(R.string.wallet_add_pass_short), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                                    Text(stringResource(R.string.wallet_add_pass_formats), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
                                             }
                                         }
@@ -680,6 +683,9 @@ fun WalletTab(
                             }
                         }
                     }
+                }
+                item(key = "travel_wallet_cards") {
+                    TravelWalletSection()
                 }
                 if (archivedPasses.isNotEmpty()) {
                     item {
@@ -1160,7 +1166,8 @@ private fun BoardingPassFace(
     } ?: foreground
     val carrier = if (ambiguous) com.skyguard.flight.internationalName(suppliedName, "Air Montenegro".takeIf { colors != null }, carrierCode)
         else com.skyguard.flight.carrierLabel(carrierCode, suppliedName)
-    val baggageBadge = com.skyguard.flight.formatBaggageAllowanceRu(pass.baggageInfo).takeUnless { pass.baggageInfo.isNullOrBlank() }
+    val isEnglish = locale.language.equals("en", ignoreCase = true)
+    val baggageBadge = com.skyguard.flight.formatBaggageAllowance(pass.baggageInfo, isEnglish).takeUnless { pass.baggageInfo.isNullOrBlank() }
     val badges = listOfNotNull(issued?.membershipStatus, issued?.priorityStatus, issued?.fareClass ?: context.localizedCabin(pass), baggageBadge)
         .distinct()
     val boardingDisplay = issued?.boardingTime ?: trackedFlight
@@ -1326,12 +1333,12 @@ private fun PassInfoRows(pass: BoardingPass, flight: TrackedFlight?) {
         if (depLive != null && depLive != it.departure?.scheduledInstant) {
             val z = it.departure?.effectiveTimeZoneId?.let { id -> runCatching { java.time.ZoneId.of(id) }.getOrNull() } ?: java.time.ZoneOffset.UTC
             val clk = depLive.atZone(z).toLocalTime().toString().take(5)
-            KeyValueRow(if (it.departure?.actualInstant != null) "Факт. вылет" else "Новый вылет", clk)
+            KeyValueRow(stringResource(if (it.departure?.actualInstant != null) R.string.wallet_actual_dep else R.string.wallet_revised_dep), clk)
         }
-        KeyValueRow("Стойки регистрации", it.departure?.checkInDesk)
-        KeyValueRow("Лента багажа", it.arrival?.baggageBelt)
-        KeyValueRow("Терминал прилёта", it.arrival?.displayTerminal)
-        KeyValueRow("Выход прилёта", it.arrival?.displayGate)
+        KeyValueRow(stringResource(R.string.wallet_checkin_desks), it.departure?.checkInDesk)
+        KeyValueRow(stringResource(R.string.wallet_baggage_belt), it.arrival?.baggageBelt)
+        KeyValueRow(stringResource(R.string.wallet_arr_terminal_label), it.arrival?.displayTerminal)
+        KeyValueRow(stringResource(R.string.wallet_arr_gate_label), it.arrival?.displayGate)
         it.statusUpdatedAt?.let { time ->
             Text(stringResource(R.string.status_time320, flightSourceTimestamp(time, flight.departure?.effectiveTimeZoneId)),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1342,7 +1349,8 @@ private fun PassInfoRows(pass: BoardingPass, flight: TrackedFlight?) {
         KeyValueRow(stringResource(R.string.ui_booking), pass.pnr)
         KeyValueRow(stringResource(R.string.sequence322), pass.sequence)
     }
-    KeyValueRow(stringResource(R.string.ui_baggage), com.skyguard.flight.formatBaggageAllowanceRu(pass.baggageInfo))
+    val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
+    KeyValueRow(stringResource(R.string.ui_baggage), com.skyguard.flight.formatBaggageAllowance(pass.baggageInfo, isEnglish))
 }
 
 @Composable
@@ -1353,34 +1361,35 @@ private fun accessSummary(pass: BoardingPass): String? = listOfNotNull(
 
 @Composable
 private fun PassDocumentRows(pass: BoardingPass) {
+    val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         LocalContext.current.localizedCabin(pass)?.let { Text(stringResource(R.string.text_bcbp_cabin, it)) }
         pass.passengerStatus?.let {
-            val label = com.skyguard.flight.BcbpCodes.passengerStatusRu(it) ?: it
+            val label = com.skyguard.flight.BcbpCodes.passengerStatus(it, isEnglish) ?: it
             Text(stringResource(R.string.text_bcbp_status, "$label ($it)"))
         }
         pass.passengerDescription?.let {
-            Text(com.skyguard.flight.BcbpCodes.passengerDescriptionRu(it) ?: it)
+            Text(com.skyguard.flight.BcbpCodes.passengerDescription(it, isEnglish) ?: it)
         }
         pass.docCheckStatus?.let {
-            val label = com.skyguard.flight.BcbpCodes.docCheckStatusRu(it) ?: it
+            val label = com.skyguard.flight.BcbpCodes.docCheckStatus(it, isEnglish) ?: it
             Text(stringResource(R.string.text_bcbp_document_check, "$label ($it)"))
         }
         pass.checkInSource?.let {
-            val label = com.skyguard.flight.BcbpCodes.sourceRu(it) ?: it
+            val label = com.skyguard.flight.BcbpCodes.source(it, isEnglish) ?: it
             Text(stringResource(R.string.text_bcbp_check_in, "$label ($it)"))
         }
         pass.issueSource?.let {
-            val label = com.skyguard.flight.BcbpCodes.sourceRu(it) ?: it
+            val label = com.skyguard.flight.BcbpCodes.source(it, isEnglish) ?: it
             Text(stringResource(R.string.text_bcbp_issue, "$label ($it)"))
         }
         pass.docType?.let {
-            val label = com.skyguard.flight.BcbpCodes.docTypeRu(it) ?: it
+            val label = com.skyguard.flight.BcbpCodes.docType(it, isEnglish) ?: it
             Text(stringResource(R.string.text_bcbp_document, "$label ($it)"))
         }
         pass.airlineNumericCode?.let {
             val carrier = com.skyguard.flight.AirlineTicketPrefix.nameFor(it)
-            Text(if (carrier != null) "Билет выписан: $carrier ($it)" else stringResource(R.string.text_bcbp_airline, it))
+            Text(if (carrier != null) stringResource(R.string.wallet_ticket_issued_by, carrier, it) else stringResource(R.string.text_bcbp_airline, it))
         }
         ImportedPassDetails(pass)
     }
@@ -1388,7 +1397,6 @@ private fun PassDocumentRows(pass: BoardingPass) {
 
 @Composable
 private fun ImportedPassDetails(pass: BoardingPass) {
-    if (pass.pkPassEncoding == null) return
     val issued = pass.pkPassFlightFields
     issued?.arrivalTerminal?.let { Text(stringResource(R.string.wallet_arrival_terminal, it)) }
     issued?.arrivalGate?.let { Text(stringResource(R.string.wallet_arrival_gate, it)) }
@@ -2095,7 +2103,7 @@ private fun WalletCollapsedPeeks(
                     verticalAlignment = Alignment.Top,
                 ) {
                     Text(
-                        listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { "Посадочный" },
+                        listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { stringResource(R.string.wallet_pass_fallback) },
                         color = fg.copy(alpha = 0.92f),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -2167,7 +2175,7 @@ private fun WalletExpandedFan(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { "Посадочный" },
+                            listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { stringResource(R.string.wallet_pass_fallback) },
                             color = fg,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
@@ -2176,8 +2184,8 @@ private fun WalletExpandedFan(
                         )
                         val sub = listOfNotNull(
                             uiDate(pass.flightDateIso),
-                            matched?.departure?.displayGate?.let { "выход $it" },
-                            if (group.size > 1) "${group.size} пасс." else pass.seat?.let { "место $it" },
+                            matched?.departure?.displayGate?.let { stringResource(R.string.wallet_gate_short, it) },
+                            if (group.size > 1) stringResource(R.string.wallet_pax_count, group.size) else pass.seat?.let { stringResource(R.string.wallet_seat_short, it) },
                         ).joinToString(" · ")
                         if (sub.isNotBlank()) {
                             Text(sub, color = fg.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
@@ -2230,7 +2238,7 @@ private fun NextFlightQuickTile(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    if (totalOthers > 1) "Ещё рейсов: $totalOthers" else (pass.flightNumber ?: "Следующий"),
+                    if (totalOthers > 1) stringResource(R.string.wallet_more_flights, totalOthers) else (pass.flightNumber ?: stringResource(R.string.wallet_next_flight)),
                     color = fg,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleSmall,
@@ -2242,7 +2250,7 @@ private fun NextFlightQuickTile(
                     if (group.size > 1) "×${group.size}" else null,
                 ).joinToString(" · ")
                 Text(
-                    info.ifBlank { "Показать все" },
+                    info.ifBlank { stringResource(R.string.wallet_show_all) },
                     color = fg.copy(alpha = 0.85f),
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
@@ -2271,7 +2279,7 @@ private fun LoungeQuickTile(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
-                first?.service ?: "Бизнес-залы",
+                first?.service ?: stringResource(R.string.wallet_lounge_tile_title),
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
@@ -2279,9 +2287,9 @@ private fun LoungeQuickTile(
             )
             Text(
                 when {
-                    profileLoungeCodes.isEmpty() -> "Добавить LoungeKey / PP"
-                    profileLoungeCodes.size == 1 -> "Показать постоянный код"
-                    else -> "${profileLoungeCodes.size} постоянных кода"
+                    profileLoungeCodes.isEmpty() -> stringResource(R.string.wallet_lounge_tile_empty)
+                    profileLoungeCodes.size == 1 -> stringResource(R.string.wallet_lounge_tile_one)
+                    else -> stringResource(R.string.wallet_lounge_tile_many, profileLoungeCodes.size)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

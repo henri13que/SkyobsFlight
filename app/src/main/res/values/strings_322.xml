@@ -13,5 +13,5 @@
     <string name="approx322">Расчётно осталось ≈ %1$d км</string>
     <string name="to_airport322">До аэропорта %1$d км</string>
     <string name="access322">Fast Track и бизнес-зал</string>
-    <string name="sequence322">Номер регистрации</string>
+    <string name="sequence322">№ посадочного (SEQ)</string>
 </resources>

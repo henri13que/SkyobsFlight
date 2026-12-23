@@ -212,12 +212,41 @@ object SeatHint {
         depInstantMs: Long? = null,
         aircraftModel: String? = null,
         aircraftReg: String? = null,
+        english: Boolean = false,
     ): String? {
         val cleaned = seat?.trim()?.uppercase()?.trimStart('0').orEmpty()
         val m = seatRe.matchEntire(cleaned) ?: return null
         val col = m.groupValues[2][0]
         val layout = detectLayout(aircraftModel)
-        val position = when (layout) {
+        val position = if (english) when (layout) {
+            CabinLayout.REGIONAL_2_2 -> when (col) {
+                'A', 'D' -> "window"
+                'B', 'C' -> "aisle"
+                else -> "seat $col"
+            }
+            CabinLayout.REGIONAL_2_3 -> when (col) {
+                'A', 'F', 'E' -> if (col == 'E') "window / middle" else "window"
+                'C', 'D' -> "aisle"
+                else -> "middle / aisle"
+            }
+            CabinLayout.NARROW_3_3 -> when (col) {
+                'A', 'F' -> "window"
+                'B', 'E' -> "middle"
+                'C', 'D' -> "aisle"
+                else -> "seat $col"
+            }
+            CabinLayout.WIDE_BODY -> when (col) {
+                'A', 'K' -> "window"
+                'C', 'D', 'G', 'H' -> "aisle"
+                'E', 'F' -> "middle"
+                else -> "middle / window (layout varies)"
+            }
+            CabinLayout.UNKNOWN -> when (col) {
+                'A', 'F', 'K' -> "window"
+                'C', 'D', 'G', 'H' -> "aisle (or window on small jets)"
+                else -> "middle"
+            }
+        } else when (layout) {
             CabinLayout.REGIONAL_2_2 -> when (col) {
                 'A', 'D' -> "окно"
                 'B', 'C' -> "проход"
@@ -251,7 +280,11 @@ object SeatHint {
             CabinLayout.WIDE_BODY -> if (col <= 'C') "left" else if (col >= 'H') "right" else "center"
             else -> if (col <= 'C') "left" else "right"
         }
-        val sideLabel = when (side) {
+        val sideLabel = if (english) when (side) {
+            "left" -> "left side"
+            "right" -> "right side"
+            else -> "center block"
+        } else when (side) {
             "left" -> "левый борт"
             "right" -> "правый борт"
             else -> "центральный блок"
@@ -260,19 +293,32 @@ object SeatHint {
             val brg = initialBearing(fromLat, fromLon, toLat, toLon)
             val sun = approxSolarAzimuth((fromLat + toLat) / 2.0, (fromLon + toLon) / 2.0, depInstantMs + 3_600_000L)
             if (sun == null) {
-                "в полёте темно"
+                if (english) "night flight" else "в полёте темно"
             } else {
                 val rel = ((sun - brg) + 360.0) % 360.0
                 when {
-                    rel in 20.0..160.0 -> if (side == "right") "солнце справа (в окно)" else "тень (солнце с другого борта)"
-                    rel in 200.0..340.0 -> if (side == "left") "солнце слева (в окно)" else "тень (солнце с другого борта)"
-                    else -> "солнце по курсу / сзади"
+                    rel in 20.0..160.0 -> if (english) {
+                        if (side == "right") "sun on right (window)" else "shade (sun on opposite side)"
+                    } else {
+                        if (side == "right") "солнце справа (в окно)" else "тень (солнце с другого борта)"
+                    }
+                    rel in 200.0..340.0 -> if (english) {
+                        if (side == "left") "sun on left (window)" else "shade (sun on opposite side)"
+                    } else {
+                        if (side == "left") "солнце слева (в окно)" else "тень (солнце с другого борта)"
+                    }
+                    else -> if (english) "sun ahead / behind" else "солнце по курсу / сзади"
                 }
             }
         } else null
         val modelTrim = aircraftModel?.trim()?.takeIf(String::isNotBlank)
         val regTrim = aircraftReg?.trim()?.takeIf(String::isNotBlank)
-        val sourceTag = when {
+        val sourceTag = if (english) when {
+            regTrim != null && modelTrim != null -> "confirmed: $regTrim ($modelTrim)"
+            regTrim != null -> "confirmed tail $regTrim"
+            modelTrim != null -> "estimated aircraft: $modelTrim"
+            else -> "approx., aircraft type unknown"
+        } else when {
             regTrim != null && modelTrim != null -> "подтверждено: $regTrim ($modelTrim)"
             regTrim != null -> "подтверждено по борту $regTrim"
             modelTrim != null -> "предполагаемый борт: $modelTrim"

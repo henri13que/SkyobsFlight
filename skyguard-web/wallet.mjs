@@ -389,6 +389,7 @@ export function normalizePass(input) {
     source: String(input.source || '').trim().slice(0, 16),
     barcodeFormat: String(input.barcodeFormat || '').trim().slice(0, 24),
     raw: String(input.raw || '').trim().slice(0, 520),
+    archivedAt: Number.isFinite(input.archivedAt) ? input.archivedAt : 0,
     createdAt: Number.isFinite(input.createdAt) ? input.createdAt : Date.now(),
   }
 }
@@ -459,10 +460,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
   const paint = () => {
     container.replaceChildren()
     const head = el(container, 'div', '', 'bar walletHead')
-    el(head, 'h1', 'Талоны')
+    el(head, 'h1', 'Кошелёк')
     const addBtn = el(head, 'button', '＋ Добавить', '')
     addBtn.type = 'button'
-    el(container, 'p', 'Хранятся только в этом браузере. На сервер не отправляются.', 'statsNote')
+    el(container, 'p', 'Талоны, карты и проходы · хранятся только в этом браузере.', 'statsNote')
     const statusBox = el(container, 'p', statusMessage, 'walletStatus ' + statusKind)
     statusBox.hidden = !statusMessage
     const report = (msg, kind = 'info') => {
@@ -667,7 +668,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     }
 
     const list = el(container, 'div', '', 'passList')
-    for (const pass of passes) {
+    const activePasses = passes.filter(p => !p.archivedAt)
+    const archivedPasses = passes.filter(p => p.archivedAt)
+    for (const pass of activePasses) {
       const segIdx = activeSegByPass.get(pass.id) || 0
       const seg = pass.segments?.[segIdx] || null
       const view = seg ? { ...pass, ...seg } : pass
@@ -884,6 +887,12 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         trBtn.type = 'button'
         trBtn.onclick = () => { onTrackPass(view); paint() }
       }
+      const archBtn = el(foot, 'button', 'В архив', 'quiet')
+      archBtn.type = 'button'
+      archBtn.onclick = () => {
+        const next = passes.map(p => p.id === pass.id ? { ...p, archivedAt: Date.now() } : p)
+        if (savePasses(next)) { passes = next; paint() }
+      }
       const delBtn = el(foot, 'button', 'Удалить', 'quiet danger')
       delBtn.type = 'button'
       delBtn.onclick = () => {
@@ -895,6 +904,177 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
       }
     }
+
+    if (archivedPasses.length) {
+      const archFold = el(container, 'details', '', 'walletTextFold')
+      el(archFold, 'summary', `Архив талонов (${archivedPasses.length})`)
+      const archList = el(archFold, 'div', '', 'passList')
+      for (const ap of archivedPasses) {
+        const ac = el(archList, 'article', '', 'passCard')
+        el(ac, 'strong', [ap.number, ap.from && ap.to ? `${ap.from} → ${ap.to}` : ''].filter(Boolean).join(' · '))
+        const meta = [ap.date, ap.passenger].filter(Boolean).join(' · ')
+        if (meta) el(ac, 'small', meta, 'muted')
+        const aFoot = el(ac, 'div', '', 'actions')
+        const restBtn = el(aFoot, 'button', 'Вернуть в кошелёк', 'quiet')
+        restBtn.type = 'button'
+        restBtn.onclick = () => {
+          const next = passes.map(p => p.id === ap.id ? { ...p, archivedAt: 0 } : p)
+          if (savePasses(next)) { passes = next; paint() }
+        }
+        const rmBtn = el(aFoot, 'button', 'Удалить', 'quiet danger')
+        rmBtn.type = 'button'
+        rmBtn.onclick = () => {
+          const next = passes.filter(p => p.id !== ap.id)
+          if (savePasses(next)) { passes = next; paint() }
+        }
+      }
+    }
+
+    // Persistent lounge cards (LoungeKey / Visa Airport Companion / Priority Pass)
+    const LOUNGE_KEY = 'skyobs.loungeCards.v1'
+    const loadLounges = () => { try { const r = JSON.parse(localStorage.getItem(LOUNGE_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
+    const saveLounges = arr => { try { localStorage.setItem(LOUNGE_KEY, JSON.stringify(arr)); return true } catch { return false } }
+    const loungeCards = loadLounges()
+    const lgWrap = el(container, 'section', '', 'walletTravelSection')
+    el(lgWrap, 'h2', 'Карты бизнес-залов')
+    el(lgWrap, 'small', 'LoungeKey, Visa Airport Companion, Priority Pass · хранятся локально.', 'muted')
+    const lgFold = el(lgWrap, 'details', '', 'walletTextFold')
+    el(lgFold, 'summary', '＋ Добавить карту бизнес-зала')
+    const lgForm = el(lgFold, 'div', '', 'walletBcbp')
+    const lgSel = document.createElement('select')
+    for (const s of ['LoungeKey', 'Visa Airport Companion', 'Priority Pass']) {
+      const o = document.createElement('option'); o.value = s; o.textContent = s; lgSel.append(o)
+    }
+    const lgCode = document.createElement('input'); lgCode.type = 'text'; lgCode.placeholder = 'Данные QR-кода или номер карты'
+    const lgBtn = el(lgForm, 'button', 'Сохранить карту', ''); lgBtn.type = 'button'
+    lgBtn.onclick = () => {
+      const val = lgCode.value.trim()
+      if (!val) return
+      const next = [{ id: 'lg-' + Date.now(), service: lgSel.value, payload: val.slice(0, 512) }, ...loadLounges()]
+      if (saveLounges(next)) { report('Карта бизнес-зала сохранена.', 'ok'); paint() }
+    }
+    lgForm.append(lgSel, lgCode, lgBtn)
+    if (loungeCards.length) {
+      const lgList = el(lgWrap, 'div', '', 'passList')
+      for (const cardItem of loungeCards) {
+        const lc = el(lgList, 'article', '', 'passCard')
+        el(lc, 'strong', cardItem.service)
+        const svg = qrSvgElement(cardItem.payload, 112)
+        if (svg) el(lc, 'div', '', 'passQrFrame').append(svg)
+        const rm = el(lc, 'button', 'Удалить', 'quiet danger'); rm.type = 'button'
+        rm.onclick = () => { if (saveLounges(loadLounges().filter(x => x.id !== cardItem.id))) paint() }
+      }
+    }
+
+    // 6-category local Travel Wallet cards (no payment/bank cards, no passport numbers)
+    const TW_KEY = 'skyobs.travelWallet.v1'
+    const TW_KINDS = [
+      ['loyalty', 'Лояльность', 'Аэрофлот Бонус, S7 Priority, Miles&Smiles'],
+      ['transit', 'Транспорт', 'Аэроэкспресс, поезда, трансферы'],
+      ['insurance', 'Страховка', 'Полис, даты и телефон ассистанса 24/7'],
+      ['stay', 'Отель и авто', 'Бронь отеля, аренда авто, парковка'],
+      ['entry', 'e-Visa / ETA', 'TDAC, ETA-IL, KN-eTA и QR въезда (без номера паспорта)'],
+      ['esim', 'eSIM / карты', 'Тариф, APN, проездные и ваучеры'],
+    ]
+    const loadTw = () => { try { const r = JSON.parse(localStorage.getItem(TW_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
+    const saveTw = arr => { try { localStorage.setItem(TW_KEY, JSON.stringify(arr)); return true } catch { return false } }
+    const twItems = loadTw()
+    const twWrap = el(container, 'section', '', 'walletTravelSection')
+    el(twWrap, 'h2', 'Карты, билеты и полисы')
+    el(twWrap, 'small', 'Только в этом браузере · без банковских карт и номеров паспортов.', 'muted')
+    let twFilter = ''
+    let twEditingId = ''
+    const filterBar = el(twWrap, 'div', '', 'passSegBar')
+    const twListHost = el(twWrap, 'div', '')
+    const twFold = el(twWrap, 'details', '', 'walletTextFold')
+    const twSum = el(twFold, 'summary', '＋ Добавить карточку')
+    const twForm = el(twFold, 'div', '', 'walletBcbp')
+    const kindSel = document.createElement('select')
+    for (const [val, lbl] of TW_KINDS) {
+      const o = document.createElement('option'); o.value = val; o.textContent = lbl; kindSel.append(o)
+    }
+    const kindHint = el(twForm, 'small', TW_KINDS[0][2], 'muted')
+    kindSel.onchange = () => { kindHint.textContent = (TW_KINDS.find(x => x[0] === kindSel.value) || TW_KINDS[0])[2] }
+    const inp = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }
+    const tTitle = inp('Название')
+    const tSub = inp('Программа, страна, маршрут или адрес')
+    const tCode = inp('Номер / код брони / полис')
+    const tValid = inp('Срок действия / даты')
+    const tPhone = inp('Телефон ассистанса / контакты')
+    const tQr = inp('Данные QR-кода (необязательно)')
+    twForm.append(kindSel, kindHint, tTitle, tSub, tCode, tValid, tPhone, tQr)
+    const twSaveBtn = el(twForm, 'button', 'Сохранить карточку', '')
+    twSaveBtn.type = 'button'
+    twSaveBtn.onclick = () => {
+      const title = tTitle.value.trim()
+      if (!title) return
+      const entry = {
+        id: twEditingId || ('tw-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)),
+        kind: kindSel.value,
+        title: title.slice(0, 80),
+        subtitle: tSub.value.trim().slice(0, 120),
+        code: tCode.value.trim().slice(0, 64),
+        validUntil: tValid.value.trim().slice(0, 48),
+        phone: tPhone.value.trim().slice(0, 32),
+        qrPayload: tQr.value.trim().slice(0, 512),
+      }
+      const next = [entry, ...loadTw().filter(x => x.id !== entry.id)]
+      if (saveTw(next)) { twEditingId = ''; report('Карточка сохранена в кошелёк.', 'ok'); paint() }
+    }
+    const drawTwList = () => {
+      filterBar.replaceChildren()
+      const allBtn = el(filterBar, 'button', `Все (${twItems.length})`, twFilter === '' ? 'segChip active' : 'segChip')
+      allBtn.type = 'button'
+      allBtn.onclick = () => { twFilter = ''; drawTwList() }
+      for (const [val, lbl] of TW_KINDS) {
+        const cnt = twItems.filter(x => x.kind === val).length
+        const b = el(filterBar, 'button', cnt ? `${lbl} · ${cnt}` : lbl, twFilter === val ? 'segChip active' : 'segChip')
+        b.type = 'button'
+        b.onclick = () => { twFilter = twFilter === val ? '' : val; drawTwList() }
+      }
+      twListHost.replaceChildren()
+      const visible = twFilter ? twItems.filter(x => x.kind === twFilter) : twItems
+      if (!visible.length) return
+      const twList = el(twListHost, 'div', '', 'passList')
+      for (const item of visible) {
+        const card = el(twList, 'article', '', 'passCard')
+        const kLbl = (TW_KINDS.find(x => x[0] === item.kind) || ['', item.kind])[1]
+        el(card, 'small', kLbl, 'muted')
+        el(card, 'strong', item.title)
+        const meta = [item.subtitle, item.code, item.validUntil].filter(Boolean).join(' · ')
+        if (meta) el(card, 'small', meta)
+        if (item.phone) {
+          const tel = el(card, 'a', 'Позвонить: ' + item.phone, 'fidsOfficial')
+          tel.href = 'tel:' + item.phone.replace(/[^\d+]/g, '')
+        }
+        if (item.qrPayload) {
+          const svg = qrSvgElement(item.qrPayload, 112)
+          if (svg) el(card, 'div', '', 'passQrFrame').append(svg)
+        }
+        const acts = el(card, 'div', '', 'actions')
+        const ed = el(acts, 'button', 'Изменить', 'quiet'); ed.type = 'button'
+        ed.onclick = () => {
+          twEditingId = item.id
+          kindSel.value = item.kind
+          kindHint.textContent = (TW_KINDS.find(x => x[0] === item.kind) || TW_KINDS[0])[2]
+          tTitle.value = item.title || ''
+          tSub.value = item.subtitle || ''
+          tCode.value = item.code || ''
+          tValid.value = item.validUntil || ''
+          tPhone.value = item.phone || ''
+          tQr.value = item.qrPayload || ''
+          twSum.textContent = 'Редактирование карточки'
+          twFold.open = true
+          twFold.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        }
+        const rm = el(acts, 'button', 'Удалить', 'quiet danger')
+        rm.type = 'button'
+        rm.onclick = () => {
+          if (saveTw(loadTw().filter(x => x.id !== item.id))) paint()
+        }
+      }
+    }
+    drawTwList()
   }
 
   paint()

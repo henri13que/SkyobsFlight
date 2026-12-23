@@ -1026,19 +1026,20 @@ fun AirportDetailsDialog(
                             airport.humidityPercent?.takeUnless { forecastExpired }?.let { KeyValueRow(stringResource(R.string.ui_humidity), "$it%") }
                             airport.pressureHpa?.takeUnless { forecastExpired }?.let { hpa ->
                                 val mmHg = WuWeatherUtils.hpaToMmHg(hpa.toDouble())
-                                val text = if (mmHg != null) "${stringResource(R.string.text_hpa, hpa)} · $mmHg мм рт. ст." else stringResource(R.string.text_hpa, hpa)
+                                val text = if (mmHg != null) stringResource(R.string.ap_mmhg, stringResource(R.string.text_hpa, hpa), mmHg) else stringResource(R.string.text_hpa, hpa)
                                 KeyValueRow(stringResource(R.string.ui_pressure), text)
                             }
                             airport.windMs?.takeUnless { metarExpired || forecastExpired }?.let { wind ->
                                 val parts = buildList {
                                     add(stringResource(R.string.text_meters_per_second, wind))
-                                    airport.gustMs?.takeIf { it > wind }?.let { add("порывы до $it м/с") }
+                                    airport.gustMs?.takeIf { it > wind }?.let { add(stringResource(R.string.ap_gusts_up_to, it)) }
                                 }
                                 KeyValueRow(stringResource(R.string.ui_wind), parts.joinToString(" · "))
                             }
                             airport.visibilityMeters?.takeUnless { metarExpired }?.let { KeyValueRow(stringResource(R.string.ui_visibility), stringResource(R.string.text_meters, it)) }
 
                             // Расширенные показатели в стиле WuDailyForecast (облачность, порывы, UV, осадки, световой день, AQI / PM2.5 / пыльца).
+                            val resContext = LocalContext.current
                             var extraWeather by remember(airport.iata) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
                             LaunchedEffect(airport.iata, airport.latitude, airport.longitude) {
                                 val lat = airport.latitude ?: return@LaunchedEffect
@@ -1049,22 +1050,22 @@ fun AirportDetailsDialog(
                                             val fc = OpenMeteoClient.api.getForecast(latitude = lat, longitude = lon)
                                             val cur = fc.current
                                             val day0 = fc.daily
-                                            cur?.cloudCover?.let { add("Облачность" to "$it%") }
+                                            cur?.cloudCover?.let { add(resContext.getString(R.string.ap_cloud_cover) to "$it%") }
                                             cur?.windGusts?.let { g ->
                                                 val dir = WuWeatherUtils.windCompassRu(cur.windDirection)
-                                                add("Порывы ветра" to listOfNotNull("${g.toInt()} м/с", dir).joinToString(" · "))
+                                                add(resContext.getString(R.string.ap_wind_gusts) to listOfNotNull(resContext.getString(R.string.text_meters_per_second, g.toInt()), dir).joinToString(" · "))
                                             }
                                             day0?.uvIndexMax?.firstOrNull()?.let { uv ->
-                                                add("UV максимум" to String.format(Locale.US, "%.1f", uv))
+                                                add(resContext.getString(R.string.ap_uv_max) to String.format(Locale.US, "%.1f", uv))
                                             }
                                             val rain = day0?.rainSum?.firstOrNull() ?: 0.0
                                             val snow = day0?.snowfallSum?.firstOrNull() ?: 0.0
                                             if (rain >= 0.5 || snow >= 0.5) {
                                                 val pText = listOfNotNull(
-                                                    if (rain >= 0.5) "дождь ${String.format(Locale.US, "%.1f", rain)} мм" else null,
-                                                    if (snow >= 0.5) "снег ${String.format(Locale.US, "%.1f", snow)} см" else null,
+                                                    if (rain >= 0.5) resContext.getString(R.string.ap_rain_mm, String.format(Locale.US, "%.1f", rain)) else null,
+                                                    if (snow >= 0.5) resContext.getString(R.string.ap_snow_cm, String.format(Locale.US, "%.1f", snow)) else null,
                                                 ).joinToString(" · ")
-                                                add("Осадки за сутки" to pText)
+                                                add(resContext.getString(R.string.ap_precip_day) to pText)
                                             }
                                         }
                                         runCatching {
@@ -1073,11 +1074,11 @@ fun AirportDetailsDialog(
                                             val label = WuWeatherUtils.aqiLabelRu(aqi)
                                             if (aqi != null) {
                                                 val pm = aq.pm25?.let { " · PM2.5 ${String.format(Locale.US, "%.1f", it)}" }.orEmpty()
-                                                add("Качество воздуха" to "AQI $aqi" + (label?.let { " · $it" } ?: "") + pm)
+                                                add(resContext.getString(R.string.ap_air_quality) to "AQI $aqi" + (label?.let { " · $it" } ?: "") + pm)
                                             }
                                             val pollenPeak = listOfNotNull(aq?.birchPollen, aq?.grassPollen, aq?.ragweedPollen).maxOrNull() ?: 0.0
                                             if (pollenPeak >= 10.0) {
-                                                add("Пыльца" to "пик ${pollenPeak.toInt()} зёр./м³")
+                                                add(resContext.getString(R.string.ap_pollen) to resContext.getString(R.string.ap_pollen_peak, pollenPeak.toInt()))
                                             }
                                         }
                                     }
@@ -1151,10 +1152,10 @@ fun AirportDetailsDialog(
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         val details = buildList {
-                                            day.precipChance?.let { add("Вероятность осадков: $it%") }
-                                            day.rainMm?.takeIf { it >= 0.5 }?.let { add("Дождь: ${"%.1f".format(it)} мм") }
-                                            day.snowCm?.takeIf { it >= 0.5 }?.let { add("Снег: ${"%.1f".format(it)} см") }
-                                            day.gustMs?.takeIf { it > 0 }?.let { add("Порывы: $it м/с") }
+                                            day.precipChance?.let { add(stringResource(R.string.ap_day_precip_chance, it)) }
+                                            day.rainMm?.takeIf { it >= 0.5 }?.let { add(stringResource(R.string.ap_day_rain, "%.1f".format(it))) }
+                                            day.snowCm?.takeIf { it >= 0.5 }?.let { add(stringResource(R.string.ap_day_snow, "%.1f".format(it))) }
+                                            day.gustMs?.takeIf { it > 0 }?.let { add(stringResource(R.string.ap_day_gusts, it)) }
                                             day.uvMax?.takeIf { it > 0.0 }?.let { add("UV max: ${"%.1f".format(it)}") }
                                         }
                                         if (details.isNotEmpty()) {
@@ -1178,7 +1179,7 @@ fun AirportDetailsDialog(
                             }
                             airport.metarRaw?.takeUnless { metarExpired }?.let { raw ->
                                 var rawMetarOpen by remember(airport.iata) { mutableStateOf(false) }
-                                MetroFold("Сырой METAR (для знающих)", rawMetarOpen) { rawMetarOpen = !rawMetarOpen }
+                                MetroFold(stringResource(R.string.ap_raw_metar), rawMetarOpen) { rawMetarOpen = !rawMetarOpen }
                                 if (rawMetarOpen) {
                                     Text(raw, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -1236,7 +1237,7 @@ private fun DaylightTimeline(airport: AirportMonitorState) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Световой день", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.ap_daylight), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(it, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = sunColor, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
                 }
             }
@@ -1287,7 +1288,7 @@ private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
     ) {
         AsyncImage(
             model = ImageRequest.Builder(context).data(tileUrl).crossfade(true).build(),
-            contentDescription = "Карта терминала $iata",
+            contentDescription = stringResource(R.string.ap_terminal_map, iata),
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )

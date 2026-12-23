@@ -204,9 +204,22 @@ internal fun BoardingPass.canArchive(
 }
 
 internal object BcbpCodes {
-    fun passengerStatusRu(code: String?): String? {
+    fun passengerStatusRu(code: String?): String? = passengerStatus(code, english = false)
+    fun passengerStatus(code: String?, english: Boolean): String? {
         val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
-        return when (c) {
+        return if (english) when (c) {
+            "0" -> "Not checked in"
+            "1" -> "Checked in"
+            "2" -> "Bag dropped (not checked in)"
+            "3" -> "Checked in, pass issued"
+            "4" -> "Bag dropped, security cleared"
+            "5" -> "Security not cleared"
+            "6" -> "Standby / reserve"
+            "7" -> "Rebooked on another flight"
+            "8" -> "Transfer"
+            "9" -> "Special status"
+            else -> c
+        } else when (c) {
             "0" -> "Не зарегистрирован"
             "1" -> "Зарегистрирован"
             "2" -> "Багаж сдан (без регистрации)"
@@ -221,9 +234,20 @@ internal object BcbpCodes {
         }
     }
 
-    fun passengerDescriptionRu(code: String?): String? {
+    fun passengerDescriptionRu(code: String?): String? = passengerDescription(code, english = false)
+    fun passengerDescription(code: String?, english: Boolean): String? {
         val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
-        return when (c) {
+        return if (english) when (c) {
+            "0" -> "Passenger: Adult"
+            "1" -> "Passenger: Male"
+            "2" -> "Passenger: Female"
+            "3" -> "Passenger: Child"
+            "4" -> "Passenger: Infant"
+            "5" -> "Passenger: No seat"
+            "6" -> "Passenger: Adult with infant"
+            "7" -> "Passenger: Unaccompanied minor"
+            else -> "Passenger type: $c"
+        } else when (c) {
             "0" -> "Пассажир: Взрослый"
             "1" -> "Пассажир: Мужчина"
             "2" -> "Пассажир: Женщина"
@@ -237,9 +261,15 @@ internal object BcbpCodes {
     }
 
     // Official IATA Resolution 792 International Documentation Verification.
-    fun docCheckStatusRu(code: String?): String? {
+    fun docCheckStatusRu(code: String?): String? = docCheckStatus(code, english = false)
+    fun docCheckStatus(code: String?, english: Boolean): String? {
         val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
-        return when (c) {
+        return if (english) when (c) {
+            "0" -> "Not required"
+            "1" -> "Check required at counter"
+            "2" -> "Documents verified"
+            else -> c
+        } else when (c) {
             "0" -> "Не требуется"
             "1" -> "Требуется проверка на стойке"
             "2" -> "Документы уже проверены"
@@ -247,9 +277,19 @@ internal object BcbpCodes {
         }
     }
 
-    fun sourceRu(code: String?): String? {
+    fun sourceRu(code: String?): String? = source(code, english = false)
+    fun source(code: String?, english: Boolean): String? {
         val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
-        return when (c) {
+        return if (english) when (c) {
+            "W" -> "Web site"
+            "M" -> "Mobile app"
+            "K" -> "Self-service kiosk"
+            "O" -> "Airport counter"
+            "R" -> "Remote check-in"
+            "T" -> "Transfer desk"
+            "V" -> "Phone / agency"
+            else -> c
+        } else when (c) {
             "W" -> "Веб-сайт"
             "M" -> "Мобильное приложение"
             "K" -> "Киоск саморегистрации"
@@ -261,9 +301,14 @@ internal object BcbpCodes {
         }
     }
 
-    fun docTypeRu(code: String?): String? {
+    fun docTypeRu(code: String?): String? = docType(code, english = false)
+    fun docType(code: String?, english: Boolean): String? {
         val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
-        return when (c) {
+        return if (english) when (c) {
+            "B" -> "Boarding pass"
+            "I" -> "Itinerary receipt"
+            else -> c
+        } else when (c) {
             "B" -> "Посадочный талон"
             "I" -> "Маршрутная квитанция"
             else -> c
@@ -271,18 +316,23 @@ internal object BcbpCodes {
     }
 }
 
-internal fun formatBaggageAllowanceRu(raw: String?): String {
-    val clean = raw?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return "Не указан в талоне"
+internal fun formatBaggageAllowanceRu(raw: String?): String = formatBaggageAllowance(raw, english = false)
+internal fun formatBaggageAllowance(raw: String?, english: Boolean): String {
+    val clean = raw?.trim()?.uppercase()?.takeIf(String::isNotBlank)
+        ?: return if (english) "Not listed on pass" else "Не указан в талоне"
     val kg = Regex("""^(\d{1,2})\s*(?:K|KG|КГ)$""").matchEntire(clean)
     if (kg != null) {
         val n = kg.groupValues[1].toIntOrNull() ?: return clean
-        return if (n == 0) "Без багажа" else "$n кг"
+        return if (n == 0) {
+            if (english) "No checked bag" else "Без багажа"
+        } else if (english) "$n kg" else "$n кг"
     }
     val lb = Regex("""^(\d{1,2})\s*L$""").matchEntire(clean)
     if (lb != null) {
         val n = lb.groupValues[1].toIntOrNull() ?: return clean
-        if (n == 0) return "Без багажа"
+        if (n == 0) return if (english) "No checked bag" else "Без багажа"
         val approxKg = kotlin.math.round(n * 0.453592).toInt()
+        if (english) return "$n lb (≈ $approxKg kg)"
         val unit = when {
             n % 100 in 11..14 -> "фунтов"
             n % 10 == 1 -> "фунт"
@@ -294,7 +344,8 @@ internal fun formatBaggageAllowanceRu(raw: String?): String {
     val pc = Regex("""^(\d{1,2})\s*PC$""").matchEntire(clean)
     if (pc != null) {
         val n = pc.groupValues[1].toIntOrNull() ?: return clean
-        if (n == 0) return "Без багажа"
+        if (n == 0) return if (english) "No checked bag" else "Без багажа"
+        if (english) return if (n == 1) "1 piece" else "$n pieces"
         val unit = when {
             n % 100 in 11..14 -> "мест"
             n % 10 == 1 -> "место"

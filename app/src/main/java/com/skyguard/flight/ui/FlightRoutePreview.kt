@@ -6,6 +6,7 @@ import com.skyguard.flight.routeProgress
 import com.skyguard.flight.routeObservation
 import com.skyguard.flight.currentPosition
 import com.skyguard.flight.mapAircraft
+import com.skyguard.flight.uiLocale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.Animatable
@@ -111,8 +112,8 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     val position = flight.routeObservation(now)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-        Text("Вылет · "+(flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()),Modifier.weight(1f),color=colors.primary,style=MaterialTheme.typography.labelMedium)
-        Text("Прилёт · "+(flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()),Modifier.weight(1f),color=colors.tertiary,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.End)
+        Text(stringResource(R.string.rp_dep_label, flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()), Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(R.string.rp_arr_label, flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()), Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
     val fresh = flight.mapAircraft(now)
     Canvas(panel.semantics { contentDescription = previewDescription }) {
@@ -194,8 +195,9 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
             }
         }
     }
+    val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
     val info = listOfNotNull(
-        routeCaption(flight, now),
+        routeCaption(flight, now, isEnglish),
         flight.distanceKm?.let { stringResource(R.string.text_distance_km, it) },
         remaining?.minutes?.let { stringResource(R.string.until_arrival322, LocalContext.current.countdownDuration(it)) },
         remaining?.km?.let { stringResource(if (remaining.estimated) R.string.approx322 else R.string.to_airport322, it) }
@@ -255,30 +257,41 @@ private fun drawTu204Canvas(canvas: android.graphics.Canvas) {
     canvas.drawLine(0f, 13.5f, 0f, 21.6f, stroke)
 }
 
-internal fun signalAgeLabel(fetchedAt: Long, now: Long): String {
+internal fun signalAgeLabel(fetchedAt: Long, now: Long, english: Boolean = false): String {
     val mins = ((now - fetchedAt).coerceAtLeast(0L)) / 60_000L
-    return when {
+    return if (english) when {
+        mins == 0L -> "<1 min ago"
+        mins >= 60L -> "${mins / 60L} h ${mins % 60L} min ago".replace(" 0 min ago", " ago")
+        else -> "$mins min ago"
+    } else when {
         mins == 0L -> "<1 мин назад"
         mins >= 60L -> "${mins / 60L} ч ${mins % 60L} мин назад".replace(" 0 мин назад", " назад")
         else -> "$mins мин назад"
     }
 }
 
-internal fun routeCaption(flight: TrackedFlight, now: Long): String? {
+internal fun routeCaption(flight: TrackedFlight, now: Long, english: Boolean = false): String? {
     val progress = flight.routeProgress(now)
     val point = flight.routeObservation(now)
     val isApprox = point?.source?.contains("район приёмника", ignoreCase = true) == true
-    val ageLabel = point?.let { signalAgeLabel(it.fetchedAt, now) }
+    val ageLabel = point?.let { signalAgeLabel(it.fetchedAt, now, english) }
     return listOfNotNull(
-        when {
+        if (english) when {
+            point == null -> "Route map · not live track"
+            isApprox -> "Receiver area (no GPS)"
+            flight.currentPosition(now) == null -> "Location updated"
+            else -> "Position"
+        } else when {
             point == null -> "Схема · не трек"
             isApprox -> "Район приёмника (без GPS)"
             flight.currentPosition(now) == null -> "Местоположение получено"
             else -> "Позиция"
         },
-        progress?.takeIf { point == null }?.let { "По времени ≈${(it * 100).toInt()}%" },
+        progress?.takeIf { point == null }?.let { if (english) "By time ≈${(it * 100).toInt()}%" else "По времени ≈${(it * 100).toInt()}%" },
         if (point != null) listOfNotNull(point.source, ageLabel).joinToString(" · ")
-        else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..3_600_000L }?.let { "Борт найден · рейс не подтверждён" }
+        else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..3_600_000L }?.let {
+            if (english) "Aircraft found · flight not confirmed" else "Борт найден · рейс не подтверждён"
+        }
     ).joinToString(" · ").ifEmpty { null }
 }
 
@@ -335,8 +348,12 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
     val frame = remember(atlas) { atlasFrame(atlas.airports, atlas.region != null) }
     var zoom by remember(atlas) { mutableFloatStateOf(1f) }
     var offset by remember(atlas) { mutableStateOf(Offset.Zero) }
-    val description = (atlasRegions[atlas.region] ?: "Мир") + " · аэропорты " +
-        atlas.airports.size + " · направления " + atlas.routes.size
+    val description = stringResource(
+        R.string.rp_atlas_desc,
+        atlasRegions[atlas.region] ?: stringResource(R.string.rp_world),
+        atlas.airports.size,
+        atlas.routes.size,
+    )
     Box {
         Canvas(Modifier.fillMaxWidth().aspectRatio(if (atlas.region == null) 2f else 1.5f)
             .clip(RoundedCornerShape(0)).background(Color(0xFF0B2239))
@@ -407,7 +424,7 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
         TextButton(enabled=zoom>1f,onClick={ zoom=(zoom/1.5f).coerceAtLeast(1f);offset=Offset.Zero }){Text("−")}
-        TextButton(onClick={ zoom=1f;offset=Offset.Zero }){Text((zoom*100).toInt().toString()+"% · Сброс")}
+        TextButton(onClick = { zoom = 1f; offset = Offset.Zero }) { Text(stringResource(R.string.rp_zoom_reset, (zoom * 100).toInt())) }
         TextButton(enabled=zoom<5f,onClick={zoom=(zoom*1.5f).coerceAtMost(5f)}){Text("+")}
     }
 }

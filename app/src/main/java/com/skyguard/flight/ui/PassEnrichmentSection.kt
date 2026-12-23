@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +42,8 @@ import com.skyguard.flight.DocsProfileStore
 import com.skyguard.flight.IATA_TIMATIC_URL
 import com.skyguard.flight.MrzParser
 import com.skyguard.flight.PassTextExtractor
+import com.skyguard.flight.R
+import com.skyguard.flight.uiLocale
 import com.skyguard.flight.SeatHint
 import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.VisaCheckLevel
@@ -70,7 +73,8 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
 
     val validatingCode = pass.airlineNumericCode ?: extractedFromDetails?.airlineNumericCode
     val validatingName = remember(validatingCode) { AirlineTicketPrefix.nameFor(validatingCode) }
-    val seatHint = remember(pass.seat, fromPort, toPort, flight?.departure?.bestInstant, flight?.aircraftModel, flight?.aircraftReg) {
+    val isEnglish = context.uiLocale().language.equals("en", ignoreCase = true)
+    val seatHint = remember(pass.seat, fromPort, toPort, flight?.departure?.bestInstant, flight?.aircraftModel, flight?.aircraftReg, isEnglish) {
         SeatHint.describe(
             seat = pass.seat,
             fromLat = fromPort?.lat,
@@ -80,6 +84,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             depInstantMs = flight?.departure?.bestInstant?.toEpochMilli(),
             aircraftModel = flight?.aircraftModel,
             aircraftReg = flight?.aircraftReg,
+            english = isEnglish,
         )
     }
     val isInternational = fromPort != null && toPort != null && !fromPort.country.equals(toPort.country, true)
@@ -106,21 +111,21 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             }
             val mrz = MrzParser.parse(text)
             mrzSummary = if (mrz == null) {
-                "MRZ не распознана или не сошлась контрольная сумма (7-3-1). Попробуйте более чёткое фото нижней строки паспорта."
+                context.getString(R.string.pe_mrz_failed)
             } else {
                 val refDate = pass.flightDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
                 val daysLeft = ChronoUnit.DAYS.between(refDate, mrz.expiryDate)
                 val expNote = when {
-                    daysLeft < 0 -> "⚠️ Просрочен на дату рейса (${mrz.expiryDate})"
-                    daysLeft < 183 -> "⚠️ До окончания менее 6 мес. ($daysLeft дн., до ${mrz.expiryDate})"
-                    else -> "✓ Действителен до ${mrz.expiryDate} (запас $daysLeft дн.)"
+                    daysLeft < 0 -> context.getString(R.string.pe_mrz_expired, mrz.expiryDate.toString())
+                    daysLeft < 183 -> context.getString(R.string.pe_mrz_exp_soon, daysLeft, mrz.expiryDate.toString())
+                    else -> context.getString(R.string.pe_mrz_valid, mrz.expiryDate.toString(), daysLeft)
                 }
                 val paxMatch = pass.passengerName?.takeIf(String::isNotBlank)?.let { pax ->
                     val up = pax.uppercase()
-                    if (up.contains(mrz.family) && up.contains(mrz.given.substringBefore(" "))) "✓ ФИО совпадает с талоном"
-                    else if (up.contains(mrz.family)) "⚠️ Совпадает фамилия, проверьте имя ($pax)"
-                    else "⚠️ Проверьте ФИО: в паспорте ${mrz.fullName}, в талоне $pax"
-                } ?: "Имя в талоне не указано"
+                    if (up.contains(mrz.family) && up.contains(mrz.given.substringBefore(" "))) context.getString(R.string.pe_mrz_name_ok)
+                    else if (up.contains(mrz.family)) context.getString(R.string.pe_mrz_name_partial, pax)
+                    else context.getString(R.string.pe_mrz_name_diff, mrz.fullName, pax)
+                } ?: context.getString(R.string.pe_mrz_name_missing)
                 listOf(
                     "${mrz.format} · ${mrz.fullName} · ${mrz.nationality} · №${mrz.number}",
                     paxMatch,
@@ -133,7 +138,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!validatingCode.isNullOrBlank()) {
-            val label = listOfNotNull("Билет: $validatingCode", validatingName).joinToString(" · ")
+            val label = listOfNotNull(stringResource(R.string.pe_ticket_prefix, validatingCode), validatingName).joinToString(" · ")
             Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 12.sp)
             }
@@ -144,8 +149,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
         if (selfTransferHint) {
             Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF3A1A1F)) {
                 Text(
-                    if (docsProfile.enabled) "⚠️ Самостоятельная пересадка (self-transfer): проверьте транзитную визу и повторную сдачу багажа!"
-                    else "⚠️ Самостоятельная пересадка (self-transfer): проверьте повторную сдачу багажа!",
+                    stringResource(if (docsProfile.enabled) R.string.pe_self_transfer_visa else R.string.pe_self_transfer),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     fontSize = 12.sp,
                     color = Color(0xFFFFB4AA),
@@ -154,7 +158,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             }
         }
         seatHint?.let { hint ->
-            Text("Место ${pass.seat}: $hint", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.pe_seat_hint, pass.seat.orEmpty(), hint), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (visaEval != null) {
             val bg = when (visaEval.level) {
@@ -191,7 +195,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             }
         }
         if (docsProfile.enabled) {
-            MetroFold("Паспорт / виза (MRZ · офлайн)", docOpen) { docOpen = !docOpen }
+            MetroFold(stringResource(R.string.pe_mrz_fold), docOpen) { docOpen = !docOpen }
             if (docOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Surface(
@@ -200,7 +204,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "🔒 Считывание нужно только для удобства ввода: фото и цифры проверяются в памяти, не сохраняются и никуда не отправляются (сверка ICAO 9303).",
+                            stringResource(R.string.pe_mrz_privacy),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFA6E9CA),
@@ -215,7 +219,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(enabled = !busy, onClick = {
                             runCatching { photoPicker.launch("image/*") }
-                        }) { Text(if (busy) "Читаю MRZ…" else "Фото паспорта (MRZ)") }
+                        }) { Text(stringResource(if (busy) R.string.pe_mrz_reading else R.string.pe_mrz_photo)) }
                         TextButton(onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(IATA_TIMATIC_URL)))
@@ -230,9 +234,9 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
     mrzSummary?.let { text ->
         AlertDialog(
             onDismissRequest = { mrzSummary = null },
-            title = { Text("Результат проверки MRZ") },
+            title = { Text(stringResource(R.string.pe_mrz_dialog_title)) },
             text = { Text(text) },
-            confirmButton = { TextButton(onClick = { mrzSummary = null }) { Text("Закрыть") } },
+            confirmButton = { TextButton(onClick = { mrzSummary = null }) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 }

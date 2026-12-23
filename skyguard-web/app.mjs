@@ -1140,7 +1140,7 @@ function switchTab(tab){
   }
   const journal=$('#journal')
   if(tab!=='stats'&&journal&&!journal.hidden){journal.hidden=true;document.body.classList.remove('statsOpen')}
-  document.title='SkyObs · '+({flights:'Рейсы',boards:'Табло',wallet:'Талоны',search:'Поиск',stats:'Итоги'})[tab]
+  document.title='SkyObs · '+({flights:'Рейсы',boards:'Табло',wallet:'Кошелёк',search:'Поиск',stats:'Итоги'})[tab]
   window.scrollTo(0,0)
   if(tab==='boards'){renderBoards();loadFavtIfNeeded()}
   if(tab==='wallet')renderWallet()
@@ -1152,7 +1152,7 @@ window.skyobsTabSync=tab=>{
   for(const btn of document.querySelectorAll('#mainTabs [data-tab-btn]')){
     btn.setAttribute('aria-pressed',String(btn.dataset.tabBtn===tab))
   }
-  document.title='SkyObs · '+({flights:'Рейсы',boards:'Табло',wallet:'Талоны',search:'Поиск',stats:'Итоги'})[tab]
+  document.title='SkyObs · '+({flights:'Рейсы',boards:'Табло',wallet:'Кошелёк',search:'Поиск',stats:'Итоги'})[tab]
 }
 if(!viewKey){
   for(const btn of document.querySelectorAll('#mainTabs [data-tab-btn]')){

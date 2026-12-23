@@ -2424,10 +2424,11 @@ class SkyGuardRepository(context: Context) {
         val boardingPasses: List<BoardingPass?>?,
         val subscribedAirports: List<String?>?,
         val profileLoungeCodes: List<ProfileLoungeCode?>? = null,
+        val travelWalletItems: List<TravelWalletItem?>? = null,
         val trips: List<PassengerTrip?>? = null,
         val favoriteAirports: List<String?>? = null,
         val reminders: List<TripReminder?>? = null,
-        val schemaVersion: Int? = 4,
+        val schemaVersion: Int? = 5,
         val timestamp: Long = System.currentTimeMillis(),
     )
 
@@ -2440,6 +2441,7 @@ class SkyGuardRepository(context: Context) {
             boardingPasses = getSavedBoardingPasses(),
             subscribedAirports = getSubscribedAirports().toList(),
             profileLoungeCodes = getProfileLoungeCodes(),
+            travelWalletItems = TravelWalletStore.load(appContext),
             trips = journeys,
             reminders = getTripReminders().filter { reminder -> journeys.any { it.id == reminder.tripId } },
             favoriteAirports = getFavoriteAirports().toList(),
@@ -2449,7 +2451,7 @@ class SkyGuardRepository(context: Context) {
 
     private fun parseBackup(json: String): AppBackup? {
         val backup = runCatching { gson.fromJson(json, AppBackup::class.java) }.getOrNull() ?: return null
-        if (backup.schemaVersion != null && backup.schemaVersion !in 1..4) return null
+        if (backup.schemaVersion != null && backup.schemaVersion !in 1..5) return null
         val flights = backup.flights ?: return null
         val archived = backup.archivedFlights ?: return null
         val passes = backup.boardingPasses ?: return null
@@ -2488,6 +2490,7 @@ class SkyGuardRepository(context: Context) {
             appContext.getString(R.string.backup_items, backup.flights.orEmpty().size,
                 backup.archivedFlights.orEmpty().size, backup.boardingPasses.orEmpty().size),
             backup.profileLoungeCodes?.let { appContext.getString(R.string.backup_lounge_items, it.size) },
+            backup.travelWalletItems?.let { appContext.getString(R.string.tw_backup_items, it.size) },
             backup.reminders?.let { "Напоминания · " + it.size },
             backup.trips?.let { appContext.getString(R.string.backup_trip_items, it.size) },
         ).joinToString(" · ")
@@ -2512,6 +2515,9 @@ class SkyGuardRepository(context: Context) {
                     putStringSet(KEY_FAVORITE_AIRPORTS, favs.filterNotNull().map { it.trim().uppercase() }.toSet())
                 }
                 if (loungeCodes != null) putString(KEY_PROFILE_LOUNGE_CODES, gson.toJson(loungeCodes))
+                backup.travelWalletItems?.let { raw ->
+                    TravelWalletStore.replaceAll(appContext, raw.filterNotNull())
+                }
                 backup.trips?.let { putString(KEY_TRIPS, gson.toJson(it)) }
                 backup.reminders?.let { putString(KEY_TRIP_REMINDERS, gson.toJson(it)) }
             }

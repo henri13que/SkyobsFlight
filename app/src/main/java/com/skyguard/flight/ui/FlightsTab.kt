@@ -406,11 +406,10 @@ fun FlightCard(
                     ) {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = if (restricted) {
-                                    "⚠️ Росавиация · $depCode: действуют ограничения"
-                                } else {
-                                    "✅ Росавиация · $depCode: ограничения сняты"
-                                },
+                                text = stringResource(
+                                    if (restricted) R.string.fl_favt_restricted else R.string.fl_favt_cleared,
+                                    depCode,
+                                ),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = accent,
@@ -577,8 +576,8 @@ fun FlightCard(
                         border = androidx.compose.foundation.BorderStroke(1.dp, Amber400.copy(alpha = 0.45f)),
                     ) {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text("БОРТ НА ЗЕМЛЕ", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
-                            Text("Ждём подтверждения прилёта", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
+                            Text(stringResource(R.string.fl_on_ground_badge), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
+                            Text(stringResource(R.string.fl_awaiting_arrival), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
                         }
                     }
                 } else if (awaitingDeparture) {
@@ -595,8 +594,8 @@ fun FlightCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("ГОТОВИТСЯ К ВЫЛЕТУ", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
-                                Text("Ждём подтверждения вылета", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
+                                Text(stringResource(R.string.fl_awaiting_dep_badge), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
+                                Text(stringResource(R.string.fl_awaiting_dep), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
                             }
                             if (elapsedMin >= 1) {
                                 Text(
@@ -624,7 +623,7 @@ fun FlightCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column {
-                                Text("ДО ПРИЛЁТА", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+                                Text(stringResource(R.string.fl_until_arrival_upper), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
                                 Text(
                                     LocalContext.current.countdownDuration(remMin),
                                     fontSize = 26.sp,
@@ -635,7 +634,7 @@ fun FlightCard(
                             }
                             if (remKm != null && arrCode.isNotBlank()) {
                                 Text(
-                                    "~$remKm км до $arrCode",
+                                    stringResource(R.string.fl_rem_km_to, remKm, arrCode),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -1014,7 +1013,7 @@ private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
         metarExpired -> null
         !weather.phenomenaRu.isNullOrBlank() && (warning || weather.phenomenaRu.contains(Regex("дожд|снег|туман|гроз|град|метел|ливень|дым", RegexOption.IGNORE_CASE))) ->
             weather.phenomenaRu.split(',', ';').firstOrNull()?.trim()?.take(20)
-        (weather.gustMs ?: 0) >= 15 -> "порывы ${weather.gustMs} м/с"
+        (weather.gustMs ?: 0) >= 15 -> stringResource(R.string.fl_gusts_ms, weather.gustMs ?: 0)
         else -> null
     }
     val label = listOfNotNull("⚠".takeIf { warning && glyph != "⚠️" }, glyph, temperature, condition).joinToString(" ")
@@ -1244,9 +1243,10 @@ fun FlightDetailsDialog(
                             )
                             obs?.let { point ->
                                 val isLive = flight.currentPosition(now) != null
-                                val age = signalAgeLabel(point.fetchedAt, now)
+                                val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
+                                val age = signalAgeLabel(point.fetchedAt, now, isEnglish)
                                 Text(
-                                    text = "Местоположение получено $age",
+                                    text = stringResource(R.string.fl_pos_updated, age),
                                     color = if (isLive) Green400 else Amber400,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 11.sp,
@@ -1272,7 +1272,8 @@ fun FlightDetailsDialog(
                     item(key = "routeMap") {
                         val route = flight.copy(live = flight.routeObservation(now))
                         val obs = flight.routeObservation(now)
-                        val mapMeta = if (obs != null) "Источник позиции: ${obs.source}" else routeCaption(flight, now)
+                        val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
+                        val mapMeta = if (obs != null) stringResource(R.string.fl_pos_source, obs.source) else routeCaption(flight, now, isEnglish)
                         mapMeta?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (route.hasMapData()) {
                             FlightMap(route, Modifier.fillMaxWidth().height(236.dp), onMapVisibilityChanged, isMapActive)
@@ -1343,7 +1344,7 @@ fun FlightDetailsDialog(
                             item { Text("AeroDataBox · $issue", style = MaterialTheme.typography.labelSmall) }
                         }
                         flight.retryAt?.takeIf { it > now }?.let { until ->
-                            item { Text("Пауза источника статуса до " + flightSourceTimestamp(until, flight.departure?.effectiveTimeZoneId)) }
+                            item { Text(stringResource(R.string.fl_status_paused_until, flightSourceTimestamp(until, flight.departure?.effectiveTimeZoneId))) }
                         }
                         item { FlightDurationSection(flight) }
                         // InboundAircraftCard intentionally removed: flightNumber-1 is kept only as a silent enrichment hint.
@@ -1359,64 +1360,71 @@ fun FlightDetailsDialog(
                             val openSkyReady = skyKeys != null && skyKeys.openSkyLicenseConfirmed &&
                                 skyKeys.skyChannel != com.skyguard.flight.SkyChannel.INVALID
                             val channel = when {
-                                !openSkyReady -> "ADSB.lol (без ключа)"
+                                !openSkyReady -> stringResource(R.string.fl_adsb_nokey)
                                 skyKeys?.skyChannel == com.skyguard.flight.SkyChannel.PUBLIC -> "OpenSky API + ADSB.lol"
                                 skyKeys?.skyChannel == com.skyguard.flight.SkyChannel.PERSONAL -> "OpenSky OAuth + ADSB.lol"
                                 skyKeys?.skyChannel == com.skyguard.flight.SkyChannel.PROXY -> "OpenSky Docker + ADSB.lol"
-                                else -> "ADSB.lol (без ключа)"
+                                else -> stringResource(R.string.fl_adsb_nokey)
                             }
                             var editTracker by remember { mutableStateOf(false) }
                             val autoCallsigns = remember(flight.flightNumber, flight.operatingCarrierIata, flight.callsign, flight.operationalCallsign) {
                                 flight.copy(manualCallsign = null).candidateSkyCallsigns()
                             }
-                            SectionCard(title = "Позиция · $channel") {
+                            SectionCard(title = stringResource(R.string.fl_pos_channel_title, channel)) {
                                 val attempt = flight.skyAttempt
                                 val address = (flight.effectiveModeS ?: attempt?.address)?.uppercase()
                                 val observedHex = (flight.live ?: flight.lastOpenSky)?.openSky?.icao24?.uppercase()
-                                Text("Ожидаемый HEX · " + (address ?: "—") + "   Сигнал · " + (observedHex ?: "—"))
+                                Text(stringResource(R.string.fl_expected_hex, address ?: "—", observedHex ?: "—"))
                                 if (flight.manualModeS != null || flight.manualCallsign != null) {
+                                    val manualParts = listOfNotNull(
+                                        flight.manualModeS?.uppercase()?.let { "ICAO24 $it" },
+                                        flight.manualCallsign?.let { stringResource(R.string.fl_manual_callsign, it) },
+                                    ).joinToString(" · ")
                                     Text(
-                                        "Вручную: " + listOfNotNull(
-                                            flight.manualModeS?.uppercase()?.let { "ICAO24 $it" },
-                                            flight.manualCallsign?.let { "позывной $it" },
-                                        ).joinToString(" · "),
+                                        stringResource(R.string.fl_manual_prefix, manualParts),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                                listOf("Расписание" to flight.scheduleUpdatedAt,"Статус" to flight.statusUpdatedAt,
-                                    "Борт" to flight.aircraftMetadataUpdatedAt,"Позиция" to flight.lastMatchedSignal(now)?.fetchedAt).forEach { (label,stamp) ->
-                                    if(stamp!=null)Text(label+" · "+((now-stamp).coerceAtLeast(0L)/60000)+" мин назад",style=MaterialTheme.typography.labelSmall)
+                                listOf(
+                                    stringResource(R.string.fl_lbl_schedule) to flight.scheduleUpdatedAt,
+                                    stringResource(R.string.fl_lbl_status) to flight.statusUpdatedAt,
+                                    stringResource(R.string.fl_lbl_aircraft) to flight.aircraftMetadataUpdatedAt,
+                                    stringResource(R.string.fl_lbl_position) to flight.lastMatchedSignal(now)?.fetchedAt,
+                                ).forEach { (label, stamp) ->
+                                    if (stamp != null) Text(stringResource(R.string.fl_mins_ago, label, (now - stamp).coerceAtLeast(0L) / 60000), style = MaterialTheme.typography.labelSmall)
                                 }
                                 if (skyKeys != null) {
                                     var budgetOpen by remember { mutableStateOf(false) }
-                                    TextButton(onClick={budgetOpen=!budgetOpen}){Text(if(budgetOpen)"Скрыть квоты позиционирования" else "Квоты позиционирования")}
-                                    if(budgetOpen)Text(remember(context){com.skyguard.flight.SkyGuardRepository(context).positioningStatistics()},style=MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { budgetOpen = !budgetOpen }) {
+                                        Text(stringResource(if (budgetOpen) R.string.fl_hide_pos_quota else R.string.fl_show_pos_quota))
+                                    }
+                                    if (budgetOpen) Text(remember(context) { com.skyguard.flight.SkyGuardRepository(context).positioningStatistics() }, style = MaterialTheme.typography.bodySmall)
                                 }
                                 Text(listOfNotNull(flight.aircraftReg, address, flight.effectiveCallsign ?: autoCallsigns.firstOrNull())
                                     .joinToString(" · "))
                                 if (autoCallsigns.isNotEmpty()) {
                                     Text(
-                                        "Позывные для поиска: " + autoCallsigns.joinToString(", "),
+                                        stringResource(R.string.fl_search_callsigns, autoCallsigns.joinToString(", ")),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Text(when {
-                                    attempt?.result == "ok" -> flight.live?.source?.let { "Сигнал найден · $it" } ?: "Сигнал найден"
-                                    attempt?.result == "stale" -> "Измерение старше часа"
+                                    attempt?.result == "ok" -> flight.live?.source?.let { stringResource(R.string.fl_sig_found_src, it) } ?: stringResource(R.string.fl_sig_found)
+                                    attempt?.result == "stale" -> stringResource(R.string.fl_sig_stale)
                                     attempt?.result == "forbidden" -> "OpenSky · HTTP 403"
                                     attempt?.result == "wrongHex" -> stringResource(R.string.os_hex_conflict)
-                                    attempt?.result == "callsign" && attempt.aircraftOnly != null -> "Борт найден · другой позывной: ${attempt.aircraftOnly.openSky?.callsign ?: "—"}"
-                                    attempt?.result == "unverified" && attempt.aircraftOnly != null -> "Борт найден · рейс ещё не подтверждён"
-                                    attempt?.result == "network" -> "Не удалось связаться с источником позиции"
-                                    attempt?.result == "empty" -> "Свежий сигнал не найден ни по борту, ни по позывному"
+                                    attempt?.result == "callsign" && attempt.aircraftOnly != null -> stringResource(R.string.fl_sig_other_cs, attempt.aircraftOnly.openSky?.callsign ?: "—")
+                                    attempt?.result == "unverified" && attempt.aircraftOnly != null -> stringResource(R.string.fl_sig_unverified)
+                                    attempt?.result == "network" -> stringResource(R.string.fl_sig_network)
+                                    attempt?.result == "empty" -> stringResource(R.string.fl_sig_empty)
                                     skyKeys != null && openSkyReady -> stringResource(com.skyguard.flight.openSkyHint(skyKeys, flight, now))
-                                    else -> "Поиск работает через ADSB.lol (без ключа) по HEX, борту и позывному рейса."
+                                    else -> stringResource(R.string.fl_sig_default)
                                 })
-                                flight.observedDistanceKm()?.let { Text("По наблюдаемым участкам · $it км · разрывы исключены") }
+                                flight.observedDistanceKm()?.let { Text(stringResource(R.string.fl_obs_distance, it)) }
                                 flight.skyRetryAt?.takeIf { it > now }?.let {
-                                    Text("Следующая автопроверка после " + flightSourceTimestamp(it, flight.departure?.effectiveTimeZoneId))
+                                    Text(stringResource(R.string.fl_next_check_after, flightSourceTimestamp(it, flight.departure?.effectiveTimeZoneId)))
                                 }
                                 attempt?.let { Text(flightSourceTimestamp(it.time, flight.departure?.effectiveTimeZoneId),
                                     style = MaterialTheme.typography.labelSmall) }
@@ -1426,11 +1434,11 @@ fun FlightDetailsDialog(
                                             onClick = onCheckAircraft,
                                             enabled = (attempt == null || now - attempt.time !in 0 until 15_000L || flight.manualModeS != null || flight.manualCallsign != null),
                                         ) {
-                                            Text("Найти в небе")
+                                            Text(stringResource(R.string.fl_find_in_sky))
                                         }
                                         if (onSetManualTracking != null) {
                                             OutlinedButton(onClick = { editTracker = true }) {
-                                                Text("ICAO24 / позывной")
+                                                Text(stringResource(R.string.fl_icao_callsign_btn))
                                             }
                                         }
                                     }
@@ -1458,21 +1466,21 @@ fun FlightDetailsDialog(
                                 val csValid = cleanCs.isEmpty() || cleanManualCallsign(cleanCs) != null
                                 AlertDialog(
                                     onDismissRequest = { editTracker = false },
-                                    title = { Text("Ручной трекер рейса") },
+                                    title = { Text(stringResource(R.string.fl_manual_tracker_title)) },
                                     text = {
                                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                             Text(
-                                                "Достаточно одного поля (ICAO24 или позывной). При ручном вводе двойная проверка отключена, и рейс отслеживается до прилёта.",
+                                                stringResource(R.string.fl_manual_tracker_hint),
                                                 style = MaterialTheme.typography.bodySmall,
                                             )
                                             OutlinedTextField(
                                                 value = hexInput,
                                                 onValueChange = { hexInput = it.uppercase().take(8) },
                                                 label = { Text("ICAO24 (HEX)") },
-                                                placeholder = { Text("Например: 4BA941") },
+                                                placeholder = { Text(stringResource(R.string.fl_hex_placeholder)) },
                                                 isError = !hexValid,
                                                 supportingText = if (!hexValid) {
-                                                    { Text("Нужно 6 символов 0–9 или A–F") }
+                                                    { Text(stringResource(R.string.fl_hex_err)) }
                                                 } else null,
                                                 singleLine = true,
                                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
@@ -1480,13 +1488,13 @@ fun FlightDetailsDialog(
                                             OutlinedTextField(
                                                 value = csInput,
                                                 onValueChange = { csInput = it.uppercase().take(8) },
-                                                label = { Text("Позывной (ATC callsign)") },
-                                                placeholder = { Text(autoCallsigns.firstOrNull() ?: "Например: THY414") },
+                                                label = { Text(stringResource(R.string.fl_cs_label)) },
+                                                placeholder = { Text(autoCallsigns.firstOrNull() ?: stringResource(R.string.fl_cs_placeholder)) },
                                                 isError = !csValid,
                                                 supportingText = if (!csValid) {
-                                                    { Text("2–8 латинских букв или цифр") }
+                                                    { Text(stringResource(R.string.fl_cs_err)) }
                                                 } else if (autoCallsigns.isNotEmpty()) {
-                                                    { Text("Авто: ${autoCallsigns.joinToString(", ")}") }
+                                                    { Text(stringResource(R.string.fl_cs_auto, autoCallsigns.joinToString(", "))) }
                                                 } else null,
                                                 singleLine = true,
                                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
@@ -1500,7 +1508,7 @@ fun FlightDetailsDialog(
                                                 editTracker = false
                                                 onSetManualTracking(cleanHex.ifBlank { null }, cleanCs.ifBlank { null })
                                             },
-                                        ) { Text("Сохранить и найти") }
+                                        ) { Text(stringResource(R.string.fl_save_and_find)) }
                                     },
                                     dismissButton = {
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1508,9 +1516,9 @@ fun FlightDetailsDialog(
                                                 TextButton(onClick = {
                                                     editTracker = false
                                                     onSetManualTracking(null, null)
-                                                }) { Text("Сбросить") }
+                                                }) { Text(stringResource(R.string.fl_reset)) }
                                             }
-                                            TextButton(onClick = { editTracker = false }) { Text("Отмена") }
+                                            TextButton(onClick = { editTracker = false }) { Text(stringResource(R.string.ui_cancel)) }
                                         }
                                     },
                                 )
@@ -1552,10 +1560,10 @@ fun FlightDetailsDialog(
                                     flightSourceTimestamp(obs.observedAt, flight.departure?.effectiveTimeZoneId)).joinToString(" · "))
                             }
                             flight.touchdownUtc?.let { com.skyguard.flight.sourceUtc(it, now) }?.let {
-                                KeyValueRow("Касание", flightSourceTimestamp(it, flight.arrival?.effectiveTimeZoneId))
+                                KeyValueRow(stringResource(R.string.fl_touchdown), flightSourceTimestamp(it, flight.arrival?.effectiveTimeZoneId))
                             }
                             flight.atGateUtc?.let { com.skyguard.flight.sourceUtc(it, now) }?.let {
-                                KeyValueRow("На стоянке", flightSourceTimestamp(it, flight.arrival?.effectiveTimeZoneId))
+                                KeyValueRow(stringResource(R.string.fl_at_gate), flightSourceTimestamp(it, flight.arrival?.effectiveTimeZoneId))
                             }
                             flight.changes.orEmpty().asReversed().forEach { event ->
                                 KeyValueRow(flightSourceTimestamp(event.at, flight.departure?.effectiveTimeZoneId),
@@ -1563,10 +1571,10 @@ fun FlightDetailsDialog(
                                         "GATE" -> stringResource(R.string.ui_gate)
                                         "T" -> stringResource(R.string.ui_dep_terminal)
                                         "STATUS" -> stringResource(R.string.ui_status)
-                                        "BELT" -> "Лента"
-                                        "CHECKIN" -> "Регистрация"
-                                        "ARR_GATE" -> "Выход прилёта"
-                                        "PLAN" -> "План вылета"
+                                        "BELT" -> stringResource(R.string.fl_ev_belt)
+                                        "CHECKIN" -> stringResource(R.string.fl_ev_checkin)
+                                        "ARR_GATE" -> stringResource(R.string.fl_ev_arr_gate)
+                                        "PLAN" -> stringResource(R.string.fl_ev_plan)
                                         "REG" -> stringResource(R.string.ui_aircraft)
                                         else -> event.field
                                     }, eventClock(event.before, if (event.field == "ARR") flight.arrival else flight.departure),
@@ -1575,8 +1583,9 @@ fun FlightDetailsDialog(
                             flight.checks.orEmpty().sortedByDescending { it.time }.forEach { check ->
                                 KeyValueRow(check.channel, listOfNotNull(
                                     flightSourceTimestamp(check.time, flight.departure?.effectiveTimeZoneId),
-                                    check.code?.let { "HTTP $it" } ?: "Нет кода",
-                                    check.rows?.let { "кандидатов $it" }, "выбрано " + check.accepted
+                                    check.code?.let { "HTTP $it" } ?: stringResource(R.string.fl_no_http_code),
+                                    check.rows?.let { stringResource(R.string.fl_candidates_n, it) },
+                                    stringResource(R.string.fl_selected_n, check.accepted)
                                 ).joinToString(" · "))
                             }
                             OfficialFlightLinks(flight)
@@ -1619,7 +1628,7 @@ internal fun AircraftThumbnail(flight: TrackedFlight) {
     val picture = flight.matchedPicture ?: return
     val handler = androidx.compose.ui.platform.LocalUriHandler.current
     var failed by androidx.compose.runtime.remember(picture.url) { androidx.compose.runtime.mutableStateOf(false) }
-    if (failed) { Text("Не удалось загрузить или декодировать фото"); return }
+    if (failed) { Text(stringResource(R.string.fl_photo_failed)); return }
     Row(Modifier.fillMaxWidth().clickable { runCatching { handler.openUri(picture.page) } }.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         AsyncImage(model = picture.url, contentDescription = flight.aircraftReg,
@@ -1639,9 +1648,9 @@ private fun AircraftSection(flight: TrackedFlight, isLoading: Boolean, refreshPh
         AircraftThumbnail(flight)
         val handler = androidx.compose.ui.platform.LocalUriHandler.current
         flight.aircraftReg?.takeIf { it.isNotBlank() }?.let { reg ->
-            flight.photoIssue?.let { Text("Фото · $it", style = MaterialTheme.typography.labelSmall) }
+            flight.photoIssue?.let { Text(stringResource(R.string.fl_photo_issue, it), style = MaterialTheme.typography.labelSmall) }
             Row {
-                if (canRefresh) TextButton(onClick = refreshPhoto) { Text("Обновить фото") }
+                if (canRefresh) TextButton(onClick = refreshPhoto) { Text(stringResource(R.string.fl_refresh_photo)) }
                 TextButton(onClick = {
                     val code = android.net.Uri.encode(commonsRegistration(reg))
                     runCatching { handler.openUri("https://www.jetphotos.com/registration/$code") }
@@ -1738,12 +1747,12 @@ private fun HistorySection(flight: TrackedFlight, history: FlightHistory?, state
                                 response = null
                                 scope.launch { response = request(leg) }
                             }
-                        }) { Text(if (selected != leg) "Трек OpenSky · 1 запрос" else if (loading) "Загрузка…" else "Закрыть трек") }
+                        }) { Text(stringResource(if (selected != leg) R.string.fl_track_opensky else if (loading) R.string.ui_loading else R.string.fl_close_track)) }
                         if (selected == leg && !loading) {
                             val path = response?.value
-                            if (path.isNullOrEmpty()) Text(response?.error ?: "Трек недоступен")
+                            if (path.isNullOrEmpty()) Text(response?.error ?: stringResource(R.string.fl_track_unavailable))
                             else {
-                                Text("Архив · " + h.date + " · OpenSky · " + path.sumOf { it.size } + " точек")
+                                Text(stringResource(R.string.fl_track_archive, h.date, path.sumOf { it.size }))
                                 FlightMap(TrackedFlight("past-" + leg.firstSeen, flight.flightNumber,
                                     departure = flight.departure, arrival = flight.arrival),
                                     Modifier.fillMaxWidth().height(220.dp), past = path)
@@ -1841,19 +1850,21 @@ private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long) 
     val c = pair.info
     val mins = listOfNotNull(c.remainingMinutes,c.gateMinutes).minOrNull() ?: return
     val place = listOfNotNull(c.arrivalAirport,c.departureAirport).distinct().joinToString(" → ")
-    val label = when {
-        mins <= 0 -> "Риск пропустить пересадку"
-        c.belowMct -> "Ниже MCT"
-        c.changesAirport -> "Смена аэропорта"
-        mins == c.gateMinutes -> "До закрытия выхода"
-        else -> "До вылета с учётом прилёта"
-    }
+    val label = stringResource(when {
+        mins <= 0 -> R.string.fl_conn_risk
+        c.belowMct -> R.string.fl_conn_below_mct
+        c.changesAirport -> R.string.fl_conn_airport_change
+        mins == c.gateMinutes -> R.string.fl_conn_to_gate
+        else -> R.string.fl_conn_to_dep
+    })
     val amount = kotlin.math.abs(mins)
+    val durText = if (amount >= 60) stringResource(R.string.fl_dur_hm, amount / 60, amount % 60)
+        else stringResource(R.string.fl_dur_m, amount)
     Column(Modifier.fillMaxWidth()) {
-        MetroFold("$label · $place · " + (if(mins < 0) "−" else "") + (if(amount >= 60) (amount/60).toString()+" ч " else "") + (amount%60)+" мин",expanded) { expanded = !expanded }
+        MetroFold("$label · $place · " + (if (mins < 0) "−" else "") + durText, expanded) { expanded = !expanded }
         c.mct?.let { mct ->
             Text(
-                "MCT ≈ ${mct.minutes} мин · ${mct.reason} (${mct.source})",
+                stringResource(R.string.fl_mct_line, mct.minutes, mct.reason, mct.source),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (c.belowMct) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )

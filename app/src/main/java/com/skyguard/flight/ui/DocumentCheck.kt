@@ -13,12 +13,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.skyguard.flight.*
+import com.skyguard.flight.R
 import kotlinx.coroutines.*
 
 @Composable
@@ -41,10 +43,10 @@ internal fun DocumentCheck(leg: TripLegView, returnDate: String?) = key(leg.refe
     var scanning by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         scanning = it
-        if (!it) result = "Нет разрешения камеры. Доступен выбор фотографии."
+        if (!it) result = app.getString(R.string.dc_cam_denied)
     }
     TextButton(enabled = !busy, onClick = { permission.launch(android.Manifest.permission.CAMERA) }) {
-        Text("Сканировать MRZ · два совпадающих кадра")
+        Text(stringResource(R.string.dc_scan_mrz))
     }
     if (scanning) {
         val context = LocalContext.current
@@ -64,14 +66,14 @@ internal fun DocumentCheck(leg: TripLegView, returnDate: String?) = key(leg.refe
                 if (fields != null && fields == previous) {
                     active = false
                     scanning = false
-                    result = "Дата сверки · " + (returnDate ?: leg.reference.date ?: "—") +
+                    result = app.getString(R.string.dc_check_date, returnDate ?: leg.reference.date ?: "—") +
                         "\n" + documentSummary(text,returnDate ?: leg.reference.date)
                 }
                 previous = fields
             })
             runCatching { controller.bindToLifecycle(owner) }.onFailure {
                 scanning = false
-                result = "Камера недоступна"
+                result = app.getString(R.string.ui_camera_unavailable)
             }
             onDispose {
                 active = false
@@ -87,7 +89,7 @@ internal fun DocumentCheck(leg: TripLegView, returnDate: String?) = key(leg.refe
                 this.controller = controller
             }
         },modifier = Modifier.fillMaxWidth().height(230.dp))
-        TextButton(onClick = { scanning = false }) { Text("Закрыть камеру") }
+        TextButton(onClick = { scanning = false }) { Text(stringResource(R.string.dc_close_cam)) }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -106,7 +108,7 @@ internal fun DocumentCheck(leg: TripLegView, returnDate: String?) = key(leg.refe
                   catch (_: Exception) { "" }
                 if (generation == id) {
                     result = documentSummary(text, returnDate ?: leg.reference.date)
-                    if (returnDate != null) result = "Последний сегмент · $returnDate\n$result"
+                    if (returnDate != null) result = app.getString(R.string.dc_last_leg, returnDate) + "\n$result"
                     busy = false
                 }
             }
@@ -114,13 +116,13 @@ internal fun DocumentCheck(leg: TripLegView, returnDate: String?) = key(leg.refe
     }
     TextButton(enabled = !busy && !scanning, onClick = {
         result = null
-        runCatching { picker.launch("image/*") }.onFailure { result = "Не удалось открыть выбор фото" }
-    }) { Text(if (busy) "Читаю документ…" else "Сверить документ по фото · офлайн") }
+        runCatching { picker.launch("image/*") }.onFailure { result = app.getString(R.string.dc_photo_err) }
+    }) { Text(stringResource(if (busy) R.string.dc_reading else R.string.dc_check_photo)) }
     result?.let { summary ->
-        AlertDialog(onDismissRequest = { result = null }, title = { Text("Сверьте данные") },
-            text = { Text(listOf(summary, passenger.orEmpty().takeIf { it.isNotEmpty() }?.let { "В талонах — $it" }.orEmpty(),
-                "Проверьте написание имени и требования страны въезда. Результат не сохраняется.")
+        AlertDialog(onDismissRequest = { result = null }, title = { Text(stringResource(R.string.dc_dialog_title)) },
+            text = { Text(listOf(summary, passenger.orEmpty().takeIf { it.isNotEmpty() }?.let { app.getString(R.string.dc_in_passes, it) }.orEmpty(),
+                app.getString(R.string.dc_disclaimer))
                 .filter { it.isNotEmpty() }.joinToString("\n\n")) },
-            confirmButton = { TextButton(onClick = { result = null }) { Text("Закрыть") } })
+            confirmButton = { TextButton(onClick = { result = null }) { Text(stringResource(R.string.ui_close)) } })
     }
 }

@@ -4,7 +4,7 @@
     <string name="language_russian">Русский</string>
     <string name="language_english">English</string>
     <string name="tab_flights">Рейсы</string>
-    <string name="tab_wallet">Талоны</string>
+    <string name="tab_wallet">Кошелёк</string>
     <string name="tab_airports">Аэропорты</string>
     <string name="tab_schedule">Поиск</string>
     <string name="status_expected">По расписанию</string>
