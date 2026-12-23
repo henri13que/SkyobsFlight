@@ -9,6 +9,16 @@
     <string name="live_scheduled_changed">Scheduled: %1$s → %2$s</string>
     <string name="live_estimated_changed">Expected departure: %1$s → %2$s</string>
     <string name="live_actual_departure">Actual departure: %1$s</string>
+    <string name="live_departure_time_fact">%1$s · dep %2$s</string>
+    <string name="live_actual_departure_fact">%1$s · departed %2$s</string>
+    <string name="live_refresh">Refresh</string>
+    <string name="live_metric_style_setting">Android 17 compact live metrics (ETA, time left, gate)</string>
+    <string name="live_metric_eta">ETA</string>
+    <string name="live_metric_dep">Dep</string>
+    <string name="live_metric_left">Left</string>
+    <string name="live_metric_gate">Gate</string>
+    <string name="live_metric_term">Term.</string>
+    <string name="live_metric_belt">Belt</string>
     <string name="live_pass_unavailable">The boarding pass for this flight is currently unavailable</string>
     <string name="live_board_not_known">The aircraft type may be known in advance. The registration appears when a flight-status source supplies it or ADS-B confirms it.</string>
     <string name="ui_aircraft_registration">Aircraft registration</string>

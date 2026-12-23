@@ -2418,6 +2418,9 @@ class SkyGuardRepository(context: Context) {
     fun getNotifyAirports(): Boolean = prefs.getBoolean(KEY_NOTIFY_AIRPORTS, true)
     fun setNotifyAirports(enabled: Boolean) = prefs.edit { putBoolean(KEY_NOTIFY_AIRPORTS, enabled) }
 
+    fun getLiveMetricStyle(): Boolean = prefs.getBoolean(KEY_LIVE_METRIC_STYLE, false)
+    fun setLiveMetricStyle(enabled: Boolean) = prefs.edit { putBoolean(KEY_LIVE_METRIC_STYLE, enabled) }
+
     private data class AppBackup(
         val flights: List<TrackedFlight?>?,
         val archivedFlights: List<TrackedFlight?>?,
@@ -3460,6 +3463,7 @@ class SkyGuardRepository(context: Context) {
         private const val KEY_FLIGHTS = "tracked_flights_v2"
         private const val KEY_ARCHIVED_FLIGHTS = "archived_flights_v1"
         private const val KEY_NOTIFY_AIRPORTS = "key_notify_airports"
+        private const val KEY_LIVE_METRIC_STYLE = "key_live_metric_style"
         private const val KEY_BOARDING_PASSES = "boarding_passes_v1"
         private const val KEY_TRIPS = "passenger_trips_v1"
         private const val KEY_TRIP_REMINDERS = "trip_reminders_v1"

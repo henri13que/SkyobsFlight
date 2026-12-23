@@ -492,6 +492,7 @@ private fun SettingsDialog(
     var section by rememberSaveable { mutableStateOf(if (startAtSources) 1 else 0) }
     var draftKeys by remember(keys) { mutableStateOf(keys) }
     var notifyAirports by rememberSaveable { mutableStateOf(viewModel.getNotifyAirports()) }
+    var liveMetricStyle by rememberSaveable { mutableStateOf(viewModel.getLiveMetricStyle()) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(viewModel::exportBackup)
@@ -579,7 +580,35 @@ private fun SettingsDialog(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.ui_russian_alerts), fontSize = 13.sp)
                     }
+                    if (android.os.Build.VERSION.SDK_INT >= 37) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                liveMetricStyle = !liveMetricStyle
+                                viewModel.setLiveMetricStyle(liveMetricStyle)
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = liveMetricStyle,
+                                onCheckedChange = {
+                                    liveMetricStyle = it
+                                    viewModel.setLiveMetricStyle(it)
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.live_metric_style_setting), fontSize = 13.sp)
+                        }
+                    }
 
+                }
+                if (section == 3) {
+                    TesterKeysTabPanel(
+                        currentKeys = draftKeys,
+                        onApplyImportedKeys = { updated ->
+                            draftKeys = updated
+                            viewModel.saveKeys(updated, close = false)
+                        },
+                    )
                 }
                 if (section == 2) {
                     Text("Копия JSON без шифрования включает рейсы и архив, поездки, напоминания, талоны, коды залов и аэропорты. Храните файл в закрытой папке. Ключи API не экспортируются.")
@@ -625,7 +654,7 @@ private fun SettingsDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSections(selected: Int, select: (Int) -> Unit) {
-    val sections = listOf(R.string.sg_general, R.string.sg_sources, R.string.sg_data)
+    val sections = listOf(R.string.sg_general, R.string.sg_sources, R.string.sg_data, R.string.sg_tester_keys)
     androidx.compose.material3.PrimaryTabRow(selectedTabIndex = selected) {
         sections.forEachIndexed { index, label ->
             androidx.compose.material3.Tab(

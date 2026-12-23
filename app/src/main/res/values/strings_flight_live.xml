@@ -9,6 +9,16 @@
     <string name="live_scheduled_changed">По расписанию: %1$s → %2$s</string>
     <string name="live_estimated_changed">Ожидаемый вылет: %1$s → %2$s</string>
     <string name="live_actual_departure">Фактический вылет: %1$s</string>
+    <string name="live_departure_time_fact">%1$s · вылет %2$s</string>
+    <string name="live_actual_departure_fact">%1$s · вылетел %2$s</string>
+    <string name="live_refresh">Обновить</string>
+    <string name="live_metric_style_setting">Компактные метрики Android 17 в шторке и статус-баре (ETA, осталось, выход)</string>
+    <string name="live_metric_eta">Прилёт</string>
+    <string name="live_metric_dep">Вылет</string>
+    <string name="live_metric_left">Осталось</string>
+    <string name="live_metric_gate">Выход</string>
+    <string name="live_metric_term">Терм.</string>
+    <string name="live_metric_belt">Багаж</string>
     <string name="live_pass_unavailable">Посадочный для этого рейса сейчас недоступен</string>
     <string name="live_board_not_known">Тип самолёта может быть известен заранее. Бортовой номер появится, когда его передаст источник статуса или подтвердит наблюдение ADS-B.</string>
     <string name="ui_aircraft_registration">Регистрация борта</string>

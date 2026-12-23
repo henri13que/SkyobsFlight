@@ -12,4 +12,13 @@
     <string name="w_belt">Багаж · %1$s</string>
     <string name="w_asof">На %1$s</string>
     <string name="w_interval">Интервал · %1$s</string>
+    <string name="cover_widget_name">SkyObs · Внешний экран</string>
+    <string name="w_refresh">Обновить</string>
+    <string name="w_prev">Назад</string>
+    <string name="w_next">Далее</string>
+    <string name="w_pass">QR</string>
+    <string name="w_gate_short">ВЫХОД</string>
+    <string name="w_term_short">ТЕРМ.</string>
+    <string name="w_belt_short">ЛЕНТА</string>
+    <string name="w_empty_short">Нет рейсов</string>
 </resources>

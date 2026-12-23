@@ -12,4 +12,13 @@
     <string name="w_belt">Belt · %1$s</string>
     <string name="w_asof">As of %1$s</string>
     <string name="w_interval">Interval · %1$s</string>
+    <string name="cover_widget_name">SkyObs · Cover screen</string>
+    <string name="w_refresh">Refresh</string>
+    <string name="w_prev">Prev</string>
+    <string name="w_next">Next</string>
+    <string name="w_pass">QR</string>
+    <string name="w_gate_short">GATE</string>
+    <string name="w_term_short">TERM</string>
+    <string name="w_belt_short">BELT</string>
+    <string name="w_empty_short">No flights</string>
 </resources>

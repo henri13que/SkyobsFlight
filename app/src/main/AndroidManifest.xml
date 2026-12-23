@@ -86,6 +86,26 @@
                 android:resource="@xml/skyguard_transfer_info" />
         </receiver>
 
+        <receiver
+            android:name=".SkyGuardCoverReceiver"
+            android:label="@string/cover_widget_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/skyguard_cover_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".LiveRefreshReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.skyguard.flight.ACTION_REFRESH_LIVE" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

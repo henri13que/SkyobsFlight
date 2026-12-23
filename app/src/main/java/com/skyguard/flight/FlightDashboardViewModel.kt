@@ -1264,6 +1264,11 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
 
     fun getNotifyAirports(): Boolean = repo.getNotifyAirports()
     fun setNotifyAirports(enabled: Boolean) = repo.setNotifyAirports(enabled)
+    fun getLiveMetricStyle(): Boolean = repo.getLiveMetricStyle()
+    fun setLiveMetricStyle(enabled: Boolean) {
+        repo.setLiveMetricStyle(enabled)
+        viewModelScope.launch { FlightLiveNotifications.sync(app, repo) }
+    }
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {
             val success = withContext(Dispatchers.IO) {

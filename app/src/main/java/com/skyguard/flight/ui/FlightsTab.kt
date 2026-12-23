@@ -21,6 +21,14 @@ import com.skyguard.flight.legKey
 import com.skyguard.flight.movementKey
 import com.skyguard.flight.resolveLegs
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
@@ -294,12 +302,10 @@ fun FlightCard(
     val now = sourceClock()
     val depDelay = flight.departure?.delayMinutes ?: 0
     val isDisrupted = flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED
-    val isDelayed = flight.status == FlightStatus.DELAYED || depDelay >= DELAY_THRESHOLD_MIN
-    val gateChanged = remember(flight.changes) { flight.changes.orEmpty().any { it.field == "gate" } }
-    val statusBorder = when {
-        isDisrupted -> androidx.compose.foundation.BorderStroke(1.5.dp, Red400.copy(alpha = 0.72f))
-        isDelayed || gateChanged -> androidx.compose.foundation.BorderStroke(1.5.dp, Amber400.copy(alpha = 0.65f))
-        else -> null
+    val statusBorder = if (isDisrupted) {
+        androidx.compose.foundation.BorderStroke(1.5.dp, Red400.copy(alpha = 0.72f))
+    } else {
+        null
     }
     Card(
         modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
@@ -356,8 +362,17 @@ fun FlightCard(
                             Text(sub, fontSize = 12.sp, color = headerSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    LocalContext.current.flightStatus(flight.status, flight.statusRaw)?.let {
-                        StatusPill(it, flight.status?.tone ?: StatusTone.NEUTRAL, onColor = if (brand != null) headerFg else headerFg)
+                    LocalContext.current.flightStatus(flight.status, flight.statusRaw)?.let { statusText ->
+                        AnimatedContent(
+                            targetState = statusText to (flight.status?.tone ?: StatusTone.NEUTRAL),
+                            transitionSpec = {
+                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 3 })
+                                    .togetherWith(fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 4 })
+                            },
+                            label = "flightStatusPill",
+                        ) { (label, tone) ->
+                            StatusPill(label, tone, onColor = headerFg)
+                        }
                     }
                     trailing?.invoke()
                 }
@@ -644,8 +659,13 @@ fun FlightCard(
                         }
                     }
                 }
+                val animatedProgress by animateFloatAsState(
+                    targetValue = flightProgress.fraction.coerceIn(0f, 1f),
+                    animationSpec = tween(durationMillis = 450),
+                    label = "flightProgressBar",
+                )
                 LinearProgressIndicator(
-                    progress = { flightProgress.fraction },
+                    progress = { animatedProgress },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,

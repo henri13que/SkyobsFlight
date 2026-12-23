@@ -31,9 +31,7 @@ object FlightChangeDetector {
 
         if (n.status != null && n.status != o.status && n.status != FlightStatus.UNKNOWN) {
             val to = status(n.status)
-            val transition = o.status?.let { "${status(it)} → $to" } ?: to
-            add(FlightChange(n.id, FlightChange.Kind.STATUS, "$name · $to",
-                listOf(route, transition).filter(String::isNotBlank).joinToString(" · ")))
+            add(FlightChange(n.id, FlightChange.Kind.STATUS, "$name · $to", route))
         }
 
         val departure = n.departure
@@ -49,10 +47,9 @@ object FlightChangeDetector {
             val time = departure?.departureClock()
             val info = listOfNotNull(
                 route.takeIf(String::isNotBlank),
-                departure?.scheduledClock()?.let { context?.getString(R.string.notification_planned, it) ?: "по плану $it" },
                 time?.let { context?.getString(expectedId, it) ?: it },
             ).joinToString(" · ")
-            val title = context?.getString(R.string.notification_delay, name, duration) ?: "$name задерживается на $duration"
+            val title = context?.getString(R.string.notification_delay, name, duration) ?: "$name · задержан на +$duration"
             add(FlightChange(n.id, FlightChange.Kind.DELAY, title, info))
         }
 
@@ -71,27 +68,23 @@ object FlightChangeDetector {
             val estimated = departure.actualInstant == null &&
                 changed(previous.expectedInstant, departure.expectedInstant) && !delayAlert
             val actual = departure.actualInstant != null && previous.actualInstant == null && !delayAlert
-            val update = when {
+            val title = when {
                 planned -> {
-                    val before = timestamp(previous, previous.scheduledInstant, previous.scheduledClock()).orEmpty()
                     val after = timestamp(departure, departure.scheduledInstant, departure.scheduledClock()).orEmpty()
-                    context?.getString(R.string.live_scheduled_changed, before, after) ?: "По расписанию: $before → $after"
+                    context?.getString(R.string.live_departure_time_fact, name, after) ?: "$name · вылет $after"
                 }
                 estimated -> {
-                    val before = timestamp(previous, previous.expectedInstant, previous.departureClock()).orEmpty()
                     val after = timestamp(departure, departure.expectedInstant, departure.departureClock()).orEmpty()
-                    context?.getString(R.string.live_estimated_changed, before, after) ?: "Ожидаемый вылет: $before → $after"
+                    context?.getString(R.string.live_departure_time_fact, name, after) ?: "$name · вылет $after"
                 }
                 actual -> {
                     val time = departure.departureClock().orEmpty()
-                    context?.getString(R.string.live_actual_departure, time) ?: "Фактический вылет: $time"
+                    context?.getString(R.string.live_actual_departure_fact, name, time) ?: "$name · вылетел $time"
                 }
                 else -> null
             }
-            if (update != null) {
-                val title = context?.getString(R.string.live_departure_changed, name) ?: "$name · изменилось время вылета"
-                add(FlightChange(n.id, FlightChange.Kind.DEPARTURE_TIME, title,
-                    listOf(route, update).filter(String::isNotBlank).joinToString(" · ")))
+            if (title != null) {
+                add(FlightChange(n.id, FlightChange.Kind.DEPARTURE_TIME, title, route))
             }
         }
 

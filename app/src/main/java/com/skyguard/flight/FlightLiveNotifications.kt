@@ -6,14 +6,22 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.os.Build
 import androidx.core.content.ContextCompat
-import androidx.glance.appwidget.updateAll
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -51,6 +59,7 @@ internal fun TrackedFlight.livePassShortcut(passes: List<BoardingPass>): FlightP
 internal object FlightLiveNotifications {
     private const val CHANNEL = "skyguard_flight_live"
     const val ACTION_OPEN_PASS = "com.skyguard.flight.ACTION_OPEN_PASS_FROM_LIVE"
+    const val ACTION_REFRESH_LIVE = "com.skyguard.flight.ACTION_REFRESH_LIVE"
     const val EXTRA_PASS_ID = "boarding_pass_id"
     const val EXTRA_SEGMENT = "boarding_pass_segment"
     private const val TAG_PREFIX = "flight_live:"
@@ -71,25 +80,34 @@ internal object FlightLiveNotifications {
             val now = System.currentTimeMillis()
             val windows = repository.getSavedFlights().mapNotNull { flight -> flight.liveWindow(now)?.let { flight to it } }
             val passes = if (windows.any { it.second.offerPass }) repository.getSavedBoardingPasses() else emptyList()
+            val useMetricStyle = repository.getLiveMetricStyle()
             val desired = windows.mapTo(mutableSetOf()) { (flight, _) -> TAG_PREFIX + flight.id }
             manager.activeNotifications.filter { entry ->
                 entry.tag?.let { it.startsWith(TAG_PREFIX) && it !in desired } == true
             }.forEach { manager.cancel(it.tag, it.id) }
             for ((flight, window) in windows) {
                 val shortcut = if (window.offerPass) flight.livePassShortcut(passes) else null
-                val notification = build(context, flight, window, shortcut, now)
+                val notification = build(context, flight, window, shortcut, now, useMetricStyle)
                 runCatching { manager.notify(TAG_PREFIX + flight.id, NOTIFICATION_ID, notification) }
             }
         }
     }
 
-    private fun build(context: Context, flight: TrackedFlight, window: FlightLiveWindow, pass: FlightPassShortcut?, now: Long): Notification {
+    private fun build(
+        context: Context,
+        flight: TrackedFlight,
+        window: FlightLiveWindow,
+        pass: FlightPassShortcut?,
+        now: Long,
+        useMetricStyle: Boolean,
+    ): Notification {
         val route = listOfNotNull(flight.departure.airportKey(), flight.arrival.airportKey()).joinToString(" → ")
         val progress = flightProgress(flight, now)
-        val percentage = (progress.fraction * 100).toInt()
+        val percentage = (progress.fraction * 100).toInt().coerceIn(0, 100)
         val departed = flight.hasDeparted(now)
         val remaining = flight.journeyRemaining(now)
         val eta = flight.arrival?.expectedInstant?.toEpochMilli()?.takeIf { departed && it > now }
+        val depTarget = flight.departure?.expectedInstant?.toEpochMilli()?.takeIf { !departed && it > now }
         val arrivingSoon = remaining?.minutes?.let { it <= 45 } == true
         val stageIcon = when {
             arrivingSoon -> R.drawable.ic_stat_landing
@@ -100,9 +118,10 @@ internal object FlightLiveNotifications {
             listOfNotNull(
                 flight.arrival?.departureClock()?.let { context.getString(R.string.widget_arrival, it) },
                 remaining?.km?.let { context.getString(if (remaining.estimated) R.string.approx322 else R.string.to_airport322, it) },
-                flight.arrival?.displayTerminal?.takeIf { arrivingSoon }?.let { context.getString(R.string.ui_arr_terminal) + " " + it },
+                flight.arrival?.displayTerminal?.takeIf { arrivingSoon }?.let { context.getString(R.string.widget_terminal, it) },
+                flight.arrival?.baggageBelt?.takeIf { arrivingSoon }?.let { context.getString(R.string.w_belt, it) },
                 if (eta == null) context.flightStatus(flight.status, flight.statusRaw) else null,
-            ).joinToString(" · ")
+            ).distinct().joinToString(" · ")
         } else {
             listOfNotNull(
                 context.flightStatus(flight.status, flight.statusRaw) ?: context.progressText(progress),
@@ -129,27 +148,145 @@ internal object FlightLiveNotifications {
         }
         if (pass != null) {
             val action = Notification.Action.Builder(
-                android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_stat_plane),
-                context.getString(R.string.live_open_pass), flightPendingIntent(context, flight.id, pass),
+                Icon.createWithResource(context, R.drawable.ic_stat_plane),
+                context.getString(R.string.live_open_pass),
+                flightPendingIntent(context, flight.id, pass),
             )
             builder.addAction(action.setAuthenticationRequired(true).build())
         }
+        val refreshIntent = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, LiveRefreshReceiver::class.java).setAction(ACTION_REFRESH_LIVE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        builder.addAction(
+            Notification.Action.Builder(
+                Icon.createWithResource(context, R.drawable.ic_stat_plane),
+                context.getString(R.string.live_refresh),
+                refreshIntent,
+            ).build(),
+        )
         if (Build.VERSION.SDK_INT >= 36) {
-            builder.setStyle(Notification.ProgressStyle().setProgress(percentage))
+            val appliedMetric = if (Build.VERSION.SDK_INT >= 37 && useMetricStyle) {
+                applyMetricStyle(builder, context, flight, departed, arrivingSoon, eta, depTarget)
+            } else {
+                false
+            }
+            if (!appliedMetric) {
+                applyProgressStyle(builder, context, flight, percentage, departed, arrivingSoon, stageIcon)
+            }
             if (window.promote) {
                 if (eta == null) {
-                    val gate = flight.departure?.displayGate?.takeIf { !departed }
-                    builder.setShortCriticalText(gate?.let { context.getString(R.string.widget_gate, it) }
-                        ?.takeIf { it.length <= 7 } ?: flight.flightNumber)
+                    val chip = flight.departure?.displayGate?.takeIf { !departed && it.length <= 7 }
+                        ?: flight.departure?.departureClock()?.takeIf { !departed && it.length <= 7 }
+                        ?: flight.flightNumber.take(7)
+                    builder.setShortCriticalText(chip)
                 }
-                if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
-                    builder.setRequestPromotedOngoing(true)
-                }
+                builder.setRequestPromotedOngoing(true)
             }
         } else {
             builder.setProgress(100, percentage, false)
         }
         return builder.build()
+    }
+
+    private fun applyProgressStyle(
+        builder: Notification.Builder,
+        context: Context,
+        flight: TrackedFlight,
+        percentage: Int,
+        departed: Boolean,
+        arrivingSoon: Boolean,
+        stageIcon: Int,
+    ) {
+        if (Build.VERSION.SDK_INT < 36) return
+        val delayed = flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN
+        val disrupted = flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED
+        val preFlight = Notification.ProgressStyle.Segment(20)
+        val cruise = Notification.ProgressStyle.Segment(65)
+        val approach = Notification.ProgressStyle.Segment(15)
+        val depPoint = Notification.ProgressStyle.Point(20)
+        val appPoint = Notification.ProgressStyle.Point(85)
+        if (Build.VERSION.SDK_INT >= 37) {
+            val activeTone = when {
+                disrupted -> Notification.SEMANTIC_STYLE_DANGER
+                delayed || flight.status == FlightStatus.GATE_CLOSED -> Notification.SEMANTIC_STYLE_CAUTION
+                else -> Notification.SEMANTIC_STYLE_INFO
+            }
+            preFlight.setSemanticStyle(if (departed) Notification.SEMANTIC_STYLE_SAFE else activeTone)
+            cruise.setSemanticStyle(if (arrivingSoon) Notification.SEMANTIC_STYLE_SAFE else activeTone)
+            approach.setSemanticStyle(if (arrivingSoon) Notification.SEMANTIC_STYLE_INFO else Notification.SEMANTIC_STYLE_UNSPECIFIED)
+            depPoint.setSemanticStyle(if (departed) Notification.SEMANTIC_STYLE_SAFE else activeTone)
+            appPoint.setSemanticStyle(if (arrivingSoon) Notification.SEMANTIC_STYLE_INFO else Notification.SEMANTIC_STYLE_UNSPECIFIED)
+        }
+        val style = Notification.ProgressStyle()
+            .setProgressSegments(listOf(preFlight, cruise, approach))
+            .setProgressPoints(listOf(depPoint, appPoint))
+            .setProgress(percentage)
+            .setStyledByProgress(true)
+            .setProgressTrackerIcon(Icon.createWithResource(context, stageIcon))
+        builder.setStyle(style)
+    }
+
+    private fun applyMetricStyle(
+        builder: Notification.Builder,
+        context: Context,
+        flight: TrackedFlight,
+        departed: Boolean,
+        arrivingSoon: Boolean,
+        eta: Long?,
+        depTarget: Long?,
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < 37) return false
+        val delayed = flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN
+        val metrics = mutableListOf<Notification.Metric>()
+        val targetEndpoint = if (departed) flight.arrival else flight.departure
+        val targetInstant = targetEndpoint?.expectedInstant
+        val targetZone = targetEndpoint?.effectiveTimeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+        if (targetInstant != null && targetZone != null) {
+            val label = context.getString(if (departed) R.string.live_metric_eta else R.string.live_metric_dep).take(10)
+            metrics += Notification.Metric(
+                Notification.Metric.FixedTime(targetInstant.atZone(targetZone).toLocalTime()),
+                label,
+                if (delayed && !departed) Notification.SEMANTIC_STYLE_CAUTION else Notification.SEMANTIC_STYLE_INFO,
+            )
+        }
+        val timerTarget = if (departed) eta else depTarget
+        var criticalIndex = Notification.MetricStyle.METRIC_INDEX_NONE
+        if (timerTarget != null) {
+            val label = context.getString(R.string.live_metric_left).take(10)
+            criticalIndex = metrics.size
+            metrics += Notification.Metric(
+                Notification.Metric.TimeDifference.forTimer(
+                    Instant.ofEpochMilli(timerTarget),
+                    Notification.Metric.TimeDifference.FORMAT_ADAPTIVE,
+                ),
+                label,
+                if (arrivingSoon) Notification.SEMANTIC_STYLE_SAFE else Notification.SEMANTIC_STYLE_INFO,
+            )
+        }
+        val slot = if (departed) {
+            flight.arrival?.baggageBelt?.let { context.getString(R.string.live_metric_belt).take(10) to it }
+                ?: flight.arrival?.displayTerminal?.let { context.getString(R.string.live_metric_term).take(10) to it }
+        } else {
+            flight.departure?.displayGate?.let { context.getString(R.string.live_metric_gate).take(10) to it }
+                ?: flight.departure?.displayTerminal?.let { context.getString(R.string.live_metric_term).take(10) to it }
+        }
+        if (slot != null && metrics.size < 3) {
+            metrics += Notification.Metric(
+                Notification.Metric.FixedText(slot.second),
+                slot.first,
+                Notification.SEMANTIC_STYLE_INFO,
+            )
+        }
+        if (metrics.isEmpty()) return false
+        val style = Notification.MetricStyle().setMetrics(metrics.take(3))
+        if (criticalIndex != Notification.MetricStyle.METRIC_INDEX_NONE && criticalIndex < metrics.size) {
+            style.setCriticalMetric(criticalIndex)
+        }
+        builder.setStyle(style)
+        return true
     }
 
     private fun flightPendingIntent(context: Context, flightId: String, pass: FlightPassShortcut? = null): PendingIntent {
@@ -167,6 +304,24 @@ internal object FlightLiveNotifications {
         }
         return PendingIntent.getActivity(context, 0, destination, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
+}
+
+class LiveRefreshReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != FlightLiveNotifications.ACTION_REFRESH_LIVE) return
+        enqueueQuickFlightRefresh(context)
+    }
+}
+
+internal fun enqueueQuickFlightRefresh(context: Context) {
+    val wm = WorkManager.getInstance(context)
+    val monitor = OneTimeWorkRequestBuilder<SkyGuardWorker>()
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .build()
+    val live = OneTimeWorkRequestBuilder<FlightLiveWorker>().build()
+    wm.beginUniqueWork("SkyGuardQuickRefresh", ExistingWorkPolicy.KEEP, monitor)
+        .then(live)
+        .enqueue()
 }
 
 class FlightLiveWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {

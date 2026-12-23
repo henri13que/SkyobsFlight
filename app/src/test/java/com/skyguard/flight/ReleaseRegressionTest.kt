@@ -42,6 +42,25 @@ class ReleaseRegressionTest {
         assertNull(SkyGuardNotifications.aircraftAssignment(known.copy(status = FlightStatus.ARRIVED)))
     }
 
+    @Test fun testerKeysRoundTripWithShortPasswordAndKeepPersonalRule() {
+        val map = mapOf(
+            "oag" to ApiKeysBackup.KeyEntry("oag-test-123"),
+            "yandex" to ApiKeysBackup.KeyEntry("ya-test-456"),
+        )
+        val bytes = ApiKeysBackup.encodeTesterKeys(map, "1234")
+        val decoded = ApiKeysBackup.decode(bytes, "1234")
+        assertEquals("oag-test-123", decoded["oag"]?.key)
+        assertEquals("ya-test-456", decoded["yandex"]?.key)
+        val updated = ApiKeysBackup.applyImported(ApiKeys(rapidApi = "keep-me", yandex = ""), decoded)
+        assertEquals("oag-test-123", updated.oagKey)
+        assertTrue(updated.oagEnabled)
+        assertEquals("ya-test-456", updated.yandex)
+        assertEquals("keep-me", updated.rapidApi)
+        assertTrue(runCatching { ApiKeysBackup.encodeTesterKeys(map, "123") }.isFailure)
+        assertTrue(runCatching { ApiKeysBackup.encode(ApiKeys(rapidApi = "", yandex = "", oagKey = "x"), "shortpass") }.isFailure)
+        assertEquals("SkyObs-alex.skyobs-keys", ApiKeysBackup.sanitizeTesterFileName(" alex "))
+    }
+
     @Test fun threePartKeyKeepsLegacyFlightAndSeparateLegs() {
         val before = TrackedFlight("TK1_2026-12-06_IST", "TK0001", "2026-12-06",
             departure = FlightEndpoint(iata = "IST"), arrival = FlightEndpoint(iata = "JFK"), isPinnedForWidget = true)

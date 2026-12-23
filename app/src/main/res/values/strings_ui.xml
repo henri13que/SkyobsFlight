@@ -173,6 +173,7 @@
     <string name="ui_copy_code">Скопировать код</string>
     <string name="ui_code_copied">Код скопирован</string>
     <string name="fl_date_line_badge">Линия перемены дат · разница %1$s</string>
+    <string name="sg_tester_keys">Ключи</string>
     <string name="ui_show_code">Показать код</string>
     <string name="ui_hide_code">Скрыть код</string>
     <string name="ui_qr_code">QR-код</string>

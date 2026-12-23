@@ -47,7 +47,10 @@
 | Текущий статус, чек-лист проверок и ближайшие задачи | [docs/NEXT_SESSION.md](docs/NEXT_SESSION.md) |
 | Профиль, импорт `myFlightradar24` и привязка аэропортов | [docs/PROFILE_GUIDE.md](docs/PROFILE_GUIDE.md) |
 | Визы, MRZ, 88 правил, 25 хабов Шенгена и политика РФ | [docs/VISA_AND_DOCUMENTS.md](docs/VISA_AND_DOCUMENTS.md) · [docs/RU_VISA_AUDIT_2026.md](docs/RU_VISA_AUDIT_2026.md) |
-| Сравнение функций Android и Web | [docs/FEATURE_COMPARISON_2026-12-22.md](docs/FEATURE_COMPARISON_2026-12-22.md) |
+| Сравнение функций Android и Web | [docs/FEATURE_COMPARISON_2026-12-22.md](docs/FEATURE_COMPARISON_2026-12-22.md) · [docs/Сравнение_платформ_SkyObs.md](docs/Сравнение_платформ_SkyObs.md) |
+| Брошюра, гид пользователя, тех. обзор и посты TG | [docs/Брошюра_SkyObs.md](docs/Брошюра_SkyObs.md) · [docs/Руководство_пользователя_SkyObs.md](docs/Руководство_пользователя_SkyObs.md) · [docs/Технический_обзор_GitHub_SkyObs.md](docs/Технический_обзор_GitHub_SkyObs.md) · [docs/Функционал_по_вкладкам_Telegram.md](docs/Функционал_по_вкладкам_Telegram.md) |
+| Без установки приложения (ссылка + TG-бот) | [docs/Без_установки_ссылка_и_Telegram.md](docs/Без_установки_ссылка_и_Telegram.md) |
+| Рабочая вкладка выдачи ключей тестерам | [docs/Ключи_для_тестеров.md](docs/Ключи_для_тестеров.md) |
 | Настройка API-ключей и расхода квот | [API_SETUP.md](API_SETUP.md) · [SCHEDULE_SOURCES.md](SCHEDULE_SOURCES.md) |
 | Руководство пассажира | [BETA_GUIDE.md](BETA_GUIDE.md) |
 | Тестирование и сборка | [TESTING.md](TESTING.md) |
