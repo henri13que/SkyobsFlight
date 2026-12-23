@@ -5,7 +5,7 @@
     <string name="data_hub_journal_title">Журнал перелётов (.skyobs)</string>
     <string name="data_hub_journal_desc">Записей в журнале: %1$d · AES-256-GCM, совместим с Web</string>
     <string name="data_hub_journal_restored">Восстановлено записей: %1$d</string>
-    <string name="live_metric_style_hint">Показывает ETA, оставшееся время, выход и багаж в компактном блоке Android 17 в шторке и статус-баре.</string>
+    <string name="live_metric_style_hint">Android 17 рисует метрики крупными цифрами. Выключите, чтобы вернуть компактную полосу прогресса с самолётиком.</string>
     <string name="variflight_calls_badge">VariFlight вызовов: %1$d (ручных: %2$d)</string>
     <string name="agent_access_title">Доступ к рейсу</string>
     <string name="agent_links_dashboard_title">Мои клиентские ссылки</string>

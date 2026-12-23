@@ -12,10 +12,11 @@
     <string name="live_departure_time_fact">%1$s · вылет %2$s</string>
     <string name="live_actual_departure_fact">%1$s · вылетел %2$s</string>
     <string name="live_refresh">Обновить</string>
-    <string name="live_metric_style_setting">Компактные метрики Android 17 в шторке и статус-баре (ETA, осталось, выход)</string>
+    <string name="live_metric_style_setting">Крупные метрики Android 17 в шторке (вместо полосы прогресса)</string>
     <string name="live_metric_eta">Прилёт</string>
     <string name="live_metric_dep">Вылет</string>
     <string name="live_metric_left">Осталось</string>
+    <string name="live_metric_km">км</string>
     <string name="live_metric_gate">Выход</string>
     <string name="live_metric_term">Терм.</string>
     <string name="live_metric_belt">Багаж</string>

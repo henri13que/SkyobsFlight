@@ -5,7 +5,7 @@
     <string name="data_hub_journal_title">Flight journal (.skyobs)</string>
     <string name="data_hub_journal_desc">Journal entries: %1$d · AES-256-GCM, Web compatible</string>
     <string name="data_hub_journal_restored">Restored entries: %1$d</string>
-    <string name="live_metric_style_hint">Shows ETA, time left, gate, and belt inside Android 17 compact live metrics in the shade and status bar.</string>
+    <string name="live_metric_style_hint">Android 17 renders metric tiles with large numerals. Turn off to use the sleek progress bar with a plane icon.</string>
     <string name="variflight_calls_badge">VariFlight calls: %1$d (manual: %2$d)</string>
     <string name="agent_access_title">Flight tracking access</string>
     <string name="agent_links_dashboard_title">My client links</string>

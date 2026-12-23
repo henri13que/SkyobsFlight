@@ -12,10 +12,11 @@
     <string name="live_departure_time_fact">%1$s · dep %2$s</string>
     <string name="live_actual_departure_fact">%1$s · departed %2$s</string>
     <string name="live_refresh">Refresh</string>
-    <string name="live_metric_style_setting">Android 17 compact live metrics (ETA, time left, gate)</string>
+    <string name="live_metric_style_setting">Large Android 17 metric cards in the shade (replaces progress bar)</string>
     <string name="live_metric_eta">ETA</string>
     <string name="live_metric_dep">Dep</string>
     <string name="live_metric_left">Left</string>
+    <string name="live_metric_km">km</string>
     <string name="live_metric_gate">Gate</string>
     <string name="live_metric_term">Term.</string>
     <string name="live_metric_belt">Belt</string>

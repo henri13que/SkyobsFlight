@@ -131,9 +131,10 @@ internal object FlightLiveNotifications {
                 },
             ).distinct().joinToString(" · ")
         }
+        val displayNum = displayFlightNumber(flight.flightNumber)
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(stageIcon)
-            .setContentTitle(listOf(flight.flightNumber, route).filter(String::isNotBlank).joinToString(" · "))
+            .setContentTitle(listOf(displayNum, route).filter(String::isNotBlank).joinToString(" · "))
             .setContentText(detail)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -180,7 +181,7 @@ internal object FlightLiveNotifications {
                 if (eta == null) {
                     val chip = flight.departure?.displayGate?.takeIf { !departed && it.length <= 7 }
                         ?: flight.departure?.departureClock()?.takeIf { !departed && it.length <= 7 }
-                        ?: flight.flightNumber.take(7)
+                        ?: displayNum.take(7)
                     builder.setShortCriticalText(chip)
                 }
                 builder.setRequestPromotedOngoing(true)
@@ -254,17 +255,28 @@ internal object FlightLiveNotifications {
         }
         val timerTarget = if (departed) eta else depTarget
         var criticalIndex = Notification.MetricStyle.METRIC_INDEX_NONE
-        if (timerTarget != null) {
+        if (timerTarget != null && !departed) {
+            // Before takeoff the header chronometer is off, so show a compact H:MM:SS timer metric.
             val label = context.getString(R.string.live_metric_left).take(10)
             criticalIndex = metrics.size
             metrics += Notification.Metric(
                 Notification.Metric.TimeDifference.forTimer(
                     Instant.ofEpochMilli(timerTarget),
-                    Notification.Metric.TimeDifference.FORMAT_ADAPTIVE,
+                    Notification.Metric.TimeDifference.FORMAT_CHRONOMETER,
                 ),
                 label,
-                if (arrivingSoon) Notification.SEMANTIC_STYLE_SAFE else Notification.SEMANTIC_STYLE_INFO,
+                Notification.SEMANTIC_STYLE_INFO,
             )
+        } else if (departed && eta != null) {
+            // In flight the header already shows the ticking chronometer; avoid duplicating it.
+            val remainingKm = flight.journeyRemaining(System.currentTimeMillis())?.km
+            if (remainingKm != null && remainingKm > 0) {
+                metrics += Notification.Metric(
+                    Notification.Metric.FixedText("$remainingKm"),
+                    context.getString(R.string.live_metric_km).take(10),
+                    if (arrivingSoon) Notification.SEMANTIC_STYLE_SAFE else Notification.SEMANTIC_STYLE_INFO,
+                )
+            }
         }
         val slot = if (departed) {
             flight.arrival?.baggageBelt?.let { context.getString(R.string.live_metric_belt).take(10) to it }
