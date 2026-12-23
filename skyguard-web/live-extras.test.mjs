@@ -143,3 +143,17 @@ test('landingSkyIntervalMs and detectLandingTrigger escalate free ADS-B near tou
   assert.equal(detectLandingTrigger({ lat: 41.28, lon: 28.76, onGround: false, altitudeM: 9000, speedKmh: 820, signal: now }, ist, now), false)
   assert.equal(detectLandingTrigger({ lat: 45.0, lon: 31.0, onGround: true, signal: now }, ist, now), false)
 })
+
+test('locateAircraft reports empty when adsb.lol returns 200 empty and adsb.fi rate-limits', async () => {
+  const now = 1800000000000
+  const calls = []
+  const mockFetch = async (url) => {
+    calls.push(url)
+    if (url.includes('adsb.fi')) return { ok: false, status: 429 }
+    return { ok: true, json: async () => ({ ac: [] }) }
+  }
+  const res = await locateAircraft({ number: 'VJ775', manualModeS: '88822E' }, mockFetch, now)
+  assert.equal(res.position, null)
+  assert.equal(res.error, 'empty')
+  assert.equal(calls.filter(u => u.includes('adsb.fi')).length, 1)
+})

@@ -30,6 +30,20 @@ internal fun statusSourceIssue(configured: Boolean, results: List<Fetch<*>>): So
     else -> SourceIssue.NO_DATA
 }
 
+internal fun statusErrorDetail(results: List<Pair<String, Fetch<*>?>>): String? {
+    val parts = results.mapNotNull { (label, fetch) ->
+        if (fetch == null || (fetch.value != null && fetch.error == null)) return@mapNotNull null
+        val code = fetch.statusCode
+        when {
+            code == 204 || code == 404 -> null
+            code != null && code > 0 -> "$label HTTP $code"
+            !fetch.error.isNullOrBlank() -> "$label (${fetch.error.take(48)})"
+            else -> null
+        }
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
 internal fun TrackedFlight.isSavedStatus(now: Long): Boolean {
     val received = statusUpdatedAt ?: return false
     if (statusIssue != null) return true

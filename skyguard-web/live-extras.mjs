@@ -158,7 +158,9 @@ export async function locateAircraft(flight, fetcher = fetch, now = Date.now()) 
   const knownHex = normalizeHex(flight.hex || flight.aircraftModeS)
   const reg = normalizeReg(flight.registration)
   const hasManual = Boolean(manualHex || manualCs)
+  let anySuccess = false
   let networkError = false
+  let adsbFiBlocked = false
 
   const queries = []
   const addProviders = (kind, path, manual) => {
@@ -177,9 +179,15 @@ export async function locateAircraft(flight, fetcher = fetch, now = Date.now()) 
   const csSet = new Set([...autoCs, manualCs].filter(Boolean))
   let fallbackApprox = null
   for (const q of queries) {
+    if (q.source === 'adsb.fi' && adsbFiBlocked) continue
     try {
       const { ac, error } = await fetchAdsbJson(q.url, fetcher)
-      if (error) { networkError = true; continue }
+      if (error) {
+        networkError = true
+        if (q.source === 'adsb.fi') adsbFiBlocked = true
+        continue
+      }
+      anySuccess = true
       for (const item of ac) {
         const mapped = mapAdsbItem(item, now)
         if (!mapped) continue
@@ -196,10 +204,11 @@ export async function locateAircraft(flight, fetcher = fetch, now = Date.now()) 
       }
     } catch {
       networkError = true
+      if (q.source === 'adsb.fi') adsbFiBlocked = true
     }
   }
   if (fallbackApprox) return fallbackApprox
-  return { position: null, error: networkError ? 'network' : 'empty' }
+  return { position: null, error: (!anySuccess && networkError) ? 'network' : 'empty' }
 }
 
 export async function fetchAircraftPhoto({ registration, hex }, fetcher = fetch) {

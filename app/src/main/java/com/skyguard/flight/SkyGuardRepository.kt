@@ -939,30 +939,41 @@ class SkyGuardRepository(context: Context) {
         var foundBy = ""
         var candidates = emptyList<AdsbAircraftDto>()
         var chosenProvider = "lol"
-        var lastError: String? = null
+        var anySuccess = false
+        var networkFailed = false
+        var rateLimited = false
+        var adsbFiBlocked = false
+        fun recordFetch(res: Fetch<AirplanesLiveResponse>, isFi: Boolean) {
+            if (res.error == null && res.value != null) {
+                anySuccess = true
+            } else {
+                if (res.statusCode == 429) rateLimited = true else if (res.error != null) networkFailed = true
+                if (isFi) adsbFiBlocked = true
+            }
+        }
         fun pickRows(ac: List<AdsbAircraftDto?>?) = ac.orEmpty().filterNotNull()
             .filter { (it.lat != null && it.lon != null) || (it.rrLat != null && it.rrLon != null) }
             .sortedByDescending { it.lat != null && it.lon != null }
         if (knownHex != null) {
             val res = call("adsb.lol (hex)") { adsbLolApi.byHex(knownHex) }
-            if (res.error != null && res.value == null) lastError = "network"
+            recordFetch(res, isFi = false)
             val rows = pickRows(res.value?.ac)
             if (rows.isNotEmpty()) { candidates = rows; foundBy = "hex"; chosenProvider = "lol" }
-            else {
+            else if (!adsbFiBlocked) {
                 val fi = call("adsb.fi (hex)") { adsbFiApi.byHex(knownHex) }
-                if (fi.error != null && fi.value == null) lastError = "network"
+                recordFetch(fi, isFi = true)
                 val fiRows = pickRows(fi.value?.ac)
                 if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "hex"; chosenProvider = "fi" }
             }
         }
         if (candidates.isEmpty() && reg != null && manualHex == null) {
             val res = call("adsb.lol (reg)") { adsbLolApi.byRegistration(reg) }
-            if (res.error != null && res.value == null) lastError = "network"
+            recordFetch(res, isFi = false)
             val rows = pickRows(res.value?.ac)
             if (rows.isNotEmpty()) { candidates = rows; foundBy = "reg"; chosenProvider = "lol" }
-            else {
+            else if (!adsbFiBlocked) {
                 val fi = call("adsb.fi (reg)") { adsbFiApi.byRegistration(reg) }
-                if (fi.error != null && fi.value == null) lastError = "network"
+                recordFetch(fi, isFi = true)
                 val fiRows = pickRows(fi.value?.ac)
                 if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "reg"; chosenProvider = "fi" }
             }
@@ -970,21 +981,24 @@ class SkyGuardRepository(context: Context) {
         if (candidates.isEmpty()) {
             for (cs in flight.candidateSkyCallsigns()) {
                 val res = call("adsb.lol (callsign)") { adsbLolApi.byCallsign(cs) }
-                if (res.error != null && res.value == null) lastError = "network"
+                recordFetch(res, isFi = false)
                 val rows = pickRows(res.value?.ac)
                 if (rows.isNotEmpty()) { candidates = rows; foundBy = "callsign"; chosenProvider = "lol"; break }
-                val fi = call("adsb.fi (callsign)") { adsbFiApi.byCallsign(cs) }
-                if (fi.error != null && fi.value == null) lastError = "network"
-                val fiRows = pickRows(fi.value?.ac)
-                if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "callsign"; chosenProvider = "fi"; break }
+                if (!adsbFiBlocked) {
+                    val fi = call("adsb.fi (callsign)") { adsbFiApi.byCallsign(cs) }
+                    recordFetch(fi, isFi = true)
+                    val fiRows = pickRows(fi.value?.ac)
+                    if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "callsign"; chosenProvider = "fi"; break }
+                }
             }
         }
         if (candidates.isEmpty()) {
-            if (lastError == "network") {
+            if (!anySuccess && (rateLimited || networkFailed)) {
+                val outcome = if (rateLimited && !networkFailed) "quota" else "network"
                 return flight.copy(
                     live = freshLive(flight),
-                    skyRetryAt = now + 30_000L,
-                    skyAttempt = SkyAttempt(now, "network", knownHex),
+                    skyRetryAt = now + if (outcome == "quota") 60_000L else 30_000L,
+                    skyAttempt = SkyAttempt(now, outcome, knownHex),
                 )
             }
             return null
@@ -1464,7 +1478,7 @@ class SkyGuardRepository(context: Context) {
         } else null
         original = original.checked(if (keys.oagKey.isBlank()) "OAG · Docker" else "OAG", oagResponse, oagData?.data?.size, oag != null)
         if (oag != null) {
-            val updated = mergeFresh(original, oag).copy(statusIssue = null)
+            val updated = mergeFresh(original, oag).copy(statusIssue = null, statusAttemptedAt = now, statusErrorDetail = null)
             original = if (preferYandex) updated.copy(dataSource = "Яндекс.Расписания · " + OAG_SOURCE) else updated
             if (original.hasLandedAtDestination(now)) {
                 if (!original.needsArrivalDetails(now)) return original
@@ -1484,11 +1498,23 @@ class SkyGuardRepository(context: Context) {
             configured = oagEligible && oagResponse != null || keys.rapidApi.isNotBlank(),
             results = listOfNotNull(oagResponse, aeroResult),
         )
+        val statusAttempted = refreshStatus && (oagResponse != null || aeroResult != null)
+        val detail = if (issue == null || !statusAttempted) null else statusErrorDetail(
+            listOf(
+                "OAG" to oagResponse,
+                "AeroDataBox" to aeroResult,
+            )
+        )
         val withStatus = (status?.let { mergeFresh(original, it.preserveUnknownStatusAsMissing()) } ?: original)
-            .copy(statusIssue = issue, retryAt = listOfNotNull(
-                requestBudget.statusPause(keys.rapidApi, keys.oagKey, now),
-                if (keys.oagEnabled && keys.oagKey.isBlank()) requestBudget.proxyPause("oag_status") else null
-            ).minOrNull())
+            .copy(
+                statusIssue = issue,
+                statusAttemptedAt = if (statusAttempted) now else original.statusAttemptedAt,
+                statusErrorDetail = if (issue == null) null else (detail ?: original.statusErrorDetail),
+                retryAt = listOfNotNull(
+                    requestBudget.statusPause(keys.rapidApi, keys.oagKey, now),
+                    if (keys.oagEnabled && keys.oagKey.isBlank()) requestBudget.proxyPause("oag_status") else null
+                ).minOrNull()
+            )
         if (original.hasLandedAtDestination(now)) return withStatus.copy(
             status = original.status, statusSource = original.statusSource, statusRaw = original.statusRaw,
             statusUpdatedAt = original.statusUpdatedAt, arrivalAnchor = original.landingAnchor(now), live = null
@@ -3720,6 +3746,8 @@ class SkyGuardRepository(context: Context) {
                 statusSource = winningStatus?.source ?: fresh.statusSource ?: old.statusSource,
                 statusUpdatedAt = winningStatus?.observedAt ?: fresh.statusUpdatedAt ?: old.statusUpdatedAt,
                 statusIssue = if (freshStatusWins || freshStatusCheckSucceeded) fresh.statusIssue else old.statusIssue ?: fresh.statusIssue,
+                statusAttemptedAt = listOfNotNull(old.statusAttemptedAt, fresh.statusAttemptedAt).maxOrNull(),
+                statusErrorDetail = if (freshStatusWins || freshStatusCheckSucceeded) fresh.statusErrorDetail else fresh.statusErrorDetail ?: old.statusErrorDetail,
                 statusObservations = statusObservations.takeIf { it.isNotEmpty() },
                 pendingArrivalLookup = fresh.pendingArrivalLookup ?: old.pendingArrivalLookup,
                 preferYandexSchedule = if (preserveScheduledTimes) {

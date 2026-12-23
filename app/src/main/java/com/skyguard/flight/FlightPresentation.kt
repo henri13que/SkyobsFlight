@@ -75,29 +75,40 @@ internal fun Context.sourceIssueText(issue: SourceIssue): String = getString(whe
     SourceIssue.NOT_CONFIGURED -> R.string.source_not_configured
 })
 
-internal fun Context.sourceReceipt(timestamp: Long, zoneId: String?): String {
+internal fun Context.sourceReceipt(timestamp: Long, zoneId: String?): String =
+    getString(R.string.source_received, sourceClockStamp(timestamp, zoneId))
+
+internal fun Context.sourceAttempt(timestamp: Long, zoneId: String?): String =
+    getString(R.string.source_attempt, sourceClockStamp(timestamp, zoneId))
+
+private fun Context.sourceClockStamp(timestamp: Long, zoneId: String?): String {
     val zone = zoneId?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
     val local = java.time.Instant.ofEpochMilli(timestamp).atZone(zone ?: java.time.ZoneOffset.UTC)
     val date = dateText(local.toLocalDate().toString()).orEmpty()
     val clock = local.toLocalTime().toString().take(5)
     val suffix = if (zone == null) " UTC" else ""
-    return getString(R.string.source_received, "$date $clock$suffix")
+    return "$date $clock$suffix"
 }
 
 internal fun Context.statusSourceDetails(flight: TrackedFlight, now: Long): String {
     val received = flight.statusUpdatedAt
     val issue = flight.statusIssue?.let(::sourceIssueText)
+    val detail = flight.statusErrorDetail?.takeIf { flight.statusIssue != null && it.isNotBlank() }
+    val attempt = flight.statusAttemptedAt?.takeIf { flight.statusIssue != null }
+        ?.let { sourceAttempt(it, flight.departure?.effectiveTimeZoneId) }
     if (received == null) {
         val unknownReceipt = flight.statusSource?.let {
             listOf(it, getString(R.string.source_saved), getString(R.string.source_time_unknown)).joinToString(" · ")
         }
-        return listOfNotNull(unknownReceipt, issue).joinToString(" · ").ifBlank { getString(R.string.source_no_data) }
+        return listOfNotNull(unknownReceipt, issue, detail, attempt).joinToString(" · ").ifBlank { getString(R.string.source_no_data) }
     }
     return listOfNotNull(
         flight.statusSource,
         getString(R.string.source_saved).takeIf { flight.isSavedStatus(now) },
         sourceReceipt(received, flight.departure?.effectiveTimeZoneId),
         issue,
+        detail,
+        attempt,
     ).joinToString(" · ")
 }
 

@@ -318,6 +318,8 @@ data class TrackedFlight(
     val scheduleSource: String? = null,
     val statusSource: String? = null,
     val statusIssue: SourceIssue? = null,
+    val statusAttemptedAt: Long? = null,
+    val statusErrorDetail: String? = null,
     val statusObservations: List<FlightStatusObservation>? = null,
     val pendingArrivalLookup: Boolean? = null,
     val isPinnedForWidget: Boolean = false,

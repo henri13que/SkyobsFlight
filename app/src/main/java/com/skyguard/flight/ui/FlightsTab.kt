@@ -1480,6 +1480,7 @@ fun FlightDetailsDialog(
                                     attempt?.result == "wrongHex" -> stringResource(R.string.os_hex_conflict)
                                     attempt?.result == "callsign" && attempt.aircraftOnly != null -> stringResource(R.string.fl_sig_other_cs, attempt.aircraftOnly.openSky?.callsign ?: "—")
                                     attempt?.result == "unverified" && attempt.aircraftOnly != null -> stringResource(R.string.fl_sig_unverified)
+                                    attempt?.result == "quota" -> stringResource(R.string.fl_sig_quota)
                                     attempt?.result == "network" -> stringResource(R.string.fl_sig_network)
                                     attempt?.result == "empty" -> stringResource(R.string.fl_sig_empty)
                                     skyKeys != null && openSkyReady -> stringResource(com.skyguard.flight.openSkyHint(skyKeys, flight, now))

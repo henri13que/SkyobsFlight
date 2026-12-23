@@ -374,6 +374,7 @@
     <string name="fl_sig_stale">Observation older than 1 hour</string>
     <string name="fl_sig_other_cs">Aircraft found · other callsign: %1$s</string>
     <string name="fl_sig_unverified">Aircraft found · flight not yet confirmed</string>
+    <string name="fl_sig_quota">Position source rate limit reached — retry shortly</string>
     <string name="fl_sig_network">Could not reach position source</string>
     <string name="fl_sig_empty">No fresh signal found by tail or callsign</string>
     <string name="fl_sig_default">Searches ADSB.lol (no key) by HEX, tail and flight callsign.</string>

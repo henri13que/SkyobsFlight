@@ -374,6 +374,7 @@
     <string name="fl_sig_stale">Измерение старше часа</string>
     <string name="fl_sig_other_cs">Борт найден · другой позывной: %1$s</string>
     <string name="fl_sig_unverified">Борт найден · рейс ещё не подтверждён</string>
+    <string name="fl_sig_quota">Лимит запросов к источнику позиции — повторите чуть позже</string>
     <string name="fl_sig_network">Не удалось связаться с источником позиции</string>
     <string name="fl_sig_empty">Свежий сигнал не найден ни по борту, ни по позывному</string>
     <string name="fl_sig_default">Поиск работает через ADSB.lol (без ключа) по HEX, борту и позывному рейса.</string>

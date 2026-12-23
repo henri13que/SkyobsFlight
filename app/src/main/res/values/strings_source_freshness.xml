@@ -6,6 +6,7 @@
     <string name="source_saved">Сохранённые данные</string>
     <string name="source_time_unknown">время получения неизвестно</string>
     <string name="source_received">Получено %1$s</string>
+    <string name="source_attempt">Попытка %1$s</string>
     <string name="source_metar">METAR · AviationWeather</string>
     <string name="source_open_meteo">Open-Meteo</string>
     <string name="open_meteo_attribution">Погода от Open-Meteo.com</string>

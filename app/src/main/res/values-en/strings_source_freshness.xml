@@ -6,6 +6,7 @@
     <string name="source_saved">Saved data</string>
     <string name="source_time_unknown">received time unknown</string>
     <string name="source_received">Received %1$s</string>
+    <string name="source_attempt">Attempt %1$s</string>
     <string name="source_metar">METAR · AviationWeather</string>
     <string name="source_open_meteo">Open-Meteo</string>
     <string name="open_meteo_attribution">Weather data by Open-Meteo.com</string>
