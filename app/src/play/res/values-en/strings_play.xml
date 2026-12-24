@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_history_source_missing">Connect OpenSky or AeroDataBox through RapidAPI to load history.</string>
+    <string name="api_opensky_license_confirm">I use my own OpenSky account, accept its terms and am responsible for any permission they require</string>
+    <string name="api_opensky_license_required">OpenSky is off until you enter your account and accept its terms</string>
+</resources>

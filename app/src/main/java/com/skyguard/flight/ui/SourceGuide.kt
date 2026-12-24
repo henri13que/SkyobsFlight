@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import com.skyguard.flight.Edition
 import com.skyguard.flight.tr
 import com.skyguard.flight.ui.theme.SkyTheme
 
@@ -28,13 +29,17 @@ internal data class GuideEntry(
 )
 
 /** Справочник источников: тексты сайта, исправленные под приложение. */
-internal fun sourceGuides(): List<GuideEntry> {
+internal fun sourceGuides(play: Boolean = Edition.play): List<GuideEntry> =
+    if (play) allSourceGuides(true).filter { it.source == null || it.source in ApiSource.offered(true) } else allSourceGuides(false)
+
+private fun allSourceGuides(play: Boolean): List<GuideEntry> {
     val access = tr("Инструкция и доступ ↗", "Instructions and access ↗")
-    return listOf(
-        GuideEntry(ApiSource.OAG, tr("Статус рейса · OAG Flight Info", "Flight status · OAG Flight Info"), tr("Ключ подписки", "Subscription key"), listOf(
+    return listOfNotNull(
+        GuideEntry(ApiSource.OAG, tr("Статус рейса · OAG Flight Info", "Flight status · OAG Flight Info"), tr("Ключ подписки", "Subscription key"), listOfNotNull(
             tr("Войдите на портал OAG и запросите доступ к Flight Info. Проверьте стоимость и квоту.", "Sign in to the OAG portal and request access to Flight Info. Check the price and quota."),
             tr("В подписках скопируйте Subscription Key. Ключи Connections и Master Data относятся к другим продуктам.", "Copy the Subscription Key from your subscriptions. Connections and Master Data keys belong to other products."),
             tr("Вставьте ключ, нажмите «Применить», затем укажите номер и дату в пробном поиске.", "Paste the key, tap Apply, then enter a flight number and date in the trial search."),
+            if (play) tr("По условиям OAG сервис предоставляется только бизнесу. Проверьте, подходит ли ваш случай.", "OAG's terms make the service available to businesses only. Check whether your case qualifies.") else null,
         ), listOf(access to "https://developers.oag.com/")),
         GuideEntry(ApiSource.RAPID, tr("Борт и статус · AeroDataBox", "Aircraft and status · AeroDataBox"), tr("RapidAPI · личный ключ", "RapidAPI · your own key"), listOf(
             tr("Создайте аккаунт RapidAPI, откройте AeroDataBox и выберите подписку.", "Create a RapidAPI account, open AeroDataBox and choose a subscription."),
@@ -47,17 +52,19 @@ internal fun sourceGuides(): List<GuideEntry> {
             tr("Вставьте ключ и нажмите «Применить». Расписание показывает план и не подтверждает вылет.", "Paste the key and tap Apply. The schedule shows planned times and doesn't confirm departure."),
         ), listOf(access to "https://yandex.ru/dev/rasp/doc/ru/concepts/access", tr("Кабинет ↗", "Console ↗") to "https://developer.tech.yandex.ru/")),
         GuideEntry(ApiSource.VARIFLIGHT, tr("Ручное уточнение · VariFlight", "Manual check · VariFlight"), tr("Личный ключ", "Your own key"), listOf(
-            tr("Вставьте API-ключ из кабинета VariFlight и нажмите «Применить». Docker не нужен.", "Paste the API key from your VariFlight account and tap Apply. Docker isn't needed."),
+            tr("Вставьте API-ключ из кабинета VariFlight и нажмите «Применить».", "Paste the API key from your VariFlight account and tap Apply."),
             tr("«Проверить подключение» проверяет ключ. Пробный поиск запрашивает настоящий рейс и расходует один вызов.", "Check connection tests the key. The trial search looks up a real flight and uses one call."),
             tr("Дальше VariFlight вызывается только по красной кнопке «Усилить данные» в открытой карточке рейса. На обычное обновление и поиск вызовы не тратятся.", "After that, VariFlight is called only by the red Boost data button on an open flight card. Regular refreshes and searches don't use calls."),
         ), listOf(access to "https://ai.variflight.com/docs/aviation")),
         GuideEntry(ApiSource.ADSB, tr("Позиция по адресу борта · ADSB.lol", "Position by aircraft address · ADSB.lol"), tr("Без ключа · публичная квота", "No key · public quota"), listOf(
             tr("Введите адрес ICAO24 из шести знаков. Отсутствие точки не доказывает посадку.", "Enter a six-character ICAO24 address. A missing position doesn't prove that the aircraft has landed."),
         ), listOf(tr("ADSB.lol · данные и лимиты ↗", "ADSB.lol · data and limits ↗") to "https://www.adsb.lol/docs/open-data/api/")),
-        GuideEntry(ApiSource.OPENSKY, tr("Позиция борта · OpenSky Network", "Aircraft position · OpenSky Network"), tr("Работает и без ключа", "Works without a key too"), listOf(
-            tr("Оставьте оба поля пустыми, чтобы получать только текущие позиции.", "Leave both fields empty to get current positions only."),
+        GuideEntry(ApiSource.OPENSKY, tr("Позиция борта · OpenSky Network", "Aircraft position · OpenSky Network"), if (play) tr("Личный аккаунт", "Your own account") else tr("Работает и без ключа", "Works without a key too"), listOfNotNull(
+            if (play) null else tr("Оставьте оба поля пустыми, чтобы получать только текущие позиции.", "Leave both fields empty to get current positions only."),
             tr("Для личной квоты создайте API Client в профиле OpenSky и заполните оба поля: Client ID и Client Secret. С одним полем подключение не работает.", "For your own quota, create an API Client in your OpenSky profile and fill in both fields: Client ID and Client Secret. The connection doesn't work with only one of them."),
-            tr("Для регулярного использования нужна письменная лицензия OpenSky. Без неё источник выключен, позиции берутся из ADSB.lol.", "Regular use requires a written OpenSky license. Without it the source is off and positions come from ADSB.lol."),
+            if (play) tr("По условиям OpenSky для регулярного использования нужна письменная лицензия. Проверьте, подходит ли ваш случай. Без аккаунта позиции берутся из ADSB.lol.",
+                "OpenSky's terms require a written license for regular use. Check whether your case qualifies. Without an account, positions come from ADSB.lol.")
+            else tr("Для регулярного использования нужна письменная лицензия OpenSky. Без неё источник выключен, позиции берутся из ADSB.lol.", "Regular use requires a written OpenSky license. Without it the source is off and positions come from ADSB.lol."),
         ), listOf(access to "https://openskynetwork.github.io/opensky-api/rest.html", tr("Аккаунт ↗", "Account ↗") to "https://opensky-network.org/")),
         GuideEntry(ApiSource.EXTRAS, tr("Пересадки · OAG Connections и Master Data", "Connections · OAG Connections and Master Data"), tr("Отдельные ключи", "Separate keys"), listOf(
             tr("Запросите продукт в кабинете OAG и вставьте его Subscription Key в своё поле.", "Request the product in your OAG account and paste its Subscription Key into its own field."),
@@ -71,12 +78,13 @@ internal fun sourceGuides(): List<GuideEntry> {
             tr("Карта OpenStreetMap. Справочники OurAirports и OpenTravelData дают коды, часовые пояса и координаты. Данные неофициальные и не подходят для навигации.", "OpenStreetMap map. OurAirports and OpenTravelData provide codes, time zones and coordinates. The data is unofficial and not for navigation."),
         ), listOf("OpenTravelData ↗" to "https://github.com/opentraveldata/opentraveldata", "CC BY 4.0 ↗" to "https://creativecommons.org/licenses/by/4.0/", "OurAirports ↗" to "https://ourairports.com/data/")),
         GuideEntry(null, tr("Фотографии самолётов", "Aircraft photos"), tr("Автоматически", "Automatic"), listOf(
-            tr("По регистрации проверяется Planespotters, по адресу борта Airport-Data, затем AeroDataBox и Wikimedia Commons. Для неизвестного борта фотографии может не быть.", "Planespotters is checked by registration and Airport-Data by aircraft address, then AeroDataBox and Wikimedia Commons. An unknown aircraft may have no photo."),
+            if (play) tr("Снимок ищется в Planespotters, затем в Airport-Data и Wikimedia Commons. Права принадлежат авторам: имя указано рядом, нажатие открывает оригинал. Для неизвестного борта фотографии может не быть.", "The photo is looked up on Planespotters, then Airport-Data and Wikimedia Commons. Photos belong to their authors: the name is shown next to the photo, and a tap opens the original. An unknown aircraft may have no photo.")
+            else tr("По регистрации проверяется Planespotters, по адресу борта Airport-Data, затем AeroDataBox и Wikimedia Commons. Для неизвестного борта фотографии может не быть.", "Planespotters is checked by registration and Airport-Data by aircraft address, then AeroDataBox and Wikimedia Commons. An unknown aircraft may have no photo."),
         )),
         GuideEntry(null, tr("Личная статистика · myFlightradar24", "Personal statistics · myFlightradar24"), tr("Импорт CSV без ключа", "CSV import, no key"), listOf(
             tr("Скачайте CSV в своём профиле и откройте «Итоги» → «Данные».", "Download the CSV from your profile and open Stats → Data."),
         ), listOf(tr("Скачать CSV ↗", "Download CSV ↗") to "https://my.flightradar24.com/settings/export")),
-        GuideEntry(null, tr("Режим агента · свой Docker", "Agent mode · your own Docker"), tr("Для своего сервера", "For your own server"), listOf(
+        if (play) null else GuideEntry(null, tr("Режим агента · свой Docker", "Agent mode · your own Docker"), tr("Для своего сервера", "For your own server"), listOf(
             tr("Включите «Режим агента» внизу раздела «Модули». Появится вкладка «Сервер Docker» с адресом и токеном для VariFlight и OpenSky.", "Turn on Agent mode at the bottom of Modules. A Docker server tab appears with an address and token for VariFlight and OpenSky."),
             tr("Ключ VariFlight в этом случае хранится на сервере, а в приложение вводится только токен доступа.", "In this case the VariFlight key is stored on the server, and only the access token goes into the app."),
         )),
@@ -119,6 +127,7 @@ internal fun SourceDirectory() {
         value = filter, onValueChange = { filter = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
         label = { Text(tr("Например, погода или OAG", "For example, weather or OAG")) },
     )
+    if (Edition.play && query.isEmpty()) FreeLimitsGuide()
     entries.forEach { entry ->
         MetroFold(entry.title, open == entry.title, entry.note) { open = if (open == entry.title) "" else entry.title }
         if (open == entry.title) GuideBody(entry)

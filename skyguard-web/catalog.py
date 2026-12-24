@@ -60,7 +60,7 @@ for codes,pair in [
 ]:
     for c in codes: brands[c]=pair
 marks={}
-for xml_file in sorted((base.parent/'app/src/debug/res/drawable').glob('sg_logo_*.xml')):
+for xml_file in sorted((base.parent/'app/src/logos/res/drawable').glob('sg_logo_*.xml')):
     name=xml_file.stem.removeprefix('sg_logo_')
     paths=re.findall(r'android:pathData="([^"]+)"',xml_file.read_text('utf8'))
     if paths: marks[name]=' '.join(paths)

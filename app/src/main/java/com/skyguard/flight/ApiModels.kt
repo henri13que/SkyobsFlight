@@ -335,7 +335,8 @@ data class PlanespottersPhotoDto(
     @com.google.gson.annotations.SerializedName("thumbnail_large") val large: PlanespottersImageDto? = null,
 )
 
-data class AircraftPicture(val registration: String, val url: String, val author: String, val page: String, val license: String? = null)
+data class AircraftPicture(val registration: String, val url: String, val author: String, val page: String, val license: String? = null,
+    /** Когда ответ получен от сервиса. */ val fetchedAt: Long? = null)
 
 internal fun PlanespottersResponse.picture(reg: String) = pictures(reg).firstOrNull()
 
@@ -353,12 +354,30 @@ internal val TrackedFlight.providerPhoto: String?
 
 internal val TrackedFlight.matchedPicture: AircraftPicture?
     get() = aircraftPicture?.takeIf { !aircraftReg.isNullOrBlank() &&
-        it.registration == SkyGuardRepository.normalizeRegKey(aircraftReg) }
+        it.registration == SkyGuardRepository.normalizeRegKey(aircraftReg) && !it.expired() }
+
+/** Planespotters разрешает хранить ответ не дольше суток, а сами снимки не разрешает хранить совсем. */
+internal const val SPOTTERS_LIMIT = 24 * 3_600_000L
+internal val AircraftPicture.fromSpotters: Boolean get() = page.startsWith("https://www.planespotters.net/")
+internal fun AircraftPicture.expired(now: Long = System.currentTimeMillis(), play: Boolean = Edition.play): Boolean =
+    play && fromSpotters && (fetchedAt == null || now - fetchedAt !in 0 until SPOTTERS_LIMIT)
+internal fun TrackedFlight.withoutExpiredPicture(): TrackedFlight =
+    if (aircraftPicture?.expired() == true) copy(aircraftPicture = null) else this
+
+/** Запрос снимка: чужие снимки из Planespotters не попадают ни в файлы, ни в память после показа. */
+internal fun photoRequest(context: android.content.Context, picture: AircraftPicture): coil.request.ImageRequest =
+    coil.request.ImageRequest.Builder(context).data(picture.url).apply {
+        if (Edition.play && picture.fromSpotters) {
+            diskCachePolicy(coil.request.CachePolicy.DISABLED)
+            memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+            setHeader("User-Agent", Edition.photoAgent)
+        }
+    }.build()
 
 data class PlanespottersImageDto(val src: String? = null)
 
 interface PlanespottersApi {
-    @retrofit2.http.Headers("User-Agent: SkyObs/3.3.4 (+mailto:gennady1309@att.net)")
+    @retrofit2.http.Headers("User-Agent: SkyObs/3.3.4 (+https://github.com/henri13que/SkyobsFlight)")
     @GET("pub/photos/reg/{reg}")
     suspend fun photosByReg(@Path("reg") reg: String): Response<PlanespottersResponse>
 }

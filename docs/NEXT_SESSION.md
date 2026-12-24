@@ -45,6 +45,10 @@
 - [ ] Круглосуточный опрос OAG на сервере (`OAG_KEY`, `HOOK_SECRET`).
 - [ ] Разделение `SkyGuardRepository.kt` на части.
 
+## Планы на будущее
+
+- [ ] Приложение для iPhone: Kotlin Multiplatform и сборка `.ipa` в GitHub Actions, [план](IOS_PLAN.md). Не начато, срок не назначен.
+
 ## Как обновлять
 
 1. GitHub сам запускает все тесты на каждом pull request и на `main` (`.github/workflows/tests.yml`), правила в `CLAUDE.md`. На компьютере: `node --test *.test.mjs` в `skyguard-web`, `./gradlew :app:testDebugUnitTest`, `python skyguard-web/pages.py`, `python skyguard-web/verify-packages.py`.
