@@ -69,6 +69,7 @@ class AppFlowTest {
         scenario?.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitFor(tab(R.string.tab_flights))
+        Log.i("AppFlowTest", "Screen opened, airports loaded: ${AviationRegistry.hasImportedAirports}")
     }
 
     /** Подписи берутся из открытого экрана, поэтому язык эмулятора не важен. */

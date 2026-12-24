@@ -43,8 +43,8 @@ jobs:
           target: google_apis
           profile: pixel_7
           script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
-      - name: Show what failed
-        if: failure()
+      - name: Show the results
+        if: always()
         shell: python3 {0}
         run: |
           import glob
