@@ -224,6 +224,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 missingBackups = missingBackups,
                 onBackup = { openSources = false; openData = true; viewModel.openSettings(true) },
                 onBackupLater = { BackupReminder.snooze(context) },
+                oag = viewModel.oagConnections.takeIf { state.keys.oagConnectionsKey.isNotBlank() && moduleOn(AppModule.OAG) },
                 contentPadding = padding,
             )
             AppTab.STATS -> PersonalArchive(

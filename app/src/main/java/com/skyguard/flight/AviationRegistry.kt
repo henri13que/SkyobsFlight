@@ -704,13 +704,14 @@ object AviationRegistry {
         if (!cleanIata.isNullOrBlank() && !cleanIcao.isNullOrBlank()) {
             val identity = AirportIdentityResolver.resolve(cleanIata, cleanIcao, title)
             return identity.airport?.takeIf { identity.isResolved }
+                ?: OagCodeBook.airport(cleanIata)?.takeIf { it.icao == cleanIcao && index.iata[cleanIata] == null && index.icao[cleanIcao] == null }
         }
         val current = index
-        if (isValidIata(cleanIata)) return current.iata[cleanIata]
+        if (isValidIata(cleanIata)) return current.iata[cleanIata] ?: OagCodeBook.airport(cleanIata)
         val airportByIcao = sequenceOf(cleanIcao, cleanIata)
             .filterNotNull()
             .firstOrNull(::isValidIcao)
-        if (airportByIcao != null) return current.icao[airportByIcao]
+        if (airportByIcao != null) return current.icao[airportByIcao] ?: OagCodeBook.airport(airportByIcao)
         val airportByIdent = sequenceOf(cleanIata, cleanIcao)
             .filterNotNull()
             .map(String::uppercase)
@@ -791,7 +792,7 @@ object AviationRegistry {
         if (code.isNullOrBlank()) return null
         val clean = code.trim().uppercase()
         val current = airlineIndex
-        return current.byIata[clean] ?: current.byIcao[clean] ?: current.byCallsignPrefix[clean]
+        return current.byIata[clean] ?: current.byIcao[clean] ?: current.byCallsignPrefix[clean] ?: OagCodeBook.airline(clean)
     }
 
     /** Мгновенный поиск аэропорта по названию, городу, ИАТА или ИКАО. */

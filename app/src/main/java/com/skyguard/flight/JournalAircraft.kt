@@ -31,7 +31,7 @@ internal class JournalAircraftCatalog(lines: Sequence<String>) {
     }.toList()
 
     fun classify(raw: String?): AircraftGroup? {
-        val source = raw?.trim()?.take(128)?.takeIf { it.isNotBlank() } ?: return null
+        val source = raw?.trim()?.take(128)?.takeIf { it.isNotBlank() }?.let { OagCodeBook.aircraft(it) ?: it } ?: return null
         val code = inBrackets.find(source)
         val model = source.replace(inBrackets,"").trim()
         for (value in listOfNotNull(model,code?.groupValues?.get(1))) {

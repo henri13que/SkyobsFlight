@@ -113,6 +113,8 @@ internal fun ApiSourceSettings(
     onApply: (ApiKeys) -> Unit,
     onCheckOpenSky: suspend (ApiKeys) -> Int,
     onCheckVariFlight: suspend (ApiKeys) -> Int,
+    onCheckConnections: suspend (String) -> String,
+    onCheckMaster: suspend (String) -> String,
     onTrial: suspend (TrialSource, ApiKeys, String, String) -> String,
 ) {
     val available = ApiSource.entries.filter { it.module in modules }
@@ -149,7 +151,9 @@ internal fun ApiSourceSettings(
             ApiSource.YANDEX -> KeyField(tr("Яндекс Расписания · API-ключ", "Yandex Schedules · API key"), draft.yandex) { onChange(draft.copy(yandex = it)) }
             ApiSource.EXTRAS -> {
                 KeyField("OAG Connections · Subscription Key", draft.oagConnectionsKey) { onChange(draft.copy(oagConnectionsKey = it)) }
+                CheckKey(draft.oagConnectionsKey, onCheckConnections)
                 KeyField("OAG Master Data · Subscription Key", draft.oagMasterDataKey) { onChange(draft.copy(oagMasterDataKey = it)) }
+                CheckKey(draft.oagMasterDataKey, onCheckMaster)
             }
             ApiSource.VARIFLIGHT -> VariFlightSourceSettings(draft, onChange, onCheckVariFlight)
             ApiSource.OPENSKY -> OpenSkySourceSettings(draft, onChange, onCheckOpenSky)
@@ -298,6 +302,22 @@ private fun CheckConnection(input: Any, enabled: Boolean, check: suspend () -> I
         enabled = enabled && !running, shape = MaterialTheme.shapes.small,
     ) { Text(if (running) tr("Проверяю…", "Checking…") else tr("Проверить подключение", "Check connection")) }
     result?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading) }
+}
+
+/** Проверка ключа OAG одним запросом. Ключ для неё сохранять не нужно. */
+@Composable
+private fun CheckKey(key: String, check: suspend (String) -> String) {
+    val scope = rememberCoroutineScope()
+    var result by remember(key) { mutableStateOf("") }
+    var running by remember(key) { mutableStateOf(false) }
+    OutlinedButton(
+        onClick = {
+            running = true
+            scope.launch { try { result = check(key) } finally { running = false } }
+        },
+        enabled = key.isNotBlank() && !running, shape = MaterialTheme.shapes.small,
+    ) { Text(if (running) tr("Проверяю…", "Checking…") else tr("Проверить ключ · 1 запрос", "Check key · 1 request")) }
+    if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading)
 }
 
 /** Вкладка режима агента: всё, что относится к своему серверу Docker. */

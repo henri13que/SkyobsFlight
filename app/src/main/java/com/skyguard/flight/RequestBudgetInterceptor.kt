@@ -72,8 +72,11 @@ internal class RequestBudgetInterceptor(
             }
         }
         if (host !in sources || request.method != "GET") return chain.proceed(request)
+        val oag = if (host == OAG_HOST) OagProduct.of(request.url.encodedPath) else null
+        val counter = oag?.counter ?: host
         val providerKey = when (host) {
-            OAG_HOST -> request.header("Subscription-Key").orEmpty()
+            // У продуктов OAG свои подписки: отказ одного не должен останавливать остальные.
+            OAG_HOST -> oag?.keyPrefix.orEmpty() + request.header("Subscription-Key").orEmpty()
             AERODATABOX_HOST -> credentials.getString("key_rapidapi", "").orEmpty()
             else -> request.url.queryParameter("apikey").orEmpty()
         }
@@ -83,7 +86,7 @@ internal class RequestBudgetInterceptor(
             val now = System.currentTimeMillis()
             val cached = cache.get(key)
             if (cached != null && now - cached.at in 0 until cached.ttl) {
-                count(host, "cache")
+                count(counter, "cache")
                 return cached.response.newBuilder().request(request)
                     .body(cached.bytes.toResponseBody(cached.response.body?.contentType())).build()
             }
@@ -94,15 +97,15 @@ internal class RequestBudgetInterceptor(
             val hostKey = "host_" + digest(host + providerKey)
             val hostUntil = prefs.getLong(hostKey, 0)
             if (now < maxOf(previous.nextAllowedAt, hostUntil)) {
-                count(host, "blocked")
+                count(counter, "blocked")
                 throw RequestDeferredException(tr("Источник временно на паузе после ошибки или ограничения запросов", "This source is paused for now after an error or a request limit"))
             }
-            if (host == OAG_HOST && !reserveOag(providerKey, now)) {
-                count(host, "blocked")
-                throw RequestDeferredException(tr("Исчерпана бесплатная квота OAG Flight Info", "The free OAG Flight Info quota is used up"))
+            if (oag != null && !reserveOag(oag, providerKey, now)) {
+                count(counter, "blocked")
+                throw RequestDeferredException(tr("Исчерпана бесплатная квота", "The free quota is used up") + " · " + oag.label)
             }
             prefs.edit { putString(stateKey, gson.toJson(previous.copy(attemptedAt = now))) }
-            count(host, "network")
+            count(counter, "network")
             val response = try {
                 chain.proceed(request)
             } catch (error: IOException) {
@@ -161,12 +164,12 @@ internal class RequestBudgetInterceptor(
         }
     }
 
-    private fun reserveOag(key: String, now: Long): Boolean = synchronized(oagLock) {
+    private fun reserveOag(product: OagProduct, key: String, now: Long): Boolean = synchronized(oagLock) {
         val quotaKey = "oag_flight_info_" + digest(key)
         val cutoff = now - 30L * 86_400_000L
         val active = prefs.getString(quotaKey, "").orEmpty().split(',')
             .mapNotNull(String::toLongOrNull).filter { it > cutoff }
-        active.size < 1000 && prefs.edit().putString(quotaKey, (active + now).joinToString(",")).commit()
+        active.size < product.monthly && prefs.edit().putString(quotaKey, (active + now).joinToString(",")).commit()
     }
 
     private fun recordNetworkFailure(key: String, previous: RequestAttemptState, now: Long) {
@@ -273,6 +276,21 @@ internal class RequestBudgetInterceptor(
         private val counterLock = Any()
         private val oagLock = Any()
         private const val OAG_HOST = "api.oag.com"
+
+        /** Бесплатные лимиты OAG за 30 дней на 24.12.2026, developers.oag.com. */
+        private enum class OagProduct(val counter: String, val label: String, val monthly: Int, val keyPrefix: String) {
+            FLIGHT_INFO(OAG_HOST, "OAG Flight Info", 1000, ""),
+            CONNECTIONS("oag_connections", OAG_CONNECTIONS_SOURCE, 1000, "connections:"),
+            MASTER_DATA("oag_master", OAG_MASTER_SOURCE, 100, "master:");
+
+            companion object {
+                fun of(path: String): OagProduct = when (path.trim('/').substringBefore('/')) {
+                    "flight-connections" -> CONNECTIONS
+                    "carriers", "locations", "equipment" -> MASTER_DATA
+                    else -> FLIGHT_INFO
+                }
+            }
+        }
         private val cache = Collections.synchronizedMap(
             object : LinkedHashMap<String, CachedResponse>(16, 0.75f, true) {
                 override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedResponse>?): Boolean =
@@ -300,6 +318,8 @@ internal class RequestBudgetInterceptor(
         private val sources: Map<String, String> get() = linkedMapOf(
             AERODATABOX_HOST to "AeroDataBox",
             OAG_HOST to "OAG Flight Info",
+            "oag_connections" to OAG_CONNECTIONS_SOURCE,
+            "oag_master" to OAG_MASTER_SOURCE,
             "api.rasp.yandex.net" to tr("Яндекс", "Yandex"),
             "api.rasp.yandex-net.ru" to tr("Яндекс", "Yandex"),
             "api.airplanes.live" to "airplanes.live",

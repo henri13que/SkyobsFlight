@@ -191,6 +191,7 @@ internal fun FlightsTab(
     missingBackups: List<com.skyguard.flight.BackupKind> = emptyList(),
     onBackup: () -> Unit = {},
     onBackupLater: () -> Unit = {},
+    oag: OagConnectionActions? = null,
     contentPadding: PaddingValues,
 ) {
     val now = sourceClock()
@@ -242,7 +243,7 @@ internal fun FlightsTab(
                 }
                 val activeFlights = listOfNotNull(focus)
                 activeFlights.forEach { flight ->
-                    pairs[flight.id]?.let { pair -> item { AutoTransferCard(pair,now) } }
+                    pairs[flight.id]?.let { pair -> item { AutoTransferCard(pair,now,oag) } }
                         item(key = flight.id) {
                         FlightCard(
                             flight = flight,
@@ -274,7 +275,7 @@ internal fun FlightsTab(
                         if (!finishedOpen) return@forEach
                     } else item { Text(stringResource(label), style = MaterialTheme.typography.titleSmall) }
                     group.forEach { f ->
-                        pairs[f.id]?.let { pair -> item { AutoTransferCard(pair,now) } }
+                        pairs[f.id]?.let { pair -> item { AutoTransferCard(pair,now,oag) } }
                         item(key = f.id) {
                             CompactFlight(f, airspace, onOpen = { onOpen(f) }, onDelete = { onDelete(f) })
                         }
@@ -1923,7 +1924,7 @@ private fun eventClock(value: String, endpoint: FlightEndpoint?): String {
 }
 
 @Composable
-private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long) {
+private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long, oag: OagConnectionActions?) {
     var expanded by rememberSaveable(pair.inbound.reference.id,pair.outbound.reference.id) { mutableStateOf(false) }
     val c = pair.info
     val mins = listOfNotNull(c.remainingMinutes,c.gateMinutes).minOrNull() ?: return
@@ -1950,6 +1951,7 @@ private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long) 
         Text(displayFlightNumber(pair.inbound.reference.flightNumber) + " → " + displayFlightNumber(pair.outbound.reference.flightNumber),
             style = MaterialTheme.typography.labelMedium,
             color = if(c.changesAirport || mins <= 0 || c.belowMct) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        oag?.let { OagConnectionSection(pair, atRisk = mins <= 0 || c.belowMct, expanded, now, it) }
         val ctx = LocalContext.current
         val docsProfile by com.skyguard.flight.DocsProfileStore.observe(ctx).collectAsState()
         if (docsProfile.enabled) {
