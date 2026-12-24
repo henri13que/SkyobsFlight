@@ -93,4 +93,15 @@ class PlayEditionTest {
         assertTrue(demo.isExpiredDemo(now + 12 * hour))
         assertNull(AviationRegistry.findAirline("XX"))
     }
+
+    @Test fun `map server can change without an app update`() {
+        assertEquals(MapTiles.DEFAULT, MapTiles.parse(java.io.File("../config/map-tiles.json").readText()))
+        assertEquals("https://tile.openstreetmap.org/3/1/2.png", MapTiles.DEFAULT.tile(3, 1, 2))
+        assertEquals("https://tile.openstreetmap.org/" to ".png", MapTiles.DEFAULT.base to MapTiles.DEFAULT.ending)
+        fun config(url: String) = MapTiles.parse("""{"url":"$url","attribution":"© Someone"}""")
+        assertNotNull(config("https://maps.example.org/v1/{z}/{x}/{y}.png"))
+        listOf("http://maps.example.org/{z}/{x}/{y}.png", "https://maps.example.org/{x}/{y}.png", "https://{z}/{x}/{y}.png", "").forEach { assertNull(it, config(it)) }
+        assertNull(MapTiles.parse("<html>"))
+        assertNull(MapTiles.parse(null))
+    }
 }

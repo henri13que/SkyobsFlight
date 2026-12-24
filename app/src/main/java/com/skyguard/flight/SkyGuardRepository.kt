@@ -3321,6 +3321,7 @@ class SkyGuardRepository(context: Context) {
     private val airportRegistryTtlMs = TimeUnit.DAYS.toMillis(180)
 
     suspend fun refreshAirportRegistry(): Int = airportRegistryMutex.withLock {
+        if (Edition.play) withContext(Dispatchers.IO) { MapTileConfig.refresh(appContext, baseClient) }
         withContext(Dispatchers.IO) {
             val airportsFresh = airportDataFile.exists() &&
                 System.currentTimeMillis() - airportDataFile.lastModified() < airportRegistryTtlMs
