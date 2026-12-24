@@ -142,9 +142,9 @@ export function visaOptionLabel(code) {
   return tr(VISA_OPTIONS.find(x => x[0] === code)?.[1] || code, VISA_OPTIONS_EN[code] || code)
 }
 
-// The verified rule notes in visa-rules.json exist only in Russian. English mode marks them
-// instead of hiding them, because they can carry entry conditions.
-const ruleNote = text => text ? tr(text, 'Note in Russian: ' + text) : ''
+// visa-rules.json keeps the English notes under `en`, keyed by the Russian text. A note without a
+// translation is marked instead of hidden, because it can carry entry conditions.
+const ruleNote = (text, rulesData) => text ? tr(text, rulesData?.en?.[text] || 'Note in Russian: ' + text) : ''
 
 export const RU_CONSERVATIVE_CAUTION = 'Важно для граждан РФ: приведённое правило относится исключительно к прямому въезду по биометрическому заграничному паспорту сроком действия 10 лет. Ряд государств не принимает небиометрические паспорта сроком действия 5 лет. При транзите через государства Шенгенской зоны и ЕС, Великобританию, США, Канаду, Австралию или Новую Зеландию, а также при самостоятельной стыковке, смене терминала или повторной регистрации багажа может потребоваться транзитная либо въездная виза даже при следовании в безвизовую страну. Рекомендуется заранее уточнить требования по всему маршруту в системе IATA Travel Centre (Timatic).'
 const CONSERVATIVE_CAUTION_EN = 'Important for Russian citizens: this rule covers only direct entry on a biometric passport valid for 10 years. Some countries do not accept non-biometric passports valid for 5 years. Transit through the Schengen area and the EU, the UK, the US, Canada, Australia or New Zealand, as well as self-transfer, a change of terminal or checking bags in again, may require a transit or entry visa even on the way to a visa-free country. Check the requirements for the whole route in advance in the IATA Travel Centre (Timatic).'
@@ -285,7 +285,7 @@ export function evaluateDestination({ profile, destCountry, flightDateIso = '', 
     extra.push(tr(`Обязательные электронные формы: ${rule.electronicForms.join(', ')}.`, `Required electronic forms: ${rule.electronicForms.join(', ')}.`))
   }
   if (stale) extra.push(tr(`Правило проверено ${rule.verifiedAt || 'давно'} (> 6 мес. назад) — сверьте в IATA.`, `The rule was verified ${rule.verifiedAt || 'long ago'} (over 6 months ago). Check with IATA.`))
-  if (rule.passportTypeNote) extra.push(ruleNote(rule.passportTypeNote))
+  if (rule.passportTypeNote) extra.push(ruleNote(rule.passportTypeNote, rulesData))
   if (expiryWarn) extra.push(expiryWarn.text)
 
   const fiveYrBlocked = Boolean((rule.schengen || rule.acceptsNonBiometric5yEntry === false) && p.ruPassportType === 'non_biometric')
@@ -297,7 +297,7 @@ export function evaluateDestination({ profile, destCountry, flightDateIso = '', 
   }
 
   if (rule.entry === 'domestic') {
-    return { level: 'ok', badge: tr('Внутренний рейс', 'Domestic flight'), detail: ruleNote(rule.notesRu) || tr('Внутренний рейс.', 'Domestic flight.'), caution: '', stale: false, sourceUrl: rule.sourceUrl || iataUrl, iataUrl }
+    return { level: 'ok', badge: tr('Внутренний рейс', 'Domestic flight'), detail: ruleNote(rule.notesRu, rulesData) || tr('Внутренний рейс.', 'Domestic flight.'), caution: '', stale: false, sourceUrl: rule.sourceUrl || iataUrl, iataUrl }
   }
 
   let level = 'warn'
@@ -342,7 +342,7 @@ export function evaluateDestination({ profile, destCountry, flightDateIso = '', 
   return {
     level,
     badge,
-    detail: [ruleNote(rule.notesRu), ...extra].filter(Boolean).join(' '),
+    detail: [ruleNote(rule.notesRu, rulesData), ...extra].filter(Boolean).join(' '),
     caution: isRu ? conservativeCaution() : '',
     stale,
     sourceUrl: rule.sourceUrl || iataUrl,
@@ -393,9 +393,9 @@ export function evaluateTransit({ profile, prevLeg, nextLeg, airports = {}, rule
     if (hubInfo) {
       const riskLbl = hubInfo.risk === 'blocked' ? tr('Отказ гарантирован без ATV/визы', 'Refusal is certain without an ATV or visa') : hubInfo.risk === 'high' ? tr('Высокий риск отказа на стойке', 'High risk of refusal at check-in') : tr('Средний риск перестраховки', 'Medium risk of an overcautious refusal')
       const extraParts = [riskLbl]
-      if (hubInfo.nightClosure) extraParts.push(tr(`ночное закрытие: ${hubInfo.nightClosure}`, `closed at night: ${hubInfo.nightClosure}`))
+      if (hubInfo.nightClosure) extraParts.push(tr(`ночное закрытие: ${hubInfo.nightClosure}`, `closed at night: ${rulesData.en?.[hubInfo.nightClosure] || hubInfo.nightClosure}`))
       if (hubInfo.problemCarriers?.length) extraParts.push(tr(`риск а/к: ${hubInfo.problemCarriers.join(', ')}`, `risky airlines: ${hubInfo.problemCarriers.join(', ')}`))
-      warnings.push(`${prevLeg.to}: ${extraParts.join(' · ')}. ${ruleNote(hubInfo.noteRu)}`.trim())
+      warnings.push(`${prevLeg.to}: ${extraParts.join(' · ')}. ${ruleNote(hubInfo.noteRu, rulesData)}`.trim())
       if (p.ruPassportType === 'non_biometric' && hubInfo.rejects5y) {
         warnings.push(tr(`Аэропорт ${prevLeg.to} НЕ принимает 5-летний небиометрический паспорт РФ даже для транзита!`, `${prevLeg.to} airport DOES NOT accept a 5-year non-biometric Russian passport, even for transit!`))
       }
@@ -430,7 +430,7 @@ export function evaluateTransit({ profile, prevLeg, nextLeg, airports = {}, rule
   const rule = rulesData?.rules?.[`RU->${hub}`]
   if (warnings.length === 0 && (rule?.entry === 'visa_free' || rule?.entry === 'voa')) {
     // Even for visa-free hubs, remind about self-transfer / baggage collection.
-    if (rule.landsideNotes) warnings.push(ruleNote(rule.landsideNotes))
+    if (rule.landsideNotes) warnings.push(ruleNote(rule.landsideNotes, rulesData))
     return warnings.length
       ? { level: 'warn', text: tr(`Проверка стыковки (${hub}): ${warnings.join(' ')}`, `Connection check (${hub}): ${warnings.join(' ')}`), iataUrl: rulesData?.iataUrl || IATA_TIMATIC_URL }
       : null

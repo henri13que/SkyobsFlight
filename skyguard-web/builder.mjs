@@ -35,14 +35,14 @@ export function setupBuilder(apply,hosted,hasKey,paint){
       $('#badges').append(part)
     }
     for(const btn of $('#sets').children){
-      const set=available(presets[btn.textContent])
+      const set=available(presets[btn.dataset.set])
       btn.setAttribute('aria-pressed',set.length===picks.length&&picks.every(k=>set.includes(k)))
     }
   }
   const set=keys=>{for(const [k,box] of checks)box.checked=!box.disabled&&keys.includes(k);preview()}
   for(const [name,keys] of Object.entries(presets)){
     const btn=document.createElement('button')
-    btn.textContent=name;btn.onclick=()=>set(keys)
+    btn.textContent=name;btn.dataset.set=name;btn.onclick=()=>set(keys)
     $('#sets').append(btn)
   }
   for(const [key,[title,desc,badge,info,url]] of Object.entries(modules)){

@@ -240,10 +240,10 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     }
     const count=Object.keys(payload).length
     if(!count)return show('Нет ключей для выгрузки. Сначала примените хотя бы один ключ.')
-    const pass=prompt('Задайте пароль для шифрования файла ключей (не менее 12 символов):')
+    const pass=prompt(tr('Задайте пароль для шифрования файла ключей (не менее 12 символов):','Choose a password to encrypt the key file (at least 12 characters):'))
     if(pass===null)return
     if(pass.length<12)return show('Пароль должен быть не короче 12 символов.')
-    const again=prompt('Повторите пароль:')
+    const again=prompt(tr('Повторите пароль:','Repeat the password:'))
     if(again!==pass)return show('Пароли не совпадают.')
     try{
       show('Шифрование ключей…')
@@ -259,7 +259,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   if($('#keysFile'))$('#keysFile').onchange=async()=>{
     const file=$('#keysFile').files?.[0];$('#keysFile').value=''
     if(!file)return
-    const pass=prompt('Введите пароль от файла .skyobs-keys:')
+    const pass=prompt(tr('Введите пароль от файла .skyobs-keys:','Enter the password of the .skyobs-keys file:'))
     if(!pass)return
     try{
       show('Расшифровка ключей…')
@@ -319,7 +319,8 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     const payload=collectKeys()
     const count=Object.keys(payload).length
     if(!count)return show('Нет ключей для выгрузки. Сначала примените хотя бы один ключ.')
-    if(!confirm('Внимание: ключи будут сохранены в открытом виде (JSON без пароля)!\nНе пересылайте файл в открытых чатах и удалите его после импорта клиентом.\n\nВыгрузить ключей: '+count+'?'))return
+    if(!confirm(tr('Внимание: ключи будут сохранены в открытом виде (JSON без пароля)!\nНе пересылайте файл в открытых чатах и удалите его после импорта клиентом.\n\nВыгрузить ключей: '+count+'?',
+      'Warning: the keys will be saved unencrypted (JSON without a password)!\nDo not send the file in open chats, and delete it once the client has imported it.\n\nKeys to export: '+count+'. Continue?')))return
     const link=document.createElement('a')
     link.download='SkyObs-client-keys.json'
     link.href=URL.createObjectURL(new Blob([JSON.stringify({format:'skyobs-keys-plain-1',keys:payload},null,2)],{type:'application/json'}))

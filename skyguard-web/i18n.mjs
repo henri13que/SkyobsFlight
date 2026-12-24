@@ -1,5 +1,7 @@
 // Lightweight RU/EN i18n engine for SkyObs Web (localStorage persisted, zero dependencies).
 import { formatBaggageRu } from './baggage.mjs'
+import { EXTRA_EN, extraPatterns } from './i18n-texts.mjs'
+import { statusEn, weatherEn } from './terms.mjs'
 
 export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
 
@@ -361,6 +363,8 @@ export const RU_TO_EN_EXACT = {
   'Неверный пароль или повреждённый файл .skyobs-wallet.': 'Wrong password or corrupted .skyobs-wallet file.',
 }
 
+const EXTRA_PATTERNS = extraPatterns(s => translateText(s, 'en'))
+
 const RU_TO_EN_PATTERNS = [
   [/^Терм\.\s*(.+)$/, 'Term. $1'],
   [/^Терминал\s+(.+)$/, 'Terminal $1'],
@@ -445,6 +449,11 @@ function replaceInlineUnitsEn(s) {
     .replace(/км\/ч(?=\s|$|·)/g, 'km/h')
 }
 
+function extraText(s) {
+  if (Object.hasOwn(EXTRA_EN, s)) return EXTRA_EN[s]
+  for (const [re, rep] of EXTRA_PATTERNS) if (re.test(s)) return s.replace(re, rep)
+}
+
 export function translateText(raw, lang = getWebLang()) {
   if (lang !== 'en' || typeof raw !== 'string') return raw
   if (!/[А-Яа-яЁё]/.test(raw)) return raw
@@ -455,10 +464,17 @@ export function translateText(raw, lang = getWebLang()) {
   if (Object.prototype.hasOwnProperty.call(RU_TO_EN_EXACT, trimmed)) {
     return lead + RU_TO_EN_EXACT[trimmed] + trail
   }
+  const extra = extraText(trimmed)
+  if (extra !== undefined) return lead + extra + trail
   for (const [re, rep] of RU_TO_EN_PATTERNS) {
     if (re.test(trimmed)) {
       return lead + replaceInlineUnitsEn(trimmed.replace(re, rep)) + trail
     }
+  }
+  // A line of several texts: use the translation only when every part has one.
+  if (trimmed.includes(' · ')) {
+    const parts = trimmed.split(' · ').map(part => translateText(part, 'en')).join(' · ')
+    if (!/[А-Яа-яЁё]/.test(parts)) return lead + parts + trail
   }
   const inline = replaceInlineUnitsEn(trimmed)
   if (inline !== trimmed) return lead + inline + trail
@@ -470,40 +486,50 @@ const ORIG_ATTRS = new WeakMap()
 const OBSERVERS = new WeakMap()
 let translatingDom = false
 
+// The saved pair holds the Russian source and what was shown for it. When the page has put
+// a new text in the node since then, the pair is out of date and the new text is the source.
+function switchText(saved, cur, lang, save) {
+  const src = saved && saved.out === cur ? saved.src : cur
+  if (lang !== 'en') {
+    if (saved) save(undefined)
+    return src
+  }
+  const out = translateText(src, 'en')
+  if (out !== src) save({ src, out })
+  else if (saved) save(undefined)
+  return out
+}
+
+const TEXT_ATTRS = ['placeholder', 'title', 'aria-label']
+function translateAttrs(node, lang) {
+  for (const attr of TEXT_ATTRS) {
+    if (!node.hasAttribute?.(attr)) continue
+    const cur = node.getAttribute(attr) || ''
+    const map = ORIG_ATTRS.get(node) || {}
+    const next = switchText(map[attr], cur, lang, saved => {
+      map[attr] = saved
+      ORIG_ATTRS.set(node, map)
+    })
+    if (next !== cur) node.setAttribute(attr, next)
+  }
+}
+
 function translateNode(node, lang) {
   if (!node) return
   if (node.nodeType === 3) {
     if (node.parentElement && /^(SCRIPT|STYLE|CODE|PRE)$/i.test(node.parentElement.tagName)) return
     const cur = node.nodeValue || ''
-    if (lang === 'en') {
-      if (!ORIG_TEXT.has(node) && /[А-Яа-яЁё]/.test(cur)) ORIG_TEXT.set(node, cur)
-      const src = ORIG_TEXT.get(node) ?? cur
-      const next = translateText(src, 'en')
-      if (next !== cur) node.nodeValue = next
-    } else if (ORIG_TEXT.has(node)) {
-      const orig = ORIG_TEXT.get(node)
-      if (node.nodeValue !== orig) node.nodeValue = orig
-    }
+    const next = switchText(ORIG_TEXT.get(node), cur, lang, saved => {
+      if (saved) ORIG_TEXT.set(node, saved)
+      else ORIG_TEXT.delete(node)
+    })
+    if (next !== cur) node.nodeValue = next
     return
   }
   if (node.nodeType !== 1) return
-  if (node.id === 'langToggleBtn' || /^(SCRIPT|STYLE)$/i.test(node.tagName)) return
-  for (const attr of ['placeholder', 'title', 'aria-label']) {
-    if (!node.hasAttribute?.(attr)) continue
-    const cur = node.getAttribute(attr) || ''
-    let map = ORIG_ATTRS.get(node)
-    if (lang === 'en') {
-      if (/[А-Яа-яЁё]/.test(cur)) {
-        if (!map) { map = {}; ORIG_ATTRS.set(node, map) }
-        if (!(attr in map)) map[attr] = cur
-      }
-      const src = map?.[attr] ?? cur
-      const next = translateText(src, 'en')
-      if (next !== cur) node.setAttribute(attr, next)
-    } else if (map && attr in map) {
-      if (cur !== map[attr]) node.setAttribute(attr, map[attr])
-    }
-  }
+  // translate="no" marks quoted messages: a half-translated quote is worse than the original.
+  if (node.id === 'langToggleBtn' || node.getAttribute?.('translate') === 'no' || /^(SCRIPT|STYLE)$/i.test(node.tagName)) return
+  translateAttrs(node, lang)
   for (const child of node.childNodes || []) translateNode(child, lang)
 }
 
@@ -511,6 +537,11 @@ export function translateTree(root, lang = getWebLang()) {
   if (!root || typeof root !== 'object') return
   translatingDom = true
   try { translateNode(root, lang) } finally { translatingDom = false }
+}
+
+function translateOwn(node) {
+  if (node.nodeType === 3 || !node.childNodes?.length) translateNode(node, 'en')
+  else translateAttrs(node, 'en')
 }
 
 function syncObserver(doc, lang) {
@@ -523,7 +554,7 @@ function syncObserver(doc, lang) {
         translatingDom = true
         try {
           for (const m of mutations) {
-            if (m.type === 'characterData') translateNode(m.target, 'en')
+            if (m.type === 'characterData' || m.type === 'attributes') translateOwn(m.target)
             else if (m.type === 'childList') {
               for (const n of m.addedNodes) translateNode(n, 'en')
             }
@@ -532,7 +563,7 @@ function syncObserver(doc, lang) {
       })
       OBSERVERS.set(doc, obs)
     }
-    obs.observe(doc.body, { childList: true, subtree: true, characterData: true })
+    obs.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: TEXT_ATTRS })
   } else if (obs) {
     obs.disconnect()
   }
@@ -686,24 +717,12 @@ export function staticEn(ru) {
 
 // Statuses, weather and aircraft ages stay Russian in stored and published data.
 // These helpers translate them only when they are shown.
-const STATUS_EN = {
-  'Прибыл': 'Arrived', 'В полёте': 'In flight', 'Вылетел': 'Departed', 'По расписанию': 'Scheduled', 'Задержан': 'Delayed',
-  'Отменён': 'Cancelled', 'Приземлился': 'Landed', 'Ожидается': 'Expected', 'Регистрация': 'Check-in', 'У гейта': 'At gate',
-  'Отход от гейта': 'Off gate', 'Посадка': 'Boarding', 'Изменён маршрут': 'Diverted', 'Статус не получен': 'Status unavailable',
-  'На подлёте': 'Approaching', 'Приближается': 'Approaching',
-}
-const WEATHER_EN = {
-  'Ясно': 'Clear', 'Малооблачно': 'Partly cloudy', 'Пасмурно': 'Overcast', 'Туман': 'Fog', 'Морось': 'Drizzle',
-  'Дождь': 'Rain', 'Снег': 'Snow', 'Гроза': 'Thunderstorm', 'м/с': 'm/s',
-}
-
 export function statusLabel(status, en = getWebLang() === 'en') {
-  return (en && STATUS_EN[status]) || status || ''
+  return en ? statusEn(status) : status || ''
 }
 
 export function weatherLabel(text, en = getWebLang() === 'en') {
-  const s = String(text || '')
-  return en ? s.replace(/[а-яё]+(?:\/с)?/gi, word => WEATHER_EN[word] || word) : s
+  return en ? weatherEn(text) : String(text || '')
 }
 
 export function ageLabel(age, en = getWebLang() === 'en') {

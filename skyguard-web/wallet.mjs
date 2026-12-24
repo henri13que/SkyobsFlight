@@ -22,7 +22,7 @@ import {
 } from './pass-enrich.mjs'
 import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
 import { computeBoardingDeadlines, extractEmbeddedJpegsFromPdf, groupPassesByFlight, haversineKm } from './boarding-rules.mjs'
-import { formatBaggageI18n, getWebLang, setWebLang, tr, applyWebLang } from './i18n.mjs'
+import { formatBaggageI18n, getWebLang, tr } from './i18n.mjs'
 import { qrSvgElement } from './qr.mjs'
 import { readStored } from './model.mjs'
 import { decodeBarcodeFromFile } from './barcode-scan.mjs'
@@ -485,13 +485,6 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const head = el(container, 'div', '', 'bar walletHead')
     el(head, 'h1', t('Кошелёк', 'Wallet'))
     const headActs = el(head, 'div', '', 'actions')
-    const langBtn = el(headActs, 'button', lang === 'en' ? 'RU' : 'EN', 'quiet miniBtn')
-    langBtn.type = 'button'
-    langBtn.onclick = () => {
-      const next = setWebLang(lang === 'en' ? 'ru' : 'en')
-      if (typeof window !== 'undefined' && typeof window.skyobsApplyLang === 'function') window.skyobsApplyLang(next)
-      else { applyWebLang(document, next); paint() }
-    }
     const addBtn = el(headActs, 'button', t('＋ Добавить', '＋ Add'), '')
     addBtn.type = 'button'
     el(container, 'p', t('Талоны, карты и проходы · хранятся только в этом браузере.', 'Passes, cards, and access codes · stored locally in this browser.'), 'statsNote')
@@ -844,7 +837,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         ['PNR', view.pnr || '—'],
       ]
       if (view.boardingGroup) baseTiles.push(['Зона/группа', view.boardingGroup])
-      baseTiles.push(['Багаж', formatBaggageRu(view.baggageInfo)])
+      baseTiles.push(['Багаж', formatBaggageI18n(view.baggageInfo, lang)])
       if (view.carryOn) baseTiles.push(['Ручн. кладь', view.carryOn])
       if (view.fareClass) baseTiles.push(['Тариф', view.fareClass])
       if (view.arrivalTerminal || view.arrivalGate) {
@@ -932,7 +925,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             revealedAccessByPass.set(pass.id, revKey === 'ft' ? '' : 'ft')
             paint()
           } else {
-            const val = prompt('Вставьте код Fast Track (QR):')
+            const val = prompt(tr('Вставьте код Fast Track (QR):', 'Paste the Fast Track code (QR):'))
             if (val && val.trim()) {
               passes = passes.map(p => p.id === pass.id ? { ...p, fastTrackCode: val.trim().slice(0, 240) } : p)
               savePasses(passes); paint()
@@ -946,7 +939,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             revealedAccessByPass.set(pass.id, revKey === 'lg' ? '' : 'lg')
             paint()
           } else {
-            const val = prompt('Вставьте код доступа в бизнес-зал (QR):')
+            const val = prompt(tr('Вставьте код доступа в бизнес-зал (QR):', 'Paste the lounge access code (QR):'))
             if (val && val.trim()) {
               passes = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val.trim().slice(0, 240), loungeProvider: 'Lounge' } : p)
               savePasses(passes); paint()
@@ -1142,7 +1135,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const delBtn = el(foot, 'button', 'Удалить', 'quiet danger')
       delBtn.type = 'button'
       delBtn.onclick = () => {
-        if (!confirm('Удалить талон ' + view.number + '?')) return
+        if (!confirm(tr('Удалить талон ' + view.number + '?', 'Delete the pass ' + view.number + '?'))) return
         const next = passes.filter(p => p.id !== pass.id)
         if (savePasses(next)) {
           passes = next

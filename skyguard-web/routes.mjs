@@ -154,6 +154,11 @@ function drawTu204(ctx,colors,stale=false){
   ctx.beginPath();ctx.moveTo(0,13.5);ctx.lineTo(0,21.6)
   ctx.strokeStyle=outline;ctx.lineWidth=0.9;ctx.stroke()
 }
+/** The airport record with its city in the language of the interface. Few airports have a Russian name. */
+export function localPort(catalog,code,english=false){
+  const port=catalog?.airports?.[code],city=!english&&catalog?.ru?.[code]?.[0]
+  return city&&port?[city,...port.slice(1)]:port
+}
 export function draw(canvas,a,b,lines,point=null,english=false){
   const ctx=canvas.getContext('2d'),colors=mapColors()
   canvas.skyobsRedraw=()=>draw(canvas,a,b,lines,point,english)

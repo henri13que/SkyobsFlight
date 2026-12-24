@@ -3,11 +3,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { ageLabel, applyWebLang, formatBaggageI18n, staticEn, statusLabel, tKey, tr, translateText, UNTRANSLATED_DIALOGS, weatherLabel } from './i18n.mjs'
 import { formatAircraftAge } from './live-extras.mjs'
-import { connection, duration, estimateMct } from './routes.mjs'
+import { connection, duration, estimateMct, localPort } from './routes.mjs'
 import { shareText, timeline } from './model.mjs'
 import { formatCountryTip } from './country-info.mjs'
 import { evaluateDestination, evaluateTransit, getVisaBenefits, visaOptionLabel, VISA_OPTIONS } from './visa.mjs'
 import { explain } from './api-client.mjs'
+import { transportHelp } from './sources.mjs'
+import { describeSeat } from './pass-enrich.mjs'
 
 const cyrillic = /[А-Яа-яЁё]/
 // Runs fn with English selected, the way the browser stores it.
@@ -129,12 +131,74 @@ test('provider messages and visa hints follow the selected language', () => {
     for (const key of Object.keys(rules.rules)) {
       const ev = evaluateDestination({ profile, destCountry: key.slice(4), flightDateIso: '2026-12-25', rulesData: rules })
       assert.ok(!cyrillic.test(ev.badge + ev.caution), key + ' ' + ev.badge)
-      // Rule notes exist only in Russian, so they must be marked as such.
-      if (cyrillic.test(ev.detail)) assert.match(ev.detail, /Note in Russian: /)
+      assert.ok(!cyrillic.test(ev.detail), key + ' ' + ev.detail)
     }
     const airports = { SVO: [, , , , , , 'RU'], MAD: [, , , , , , 'ES'], JFK: [, , , , , , 'US'] }
     const transit = evaluateTransit({ profile, prevLeg: { from: 'SVO', to: 'MAD' }, nextLeg: { from: 'MAD', to: 'JFK' }, airports, rulesData: rules })
     assert.match(transit.text, /^⚠️ Transfer visa \(ES\): /)
   })
   assert.match(getVisaBenefits('US').title, /США/)
+})
+
+const source = name => readFileSync(new URL('./' + name, import.meta.url), 'utf8')
+// The Yandex account has only a Russian interface, so its button names are quoted.
+const withoutQuotes = text => text.replace(/«(?:Все продукты|Ещё|API Яндекс Расписаний)»/g, '')
+const untranslated = texts => [...new Set(texts.map(x => x.trim()))].filter(x => cyrillic.test(x) && cyrillic.test(withoutQuotes(translateText(x, 'en'))))
+
+test('the settings dialogs have an English version', () => {
+  const html = source('index.html').replace(/<!--[^]*?-->/g, '')
+  const texts = []
+  for (const id of UNTRANSLATED_DIALOGS) {
+    const from = html.indexOf(`<dialog id="${id}"`), dialog = html.slice(from, html.indexOf('</dialog>', from))
+    assert.ok(from > 0, id)
+    texts.push(...dialog.replace(/<[^>]*>/g, '\u0000').split('\u0000'))
+    for (const m of dialog.matchAll(/ (?:title|placeholder|aria-label)="([^"]*)"/g)) texts.push(m[1])
+  }
+  for (const m of source('builder.mjs').matchAll(/'([^']*[а-яё][^']*)'/gi)) if (m[1] !== ' из ') texts.push(m[1])
+  assert.ok(texts.filter(x => cyrillic.test(x)).length > 150)
+  assert.deepEqual(untranslated(texts), [])
+  for (const k of ['oag', 'rapid', 'variflight', 'yandex', 'sky', 'adsb']) for (const direct of [true, false]) for (const host of ['localhost', 'skyobs.pages.dev', 'example.org']) {
+    const help = transportHelp(k, direct, host)
+    assert.deepEqual(untranslated([help.label, help.text]), [])
+  }
+})
+
+test('the Wallet has an English version, values included', () => {
+  // Whole texts only: parts of longer lines are checked with values below.
+  const texts = [...source('wallet.mjs').matchAll(/(?:\bel\([\w.]+, '\w+', |\w+\.placeholder = |\binp\(|\breport\(|textContent = )'([^']*)'(?! \+)/g)].map(m => m[1])
+  assert.ok(texts.filter(x => cyrillic.test(x)).length > 60)
+  assert.deepEqual(untranslated(texts), [])
+  const port = (lat, lon) => [, , , lat, lon]
+  for (const model of ['', 'A320', 'A350', 'E190', 'ATR 72', 'SU95']) for (const letter of 'ABCDEFGHK') for (const reg of ['', 'RA-1']) for (const hour of [0, 6, 12, 18]) {
+    const seat = describeSeat('12' + letter, port(55, 37), port(41, 28), Date.UTC(2026, 5, 1, hour), model, reg)
+    assert.deepEqual(untranslated([`Место 12${letter}: ${seat.label}`]), [])
+  }
+  assert.deepEqual(untranslated([
+    'Статус: Багаж сдан, досмотр пройден · Пассажир: Взрослый с младенцем · Регистрация: Киоск саморегистрации · Документ: Маршрутная квитанция',
+    '⚠️ Смена выхода: было B8 → стало B12', 'Багаж и бирки · 2 шт. · 31.5 кг', 'Чемодан · Сдаваемый · 23 кг', 'Билет: 555 Аэрофлот · кодшер', 'Бирка 0555 123456 · Аэрофлот', 'Бирка 0555 123456 · код 555',
+    'PKPass добавлен: SU2130 · SVO → IST (2 сегм.)', 'QR распознан внутри PDF (jsQR): SU2130', 'Т.1 Г.B12', 'Лояльность · 2', 'Архив талонов (3)',
+    'Въезд (RU → TR): Без визы до 90 дн.', 'Действителен до 01.01.2030 (запас 900 дн.)', 'Проверяю Яндекс Расписания…', 'Багаж: 1 · Лаунж-карты: 2 · Карточки: 3',
+    '⚠️ Росавиация · KRR: действуют ограничения — ВВЕДЕНЫ временные ограничения',
+  ]), [])
+  assert.equal(translateText('Место 12A: окно · левый борт · подтверждено по борту RA-1', 'en'), 'Seat 12A: window · left side · confirmed by aircraft RA-1')
+})
+
+test('every visa note has an English version, equal in all copies', () => {
+  const rules = JSON.parse(source('visa-rules.json'))
+  const { en, ...rest } = rules
+  const notes = new Set()
+  JSON.stringify(rest, (_, v) => { if (typeof v === 'string' && cyrillic.test(v)) notes.add(v); return v })
+  assert.ok(notes.size > 250)
+  assert.deepEqual([...notes].filter(x => !en[x] || cyrillic.test(en[x])), [])
+  assert.deepEqual(Object.keys(en).filter(x => !notes.has(x)), [])
+  for (const copy of ['../data/visa-rules.json', '../app/src/main/assets/visa-rules.json']) assert.equal(source(copy), source('visa-rules.json'), copy)
+})
+
+test('the route diagram names cities in the language of the page', () => {
+  const catalog = JSON.parse(source('catalog.json'))
+  assert.equal(localPort(catalog, 'IST')[0], 'Стамбул')
+  assert.equal(localPort(catalog, 'SVO')[0], 'Москва')
+  assert.equal(localPort(catalog, 'SVO', true)[0], 'Moscow')
+  assert.deepEqual(localPort(catalog, 'IST').slice(1), catalog.airports.IST.slice(1))
+  assert.equal(localPort(catalog, 'XXX'), undefined)
 })

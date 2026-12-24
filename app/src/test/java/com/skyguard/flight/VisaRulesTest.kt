@@ -19,6 +19,25 @@ class VisaRulesTest {
     }
 
     @Test
+    fun englishAppShowsVisaNotesInEnglish() {
+        val catalog = loadAsset()
+        val before = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.ENGLISH)
+            val today = LocalDate.of(2026, 12, 24)
+            val profile = DocsProfile(setOf("RU"), RuPassportType.BIOMETRIC, "2035-05", emptySet())
+            catalog.rules.keys.forEach { key ->
+                val result = VisaRules.evaluateDestination(profile, key.substringAfter("->"), "2026-12-25", catalog, today)
+                assertTrue(key + ": " + result?.detail, result == null || result.detail.none { it in 'А'..'я' })
+            }
+            val turkey = VisaRules.evaluateDestination(profile, "TR", "2026-12-25", catalog, today)!!
+            assertTrue(turkey.detail, turkey.detail.startsWith("Visa-free entry for up to 60 days per trip"))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
+
+    @Test
     fun assetCovers88VerifiedRulesAndRespectsOptionARules() {
         assertEquals(false, DocsProfile().enabled)
         val catalog = loadAsset()

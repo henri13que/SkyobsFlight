@@ -316,7 +316,7 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
         ? (en ? '✅ Rosaviatsia: restrictions lifted' : '✅ Росавиация: ограничения сняты')
         : (en ? 'ℹ️ Rosaviatsia (@favt_info)' : 'ℹ️ Росавиация (@favt_info)')
     el(fBox, 'strong', head)
-    if (favtNotice.text) el(fBox, 'small', favtNotice.text.slice(0, 220))
+    if (favtNotice.text) el(fBox, 'small', favtNotice.text.slice(0, 220)).translate = false
   }
   const countryName = (en ? regionNameEn(country) : countryForAirport(code, country)?.name) || country
   const tiles = el(bodyOverview, 'div', '', 'airportTiles')
@@ -357,7 +357,7 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
   if (favtNotice?.text) {
     const card = el(bodyBoard, 'div', '', 'apFavtBox ' + (favtNotice.state || 'info'))
     el(card, 'strong', en ? 'Latest @favt_info message' : 'Последнее сообщение @favt_info')
-    el(card, 'small', favtNotice.text)
+    el(card, 'small', favtNotice.text).translate = false
   }
 
   const paintWeather = (days, aqi, aurora) => {

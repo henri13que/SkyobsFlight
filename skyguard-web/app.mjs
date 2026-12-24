@@ -19,7 +19,7 @@ import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
-import {wall,instant,km,duration,connection,draw,friendlyTimeZone} from './routes.mjs'
+import {wall,instant,km,duration,connection,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 const $=s=>document.querySelector(s)
@@ -235,7 +235,7 @@ function show(row){
   for(const k of ['number','from','to'])put(k,row[k])
   put('departure',local(row.departure,row.from))
   put('arrival',local(row.arrival,row.to))
-  const a=port(row.from),b=port(row.to)
+  const a=localPort(catalog,row.from,en()),b=localPort(catalog,row.to,en())
   const carrier=row.number.match(/^[A-Z]{3}(?=\d)/)?.[0]||row.number.slice(0,2)
   const brand=airlineBrand(row.number,catalog.airlines[carrier],catalog)
   const topBar=card.querySelector('.bar')
@@ -258,7 +258,7 @@ function show(row){
   const canvas=card.querySelector('canvas')
   if(a&&b&&enabled.has('map')){
     canvas.hidden=false
-    draw(canvas,a,b,catalog.lines)
+    draw(canvas,a,b,catalog.lines,null,en())
   }
   put('details',duration(row.arrival-row.departure,en())+(a&&b?' · '+km(a,b)+tr(' км',' km')+(canvas.hidden?'':tr(' · схема',' · diagram')):''))
   if(row.updated&&!viewKey)put('live',live(row))
@@ -951,7 +951,7 @@ function configure(){
   if($('#walletSection')&&!$('#walletSection').hidden)renderWallet()
 }
 setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),canvas=>{
-  if(port('CDG')&&port('HKG'))draw(canvas,port('CDG'),port('HKG'),catalog.lines)
+  if(port('CDG')&&port('HKG'))draw(canvas,localPort(catalog,'CDG',en()),localPort(catalog,'HKG',en()),catalog.lines,null,en())
 })
 configure()
 function showAccess(k){
@@ -1365,6 +1365,7 @@ function renderBoards(){
     for(const p of posts.slice(0,8)){
       const div=document.createElement('div')
       div.className='favtItem'+(p.state==='restricted'?' restricted':p.state==='approval'?' approval':p.state==='lifted'?' lifted':'')
+      div.translate=false // the channel's own words
       div.textContent=p.text
       const sm=document.createElement('small')
       sm.textContent=[p.at?format(p.at):'',p.airports?.length?p.airports.join(', '):''].filter(Boolean).join(' · ')
@@ -1442,6 +1443,7 @@ function renderBoards(){
     card.append(head,meta)
     if(favt?.text){
       const note=document.createElement('small');note.style.cssText='color:var(--text-soft);font-size:12px;line-height:1.35'
+      note.translate=false
       note.textContent=favt.text.slice(0,140)+(favt.text.length>140?'…':'')
       card.append(note)
     }
