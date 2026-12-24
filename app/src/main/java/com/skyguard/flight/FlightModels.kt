@@ -371,7 +371,7 @@ data class TrackedFlight(
         get() = AircraftFleetRegistry.find(aircraftReg)
 
     val effectiveAircraftModel: String?
-        get() = aircraftModel?.takeIf(String::isNotBlank) ?: aircraftDetails?.model
+        get() = aircraftModel?.takeIf(String::isNotBlank)?.let { OagCodeBook.aircraft(it) ?: it } ?: aircraftDetails?.model
 
     val effectiveMsn: String?
         get() = aircraftMsn?.takeIf(String::isNotBlank) ?: aircraftDetails?.msn

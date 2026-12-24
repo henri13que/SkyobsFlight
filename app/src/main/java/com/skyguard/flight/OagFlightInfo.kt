@@ -213,24 +213,3 @@ internal data class OagEventTimes(
     val onGround: OagClock? = null,
     val outGateTimeliness: String? = null,
 )
-
-internal interface OagConnectionsApi {
-    @GET("connections/")
-    suspend fun connections(
-        @Header("Subscription-Key") key: String,
-        @Query("OriginAirport") origin: String,
-        @Query("DestinationAirport") destination: String,
-        @Query("ConnectingAirport") connecting: String,
-        @Query("DepartureDate") date: String,
-        @Query("version") version: String = "v1",
-    ): Response<com.google.gson.JsonElement>
-}
-
-internal interface OagMasterDataApi {
-    @GET("masterdata/airlines/")
-    suspend fun airline(
-        @Header("Subscription-Key") key: String,
-        @Query("CarrierCode") code: String,
-        @Query("version") version: String = "v1",
-    ): Response<com.google.gson.JsonElement>
-}

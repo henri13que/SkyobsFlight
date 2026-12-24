@@ -2356,19 +2356,104 @@ class SkyGuardRepository(context: Context) {
 
     // ---------------- OAG Connections & Master Data ----------------
 
-    suspend fun verifySavedTripConnections(trip: PassengerTrip): Fetch<JsonElement> = withContext(Dispatchers.IO) {
-        val key = keys.oagConnectionsKey
-        if (key.isBlank() || trip.legs.size < 2) return@withContext Fetch(null, "OAG Connections key required or insufficient legs")
-        val firstLeg = trip.legs.first()
-        val lastLeg = trip.legs.last()
-        val connectingAirport = trip.legs.drop(1).dropLast(1).firstOrNull()?.from
-            ?: firstLeg.to ?: return@withContext Fetch(null, "Connecting airport missing")
-        val origin = firstLeg.from ?: return@withContext Fetch(null, "Origin missing")
-        val destination = lastLeg.to ?: return@withContext Fetch(null, "Destination missing")
-        val date = firstLeg.date ?: return@withContext Fetch(null, "Date missing")
+    /** Есть ли такая пара рейсов среди стыковок OAG. Возвращает текст ошибки или null. */
+    internal suspend fun checkOagPair(pair: OagPair, force: Boolean = false): String? {
+        val key = keys.oagConnectionsKey.takeIf(String::isNotBlank) ?: return null
+        val now = System.currentTimeMillis()
+        if (!force && OagConnectionStore.get(appContext, pair)?.checkIsFresh(now) == true) return null
+        val response = call(OAG_CONNECTIONS_SOURCE) {
+            oagConnectionsApi.connections(key, pair.date, pair.from, pair.to, pair.via, pair.first.carrier, pair.second.carrier,
+                minMinutes = (pair.plannedMinutes - OAG_PAIR_TOLERANCE).coerceAtLeast(0),
+                maxMinutes = pair.plannedMinutes + OAG_PAIR_TOLERANCE)
+        }
+        if (!response.answered) return response.error
+        val match = response.value?.data.orEmpty().firstOrNull { it?.matches(pair) == true }
+        OagConnectionStore.update(appContext, pair) {
+            it.copy(checkedAt = now, confirmed = match != null, selfConnection = match?.isSelfConnection == true)
+        }
+        return null
+    }
 
-        call("OAG Connections") {
-            oagConnectionsApi.connections(key, origin, destination, connectingAirport, date)
+    /** Другие варианты в тот же день. На бесплатном тарифе в ответе 10 строк, поэтому не больше трёх страниц. */
+    internal suspend fun findOagOptions(pair: OagPair, search: OagOptionSearch): String? {
+        val key = keys.oagConnectionsKey.takeIf(String::isNotBlank) ?: return null
+        val now = System.currentTimeMillis()
+        if (OagConnectionStore.get(appContext, pair)?.optionsAreFresh(now, search) == true) return null
+        val rows = mutableListOf<OagConnection?>()
+        var cursor: String? = null
+        for (page in 1..3) {
+            val response = call(OAG_CONNECTIONS_SOURCE) {
+                if (search.departed) oagConnectionsApi.connections(key, pair.date, pair.from, pair.to, pair.arrivesAt,
+                    pair.first.carrier, minMinutes = search.minimumMinutes, cursor = cursor)
+                else oagConnectionsApi.connections(key, pair.date, pair.from, pair.to, cursor = cursor)
+            }
+            if (!response.answered) {
+                if (rows.isEmpty()) return response.error
+                break
+            }
+            rows += response.value?.data.orEmpty()
+            cursor = response.value?.paging?.nextCursor()
+            if (cursor == null || oagOptions(rows, pair, search, now).size >= 3) break
+        }
+        OagConnectionStore.update(appContext, pair) {
+            it.copy(options = oagOptions(rows, pair, search, now).take(5), optionsAt = now,
+                optionsAfterDeparture = search.departed, optionsMinimum = search.minimumMinutes)
+        }
+        return null
+    }
+
+    /** Код 204 и 404 у OAG означают «ничего не найдено», а не сбой. */
+    private val Fetch<*>.answered: Boolean get() = value != null || statusCode == 204 || statusCode == 404
+
+    /** Один запрос на код и не больше пяти за раз. True, если справочник пополнился. */
+    internal suspend fun fillUnknownCodes(flights: List<TrackedFlight>): Boolean {
+        val key = keys.oagMasterDataKey.takeIf(String::isNotBlank) ?: return false
+        if (!AviationRegistry.hasImportedAirlines || !AviationRegistry.hasImportedAirports) return false
+        return oagCodesMutex.withLock {
+            val now = System.currentTimeMillis()
+            val catalog = withContext(Dispatchers.IO) {
+                runCatching { appContext.assets.open("journal-aircraft.tsv").bufferedReader().useLines { JournalAircraftCatalog(it) } }.getOrNull()
+            }
+            var added = false
+            for (code in unknownOagCodes(flights, { OagCodeBook.answered(it, now) }, { catalog?.classify(it)?.family != null || catalog == null }).take(5)) {
+                val response = call(OAG_MASTER_SOURCE) { oagMaster(key, code) }
+                if (!response.answered) break
+                val found = readOagCode(code, response.value, now)
+                OagCodeBook.save(code, found)
+                added = added || found.name != null
+            }
+            added
+        }
+    }
+
+    private suspend fun oagMaster(key: String, code: OagUnknownCode): Response<JsonElement> = when (code.kind) {
+        OagCodeKind.CARRIER -> oagMasterDataApi.carriers(key, code.code, code.type)
+        OagCodeKind.AIRPORT -> oagMasterDataApi.locations(key, code.code, code.type)
+        OagCodeKind.AIRCRAFT -> oagMasterDataApi.equipment(key, code.code, code.type)
+    }
+
+    /** Пробный запрос из настроек: одна строка ответа, ничего не сохраняется. */
+    internal suspend fun checkOagConnectionsKey(key: String): String {
+        val response = call(OAG_CONNECTIONS_SOURCE) {
+            oagConnectionsApi.connections(key.trim(), java.time.LocalDate.now().plusDays(1).toString(), "AMS", "SIN", limit = 1)
+        }
+        val row = response.value?.data.orEmpty().firstOrNull { it?.leg1 != null && it.leg2 != null }
+        return when {
+            row != null -> tr("Ключ работает, ответ прочитан. Пример стыковки:", "The key works and the answer was read. Sample connection:") +
+                " " + listOf(row.leg1, row.leg2).joinToString(" + ") { it?.carrierCode?.iata.orEmpty() + " " + (it?.flightNumber ?: "") }
+            response.answered -> tr("Ключ принят, но стыковок в ответе нет.", "The key was accepted, but the answer has no connections.")
+            else -> response.error ?: tr("OAG не ответил", "OAG didn't answer")
+        }
+    }
+
+    internal suspend fun checkOagMasterKey(key: String): String {
+        val wanted = OagUnknownCode(OagCodeKind.CARRIER, "AF")
+        val response = call(OAG_MASTER_SOURCE) { oagMaster(key.trim(), wanted) }
+        val name = readOagCode(wanted, response.value, 0).name
+        return when {
+            name != null -> tr("Ключ работает, ответ прочитан. Код AF:", "The key works and the answer was read. Code AF:") + " " + name
+            response.answered -> tr("Ключ принят, но ответ не удалось прочитать.", "The key was accepted, but the answer couldn't be read.")
+            else -> response.error ?: tr("OAG не ответил", "OAG didn't answer")
         }
     }
 
@@ -3195,8 +3280,10 @@ class SkyGuardRepository(context: Context) {
     // ---------------- Открытые локальные реестры аэропортов ----------------
 
     private val airportRegistryMutex = AIRPORT_REGISTRY_MUTEX
+    private val oagCodesMutex = kotlinx.coroutines.sync.Mutex()
 
     suspend fun loadCachedAirportRegistry() = airportRegistryMutex.withLock {
+        withContext(Dispatchers.IO) { OagCodeBook.load(appContext) }
         if (!AviationRegistry.hasImportedAirlines) withContext(Dispatchers.IO) {
             val airlines = runCatching { AirlineSnapshot.load(appContext) }
                 .onFailure { Log.w(TAG_NET, "Bundled airline registry unavailable", it) }.getOrDefault(emptyList())

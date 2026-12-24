@@ -56,6 +56,27 @@ class RequestBudgetTest {
         assertTrue(stats.contains("сеть 1"))
     }
 
+    @Test fun oagProductsHaveTheirOwnQuotaPauseAndCounter() {
+        val budget = RequestBudgetInterceptor(MemoryPreferences(), MemoryPreferences())
+        val count = AtomicInteger()
+        fun get(http: OkHttpClient, path: String) = http.newCall(Request.Builder().url("https://api.oag.com/$path")
+            .header("Subscription-Key", "same-key").build()).execute().close()
+        val http = client(budget, count)
+        repeat(100) { get(http, "carriers/?CarrierCode=$it") }
+        assertThrows(RequestDeferredException::class.java) { get(http, "locations/?AirportCode=QQQ") }
+        get(http, "flight-connections/?DepartureAirport=LED")
+        // Отказ Connections не должен останавливать статусы рейсов.
+        assertThrows(RequestDeferredException::class.java) {
+            repeat(2) { get(client(budget, count, 401), "flight-connections/?DepartureAirport=AMS") }
+        }
+        get(http, "flight-instances/?CarrierCode=AF")
+        assertEquals(103, count.get())
+        val stats = budget.summary()
+        assertTrue(stats, stats.contains("OAG Master Data — сеть 100"))
+        assertTrue(stats, stats.contains("OAG Connections — сеть 2"))
+        assertTrue(stats, stats.contains("OAG Flight Info — сеть 1"))
+    }
+
     @Test fun concurrentRepositoryClientsShareOneResponse() {
         val prefs = MemoryPreferences()
         val credentials = MemoryPreferences()

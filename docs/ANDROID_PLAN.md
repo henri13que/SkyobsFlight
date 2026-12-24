@@ -1,6 +1,6 @@
 # SkyObs Android · архитектура и возможности
 
-**Версия в `main`:** `4.0.13 (413)` · **Опубликованный релиз:** `4.0.11` · **Android 15+ (`com.skyguard.flight`)**. Состояние и задачи: [NEXT_SESSION.md](NEXT_SESSION.md).
+**Версия в `main`:** `4.0.15 (415)` · **Опубликованный релиз:** `4.0.11` · **Android 15+ (`com.skyguard.flight`)**. Состояние и задачи: [NEXT_SESSION.md](NEXT_SESSION.md).
 
 [README](../README.md) · [Web и Telegram](WEB_PLAN.md) · [План и проверки](NEXT_SESSION.md) · [Профиль и CSV](PROFILE_GUIDE.md) · [Визы и документы](VISA_AND_DOCUMENTS.md)
 

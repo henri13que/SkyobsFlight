@@ -332,6 +332,8 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
         onApply = { viewModel.saveKeys(it, close = false) },
         onCheckOpenSky = viewModel::checkOpenSkyProxy,
         onCheckVariFlight = viewModel::checkVariFlightProxy,
+        onCheckConnections = viewModel::checkOagConnectionsKey,
+        onCheckMaster = viewModel::checkOagMasterKey,
         onTrial = viewModel::trialSearch,
     )
     var transfer by rememberSaveable { mutableStateOf(false) }

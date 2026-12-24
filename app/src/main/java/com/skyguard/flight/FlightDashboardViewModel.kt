@@ -440,6 +440,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                         },
                     )
                 }
+                viewModelScope.launch { repo.fillUnknownCodes(flights) }
             } finally {
                 _ui.update { if (it.isRefreshing) it.copy(isRefreshing = false) else it }
             }
@@ -1264,6 +1265,14 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
 
     internal suspend fun checkOpenSkyProxy(settings: ApiKeys): Int = repo.checkOpenSkyProxy(settings)
     internal suspend fun checkVariFlightProxy(settings: ApiKeys): Int = repo.checkVariFlightProxy(settings)
+    internal suspend fun checkOagConnectionsKey(key: String): String = repo.checkOagConnectionsKey(key)
+    internal suspend fun checkOagMasterKey(key: String): String = repo.checkOagMasterKey(key)
+
+    /** Запрос доводится до конца, даже если карточку закрыли: квота уже потрачена, ответ нужно сохранить. */
+    internal val oagConnections = com.skyguard.flight.ui.OagConnectionActions(
+        check = { pair, force -> viewModelScope.async { repo.checkOagPair(pair, force) }.await() },
+        options = { pair, search -> viewModelScope.async { repo.findOagOptions(pair, search) }.await() },
+    )
 
     /** Как на сайте: введённый ключ сначала применяется, потом проверяется одним запросом. */
     internal suspend fun trialSearch(source: TrialSource, draft: ApiKeys, input: String, date: String): String {

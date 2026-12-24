@@ -61,7 +61,8 @@ internal fun sourceGuides(): List<GuideEntry> {
         ), listOf(access to "https://openskynetwork.github.io/opensky-api/rest.html", tr("Аккаунт ↗", "Account ↗") to "https://opensky-network.org/")),
         GuideEntry(ApiSource.EXTRAS, tr("Пересадки · OAG Connections и Master Data", "Connections · OAG Connections and Master Data"), tr("Отдельные ключи", "Separate keys"), listOf(
             tr("Запросите продукт в кабинете OAG и вставьте его Subscription Key в своё поле.", "Request the product in your OAG account and paste its Subscription Key into its own field."),
-            tr("Connections показывает число вариантов пересадки, а не конкретную стыковку.", "Connections shows the number of connection options, not a specific connection."),
+            tr("Connections проверяет вашу пару рейсов в карточке пересадки, а если времени мало, ищет другие варианты в этот день. Бесплатно 1000 запросов за 30 дней.", "Connections checks your pair of flights in the connection card and, when time is short, looks for other options that day. 1,000 free requests per 30 days."),
+            tr("Master Data спрашивается, только если кода авиакомпании, аэропорта или самолёта нет во встроенных справочниках. Бесплатно 100 запросов за 30 дней.", "Master Data is asked only when an airline, airport or aircraft code is missing from the built-in directories. 100 free requests per 30 days."),
         ), listOf(access to "https://developers.oag.com/")),
         GuideEntry(null, tr("Погода и METAR", "Weather and METAR"), tr("Без личного ключа", "No key needed"), listOf(
             tr("Open-Meteo даёт прогноз по координатам аэропорта, AviationWeather показывает наблюдение METAR. Бесплатный Open-Meteo предназначен для некоммерческого использования.", "Open-Meteo provides a forecast for the airport's coordinates, and AviationWeather shows the METAR observation. Free Open-Meteo access is for non-commercial use."),
