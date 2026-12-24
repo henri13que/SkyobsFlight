@@ -358,7 +358,7 @@ internal val TrackedFlight.matchedPicture: AircraftPicture?
 data class PlanespottersImageDto(val src: String? = null)
 
 interface PlanespottersApi {
-    @retrofit2.http.Headers("User-Agent: SkyObs/3.3.4 (+mailto:gennady1309@att.net)")
+    @retrofit2.http.Headers("User-Agent: SkyObs/3.3.4 (+https://github.com/henri13que/SkyobsFlight)")
     @GET("pub/photos/reg/{reg}")
     suspend fun photosByReg(@Path("reg") reg: String): Response<PlanespottersResponse>
 }

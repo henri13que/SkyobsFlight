@@ -1,5 +1,8 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.Edition
+import com.skyguard.flight.isDemo
+
 import com.skyguard.flight.sourceName
 import android.content.Intent
 import android.net.Uri
@@ -192,6 +195,7 @@ internal fun FlightsTab(
     onBackup: () -> Unit = {},
     onBackupLater: () -> Unit = {},
     oag: OagConnectionActions? = null,
+    firstSteps: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues,
 ) {
     val now = sourceClock()
@@ -218,7 +222,7 @@ internal fun FlightsTab(
                     action = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Button(onClick = onAdd, shape = RoundedCornerShape(0.dp)) { Text(stringResource(R.string.add_title)) }
-
+                            firstSteps?.invoke()
                         }
                     },
                 )
@@ -241,6 +245,7 @@ internal fun FlightsTab(
                 if (missingBackups.isNotEmpty()) item(key = "backup_reminder") {
                     BackupReminderCard(missingBackups, onBackup, onBackupLater)
                 }
+                if (flights.any { it.isDemo }) item(key = "demo_notice") { DemoNotice() }
                 val activeFlights = listOfNotNull(focus)
                 activeFlights.forEach { flight ->
                     pairs[flight.id]?.let { pair -> item { AutoTransferCard(pair,now,oag) } }
@@ -1331,6 +1336,7 @@ fun FlightDetailsDialog(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (flight.isDemo) item(key = "demo_notice") { DemoNotice() }
                     item(key = "routeMap") {
                         val route = flight.copy(live = flight.routeObservation(now))
                         val obs = flight.routeObservation(now)
@@ -1355,6 +1361,8 @@ fun FlightDetailsDialog(
                             },
                         )
                     }
+                    if (Edition.play && listOf(flight.statusSource, flight.scheduleSource, flight.dataSource).any { it.orEmpty().contains("AeroDataBox") })
+                        item { AeroDataBoxAttribution() }
                     if (flight.hasCompleteLeg) item { com.skyguard.flight.ClientLinks(flight, onBoostFlight = onBoostFlight.takeUnless { archived }, linksEnabled = linksOn) }
                     if (!flight.hasCompleteLeg && !archived) {
                         item { FilledTonalButton(onClick = onRepairRoute, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_repair_route)) } }
@@ -1658,7 +1666,7 @@ fun FlightDetailsDialog(
                             OfficialFlightLinks(flight)
                         }
                     }
-                    if (flight.hasCompleteLeg && !archived) {
+                    if (flight.hasCompleteLeg && !archived && !flight.isDemo) {
                         item { MetroFold(stringResource(R.string.ui_history), historyOpen,
                             accent = MaterialTheme.colorScheme.secondary) { historyOpen = !historyOpen } }
                         if (historyOpen) item { HistorySection(flight, flight.historyForRoute, historyState, onLoadHistory, onPastTrack?.takeIf { skyKeys?.openSkyLicenseConfirmed == true && skyKeys.skyChannel == com.skyguard.flight.SkyChannel.PERSONAL }) }

@@ -15,6 +15,13 @@ require(hasSigningKey || signingEnv.values.all { it.isEmpty() }) {
     "Incomplete signing setup, missing: " + signingEnv.filterValues { it.isEmpty() }.keys.joinToString { "SKYOBS_$it" }
 }
 
+val uploadEnv = listOf("KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+    .associateWith { providers.environmentVariable("SKYOBS_UPLOAD_$it").orNull.orEmpty() }
+val hasUploadKey = uploadEnv.values.all { it.isNotEmpty() }
+require(hasUploadKey || uploadEnv.values.all { it.isEmpty() }) {
+    "Incomplete upload key setup, missing: " + uploadEnv.filterValues { it.isEmpty() }.keys.joinToString { "SKYOBS_UPLOAD_$it" }
+}
+
 android {
     namespace = "com.skyguard.flight"
     compileSdk {
@@ -26,6 +33,7 @@ android {
         minSdk = 35
         targetSdk = 37
         buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"\"")
+        buildConfigField("boolean", "PLAY", "false")
         versionCode = 415
         if (armOnly) ndk { abiFilters.add("arm64-v8a") }
         versionName = "4.0.15"
@@ -38,6 +46,13 @@ android {
         storePassword = signingEnv.getValue("KEYSTORE_PASSWORD")
         keyAlias = signingEnv.getValue("KEY_ALIAS")
         keyPassword = signingEnv.getValue("KEY_PASSWORD")
+    }
+
+    if (hasUploadKey) signingConfigs.create("upload") {
+        storeFile = file(uploadEnv.getValue("KEYSTORE_FILE"))
+        storePassword = uploadEnv.getValue("KEYSTORE_PASSWORD")
+        keyAlias = uploadEnv.getValue("KEY_ALIAS")
+        keyPassword = uploadEnv.getValue("KEY_PASSWORD")
     }
 
     buildTypes {
@@ -53,6 +68,14 @@ android {
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
+        // Версия для Google Play: своё имя пакета, поэтому ставится рядом с личной и не трогает её данные.
+        // Ключ загрузки берётся только из SKYOBS_UPLOAD_*. Без него сборка подписана отладочным ключом и годится лишь для проверки.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "PLAY", "true")
+            signingConfig = signingConfigs.getByName(if (hasUploadKey) "upload" else "debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -67,6 +90,7 @@ android {
 }
 
 androidComponents {
+    onVariants(selector().withBuildType("play")) { it.applicationId.set("com.skyobs.flight") }
     onVariants { variant ->
         val label = (if (armOnly) "arm64-" else "") + if (variant.name == "debug" && !providers.environmentVariable("SKYGUARD_LOCAL_PROXY_TOKEN").orNull.isNullOrBlank()) {
             "local-debug"

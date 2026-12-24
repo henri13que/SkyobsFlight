@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import com.skyguard.flight.AppModule
+import com.skyguard.flight.Edition
 import com.skyguard.flight.TrialSource
 import com.skyguard.flight.today
 import com.skyguard.flight.ui.theme.SkyTheme
@@ -72,6 +73,12 @@ internal enum class ApiSource(val module: AppModule, val trial: TrialSource?) {
     OPENSKY(AppModule.SKY, null),
     EXTRAS(AppModule.OAG, null);
 
+    companion object {
+        /** В версии для Google Play нет OAG и OpenSky: их условия не разрешают публичное приложение. */
+        fun offered(play: Boolean = Edition.play): List<ApiSource> =
+            if (play) entries - setOf(OAG, OPENSKY, EXTRAS) else entries
+    }
+
     val title: String get() = when (this) {
         OAG -> "OAG Flight Info"
         RAPID -> "AeroDataBox · RapidAPI"
@@ -117,7 +124,7 @@ internal fun ApiSourceSettings(
     onCheckMaster: suspend (String) -> String,
     onTrial: suspend (TrialSource, ApiKeys, String, String) -> String,
 ) {
-    val available = ApiSource.entries.filter { it.module in modules }
+    val available = ApiSource.offered().filter { it.module in modules }
     if (available.isEmpty()) {
         Text(tr("Источники выключены. Включите «Поиск и табло», «Табло аэропорта» или «Где самолёт» в разделе «Модули».",
             "All sources are off. Turn on Flight search, Airport board or Aircraft position in Modules."))

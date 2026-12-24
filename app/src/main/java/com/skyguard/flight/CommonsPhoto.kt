@@ -5,9 +5,11 @@ import retrofit2.Response
 import retrofit2.http.*
 
 internal interface CommonsPhotoApi {
-    @Headers("User-Agent: SkyObs/3.3.4 (Android; com.skyguard.flight)")
     @GET("w/api.php?action=query&generator=categorymembers&gcmtype=file&gcmlimit=5&prop=imageinfo&iiprop=url%7Cextmetadata&iiextmetadatafilter=Artist%7CLicenseShortName%7CLicenseUrl&iiurlwidth=640&format=json&formatversion=2")
-    suspend fun photos(@Query("gcmtitle") category: String): Response<JsonObject>
+    suspend fun photos(
+        @Query("gcmtitle") category: String,
+        @Header("User-Agent") agent: String = Edition.userAgent("SkyObs/3.3.4 (Android; com.skyguard.flight)"),
+    ): Response<JsonObject>
 }
 
 internal fun commonsRegistration(reg: String): String {

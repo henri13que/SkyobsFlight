@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import com.skyguard.flight.Edition
 import com.skyguard.flight.tr
 import com.skyguard.flight.ui.theme.SkyTheme
 
@@ -28,9 +29,12 @@ internal data class GuideEntry(
 )
 
 /** Справочник источников: тексты сайта, исправленные под приложение. */
-internal fun sourceGuides(): List<GuideEntry> {
+internal fun sourceGuides(play: Boolean = Edition.play): List<GuideEntry> =
+    if (play) allSourceGuides(true).filter { it.source == null || it.source in ApiSource.offered(true) } else allSourceGuides(false)
+
+private fun allSourceGuides(play: Boolean): List<GuideEntry> {
     val access = tr("Инструкция и доступ ↗", "Instructions and access ↗")
-    return listOf(
+    return listOfNotNull(
         GuideEntry(ApiSource.OAG, tr("Статус рейса · OAG Flight Info", "Flight status · OAG Flight Info"), tr("Ключ подписки", "Subscription key"), listOf(
             tr("Войдите на портал OAG и запросите доступ к Flight Info. Проверьте стоимость и квоту.", "Sign in to the OAG portal and request access to Flight Info. Check the price and quota."),
             tr("В подписках скопируйте Subscription Key. Ключи Connections и Master Data относятся к другим продуктам.", "Copy the Subscription Key from your subscriptions. Connections and Master Data keys belong to other products."),
@@ -47,7 +51,7 @@ internal fun sourceGuides(): List<GuideEntry> {
             tr("Вставьте ключ и нажмите «Применить». Расписание показывает план и не подтверждает вылет.", "Paste the key and tap Apply. The schedule shows planned times and doesn't confirm departure."),
         ), listOf(access to "https://yandex.ru/dev/rasp/doc/ru/concepts/access", tr("Кабинет ↗", "Console ↗") to "https://developer.tech.yandex.ru/")),
         GuideEntry(ApiSource.VARIFLIGHT, tr("Ручное уточнение · VariFlight", "Manual check · VariFlight"), tr("Личный ключ", "Your own key"), listOf(
-            tr("Вставьте API-ключ из кабинета VariFlight и нажмите «Применить». Docker не нужен.", "Paste the API key from your VariFlight account and tap Apply. Docker isn't needed."),
+            tr("Вставьте API-ключ из кабинета VariFlight и нажмите «Применить».", "Paste the API key from your VariFlight account and tap Apply."),
             tr("«Проверить подключение» проверяет ключ. Пробный поиск запрашивает настоящий рейс и расходует один вызов.", "Check connection tests the key. The trial search looks up a real flight and uses one call."),
             tr("Дальше VariFlight вызывается только по красной кнопке «Усилить данные» в открытой карточке рейса. На обычное обновление и поиск вызовы не тратятся.", "After that, VariFlight is called only by the red Boost data button on an open flight card. Regular refreshes and searches don't use calls."),
         ), listOf(access to "https://ai.variflight.com/docs/aviation")),
@@ -71,12 +75,13 @@ internal fun sourceGuides(): List<GuideEntry> {
             tr("Карта OpenStreetMap. Справочники OurAirports и OpenTravelData дают коды, часовые пояса и координаты. Данные неофициальные и не подходят для навигации.", "OpenStreetMap map. OurAirports and OpenTravelData provide codes, time zones and coordinates. The data is unofficial and not for navigation."),
         ), listOf("OpenTravelData ↗" to "https://github.com/opentraveldata/opentraveldata", "CC BY 4.0 ↗" to "https://creativecommons.org/licenses/by/4.0/", "OurAirports ↗" to "https://ourairports.com/data/")),
         GuideEntry(null, tr("Фотографии самолётов", "Aircraft photos"), tr("Автоматически", "Automatic"), listOf(
-            tr("По регистрации проверяется Planespotters, по адресу борта Airport-Data, затем AeroDataBox и Wikimedia Commons. Для неизвестного борта фотографии может не быть.", "Planespotters is checked by registration and Airport-Data by aircraft address, then AeroDataBox and Wikimedia Commons. An unknown aircraft may have no photo."),
+            if (play) tr("Снимок ищется по регистрации в Wikimedia Commons. Для многих бортов фотографии нет.", "The photo is looked up by registration on Wikimedia Commons. Many aircraft have no photo.")
+            else tr("По регистрации проверяется Planespotters, по адресу борта Airport-Data, затем AeroDataBox и Wikimedia Commons. Для неизвестного борта фотографии может не быть.", "Planespotters is checked by registration and Airport-Data by aircraft address, then AeroDataBox and Wikimedia Commons. An unknown aircraft may have no photo."),
         )),
         GuideEntry(null, tr("Личная статистика · myFlightradar24", "Personal statistics · myFlightradar24"), tr("Импорт CSV без ключа", "CSV import, no key"), listOf(
             tr("Скачайте CSV в своём профиле и откройте «Итоги» → «Данные».", "Download the CSV from your profile and open Stats → Data."),
         ), listOf(tr("Скачать CSV ↗", "Download CSV ↗") to "https://my.flightradar24.com/settings/export")),
-        GuideEntry(null, tr("Режим агента · свой Docker", "Agent mode · your own Docker"), tr("Для своего сервера", "For your own server"), listOf(
+        if (play) null else GuideEntry(null, tr("Режим агента · свой Docker", "Agent mode · your own Docker"), tr("Для своего сервера", "For your own server"), listOf(
             tr("Включите «Режим агента» внизу раздела «Модули». Появится вкладка «Сервер Docker» с адресом и токеном для VariFlight и OpenSky.", "Turn on Agent mode at the bottom of Modules. A Docker server tab appears with an address and token for VariFlight and OpenSky."),
             tr("Ключ VariFlight в этом случае хранится на сервере, а в приложение вводится только токен доступа.", "In this case the VariFlight key is stored on the server, and only the access token goes into the app."),
         )),
@@ -117,7 +122,7 @@ internal fun SourceDirectory() {
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
     OutlinedTextField(
         value = filter, onValueChange = { filter = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        label = { Text(tr("Например, погода или OAG", "For example, weather or OAG")) },
+        label = { Text(if (Edition.play) tr("Например, погода", "For example, weather") else tr("Например, погода или OAG", "For example, weather or OAG")) },
     )
     entries.forEach { entry ->
         MetroFold(entry.title, open == entry.title, entry.note) { open = if (open == entry.title) "" else entry.title }

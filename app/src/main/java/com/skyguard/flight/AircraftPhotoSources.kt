@@ -96,13 +96,14 @@ internal class AircraftPhotoSources(
                 flight.matchedPicture?.let { choose(listOf(it)) }?.let { return@get it }
             }
             val registration = commonsRegistration(reg)
-            val result = request { spotters.photosByReg(registration) }
+            // Условия фотосервисов для публичного приложения не подтверждены: там остаётся только Wikimedia Commons.
+            val result = if (Edition.play) null else request { spotters.photosByReg(registration) }
             choose(result?.pictures(key).orEmpty())?.let { return@get it }
             if (registration != key && result != null && result.photos.isNullOrEmpty()) {
                 val compact = request { spotters.photosByReg(key) }
                 choose(compact?.pictures(key).orEmpty())?.let { return@get it }
             }
-            if (hex != null) {
+            if (hex != null && !Edition.play) {
                 val info = request { airport.info(hex) }
                 if (info?.matches(key, hex) == true) {
                     val images = request { airport.images(hex,registration) }
@@ -110,7 +111,7 @@ internal class AircraftPhotoSources(
                 } else if (info != null) mismatch = true
             }
             // Only an existing image URL. No access to the paid provider client or its key.
-            flight.providerPhoto?.let { url ->
+            flight.providerPhoto?.takeUnless { Edition.play }?.let { url ->
                 choose(listOf(AircraftPicture(key,url,"","https://aerodatabox.com/")))?.let { return@get it }
             }
             val wiki = request { commons.photos("Category:$registration (aircraft)") }

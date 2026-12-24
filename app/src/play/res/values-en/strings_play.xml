@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_history_hint">Past flights on this route come from AeroDataBox and use your quota.</string>
+    <string name="text_history_source_missing">Connect AeroDataBox through RapidAPI to load history.</string>
+    <string name="inbound_key_missing">Set up AeroDataBox to search by registration.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_history_hint">Прошлые рейсы по этому маршруту загружаются из AeroDataBox и расходуют ваш лимит.</string>
+    <string name="text_history_source_missing">Для истории подключите AeroDataBox через RapidAPI.</string>
+    <string name="inbound_key_missing">Подключите AeroDataBox для поиска по регистрации.</string>
+</resources>

@@ -1317,7 +1317,9 @@ private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
     val tileX = (((lon + 180.0) / 360.0) * n).toInt().coerceIn(0, n - 1)
     val rad = Math.toRadians(lat.coerceIn(-85.0, 85.0))
     val tileY = (((1.0 - kotlin.math.ln(kotlin.math.tan(rad) + 1.0 / kotlin.math.cos(rad)) / Math.PI) / 2.0) * n).toInt().coerceIn(0, n - 1)
-    val tileUrl = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$zoom/$tileY/$tileX"
+    val satellite = !com.skyguard.flight.Edition.play
+    val tileUrl = if (!satellite) "https://tile.openstreetmap.org/$zoom/$tileX/$tileY.png" else
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$zoom/$tileY/$tileX"
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1329,7 +1331,8 @@ private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
             },
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context).data(tileUrl).crossfade(true).build(),
+            model = ImageRequest.Builder(context).data(tileUrl).crossfade(true)
+                .apply { if (!satellite) setHeader("User-Agent", com.skyguard.flight.Edition.userAgent("")) }.build(),
             contentDescription = stringResource(R.string.ap_terminal_map, iata),
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -1353,7 +1356,7 @@ private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
             color = Color(0xB80B1221),
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
         ) {
-            Text("© Esri · Google Maps ↗", fontSize = 12.sp, color = Color(0xFFC7DEF2), modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+            Text(if (satellite) "© Esri · Google Maps ↗" else "© OpenStreetMap contributors", fontSize = 12.sp, color = Color(0xFFC7DEF2), modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
         }
     }
 }

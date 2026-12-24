@@ -182,6 +182,10 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                 favoriteAirports = data.favoriteAirports) }
             val initialKeys = withContext(Dispatchers.IO) { repo.storedKeys }
             _ui.update { it.copy(keys = initialKeys) }
+            _ui.value.flights.firstOrNull { it.isExpiredDemo(System.currentTimeMillis()) }?.let { old ->
+                val rest = repo.deleteFlight(old.id)
+                _ui.update { it.copy(flights = sort(rest)) }
+            }
             repo.loadCachedAirportRegistry()
             refresh(force = false)
             refreshAirports()
@@ -490,6 +494,14 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun requestStatistics(): String = repo.requestStatistics()
+    internal fun aeroDataBoxLimit(): ProviderQuotaObservation? = repo.aeroDataBoxLimit()
+
+    /** Пример рейса для знакомства с приложением без ключей. */
+    fun addDemoFlight() {
+        viewModelScope.launch {
+            saveTrackedFlight(withContext(Dispatchers.Default) { demoFlight(System.currentTimeMillis()) })
+        }
+    }
     fun getProfileLoungeCodes(): List<ProfileLoungeCode> = repo.getProfileLoungeCodes()
     fun variFlightUsage(): Pair<Int, Int> = repo.variFlightUsage()
 
