@@ -1,0 +1,76 @@
+name: Web Release
+
+on:
+  push:
+    tags:
+      - 'web-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing web tag (e.g. web-v1.0.2)'
+        required: true
+        type: string
+      replace:
+        description: 'Overwrite the zips already attached to this release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Test, build and verify the zips
+        shell: bash
+        run: |
+          node --test skyguard-web/*.test.mjs
+          python3 skyguard-web/pages.py
+          python3 skyguard-web/verify-packages.py
+          # The tag must match the version that was built.
+          test -f "build/SkyObs-Web-${TAG#web-v}-local.zip"
+
+      - name: Upload the zips to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLACE: ${{ inputs.replace }}
+        shell: bash
+        run: |
+          FILES=("build/skyobs-pages.zip" "build/SkyObs-Web-${TAG#web-v}-local.zip")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Without "replace" the upload fails if a file with this name is already there.
+            if [ "$REPLACE" = "true" ]; then CLOBBER=(--clobber); else CLOBBER=(); fi
+            gh release upload "$TAG" "${FILES[@]}" "${CLOBBER[@]}"
+          else
+            # --latest=false: Obtainium follows the latest release, which must stay an Android one.
+            gh release create "$TAG" "${FILES[@]}" --verify-tag --latest=false \
+              --title "SkyObs Web ${TAG#web-v}" \
+              --notes "Автоматическая сборка веб-версии. \`skyobs-pages.zip\` — для Cloudflare Pages, \`SkyObs-Web-${TAG#web-v}-local.zip\` — для запуска на компьютере."
+          fi
+
+      - name: Download the published zips and compare them with the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          mkdir published
+          gh release download "$TAG" --dir published --pattern '*.zip'
+          for name in skyobs-pages.zip "SkyObs-Web-${TAG#web-v}-local.zip"; do
+            cmp "build/$name" "published/$name"
+            python3 -m zipfile -t "published/$name"
+            echo "- \`$name\`: $(stat -c%s "published/$name") bytes, SHA-256 \`$(sha256sum "published/$name" | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+          done
