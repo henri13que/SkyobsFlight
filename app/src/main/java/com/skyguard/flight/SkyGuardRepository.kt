@@ -3078,6 +3078,12 @@ class SkyGuardRepository(context: Context) {
     private val oagCodesMutex = kotlinx.coroutines.sync.Mutex()
 
     suspend fun loadCachedAirportRegistry() = airportRegistryMutex.withLock {
+        // Полный справочник читается долго, а время рейса без часового пояса аэропорта не разобрать.
+        if (!AviationRegistry.airportTimeZonesLoaded.value) withContext(Dispatchers.IO) {
+            runCatching { AirportSnapshot.loadCurated(appContext) }
+                .onSuccess { AviationRegistry.replaceAirportData(it, complete = false) }
+                .onFailure { Log.w(TAG_NET, "Bundled airport time zones unavailable", it) }
+        }
         withContext(Dispatchers.IO) { OagCodeBook.load(appContext) }
         if (!AviationRegistry.hasImportedAirlines) withContext(Dispatchers.IO) {
             val airlines = runCatching { AirlineSnapshot.load(appContext) }

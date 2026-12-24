@@ -14,8 +14,12 @@ internal object AirportSnapshot {
             parse(lines.filter { it.startsWith("$iata|") }).singleOrNull()?.let(AviationRegistry::withRussianAirportLabels)
         }
 
+    /** Airports with IATA codes and time zones. A small file, so it is ready long before the full directory. */
+    fun loadCurated(context: Context): List<AirportEntry> =
+        context.assets.open(BUNDLED_IATA_ASSET).bufferedReader().useLines(::parse)
+
     fun load(context: Context): List<AirportEntry> {
-        val curated = context.assets.open(BUNDLED_IATA_ASSET).bufferedReader().useLines(::parse)
+        val curated = loadCurated(context)
         val global = context.assets.open(OUR_AIRPORTS_ASSET).bufferedReader().useLines(::parseOurAirportsCsv)
         return merge(curated, global)
     }

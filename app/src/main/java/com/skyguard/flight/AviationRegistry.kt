@@ -584,7 +584,13 @@ object AviationRegistry {
     val airportRevision = revision.asStateFlow()
 
     val AIRPORTS: List<AirportEntry> get() = index.entries
-    val hasImportedAirports: Boolean get() = revision.value > 0
+    /** True once the whole directory is loaded, not only its first part. */
+    @Volatile
+    var hasImportedAirports = false
+        private set
+    private val timeZonesLoaded = MutableStateFlow(false)
+    /** The built-in list has no time zones for some airports, so local times cannot be read before this is true. */
+    val airportTimeZonesLoaded = timeZonesLoaded.asStateFlow()
     @Volatile
     private var importedAirlines = false
 
@@ -600,7 +606,7 @@ object AviationRegistry {
     fun isValidAirportCode(code: String?): Boolean = isValidIata(code) || isValidIcao(code)
 
     @Synchronized
-    fun replaceAirportData(imported: List<AirportEntry>) {
+    fun replaceAirportData(imported: List<AirportEntry>, complete: Boolean = true) {
         val validEntries = imported
             .map {
                 it.copy(
@@ -640,7 +646,9 @@ object AviationRegistry {
                 )
             }
         index = AirportIndex(merged)
+        if (complete) hasImportedAirports = true
         revision.value++
+        timeZonesLoaded.value = true
     }
 
     private data class AirlineIndex(

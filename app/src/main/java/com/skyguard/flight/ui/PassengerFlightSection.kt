@@ -30,6 +30,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.skyguard.flight.AviationRegistry
 import com.skyguard.flight.PassengerDeadline
 import com.skyguard.flight.PassengerDeadlineBasis
 import com.skyguard.flight.PassengerDeadlineKind
@@ -51,10 +54,15 @@ import com.skyguard.flight.manualFlight
 import com.skyguard.flight.passengerDeadline
 import com.skyguard.flight.deadlineClockValue
 import com.skyguard.flight.deadlineFromClock
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private const val AIRPORTS_WAIT_MS = 15_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,6 +80,8 @@ internal fun ManualFlightDialog(
     var arrival by rememberSaveable { mutableStateOf("") }
     var arrivalDate by rememberSaveable { mutableStateOf(initialDate) }
     var error by rememberSaveable { mutableStateOf(false) }
+    var waiting by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(
             topBar = {
@@ -103,11 +113,17 @@ internal fun ManualFlightDialog(
                 item {
                     Button(
                         onClick = {
-                            val flight = manualFlight(number, date.trim(), from, to, departure, arrivalDate.trim(), arrival)
-                            error = flight == null
-                            if (flight != null) onSave(flight)
+                            scope.launch {
+                                // Сразу после запуска часовые пояса аэропортов ещё загружаются.
+                                waiting = true
+                                withTimeoutOrNull(AIRPORTS_WAIT_MS) { AviationRegistry.airportTimeZonesLoaded.first { it } }
+                                waiting = false
+                                val flight = manualFlight(number, date.trim(), from, to, departure, arrivalDate.trim(), arrival)
+                                error = flight == null
+                                if (flight != null) onSave(flight)
+                            }
                         },
-                        enabled = number.isNotBlank() && from.isNotBlank() && to.isNotBlank() && date.isNotBlank(),
+                        enabled = !waiting && number.isNotBlank() && from.isNotBlank() && to.isNotBlank() && date.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.small,
                     ) { Text(stringResource(R.string.ui_track)) }
