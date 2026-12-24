@@ -53,7 +53,7 @@ fun ageFromYear(year: Int?): String? {
 
 object AircraftFleetRegistry {
 
-    private val FLEET = listOf(
+    private val FLEET = if (Edition.play) emptyList() else listOf(
         AircraftDetails("TC-JJZ", "Boeing 777-3F2ER", msn = "44122", firstFlightYear = 2015,
             firstFlightDate = "2015-03-23", sourceUrl = "https://www.airfleets.fr/ficheapp/plane-b777-44122.htm"),
         AircraftDetails("RA-89015", "Sukhoi Superjet 100-95B", msn = "95029", firstFlightYear = 2013,

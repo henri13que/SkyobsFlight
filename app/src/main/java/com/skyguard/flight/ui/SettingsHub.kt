@@ -64,6 +64,7 @@ import com.skyguard.flight.AppTheme
 import com.skyguard.flight.BuildConfigInfo
 import com.skyguard.flight.ClientLinksDialog
 import com.skyguard.flight.DocsProfileStore
+import com.skyguard.flight.Edition
 import com.skyguard.flight.FlightDashboardViewModel
 import com.skyguard.flight.JournalBackupPanel
 import com.skyguard.flight.ModulePreset
@@ -80,7 +81,7 @@ import com.skyguard.flight.tr
 import com.skyguard.flight.ui.theme.SkyTheme
 
 private enum class HubSection {
-    MODULES, KEYS, AGENT, DATA, GUIDE;
+    MODULES, KEYS, AGENT, DATA, GUIDE, LICENCES;
 
     val tab: String get() = when (this) {
         MODULES -> tr("Модули", "Modules")
@@ -88,6 +89,7 @@ private enum class HubSection {
         AGENT -> tr("Сервер Docker", "Docker server")
         DATA -> tr("Данные и копии", "Data & backups")
         GUIDE -> tr("Справочник", "Guide")
+        LICENCES -> tr("Источники и лицензии", "Sources & licenses")
     }
     val title: String get() = when (this) {
         MODULES -> tr("Мой SkyObs", "My SkyObs")
@@ -95,6 +97,7 @@ private enum class HubSection {
         AGENT -> tr("Сервер Docker", "Docker server")
         DATA -> tr("Данные и копии", "Data & backups")
         GUIDE -> tr("Справочник источников", "Source guide")
+        LICENCES -> tr("Источники и лицензии", "Sources & licenses")
     }
 }
 
@@ -143,13 +146,13 @@ internal fun SettingsHub(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    HubSection.entries.filter { it != HubSection.AGENT || agent }.forEach { item -> HubTab(item.tab, item == section) { section = item } }
+                    HubSection.entries.filter { (it != HubSection.AGENT || agent) && (it != HubSection.LICENCES || Edition.play) }.forEach { item -> HubTab(item.tab, item == section) { section = item } }
                     if (AppModule.GUEST in savedModules) HubTab(tr("Ссылки", "Links"), false) { links = true }
                 }
                 HorizontalDivider(color = SkyTheme.colors.line)
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = SkyTheme.colors.heading)
-                    if (section == HubSection.MODULES) Text(tr("${picks.size} из ${AppModule.entries.size}", "${picks.size} of ${AppModule.entries.size}"),
+                    if (section == HubSection.MODULES) Text(tr("${picks.size} из ${Edition.modules.size}", "${picks.size} of ${Edition.modules.size}"),
                         style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, tr("Закрыть", "Close"), tint = SkyTheme.colors.accent) }
                 }
@@ -165,6 +168,7 @@ internal fun SettingsHub(
                             HubSection.DATA -> DataSection(viewModel, keys, { exportBackup.launch("SkyObs_Backup_${today()}.json") },
                                 { section = HubSection.KEYS }, { onDismiss(); viewModel.selectTab(AppTab.STATS) })
                             HubSection.GUIDE -> SourceDirectory()
+                            HubSection.LICENCES -> LicencesSection()
                         }
                         Text(stringResource(R.string.text_version, BuildConfigInfo.versionName), style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
                     }
@@ -246,13 +250,13 @@ private fun ModulesSection(viewModel: FlightDashboardViewModel, picks: Set<AppMo
     Text(tr("Ручное добавление рейсов, местное время, пересадки и импорт CSV доступны всегда. Выберите, чем дополнить карточку.",
         "Adding flights manually, local time, connections and CSV import are always available. Choose what to add to the card."),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
-    val preset = ModulePreset.entries.firstOrNull { it.modules == picks }
+    val preset = ModulePreset.entries.firstOrNull { it.available == picks }
     ChoiceRow(listOf(
         ModulePreset.MINIMUM to tr("Минимум", "Minimum"),
         ModulePreset.TRAVEL to tr("В дороге", "Traveling"),
         ModulePreset.ALL to tr("Все модули", "All modules"),
-    ), preset) { choice -> choice?.let { onPicks(it.modules) } }
-    AppModule.entries.chunked(2).forEach { pair ->
+    ), preset) { choice -> choice?.let { onPicks(it.available) } }
+    Edition.modules.chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pair.forEach { module ->
                 ModuleTile(module.text(), module in picks, Modifier.weight(1f).fillMaxHeight()) { on -> onPicks(if (on) picks + module else picks - module) }
@@ -261,7 +265,7 @@ private fun ModulesSection(viewModel: FlightDashboardViewModel, picks: Set<AppMo
         }
     }
     if (docsOn && AppModule.VISA in picks) DocsProfileSection(showSwitch = false)
-    ModuleTile(ModuleText(
+    if (!Edition.play) ModuleTile(ModuleText(
         tr("Режим агента", "Agent mode"),
         tr("Свой сервер Docker для VariFlight и OpenSky. Добавляет вкладку «Сервер Docker», пассажиру не нужен.",
             "Your own Docker server for VariFlight and OpenSky. Adds the Docker server tab. Passengers don't need it."),
@@ -327,6 +331,8 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
     Text(tr("Состав списка меняется в «Модулях». Выберите источник, введите ключ и нажмите «Применить».",
         "The list depends on Modules. Choose a source, enter its key and tap Apply."),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
+    if (Edition.play) KeyedSourcesList()
+    if (Edition.play) QuotaCard(remember(saved) { viewModel.aeroDataBoxLimit() }, saved.rapidApi.isNotBlank())
     ApiSourceSettings(
         saved = saved, draft = draft, modules = modules, onChange = onDraft,
         onApply = { viewModel.saveKeys(it, close = false) },
@@ -337,7 +343,8 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
         onTrial = viewModel::trialSearch,
     )
     var transfer by rememberSaveable { mutableStateOf(false) }
-    MetroFold(tr("Загрузить ключи или выдать клиенту", "Load keys or give them to a client"), transfer, ".skyobs-keys") { transfer = !transfer }
+    MetroFold(if (Edition.play) tr("Загрузить ключи из файла", "Load keys from a file")
+        else tr("Загрузить ключи или выдать клиенту", "Load keys or give them to a client"), transfer, ".skyobs-keys") { transfer = !transfer }
     if (transfer) TesterKeysTabPanel(currentKeys = draft, onApplyImportedKeys = { viewModel.saveKeys(it, close = false) })
     var usage by rememberSaveable { mutableStateOf(false) }
     MetroFold(stringResource(R.string.ui_request_stats), usage) { usage = !usage }

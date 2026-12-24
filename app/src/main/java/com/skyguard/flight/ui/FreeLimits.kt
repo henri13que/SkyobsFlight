@@ -1,0 +1,89 @@
+package com.skyguard.flight.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.skyguard.flight.Economy
+import com.skyguard.flight.tr
+import com.skyguard.flight.ui.theme.SkyTheme
+
+/** Дата, когда лимиты сверены со страницами поставщиков. Менять вместе с текстами. */
+internal const val LIMITS_CHECKED = "24.12.2026"
+
+internal data class FreeLimit(val name: String, val limit: String, val page: String)
+
+internal fun freeLimits(): List<FreeLimit> = listOf(
+    FreeLimit("AeroDataBox", tr("400 единиц в месяц, не чаще 1 запроса в секунду. Статус рейса и табло стоят 2 единицы, данные о самолёте 1.",
+        "400 units a month, up to 1 request per second. Flight status and airport boards cost 2 units, aircraft details cost 1."), "https://aerodatabox.com/pricing"),
+    FreeLimit("OAG", tr("За 30 дней: Flight Info 1000 запросов, Connections 1000, Master Data 100.",
+        "Per 30 days: 1,000 Flight Info requests, 1,000 Connections and 100 Master Data."), "https://developers.oag.com/"),
+    FreeLimit(tr("Яндекс Расписания", "Yandex Schedules"), tr("API бесплатный. Число запросов на открытых страницах не указано, смотрите его в своём кабинете.",
+        "The API is free. The public pages don't state a request limit, so check it in your console."), "https://yandex.ru/dev/rasp/raspapi"),
+    FreeLimit("VariFlight", tr("Новому аккаунту дают 50 юаней, это 5000 баллов. Поиск рейса по номеру стоит 50 баллов, то есть около 100 проверок. Дальше платно.",
+        "A new account gets 50 yuan, which is 5,000 credits. A search by flight number costs 50 credits, so that is about 100 checks. After that it is paid."), "https://ai.variflight.com/docs/aviation"),
+    FreeLimit("OpenSky Network", tr("С аккаунтом 4000 баллов в день отдельно на позиции, треки и рейсы. Позиция одного самолёта стоит от 1 балла, трек за сегодня 4.",
+        "With an account, 4,000 credits a day each for positions, tracks and flights. One aircraft's position costs from 1 credit, today's track costs 4."), "https://openskynetwork.github.io/opensky-api/rest.html"),
+    FreeLimit("adsb.fi", tr("Без ключа, не чаще 1 запроса в секунду.", "No key, up to 1 request per second."), "https://github.com/adsbfi/opendata/blob/main/README.md"),
+    FreeLimit("ADSB.lol", tr("Без ключа. Точный лимит не опубликован.", "No key. No exact limit is published."), "https://www.adsb.lol/docs/open-data/api/"),
+    FreeLimit("Open-Meteo", tr("Без ключа, меньше 10 000 запросов в день.", "No key, fewer than 10,000 requests a day."), "https://open-meteo.com/en/terms"),
+)
+
+/** Как приложение на самом деле выбирает источник. Менять вместе с StatusSources, FlightPolling и Economy. */
+internal fun savingSteps(): List<String> = listOf(
+    tr("Статус рейса: если есть ключ OAG, он отвечает первым. Когда OAG прислал и выход, и борт, AeroDataBox не спрашивается.",
+        "Flight status: if you have an OAG key, OAG is asked first. When it returns both the gate and the aircraft, AeroDataBox is not asked."),
+    tr("Возраст и модель самолёта сначала ищутся в открытых реестрах. AeroDataBox спрашивается, только если там ответа нет.",
+        "Aircraft age and type are looked up in open registries first. AeroDataBox is asked only when they have no answer."),
+    tr("Положение самолёта: с вашим аккаунтом первым спрашивается OpenSky. Если его нет или он не ответил, работают бесплатные ADSB.lol и adsb.fi.",
+        "Aircraft position: with your account, OpenSky is asked first. Without one, or if it doesn't answer, the free ADSB.lol and adsb.fi are used."),
+    tr("VariFlight тратит баллы только по кнопке «Усилить данные» и при пробном поиске.",
+        "VariFlight uses credits only when you tap Boost data or run a trial search."),
+    tr("Новый поиск по номеру спрашивает все подключённые источники из трёх: OAG, AeroDataBox и Яндекс. Ответы объединяются в одну карточку.",
+        "A new search by flight number asks each one you have connected of OAG, AeroDataBox and Yandex, and merges the answers into one card."),
+    tr("В режиме «Экономно» рейс проверяется раз в сутки, пока до вылета больше суток, и чаще ближе к вылету и посадке. Последняя четверть лимита AeroDataBox остаётся ближайшему рейсу.",
+        "In Save quota mode a flight is checked once a day until 24 hours before departure, then more often closer to departure and landing. The last quarter of the AeroDataBox quota is kept for your next flight."),
+    tr("Обновить вручную можно раз в 2 минуты. После ошибки или превышения лимита источник ставится на паузу.",
+        "You can refresh manually every 2 minutes. After an error or a used-up limit, the source is paused."),
+)
+
+internal fun freeCoverage(): String {
+    val flights = Economy.flightsLeft(400, true)
+    return tr("Нескольких бесплатных источников хватает на большинство обычных задач: статус, терминал и выход, задержка, табло, положение самолёта, погода и карта. По нашему расчёту 400 единиц AeroDataBox в режиме «Экономно» хватит примерно на $flights трёхчасовых рейсов в месяц. Полнота данных зависит от аэропорта и авиакомпании.",
+        "A few free sources cover most everyday needs: status, terminal and gate, delays, airport boards, aircraft position, weather and the map. By our estimate, 400 AeroDataBox units in Save quota mode last for about $flights three-hour flights a month. How complete the data is depends on the airport and airline.")
+}
+
+/** Два раздела в начале справочника. */
+@Composable
+internal fun FreeLimitsGuide() {
+    var limits by rememberSaveable { mutableStateOf(false) }
+    var saving by rememberSaveable { mutableStateOf(false) }
+    val uri = LocalUriHandler.current
+    MetroFold(tr("Бесплатные лимиты источников", "Free limits by source"), limits, tr("Проверены $LIMITS_CHECKED", "Checked on December 24, 2026")) { limits = !limits }
+    if (limits) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        freeLimits().forEach { entry ->
+            Text(entry.name, fontWeight = FontWeight.Bold, color = SkyTheme.colors.heading)
+            Text(entry.limit, style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.body)
+            TextButton(onClick = { runCatching { uri.openUri(entry.page) } }, shape = MaterialTheme.shapes.small) { Text(tr("Страница источника ↗", "Source page ↗")) }
+        }
+        Text(tr("Поставщики могут менять лимиты. Точные цифры смотрите на их страницах.", "Providers can change their limits. See their pages for the exact numbers."),
+            style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+    }
+    MetroFold(tr("Как приложение бережёт лимиты", "How the app saves your limits"), saving, tr("Порядок источников и режим «Экономно»", "Source order and Save quota mode")) { saving = !saving }
+    if (saving) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(freeCoverage(), style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading)
+        savingSteps().forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.body) }
+    }
+}

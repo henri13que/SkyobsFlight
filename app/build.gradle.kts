@@ -15,6 +15,13 @@ require(hasSigningKey || signingEnv.values.all { it.isEmpty() }) {
     "Incomplete signing setup, missing: " + signingEnv.filterValues { it.isEmpty() }.keys.joinToString { "SKYOBS_$it" }
 }
 
+val uploadEnv = listOf("KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+    .associateWith { providers.environmentVariable("SKYOBS_UPLOAD_$it").orNull.orEmpty() }
+val hasUploadKey = uploadEnv.values.all { it.isNotEmpty() }
+require(hasUploadKey || uploadEnv.values.all { it.isEmpty() }) {
+    "Incomplete upload key setup, missing: " + uploadEnv.filterValues { it.isEmpty() }.keys.joinToString { "SKYOBS_UPLOAD_$it" }
+}
+
 android {
     namespace = "com.skyguard.flight"
     compileSdk {
@@ -26,9 +33,10 @@ android {
         minSdk = 35
         targetSdk = 37
         buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"\"")
-        versionCode = 417
+        buildConfigField("boolean", "PLAY", "false")
+        versionCode = 418
         if (armOnly) ndk { abiFilters.add("arm64-v8a") }
-        versionName = "4.0.17"
+        versionName = "4.0.18"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -40,6 +48,13 @@ android {
         keyPassword = signingEnv.getValue("KEY_PASSWORD")
     }
 
+    if (hasUploadKey) signingConfigs.create("upload") {
+        storeFile = file(uploadEnv.getValue("KEYSTORE_FILE"))
+        storePassword = uploadEnv.getValue("KEYSTORE_PASSWORD")
+        keyAlias = uploadEnv.getValue("KEY_ALIAS")
+        keyPassword = uploadEnv.getValue("KEY_PASSWORD")
+    }
+
     buildTypes {
         if (hasSigningKey) configureEach { signingConfig = signingConfigs.getByName("skyobs") }
         debug {
@@ -48,15 +63,33 @@ android {
             buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"$token\"")
         }
         release {
+            // Без этой строки R8 не видит proguard-rules.pro, и правила из него не действуют.
+            proguardFiles("proguard-rules.pro")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
+        // Версия для Google Play: своё имя пакета, поэтому ставится рядом с личной и не трогает её данные.
+        // Ключ загрузки берётся только из SKYOBS_UPLOAD_*. Без него сборка подписана отладочным ключом и годится лишь для проверки.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "PLAY", "true")
+            signingConfig = signingConfigs.getByName(if (hasUploadKey) "upload" else "debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+    }
+    // Логотипы авиакомпаний общие для личной версии и версии для Google Play.
+    listOf("debug", "play").forEach { name ->
+        sourceSets.getByName(name) {
+            kotlin.directories.add("src/logos/java")
+            res.directories.add("src/logos/res")
+            assets.directories.add("src/logos/assets")
+        }
     }
     buildFeatures {
         compose = true
@@ -67,6 +100,7 @@ android {
 }
 
 androidComponents {
+    onVariants(selector().withBuildType("play")) { it.applicationId.set("com.skyobs.flight") }
     onVariants { variant ->
         val label = (if (armOnly) "arm64-" else "") + if (variant.name == "debug" && !providers.environmentVariable("SKYGUARD_LOCAL_PROXY_TOKEN").orNull.isNullOrBlank()) {
             "local-debug"

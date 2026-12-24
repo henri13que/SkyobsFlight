@@ -18,7 +18,10 @@ internal enum class TrialSource { OAG, RAPID, YANDEX, VARIFLIGHT, ADSB }
 internal enum class ModulePreset(val modules: Set<AppModule>) {
     MINIMUM(emptySet()),
     TRAVEL(setOf(AppModule.MAP, AppModule.WEATHER, AppModule.GUEST, AppModule.OAG, AppModule.YANDEX, AppModule.SKY, AppModule.ALERTS)),
-    ALL(AppModule.entries.toSet()),
+    ALL(AppModule.entries.toSet());
+
+    /** Состав набора в этой версии приложения. */
+    val available: Set<AppModule> get() = modules intersect Edition.modules.toSet()
 }
 
 /** Ключи выключенного модуля остаются в памяти телефона, но в запросах не участвуют. */
@@ -41,12 +44,12 @@ internal object AppModules {
     private const val KEY = "enabled"
     private const val AGENT = "agent"
     private val external = setOf(AppModule.VISA, AppModule.ALERTS)
-    private val state = MutableStateFlow<Set<AppModule>>(AppModule.entries.toSet() - external)
+    private val state = MutableStateFlow<Set<AppModule>>(Edition.modules.toSet() - external)
     @Volatile private var loaded = false
 
     fun parse(saved: Set<String>?): Set<AppModule> =
-        saved?.mapNotNull { name -> AppModule.entries.firstOrNull { it.name == name } }?.toSet()?.minus(external)
-            ?: (AppModule.entries.toSet() - external)
+        saved?.mapNotNull { name -> AppModule.entries.firstOrNull { it.name == name } }?.toSet()?.minus(external)?.intersect(Edition.modules.toSet())
+            ?: (Edition.modules.toSet() - external)
 
     fun observe(context: Context): StateFlow<Set<AppModule>> {
         if (!loaded) synchronized(this) {
@@ -68,6 +71,7 @@ internal object AppModules {
 
     /** Вызывается при создании репозитория. При первом запуске режим включён у тех, кто уже работал через Docker. */
     fun startAgent(context: Context, usesDocker: Boolean) {
+        if (Edition.play) return
         val prefs = prefs(context)
         if (prefs.contains(AGENT)) agentState.value = prefs.getBoolean(AGENT, false) else saveAgent(context, usesDocker)
     }

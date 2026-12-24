@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_history_source_missing">Для истории подключите OpenSky или AeroDataBox через RapidAPI.</string>
+    <string name="api_opensky_license_confirm">Я использую свой аккаунт OpenSky, принимаю его условия и сам отвечаю за разрешения, которые они требуют</string>
+    <string name="api_opensky_license_required">OpenSky выключен, пока вы не введёте свой аккаунт и не примете его условия</string>
+</resources>

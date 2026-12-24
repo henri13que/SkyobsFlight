@@ -234,7 +234,8 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
     ) {
         Text(tr("Перенос ключей в браузер и Telegram", "Move keys to the browser and Telegram"), style = MaterialTheme.typography.titleSmall)
         Text(
-            tr("Зашифрованный файл .skyobs-keys (OAG, AeroDataBox, Яндекс) — можно загружать сколько угодно раз. OpenSky client_secret в файл не включается.", "Encrypted .skyobs-keys file (OAG, AeroDataBox, Yandex). You can load it any number of times. The OpenSky client_secret is not included."),
+            if (Edition.play) tr("Зашифрованный файл .skyobs-keys с вашими ключами. Без пароля его не открыть.", "An encrypted .skyobs-keys file with your keys. It can't be opened without the password.")
+            else tr("Зашифрованный файл .skyobs-keys (OAG, AeroDataBox, Яндекс) — можно загружать сколько угодно раз. OpenSky client_secret в файл не включается.", "Encrypted .skyobs-keys file (OAG, AeroDataBox, Yandex). You can load it any number of times. The OpenSky client_secret is not included."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -247,7 +248,7 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
                 Text(if (working) tr("Шифрование…", "Encrypting…") else tr("Выгрузить .skyobs-keys (${exportable.size})", "Export .skyobs-keys (${exportable.size})"))
             }
         }
-        TextButton(
+        if (!Edition.play) TextButton(
             enabled = !working && exportable.isNotEmpty(),
             onClick = { plainDialogOpen = true },
             shape = MaterialTheme.shapes.small,
@@ -446,10 +447,10 @@ internal fun TesterKeysTabPanel(
             }
         }
 
-        HorizontalDivider()
+        if (!Edition.play) HorizontalDivider()
 
         // 2. Выдача ключей тестеру (отдельная песочница)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!Edition.play) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.Key, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Text(tr("Выдать файл тестеру", "Give a file to a tester"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -566,7 +567,8 @@ internal fun TesterKeysTabPanel(
             title = { Text(tr("Пароль от файла ключей", "Key file password")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("Введите пароль, который передал владелец SkyObs:", "Enter the password you got from the SkyObs owner:"), style = MaterialTheme.typography.bodySmall)
+                    Text(if (Edition.play) tr("Введите пароль, с которым сохраняли файл:", "Enter the password you saved the file with:")
+                    else tr("Введите пароль, который передал владелец SkyObs:", "Enter the password you got from the SkyObs owner:"), style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = importPassword,
                         onValueChange = { importPassword = it.take(128) },

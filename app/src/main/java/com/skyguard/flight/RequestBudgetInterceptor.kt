@@ -199,10 +199,15 @@ internal class RequestBudgetInterceptor(
     }
 
     fun aeroDataBoxQuota(apiKey: String, now: Long): ProviderQuota {
-        if (apiKey.isBlank()) return ProviderQuota.UNKNOWN
+        return aeroDataBoxObservation(apiKey)?.level(now) ?: ProviderQuota.UNKNOWN
+    }
+
+    /** Последний остаток лимита, который сообщил AeroDataBox. */
+    fun aeroDataBoxObservation(apiKey: String): ProviderQuotaObservation? {
+        if (apiKey.isBlank()) return null
         return prefs.getString(quotaKey(apiKey), null)?.let { value ->
             runCatching { gson.fromJson(value, ProviderQuotaObservation::class.java) }.getOrNull()
-        }?.level(now) ?: ProviderQuota.UNKNOWN
+        }
     }
 
     fun skyPause() = prefs.getLong("sky_pause", 0L).takeIf { it > System.currentTimeMillis() }
@@ -258,14 +263,14 @@ internal class RequestBudgetInterceptor(
 
     fun summary(): String = synchronized(counterLock) {
         if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return tr("Сегодня запросов ещё нет", "No requests yet today")
-        sources.entries.joinToString("\n") { (host, label) ->
+        visibleSources.entries.joinToString("\n") { (host, label) ->
             usageLine(prefs, label, host)
         }
     }
 
     fun positioningSummary(): String = synchronized(counterLock) {
         if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return tr("Сегодня запросов позиционирования ещё нет", "No position requests yet today")
-        sources.entries.filter { (host, _) -> host in positioningSources }.joinToString("\n") { (host, label) ->
+        visibleSources.entries.filter { (host, _) -> host in positioningSources }.joinToString("\n") { (host, label) ->
             usageLine(prefs, label, host)
         }
     }
@@ -309,6 +314,10 @@ internal class RequestBudgetInterceptor(
             SkyGuardRepository.OPEN_SKY_STATISTICS,
             "opensky_health",
         )
+        private val absentInPlay = listOf("oag_status", "opensky_health", SkyGuardRepository.OPEN_SKY_STATISTICS, "variflight", "board_proxy", "www.planespotters", "airfleets")
+        /** Источники, которых в этой версии приложения нет, в статистике не показываются. */
+        private val visibleSources: Map<String, String> get() =
+            if (Edition.play) sources.filterKeys { host -> absentInPlay.none { it in host } } else sources
         private fun usageLine(prefs: android.content.SharedPreferences, label: String, host: String): String {
             val network = prefs.getLong("$host:network", 0)
             val cache = prefs.getLong("$host:cache", 0)
