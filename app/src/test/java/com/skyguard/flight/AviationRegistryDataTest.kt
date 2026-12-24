@@ -92,6 +92,23 @@ class AviationRegistryDataTest {
     }
 
     @Test
+    fun manualFlightWithTimesNeedsOnlyTheFirstPartOfTheDirectory() {
+        fun flight() = manualFlight("SU1234", "2026-12-27", "SVO", "LED", "10:00", "2026-12-27", "11:30")
+        val original = AviationRegistry.AIRPORTS
+        val complete = AviationRegistry.hasImportedAirports
+        try {
+            AviationRegistry.replaceAirportData(
+                asset("airport-registry-2026-12.txt").bufferedReader().useLines(AirportSnapshot::parse), complete = false,
+            )
+            assertTrue(AviationRegistry.airportTimeZonesLoaded.value)
+            assertEquals("The full directory must still be loaded later", complete, AviationRegistry.hasImportedAirports)
+            assertEquals("2026-12-27T07:00:00Z", flight()?.departure?.scheduledUtc)
+        } finally {
+            AviationRegistry.replaceAirportData(original, complete = false)
+        }
+    }
+
+    @Test
     fun ourAirportsParserHandlesQuotedNamesAndIcaoOnlyEntries() {
         val entries = AirportSnapshot.parseOurAirportsCsv(
             sequenceOf(

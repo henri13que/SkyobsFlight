@@ -21,16 +21,22 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.FixMethodOrder
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 import java.io.File
 import java.time.LocalDate
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** Главные пути по экранам: приложение открывается, а кнопки нажимает тест. Ключей и сети здесь нет. */
+/**
+ * Главные пути по экранам: приложение открывается, а кнопки нажимает тест. Ключей и сети здесь нет.
+ * Порядок по имени: первый сценарий добавляет рейс, пока справочник аэропортов ещё загружается.
+ */
 @OptIn(ExperimentalTestApi::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 @RunWith(AndroidJUnit4::class)
 class AppFlowTest {
     @get:Rule val screen = createEmptyComposeRule()
@@ -110,7 +116,7 @@ class AppFlowTest {
         return requireNotNull(manualFlight("SU1234", day, "SVO", "LED", "10:00", day, "11:30"))
     }
 
-    @Test fun manualFlightStaysAfterRestart() {
+    @Test fun addedFlightStaysAfterRestart() {
         open()
         press(button(R.string.add_title))
         waitFor(button(R.string.add_manual))
