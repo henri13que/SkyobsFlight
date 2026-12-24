@@ -55,6 +55,11 @@ jobs:
                   print('FAIL' if failures else 'ok', case.get('name'), case.get('time'))
                   for failure in failures:
                       print((failure.text or '')[:6000])
+          for path in glob.glob('app/build/outputs/androidTest-results/**/logcat-*.txt', recursive=True):
+              print('==', path.rsplit('/', 1)[-1])
+              for line in open(path, errors='replace'):
+                  if any(word in line for word in ('SkyGuard', 'AppFlowTest', 'OutOfMemory', 'AndroidRuntime')):
+                      print(line.rstrip()[:300])
       - name: Keep the report of a failed run
         if: failure()
         uses: actions/upload-artifact@v4

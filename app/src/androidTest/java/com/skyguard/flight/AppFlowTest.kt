@@ -7,6 +7,8 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.LocaleList
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -98,7 +100,14 @@ class AppFlowTest {
     }
 
     private val day = LocalDate.now().plusDays(3).toString()
-    private fun trackedFlight() = requireNotNull(manualFlight("SU1234", day, "SVO", "LED", "10:00", day, "11:30"))
+
+    /** Часовые пояса аэропортов берутся из справочника, поэтому сначала он загружается. */
+    private fun trackedFlight(): TrackedFlight {
+        val started = SystemClock.elapsedRealtime()
+        runBlocking { SkyGuardRepository(app).loadCachedAirportRegistry() }
+        Log.i("AppFlowTest", "Airports loaded in ${SystemClock.elapsedRealtime() - started} ms")
+        return requireNotNull(manualFlight("SU1234", day, "SVO", "LED", "10:00", day, "11:30"))
+    }
 
     @Test fun manualFlightStaysAfterRestart() {
         open()
@@ -145,7 +154,8 @@ class AppFlowTest {
         file.delete()
         open()
         press(tab(R.string.tab_wallet))
-        waitFor(showsFlight("BA125"))
+        // Талон показывает номер из четырёх цифр, как он печатается на посадочном.
+        waitFor(showsFlight("BA0125"))
     }
 
     @Test fun backupRestoresFlightsAfterDataIsErased() {
