@@ -6,6 +6,15 @@ plugins {
 val armOnly = providers.gradleProperty("skyguardArm64").orNull == "true"
 if (armOnly) layout.buildDirectory.set(layout.projectDirectory.dir("build/arm64"))
 
+// Release signing key. The values come only from the environment (GitHub Actions secrets) and never
+// from the repository. Without them, local builds keep using the machine's own debug key.
+val signingEnv = listOf("KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+    .associateWith { providers.environmentVariable("SKYOBS_$it").orNull.orEmpty() }
+val hasSigningKey = signingEnv.values.all { it.isNotEmpty() }
+require(hasSigningKey || signingEnv.values.all { it.isEmpty() }) {
+    "Incomplete signing setup, missing: " + signingEnv.filterValues { it.isEmpty() }.keys.joinToString { "SKYOBS_$it" }
+}
+
 android {
     namespace = "com.skyguard.flight"
     compileSdk {
@@ -17,14 +26,22 @@ android {
         minSdk = 35
         targetSdk = 37
         buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"\"")
-        versionCode = 411
+        versionCode = 412
         if (armOnly) ndk { abiFilters.add("arm64-v8a") }
-        versionName = "4.0.11"
+        versionName = "4.0.12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    if (hasSigningKey) signingConfigs.create("skyobs") {
+        storeFile = file(signingEnv.getValue("KEYSTORE_FILE"))
+        storePassword = signingEnv.getValue("KEYSTORE_PASSWORD")
+        keyAlias = signingEnv.getValue("KEY_ALIAS")
+        keyPassword = signingEnv.getValue("KEY_PASSWORD")
+    }
+
     buildTypes {
+        if (hasSigningKey) configureEach { signingConfig = signingConfigs.getByName("skyobs") }
         debug {
             val token = providers.environmentVariable("SKYGUARD_LOCAL_PROXY_TOKEN").orNull.orEmpty()
             require(token.isEmpty() || token.matches(Regex("[A-Za-z0-9._~-]{32,128}"))) { "Invalid local proxy token format" }
