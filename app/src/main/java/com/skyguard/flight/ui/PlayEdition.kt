@@ -122,10 +122,11 @@ internal fun ConnectKeyDialog(
                     ) { Text(if (running) tr("Проверяю…", "Checking…") else tr("Проверить ключ", "Check the key")) }
                     if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading)
                 }
+                OwnKeysNotice()
                 Button(onClick = { onSave(keys.copy(rapidApi = key)); onDismiss() }, enabled = key.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) { Text(tr("Сохранить ключ", "Save the key")) }
-                Text(tr("Яндекс Расписания и VariFlight можно добавить позже в настройках. Рейсы вручную, талоны, погода и карта работают без ключей.",
-                    "You can add Yandex Schedules and VariFlight later in Settings. Manual flights, passes, weather and the map work without keys."),
+                Text(tr("Яндекс Расписания, OAG, VariFlight и OpenSky можно добавить позже в настройках. Рейсы вручную, талоны, погода и карта работают без ключей.",
+                    "You can add Yandex Schedules, OAG, VariFlight and OpenSky later in Settings. Manual flights, passes, weather and the map work without keys."),
                     style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
             }
         }
@@ -141,6 +142,18 @@ private fun SetupStep(number: Int, title: String, content: @Composable () -> Uni
         }
     }
 }
+
+/** Главное условие версии для Google Play: ключи и ответственность за них у пользователя. */
+@Composable
+internal fun OwnKeysNotice() {
+    Text(ownKeysNotice(), Modifier.fillMaxWidth().background(SkyTheme.colors.infoBg).padding(12.dp),
+        style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.onInfoBg)
+}
+
+internal fun ownKeysNotice(): String = tr(
+    "SkyObs работает как браузер: своих ключей у него нет, запрос с вашим ключом идёт с телефона прямо поставщику. Вы сами получаете ключ, принимаете условия поставщика и отвечаете за их соблюдение.",
+    "SkyObs works like a browser. It has no keys of its own, and a request with your key goes from your phone straight to the provider. You get the key yourself, accept the provider's terms and are responsible for following them.",
+)
 
 /** Первые шаги на пустом экране «Рейсы». */
 @Composable
@@ -223,6 +236,12 @@ internal fun licences(): List<LicenceEntry> {
             listOf("rasp.yandex.ru ↗" to "http://rasp.yandex.ru/", terms to "https://yandex.ru/legal/rasp_api/ru/")),
         LicenceEntry("VariFlight", tr("Уточнение рейса по вашему ключу, только по кнопке «Усилить данные».", "Extra flight details with your key, only when you tap Boost data."),
             listOf(terms to "https://ai.variflight.com/terms")),
+        LicenceEntry("OAG", tr("Статус рейса, пересадки и справочник по вашим ключам. По условиям OAG сервис предоставляется только бизнесу. Проверьте, подходит ли ваш случай.",
+            "Flight status, connections and reference data with your keys. OAG's terms make the service available to businesses only. Check whether your case qualifies."),
+            listOf(terms to "https://developers.oag.com/terms-and-conditions")),
+        LicenceEntry("OpenSky Network", tr("Положение и история самолётов через ваш аккаунт. По условиям OpenSky для регулярного использования нужна письменная лицензия.",
+            "Aircraft positions and history through your account. OpenSky's terms require a written license for regular use."),
+            listOf("opensky-network.org ↗" to "https://opensky-network.org/", terms to "https://opensky-network.org/about/terms-of-use")),
         LicenceEntry("adsb.lol, adsb.fi", tr("Положение самолётов от сети добровольцев. adsb.fi разрешает личное некоммерческое использование, данные adsb.lol открыты по лицензии ODbL.",
             "Aircraft positions from volunteer networks. adsb.fi allows personal, non-commercial use, and adsb.lol data is open under the ODbL."),
             listOf("adsb.lol ↗" to "https://www.adsb.lol/", "adsb.fi ↗" to "https://adsb.fi/")),
@@ -233,6 +252,8 @@ internal fun licences(): List<LicenceEntry> {
             listOf("Open-Meteo ↗" to "https://open-meteo.com/", "AviationWeather ↗" to "https://aviationweather.gov/")),
         LicenceEntry(tr("Аэропорты и авиакомпании", "Airports and airlines"), tr("Справочники OurAirports и OpenTravelData (CC BY 4.0).", "OurAirports and OpenTravelData (CC BY 4.0) directories."),
             listOf("OurAirports ↗" to "https://ourairports.com/data/", "OpenTravelData ↗" to "https://github.com/opentraveldata/opentraveldata")),
+        LicenceEntry(tr("Логотипы авиакомпаний", "Airline logos"), tr("Логотипы и названия принадлежат авиакомпаниям и помогают узнать рейс. SkyObs не связан с авиакомпаниями.",
+            "Logos and names belong to the airlines and help you recognize a flight. SkyObs is not affiliated with any airline."), emptyList()),
         LicenceEntry(tr("Самолёты", "Aircraft"), tr("Реестр FAA и база tar1090-db. Фотографии Wikimedia Commons, автор и лицензия указаны под снимком.",
             "The FAA registry and tar1090-db. Photos from Wikimedia Commons, with the author and license under each photo."),
             listOf("tar1090-db ↗" to "https://github.com/wiedehopf/tar1090-db", "Wikimedia Commons ↗" to "https://commons.wikimedia.org/")),
@@ -247,6 +268,7 @@ internal fun licences(): List<LicenceEntry> {
 @Composable
 internal fun LicencesSection() {
     val uri = LocalUriHandler.current
+    OwnKeysNotice()
     Text(tr("SkyObs показывает данные этих источников. Они неофициальные и не подходят для навигации. Время вылета проверяйте у авиакомпании.",
         "SkyObs shows data from these sources. It is unofficial and not for navigation. Check departure times with your airline."),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)

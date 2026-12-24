@@ -13,7 +13,7 @@
 ```text
 SkyObs собирает рейс в одну карточку: статус, выход, задержка, погода, борт и посадочный талон.
 
-Рядом с данными видно, откуда они взяты. Источники вы подключаете сами своим ключом, а приложение бережёт бесплатный лимит.
+Рядом с данными видно, откуда они взяты. SkyObs работает как браузер: своих ключей у него нет, запрос с вашим ключом идёт с телефона прямо поставщику.
 
 БЕЗ КЛЮЧА
 • рейсы вручную, из календаря, PDF и талонов
@@ -25,7 +25,10 @@ SkyObs собирает рейс в одну карточку: статус, в�
 С ВАШИМ КЛЮЧОМ
 • AeroDataBox: статус, терминал, выход, самолёт
 • Яндекс Расписания: табло аэропортов
+• OAG: статус рейса и пересадки
+• OpenSky: положение самолёта
 • VariFlight: уточнение рейса по кнопке
+Ключ вы получаете сами, принимаете условия поставщика и отвечаете за их соблюдение. Условия у всех разные: одни разрешают только личное использование, другие рассчитаны на бизнес или требуют лицензию.
 
 ЛИМИТ ПОД КОНТРОЛЕМ
 Приложение показывает остаток запросов AeroDataBox и примерно на сколько рейсов его хватит. В режиме «Экономно» частые проверки идут только в день вылета.
@@ -33,7 +36,7 @@ SkyObs собирает рейс в одну карточку: статус, в�
 ДАННЫЕ ОСТАЮТСЯ У ВАС
 Нет регистрации, рекламы и подписок. Рейсы, талоны и ключи хранятся на телефоне.
 
-Источники неофициальные и не подходят для навигации. Время вылета проверяйте у авиакомпании. SkyObs не представляет авиакомпании, аэропорты, Росавиацию или другие государственные органы. Об ограничениях в аэропортах России приложение сообщает по открытому каналу Росавиации: https://t.me/favt_info. Условия бесплатных ключей поставщиков разрешают только личное некоммерческое использование.
+Источники неофициальные и не подходят для навигации. Время вылета проверяйте у авиакомпании. SkyObs не связан с поставщиками данных и не представляет авиакомпании, аэропорты, Росавиацию или другие государственные органы. Об ограничениях в аэропортах России приложение сообщает по открытому каналу Росавиации: https://t.me/favt_info. Логотипы принадлежат авиакомпаниям.
 ```
 
 ## en
@@ -47,7 +50,7 @@ SkyObs собирает рейс в одну карточку: статус, в�
 ```text
 SkyObs puts a flight on one card: status, gate, delay, weather, aircraft and boarding pass.
 
-You can see where the data comes from. You connect sources with your own key, and the app helps your free quota last.
+You can see where the data comes from. SkyObs works like a browser: it has no keys of its own, and a request with your key goes from your phone straight to the provider.
 
 WITHOUT A KEY
 • flights added by hand, from your calendar, PDFs and passes
@@ -59,7 +62,10 @@ WITHOUT A KEY
 WITH YOUR OWN KEY
 • AeroDataBox: status, terminal, gate, aircraft
 • Yandex Schedules: airport boards
+• OAG: flight status and connections
+• OpenSky: aircraft position
 • VariFlight: extra flight details at the tap of a button
+You get the key yourself, accept the provider's terms and are responsible for following them. Terms differ: some allow personal use only, others are meant for businesses or require a license.
 
 QUOTA UNDER CONTROL
 The app shows your remaining AeroDataBox requests and roughly how many flights they cover. In Save quota mode, frequent checks run only on the day of departure.
@@ -67,7 +73,7 @@ The app shows your remaining AeroDataBox requests and roughly how many flights t
 YOUR DATA STAYS WITH YOU
 No account, no ads, no subscriptions. Flights, passes and keys are stored on your phone.
 
-The data is unofficial and not for navigation. Check departure times with your airline. SkyObs does not represent airlines, airports, Rosaviatsia or any other government body. Restrictions at Russian airports come from the public Rosaviatsia channel: https://t.me/favt_info. Free provider keys allow personal, non-commercial use only.
+The data is unofficial and not for navigation. Check departure times with your airline. SkyObs is not affiliated with the data providers and does not represent airlines, airports, Rosaviatsia or any other government body. Restrictions at Russian airports come from the public Rosaviatsia channel: https://t.me/favt_info. Logos belong to the airlines.
 ```
 
 ## Прочее

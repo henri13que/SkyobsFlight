@@ -30,23 +30,28 @@ class PlayEditionTest {
         assertFalse(Economy.on)
     }
 
-    @Test fun `play edition drops sources whose terms forbid a public app`() {
+    @Test fun `play edition uses only the user's own keys and no intermediate servers`() {
         val full = ApiKeys(rapidApi = "r", yandex = "y", variFlightKey = "v", oagKey = "o", oagEnabled = true, oagConnectionsKey = "c",
             oagMasterDataKey = "m", openSkyClientId = "i", openSkyClientSecret = "s", openSkyLicenseConfirmed = true,
             openSkyProxyUrl = "https://docker.lan", openSkyProxyToken = "t", openSkyUseProxy = true,
             variFlightProxyUrl = "https://docker.lan", variFlightProxyToken = "t", variFlightUseProxy = true)
-        assertEquals(ApiKeys(rapidApi = "r", yandex = "y", variFlightKey = "v"), Edition.keys(full, play = true))
+        assertEquals(ApiKeys(rapidApi = "r", yandex = "y", variFlightKey = "v", oagKey = "o", oagEnabled = true, oagConnectionsKey = "c",
+            oagMasterDataKey = "m", openSkyClientId = "i", openSkyClientSecret = "s", openSkyLicenseConfirmed = true), Edition.keys(full, play = true))
+        assertEquals("a new user has nothing to send", ApiKeys("", ""), Edition.keys(ApiKeys("", "", oagEnabled = true, openSkyLicenseConfirmed = true), play = true))
+        assertFalse(Edition.keys(full.copy(openSkyClientSecret = ""), play = true).openSkyLicenseConfirmed)
         assertFalse(AppModule.GUEST in Edition.modules(true))
-        assertFalse(AppModule.LOGOS in Edition.modules(true))
+        assertTrue(AppModule.LOGOS in Edition.modules(true))
+        assertEquals(ApiSource.entries.toSet(), ApiSource.offered(true).toSet())
         assertEquals(ApiSource.RAPID, ApiSource.offered(true).first())
     }
 
     @Test fun `play guide never mentions absent sources`() {
         val text = sourceGuides(true).joinToString { listOf(it.title, it.note, it.steps, it.links).joinToString() } +
             licences().joinToString()
-        listOf("OAG", "OpenSky", "Docker", "Planespotters", "Airfleets", "Airport-Data").forEach { assertFalse(it, it in text) }
+        listOf("Docker", "Planespotters", "Airfleets", "Airport-Data", "docker.lan").forEach { assertFalse(it, it in text) }
         assertTrue("http://rasp.yandex.ru/" in text)
         assertTrue("не представляет" in text)
+        assertTrue("только бизнесу" in text && "письменная лицензия" in text)
         assertTrue(sourceGuides(false).any { it.source == ApiSource.OAG })
     }
 

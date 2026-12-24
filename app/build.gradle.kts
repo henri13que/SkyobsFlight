@@ -81,6 +81,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    // Логотипы авиакомпаний общие для личной версии и версии для Google Play.
+    listOf("debug", "play").forEach { name ->
+        sourceSets.getByName(name) {
+            kotlin.directories.add("src/logos/java")
+            res.directories.add("src/logos/res")
+            assets.directories.add("src/logos/assets")
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true

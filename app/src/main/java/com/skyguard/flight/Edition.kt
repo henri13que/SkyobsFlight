@@ -2,7 +2,8 @@ package com.skyguard.flight
 
 /**
  * Чем версия для Google Play отличается от личной.
- * В ней нет источников, чьи условия не разрешают публичное приложение, и нет клиентских ссылок.
+ * Главное условие: в запросах участвуют только ключи и аккаунты самого пользователя, и уходят они с телефона прямо поставщику.
+ * Поэтому здесь нет своих ключей, серверов-посредников и клиентских ссылок.
  */
 internal object Edition {
     val play: Boolean = BuildConfig.PLAY
@@ -10,13 +11,13 @@ internal object Edition {
     val modules: List<AppModule> = modules(play)
 
     fun modules(play: Boolean): List<AppModule> =
-        if (play) AppModule.entries - setOf(AppModule.GUEST, AppModule.LOGOS) else AppModule.entries
+        if (play) AppModule.entries - AppModule.GUEST else AppModule.entries
 
-    /** Ключи и адреса лишних источников не участвуют в запросах, даже если пришли из копии личной версии. */
+    /** Адреса посредников не участвуют в запросах, даже если пришли из копии личной версии. OpenSky работает только с аккаунтом. */
     fun keys(keys: ApiKeys, play: Boolean = this.play): ApiKeys = if (!play) keys else keys.copy(
-        oagKey = "", oagEnabled = false, oagConnectionsKey = "", oagMasterDataKey = "",
-        openSkyProxyUrl = "", openSkyProxyToken = "", openSkyUseProxy = false, openSkyLicenseConfirmed = false,
-        openSkyClientId = "", openSkyClientSecret = "",
+        oagEnabled = keys.oagKey.isNotBlank(),
+        openSkyProxyUrl = "", openSkyProxyToken = "", openSkyUseProxy = false,
+        openSkyLicenseConfirmed = keys.openSkyLicenseConfirmed && keys.hasPersonalOpenSky,
         variFlightProxyUrl = "", variFlightProxyToken = "", variFlightUseProxy = false,
     )
 

@@ -24,13 +24,14 @@
 <h2>Что отправляется и кому</h2>
 <p>Чтобы показать рейс, погоду или карту, приложение обращается к сервисам напрямую. Сервис видит IP-адрес телефона и сам запрос. Имя, документы и талоны не отправляются.</p>
 <ul>
-<li><b>AeroDataBox (RapidAPI), Яндекс Расписания, VariFlight:</b> номер рейса, дата, аэропорты или регистрация самолёта и ваш ключ. Только если вы подключили источник.</li>
+<li><b>AeroDataBox (RapidAPI), Яндекс Расписания, OAG, OpenSky, VariFlight:</b> номер рейса, дата, аэропорты, регистрация или адрес самолёта и ваш ключ или данные аккаунта. Только если вы подключили источник.</li>
 <li><b>adsb.lol, adsb.fi:</b> адрес, регистрация или позывной самолёта.</li>
 <li><b>Open-Meteo, AviationWeather.gov:</b> координаты или код аэропорта.</li>
 <li><b>OpenStreetMap:</b> участок карты, который вы смотрите.</li>
 <li><b>Wikimedia Commons:</b> регистрация самолёта, чтобы найти фотографию.</li>
 <li><b>GitHub, Telegram:</b> загрузка справочников и открытого канала Росавиации, без данных о ваших рейсах.</li>
 </ul>
+<p>В SkyObs нет встроенных ключей. Запрос с вашим ключом идёт с телефона прямо поставщику, минуя автора приложения. Ключ вы получаете у поставщика сами, принимаете его условия и отвечаете за их соблюдение. Как поставщик обращается с данными, описано в его политике.</p>
 <h2>Распознавание талонов</h2>
 <p>Талоны, коды и документы распознаются на телефоне библиотекой Google ML Kit. Изображения не покидают телефон. Сама библиотека отправляет Google технические сведения: модель телефона, версию приложения, идентификатор установки, скорость работы и коды ошибок. Подробнее: <a href="https://developers.google.com/ml-kit/android-data-disclosure">описание Google</a>.</p>
 <h2>Разрешения</h2>
@@ -60,13 +61,14 @@
 <h2>What is sent, and to whom</h2>
 <p>To show a flight, the weather or a map, the app contacts these services directly. A service sees your phone's IP address and the request itself. Your name, documents and passes are not sent.</p>
 <ul>
-<li><b>AeroDataBox (RapidAPI), Yandex Schedules, VariFlight:</b> flight number, date, airports or aircraft registration, and your key. Only if you connect the source.</li>
+<li><b>AeroDataBox (RapidAPI), Yandex Schedules, OAG, OpenSky, VariFlight:</b> flight number, date, airports, aircraft registration or address, and your key or account details. Only if you connect the source.</li>
 <li><b>adsb.lol, adsb.fi:</b> aircraft address, registration or callsign.</li>
 <li><b>Open-Meteo, AviationWeather.gov:</b> airport coordinates or code.</li>
 <li><b>OpenStreetMap:</b> the part of the map you are viewing.</li>
 <li><b>Wikimedia Commons:</b> aircraft registration, to find a photo.</li>
 <li><b>GitHub, Telegram:</b> downloads of reference data and the public Rosaviatsia channel, without any data about your flights.</li>
 </ul>
+<p>SkyObs has no built-in keys. A request with your key goes from your phone straight to the provider and does not pass through the author. You get the key from the provider yourself, accept its terms and are responsible for following them. The provider's own policy explains how it handles data.</p>
 <h2>Reading boarding passes</h2>
 <p>Passes, codes and documents are read on your phone by Google ML Kit. Images never leave the phone. The library itself sends Google technical details: phone model, app version, an installation identifier, performance and error codes. See <a href="https://developers.google.com/ml-kit/android-data-disclosure">Google's disclosure</a>.</p>
 <h2>Permissions</h2>

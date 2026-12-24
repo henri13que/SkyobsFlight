@@ -74,9 +74,9 @@ internal enum class ApiSource(val module: AppModule, val trial: TrialSource?) {
     EXTRAS(AppModule.OAG, null);
 
     companion object {
-        /** В версии для Google Play нет OAG и OpenSky: их условия не разрешают публичное приложение. */
+        /** В версии для Google Play первым идёт AeroDataBox: с него начинается подключение. */
         fun offered(play: Boolean = Edition.play): List<ApiSource> =
-            if (play) entries - setOf(OAG, OPENSKY, EXTRAS) else entries
+            if (play) listOf(RAPID) + (entries - RAPID) else entries
     }
 
     val title: String get() = when (this) {
@@ -183,7 +183,7 @@ private fun SourceBadge(source: ApiSource, saved: ApiKeys, draft: ApiKeys) {
     val (title, detail) = when {
         source == ApiSource.ADSB -> tr("Работает без ключа", "Works without a key") to tr("Запрос только по адресу ICAO24", "Requests by ICAO24 address only")
         draft != saved -> tr("Изменения не применены", "Changes not applied") to tr("Нажмите «Применить»", "Tap Apply")
-        source == ApiSource.OPENSKY && !stored ->
+        source == ApiSource.OPENSKY && !stored && !Edition.play ->
             tr("Без ключа", "No key") to tr("Доступны только текущие позиции самолётов", "Only current aircraft positions are available")
         stored -> tr("Ключ сохранён на этом устройстве", "Key saved on this device") to tr("Проверьте его пробным запросом ниже", "Check it with a trial request below")
         else -> tr("Ключ не введён", "No key entered") to tr("Ключ сохранится после «Применить»", "The key is saved after you tap Apply")
@@ -272,8 +272,9 @@ private fun OpenSkySourceSettings(draft: ApiKeys, onChange: (ApiKeys) -> Unit, o
     KeyField("OpenSky · Client Secret", draft.openSkyClientSecret) { onChange(draft.copy(openSkyClientSecret = it)) }
     OpenSkyLicense(draft, onChange)
     val direct = draft.copy(openSkyUseProxy = false)
-    val valid = direct.skyChannel != SkyChannel.INVALID
-    if (!valid) Text(tr("Заполните оба поля или оставьте оба пустыми.", "Fill in both fields or leave both empty."),
+    val valid = if (Edition.play) direct.skyChannel == SkyChannel.PERSONAL else direct.skyChannel != SkyChannel.INVALID
+    if (!valid) Text(if (Edition.play) tr("Заполните оба поля.", "Fill in both fields.")
+        else tr("Заполните оба поля или оставьте оба пустыми.", "Fill in both fields or leave both empty."),
         style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.warn)
     CheckConnection(direct, enabled = valid && draft.openSkyLicenseConfirmed) { onCheck(direct) }
 }

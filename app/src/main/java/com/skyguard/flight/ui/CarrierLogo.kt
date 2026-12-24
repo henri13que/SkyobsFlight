@@ -122,7 +122,8 @@ internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Colo
             else -> Modifier.height(28.dp).widthIn(max = 52.dp)
         }
         if (missing) {
-            IconButton(onClick = { prompt = true }) {
+            // Недостающий логотип личная версия предлагает скачать, публичная просто не показывает.
+            if (!com.skyguard.flight.Edition.play) IconButton(onClick = { prompt = true }) {
                 Icon(Icons.Default.Download, stringResource(R.string.sg_get_logo, iata))
             }
         } else {

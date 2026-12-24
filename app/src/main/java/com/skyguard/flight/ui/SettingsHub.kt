@@ -237,8 +237,8 @@ private fun AppModule.text(): ModuleText {
         AppModule.GUEST -> ModuleText(tr("Встреча", "Meeting"), tr("Ссылка на рейс для клиента или встречающего.", "A flight link for a client or the person meeting you."), noKey)
         AppModule.LOGOS -> ModuleText(tr("Логотипы", "Logos"), tr("Эмблема авиакомпании рядом с номером рейса.", "The airline's emblem next to the flight number."), noKey)
         AppModule.YANDEX -> ModuleText(tr("Табло аэропорта", "Airport board"), tr("Вылеты и прилёты на выбранный день по расписанию.", "Scheduled departures and arrivals for a chosen day."), tr("Яндекс · личный ключ", "Yandex · your own key"))
-        AppModule.SKY -> ModuleText(tr("Где самолёт", "Aircraft position"), tr("Последняя точка борта, если есть покрытие.", "The aircraft's last position, where coverage exists."), if (Edition.play) "ADSB.lol" else tr("ADSB.lol или OpenSky", "ADSB.lol or OpenSky"))
-        AppModule.OAG -> ModuleText(tr("Поиск и табло", "Flight search"), tr("Поиск рейса, статус и обновлённое время.", "Flight search, status and updated times."), if (Edition.play) "AeroDataBox, VariFlight" else "OAG, AeroDataBox, VariFlight")
+        AppModule.SKY -> ModuleText(tr("Где самолёт", "Aircraft position"), tr("Последняя точка борта, если есть покрытие.", "The aircraft's last position, where coverage exists."), tr("ADSB.lol или OpenSky", "ADSB.lol or OpenSky"))
+        AppModule.OAG -> ModuleText(tr("Поиск и табло", "Flight search"), tr("Поиск рейса, статус и обновлённое время.", "Flight search, status and updated times."), "OAG, AeroDataBox, VariFlight")
         AppModule.VISA -> ModuleText(tr("Визы и документы", "Visas & documents"), tr("Проверка виз, срока паспорта и MRZ без отправки данных.", "Checks visas, passport expiry and MRZ without sending data."), noKey)
         AppModule.ALERTS -> ModuleText(tr("Уведомления", "Alerts"), tr("Ограничения и погода в аэропортах России.", "Restrictions and weather at Russian airports."), noKey)
     }
@@ -331,6 +331,7 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
     Text(tr("Состав списка меняется в «Модулях». Выберите источник, введите ключ и нажмите «Применить».",
         "The list depends on Modules. Choose a source, enter its key and tap Apply."),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
+    if (Edition.play) OwnKeysNotice()
     if (Edition.play) QuotaCard(remember(saved) { viewModel.aeroDataBoxLimit() }, saved.rapidApi.isNotBlank())
     ApiSourceSettings(
         saved = saved, draft = draft, modules = modules, onChange = onDraft,

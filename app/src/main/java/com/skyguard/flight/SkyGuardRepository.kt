@@ -2142,7 +2142,7 @@ class SkyGuardRepository(context: Context) {
     }
 
     private suspend fun ensureOpenSkyDbIndex(): File? {
-        if (Edition.play) return null
+        if (Edition.play && !keys.hasPersonalOpenSky) return null
         val indexFile = File(appContext.filesDir, OPENSKY_INDEX_FILE)
         val now = System.currentTimeMillis()
         if (indexFile.exists() && indexFile.length() > 0 && now - indexFile.lastModified() < TAR1090_MAX_AGE_MS) {
@@ -2247,7 +2247,7 @@ class SkyGuardRepository(context: Context) {
 
     /** Uses the same HTTP budget/backoff as API calls. No retries around an access denial. */
     private fun aircraftDocument(url: String): org.jsoup.nodes.Document? = runCatching {
-        val request = Request.Builder().url(url).header("User-Agent", "SkyGuardFlight/2.7 (aircraft metadata)")
+        val request = Request.Builder().url(url).header("User-Agent", Edition.userAgent("SkyGuardFlight/2.7 (aircraft metadata)"))
             .header("Accept-Language", "en-US,en;q=0.9").build()
         aircraftWebClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@use null

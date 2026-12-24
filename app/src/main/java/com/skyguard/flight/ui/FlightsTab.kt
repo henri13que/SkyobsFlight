@@ -1744,7 +1744,10 @@ private fun AircraftSection(flight: TrackedFlight, isLoading: Boolean, refreshPh
             Text(if (isLoading) stringResource(R.string.ui_lookup_age) else stringResource(R.string.ui_lookup_age_empty),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        (flight.aircraftAgeSource ?: flight.aircraftDetails?.sourceUrl)?.let { source ->
+        // В версии для Google Play источник возраста показан, только если этого требуют его условия.
+        (flight.aircraftAgeSource ?: flight.aircraftDetails?.sourceUrl)?.takeIf { url ->
+            !Edition.play || listOf("aerodatabox.com", "opensky-network.org").any { it in url }
+        }?.let { source ->
             KeyValueRow(stringResource(R.string.ui_age_source), runCatching { java.net.URI(source).host }.getOrNull() ?: source)
         }
         KeyValueRow(stringResource(R.string.ui_callsign), flight.operationalCallsign ?: flight.callsign)
