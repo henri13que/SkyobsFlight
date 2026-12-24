@@ -25,7 +25,13 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  screens:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-ui.yml
+
   build-and-release:
+    needs: screens
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
