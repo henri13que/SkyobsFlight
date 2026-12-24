@@ -43,6 +43,18 @@ jobs:
           target: google_apis
           profile: pixel_7
           script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
+      - name: Show what failed
+        if: failure()
+        shell: python3 {0}
+        run: |
+          import glob
+          import xml.etree.ElementTree as ET
+          for path in glob.glob('app/build/outputs/androidTest-results/**/*.xml', recursive=True):
+              for case in ET.parse(path).iter('testcase'):
+                  failures = case.findall('failure') + case.findall('error')
+                  print('FAIL' if failures else 'ok', case.get('name'), case.get('time'))
+                  for failure in failures:
+                      print((failure.text or '')[:6000])
       - name: Keep the report of a failed run
         if: failure()
         uses: actions/upload-artifact@v4

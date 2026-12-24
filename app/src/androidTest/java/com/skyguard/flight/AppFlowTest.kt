@@ -78,7 +78,15 @@ class AppFlowTest {
 
     private fun tab(id: Int) = hasText(text(id)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
     private fun button(id: Int) = hasText(text(id)) and hasClickAction()
-    private fun waitFor(matcher: SemanticsMatcher) = screen.waitUntilAtLeastOneExists(matcher, 15_000)
+
+    /** Если нужного не дождались, в отчёт попадают надписи, которые были на экране. */
+    private fun waitFor(matcher: SemanticsMatcher) = try {
+        screen.waitUntilAtLeastOneExists(matcher, 15_000)
+    } catch (timeout: ComposeTimeoutException) {
+        val shown = screen.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
+            .flatMap { it.config[SemanticsProperties.Text] }.joinToString(" | ") { it.text }
+        throw AssertionError("No ${matcher.description}. On screen: $shown", timeout)
+    }
     private fun press(matcher: SemanticsMatcher) {
         waitFor(matcher)
         screen.onNode(matcher).performClick()
