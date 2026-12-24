@@ -2,6 +2,7 @@ package com.skyguard.flight.ui
 
 import com.skyguard.flight.boardAddKey
 import com.skyguard.flight.boardInstant
+import com.skyguard.flight.forecastLabel
 import com.skyguard.flight.initialBoardIndex
 import com.skyguard.flight.isTrackedOnBoard
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -426,11 +427,12 @@ private fun AirportCard(
                 }
                 ap.weatherSeverity?.let { StatusPill(it.title, it.tone()) } ?: StatusPill(stringResource(R.string.ui_no_metar), StatusTone.NEUTRAL)
             }
+            com.skyguard.flight.severeWeatherReason(ap)?.let { Text(it, fontSize = 13.sp, color = SkyTheme.colors.bad) }
             val weatherDetails = listOfNotNull(
-                ap.forecastSummary,
+                ap.forecastLabel(),
                 ap.apparentTempC?.let { stringResource(R.string.text_apparent_temp, it) },
                 ap.windMs?.let { w -> stringResource(R.string.text_wind_speed, w) },
-                ap.daylightHours?.let { stringResource(R.string.text_daylight_lower, it) },
+                (ap.daylightMinutes?.let { uiDuration(it) } ?: ap.daylightHours)?.let { stringResource(R.string.text_daylight_lower, it) },
             )
             if (weatherDetails.isNotEmpty()) {
                 Text(weatherDetails.joinToString(" · "), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
@@ -592,7 +594,7 @@ fun FidsDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (!usingPilot && direction.rows.isNotEmpty()) {
-                        YandexAttribution(direction.yandexCopyright, Modifier.padding(horizontal = 12.dp))
+                        YandexAttribution(direction.yandexCopyright, Modifier.padding(horizontal = 16.dp))
                     }
                 }
 
@@ -1048,7 +1050,7 @@ fun AirportDetailsDialog(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = listOfNotNull(airport.weatherGlyph.takeUnless { forecastExpired },
-                                        airport.forecastSummary.takeUnless { forecastExpired } ?: stringResource(R.string.ui_weather)).joinToString(" "),
+                                        airport.forecastLabel().takeUnless { forecastExpired } ?: stringResource(R.string.ui_weather)).joinToString(" "),
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f),
@@ -1189,7 +1191,7 @@ fun AirportDetailsDialog(
                                 ) {
                                     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            listOfNotNull(day.glyph, uiDate(day.date, withWeekday = true) ?: day.date, day.description).joinToString(" · "),
+                                            listOfNotNull(day.glyph, uiDate(day.date, withWeekday = true) ?: day.date, day.weatherCode?.let { com.skyguard.flight.WuWeatherUtils.weatherCodeLabel(it) } ?: day.description).joinToString(" · "),
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         )
@@ -1257,7 +1259,7 @@ private fun DaylightTimeline(airport: AirportMonitorState) {
     }
     val sunrise = solarTimes?.sunrise ?: airport.sunrise?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
     val sunset = solarTimes?.sunset ?: airport.sunset?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
-    val daylight = solarTimes?.daylightMinutes?.let { uiDuration(it) } ?: airport.daylightHours
+    val daylight = solarTimes?.daylightMinutes?.let { uiDuration(it) } ?: airport.daylightMinutes?.let { uiDuration(it) } ?: airport.daylightHours
     val progress = airportNow?.toLocalTime()?.toSecondOfDay()?.div(86_400f)
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val sunColor = MaterialTheme.colorScheme.tertiary

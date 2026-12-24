@@ -166,7 +166,7 @@ internal data class OagScheduledEndpoint(
             else status?.estimatedTime?.inGate ?: status?.estimatedTime?.onGround
         val actual = if (departure) status?.actualTime?.offGround
             else status?.actualTime?.onGround ?: status?.actualTime?.inGate
-        val terminal = knownField(status?.actualTerminal)
+        val terminal = knownTerminal(status?.actualTerminal)
         val gate = knownField(status?.gate)
         return FlightEndpoint(
             iata = airport?.iata,

@@ -88,11 +88,11 @@ internal fun TrackedFlight.supplementMissingStatus(fallback: TrackedFlight): Tra
     fun supplement(point: FlightEndpoint?, other: FlightEndpoint?): FlightEndpoint? {
         if (point == null || other == null) return point ?: other
         val gate = if (point.displayGate == null && other.displayGate != null) other else point
-        val terminal = if (knownField(point.terminal) == null && knownField(other.terminal) != null) other else point
+        val terminal = if (knownTerminal(point.terminal) == null && knownTerminal(other.terminal) != null) other else point
         return point.mergeMissingFrom(other).copy(
             gate = gate.displayGate,
             gateEvidence = gate.gateEvidence,
-            terminal = knownField(terminal.terminal),
+            terminal = knownTerminal(terminal.terminal),
             terminalEvidence = terminal.terminalEvidence,
         )
     }

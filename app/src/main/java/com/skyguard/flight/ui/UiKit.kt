@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -255,6 +256,20 @@ internal fun uiDate(isoDate: String?, withWeekday: Boolean = false): String? =
 @Composable
 internal fun uiDuration(minutes: Int): String =
     androidx.compose.ui.platform.LocalContext.current.durationText(minutes)
+
+/** У окна на весь экран свои часы и значки сверху: их цвет берётся из темы приложения, а не телефона. */
+@Composable
+internal fun DialogSystemBars() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val light = SkyTheme.colors.screen.luminance() > 0.5f
+    androidx.compose.runtime.SideEffect {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@SideEffect
+        androidx.core.view.WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
+}
 
 @Composable
 fun DateSelector(date: String, onDate: (String) -> Unit, modifier: Modifier = Modifier, zoneId: String? = null) {

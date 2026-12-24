@@ -117,8 +117,8 @@ data class FlightEndpoint(
 
     /** Дополняет частичный ответ этого источника данными расписания, не затирая заполненные поля. */
     fun mergeMissingFrom(fallback: FlightEndpoint, protectLegacyAssignments: Boolean = false): FlightEndpoint {
-        val (mergedTerminal, mergedTerminalEvidence) = mergeAirportAssignment(knownField(terminal), terminalEvidence,
-            knownField(fallback.terminal), fallback.terminalEvidence, protectLegacyAssignments)
+        val (mergedTerminal, mergedTerminalEvidence) = mergeAirportAssignment(knownTerminal(terminal), terminalEvidence,
+            knownTerminal(fallback.terminal), fallback.terminalEvidence, protectLegacyAssignments)
         val (mergedGate, mergedGateEvidence) = mergeAirportAssignment(displayGate, gateEvidence,
             fallback.displayGate, fallback.gateEvidence, protectLegacyAssignments)
         return copy(
@@ -475,7 +475,9 @@ data class AirportMonitorState(
     val sunrise: String? = null,
     val sunset: String? = null,
     val daylightHours: String? = null,
+    val daylightMinutes: Int? = null,
     val forecastSummary: String? = null,
+    val weatherCode: Int? = null,
     val maxTempC: Int? = null,
     val minTempC: Int? = null,
     val weatherGlyph: String? = null,
@@ -507,6 +509,9 @@ fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Int {
 }
 
 /** Перевод строковых кодов явлений METAR на русский язык. */
+/** Погода словами на языке, выбранном сейчас: список аэропортов мог загрузиться до смены языка. */
+internal fun AirportMonitorState.forecastLabel(): String? = weatherCode?.let { WuWeatherUtils.weatherCodeLabel(it) } ?: forecastSummary
+
 fun decodeMetarPhenomenaRu(wx: String?): String? {
     if (wx.isNullOrBlank()) return null
     val parts = wx.trim().split("\\s+".toRegex())
@@ -547,6 +552,10 @@ fun decodeMetarPhenomenaRu(wx: String?): String? {
     if (decoded.isEmpty()) return null
     return decoded.joinToString(", ").replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
 }
+
+/** Что именно опасно, одной строкой: «Дымка · Низкая облачность (~91 м)». */
+internal fun severeWeatherReason(ap: AirportMonitorState): String? =
+    if (ap.weatherSeverity == WeatherSeverity.SEVERE) formatSevereWeatherNoticeRu(ap).lineSequence().first() else null
 
 /**
  * Человекопонятное описание опасной погоды для уведомлений (без сырого METAR).

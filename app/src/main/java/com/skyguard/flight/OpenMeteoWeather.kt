@@ -92,7 +92,7 @@ internal fun OpenMeteoDaily?.toForecastItems(): List<DailyForecastItem> {
             weatherCode = code,
             glyph = code?.let(WuWeatherUtils::weatherCodeToGlyph) ?: "—",
             precipChance = daily.precipitationProbabilityMax?.getOrNull(index)?.takeIf(Double::isFinite)?.roundToInt(),
-            description = code?.let(WuWeatherUtils::weatherCodeToRu),
+            description = code?.let { WuWeatherUtils.weatherCodeLabel(it) },
             rainMm = daily.rainSum?.getOrNull(index)?.takeIf(Double::isFinite),
             snowCm = daily.snowfallSum?.getOrNull(index)?.takeIf(Double::isFinite),
             gustMs = daily.windGustsMax?.getOrNull(index)?.takeIf(Double::isFinite)?.let { (it / 3.6).roundToInt() },

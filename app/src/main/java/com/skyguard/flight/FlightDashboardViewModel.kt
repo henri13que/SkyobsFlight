@@ -831,6 +831,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             sunrise = sun?.sunrise?.toString()?.take(5),
             sunset = sun?.sunset?.toString()?.take(5),
             daylightHours = daylightMinutes?.let { tr("${it / 60} ч ${it % 60} мин", "${it / 60} h ${it % 60} min") },
+            daylightMinutes = daylightMinutes,
             runwaysCount = runwaysCount,
             elevationMeters = elevationMeters,
             timeZoneId = timeZoneId,
