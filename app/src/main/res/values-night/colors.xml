@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="skyguard_bg_primary">#0B101C</color>
+    <color name="widget_bg">#121A2A</color>
+    <color name="widget_track">#26324F</color>
+    <color name="widget_accent">#4CC3FF</color>
+    <color name="widget_good">#4ADE80</color>
+    <color name="widget_muted">#8FA3BF</color>
+    <color name="widget_text">#EAF4FF</color>
+    <color name="widget_on_tone">#070B14</color>
+</resources>

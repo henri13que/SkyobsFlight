@@ -798,7 +798,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             airportName = nameRu,
             sunrise = sun?.sunrise?.toString()?.take(5),
             sunset = sun?.sunset?.toString()?.take(5),
-            daylightHours = daylightMinutes?.let { "${it / 60} ч ${it % 60} мин" },
+            daylightHours = daylightMinutes?.let { tr("${it / 60} ч ${it % 60} мин", "${it / 60} h ${it % 60} min") },
             runwaysCount = runwaysCount,
             elevationMeters = elevationMeters,
             timeZoneId = timeZoneId,
@@ -1272,6 +1272,10 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
 
     fun getNotifyAirports(): Boolean = repo.getNotifyAirports()
     fun setNotifyAirports(enabled: Boolean) = repo.setNotifyAirports(enabled)
+    internal fun selectTheme(theme: AppTheme) {
+        AppTheme.select(app, theme)
+        viewModelScope.launch { updateSkyWidgets(app) }
+    }
     fun getLiveMetricStyle(): Boolean = repo.getLiveMetricStyle()
     fun setLiveMetricStyle(enabled: Boolean) {
         repo.setLiveMetricStyle(enabled)

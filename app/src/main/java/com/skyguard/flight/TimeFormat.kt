@@ -12,8 +12,8 @@ import java.util.Locale
 
 private val ADB_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mmXXX", Locale.US)
 private val TIME_REGEX = Regex("""[T ](\d{2}:\d{2})""")
-private val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru"))
-private val DAY_MONTH_WEEKDAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EE, d MMM", Locale.forLanguageTag("ru"))
+private val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM")
+private val DAY_MONTH_WEEKDAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EE, d MMM")
 
 internal fun airportTimeDifferenceMinutes(from: ZoneId, to: ZoneId, at: Instant): Int =
     (to.rules.getOffset(at).totalSeconds - from.rules.getOffset(at).totalSeconds) / 60
@@ -109,16 +109,16 @@ fun minutesBetween(from: String?, to: String?): Int? {
 
 fun humanDate(isoDate: String?, withWeekday: Boolean = false): String? {
     val d = runCatching { LocalDate.parse(isoDate) }.getOrNull() ?: return isoDate
-    return d.format(if (withWeekday) DAY_MONTH_WEEKDAY else DAY_MONTH)
+    return d.format((if (withWeekday) DAY_MONTH_WEEKDAY else DAY_MONTH).withLocale(uiTextLocale()))
 }
 
 fun formatDelay(minutes: Int): String {
     val h = minutes / 60
     val m = minutes % 60
     return when {
-        h > 0 && m > 0 -> "$h ч $m мин"
-        h > 0 -> "$h ч"
-        else -> "$m мин"
+        h > 0 && m > 0 -> tr("$h ч $m мин", "$h h $m min")
+        h > 0 -> tr("$h ч", "$h h")
+        else -> tr("$m мин", "$m min")
     }
 }
 

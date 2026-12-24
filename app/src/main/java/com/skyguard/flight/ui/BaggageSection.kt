@@ -69,9 +69,7 @@ import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.baggageRulesFor
 import com.skyguard.flight.formatBaggageAllowance
 import com.skyguard.flight.parseBagTag
-import com.skyguard.flight.ui.theme.Amber400
-import com.skyguard.flight.ui.theme.Green400
-import com.skyguard.flight.ui.theme.Red400
+import com.skyguard.flight.ui.theme.SkyTheme
 import com.skyguard.flight.uiLocale
 import java.util.Locale
 
@@ -128,13 +126,13 @@ internal fun BaggageSection(
                 Text(
                     stringResource(R.string.bag_carousel_hint, belt),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Green400,
+                    color = SkyTheme.colors.good,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
             val rulesUrl = (pass.flightNumber ?: trackedFlight?.flightNumber)?.let(::baggageRulesFor)
             if (rulesUrl != null) {
-                TextButton(onClick = { runCatching { uriHandler.openUri(rulesUrl) } }) {
+                TextButton(onClick = { runCatching { uriHandler.openUri(rulesUrl) } }, shape = MaterialTheme.shapes.small) {
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -186,6 +184,7 @@ internal fun BaggageSection(
             FilledTonalButton(
                 onClick = { adding = true },
                 modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
             ) {
                 Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
@@ -217,7 +216,7 @@ internal fun BaggageSection(
             file?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
         }
         Dialog(onDismissRequest = { viewingPhotoId = null }) {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+            Surface(shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (bitmap != null) {
                         Image(
@@ -237,8 +236,8 @@ internal fun BaggageSection(
                                 items = BaggageStore.loadForPass(context, pass.id)
                             }
                             viewingPhotoId = null
-                        }) { Text(stringResource(R.string.trip_baggage_remove_photo)) }
-                        TextButton(onClick = { viewingPhotoId = null }) { Text(stringResource(R.string.ui_close)) }
+                        }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.trip_baggage_remove_photo)) }
+                        TextButton(onClick = { viewingPhotoId = null }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_close)) }
                     }
                 }
             }
@@ -261,9 +260,9 @@ private fun BaggageItemCard(
         item.hasPhoto && BaggageTagPhoto.existing(context, "bag_${item.id}") != null
     }
     val statusColor = when (item.status) {
-        BaggageStatus.RECEIVED -> Green400
-        BaggageStatus.DELAYED -> Red400
-        BaggageStatus.IN_TRANSIT, BaggageStatus.DROPPED -> Amber400
+        BaggageStatus.RECEIVED -> SkyTheme.colors.good
+        BaggageStatus.DELAYED -> SkyTheme.colors.bad
+        BaggageStatus.IN_TRANSIT, BaggageStatus.DROPPED -> SkyTheme.colors.warn
         BaggageStatus.AT_HOME -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val defaultTitle = stringResource(
@@ -274,7 +273,7 @@ private fun BaggageItemCard(
         },
     )
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(0.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(0.75.dp, statusColor.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),
@@ -336,13 +335,13 @@ private fun BaggageItemCard(
                     )
                 }
                 if (hasPhotoFile) {
-                    TextButton(onClick = onViewPhoto) {
+                    TextButton(onClick = onViewPhoto, shape = MaterialTheme.shapes.small) {
                         Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.trip_baggage_show_photo), style = MaterialTheme.typography.labelSmall)
                     }
                 } else {
-                    TextButton(onClick = onAddPhoto) {
+                    TextButton(onClick = onAddPhoto, shape = MaterialTheme.shapes.small) {
                         Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.trip_baggage_add_photo), style = MaterialTheme.typography.labelSmall)
@@ -393,6 +392,7 @@ private fun BaggageEditDialog(
                             selected = kind == k,
                             onClick = { kind = k },
                             label = { Text(stringResource(k.labelRes), maxLines = 1) },
+                            shape = MaterialTheme.shapes.small,
                         )
                     }
                 }
@@ -402,6 +402,7 @@ private fun BaggageEditDialog(
                             selected = status == s,
                             onClick = { status = s },
                             label = { Text(stringResource(s.labelRes), maxLines = 1) },
+                            shape = MaterialTheme.shapes.small,
                         )
                     }
                 }
@@ -429,10 +430,10 @@ private fun BaggageEditDialog(
                         if (parsedTag.airlineName != null) stringResource(R.string.bag_tag_decoded, parsedTag.formattedPlate, parsedTag.airlineName)
                         else stringResource(R.string.bag_tag_unknown_carrier, parsedTag.formattedPlate, parsedTag.airlineCode),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Green400,
+                        color = SkyTheme.colors.good,
                     )
                 } else if (tag.isNotBlank()) {
-                    Text(stringResource(R.string.bag_tag_invalid), style = MaterialTheme.typography.bodySmall, color = Amber400)
+                    Text(stringResource(R.string.bag_tag_invalid), style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.warn)
                 }
                 OutlinedTextField(
                     value = weight,
@@ -464,10 +465,10 @@ private fun BaggageEditDialog(
                         updatedAt = System.currentTimeMillis(),
                     ),
                 )
-            }) { Text(stringResource(R.string.bag_save)) }
+            }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.bag_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.bag_cancel)) }
+            TextButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.bag_cancel)) }
         },
     )
 }

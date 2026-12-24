@@ -74,6 +74,7 @@ import com.skyguard.flight.ui.ManualFlightDialog
 import com.skyguard.flight.ui.ScheduleTab
 import com.skyguard.flight.ui.SkyGuardBrandMark
 import com.skyguard.flight.ui.WalletTab
+import com.skyguard.flight.ui.theme.SkyTheme
 
 private data class TabSpec(val tab: AppTab, val label: Int, val icon: ImageVector)
 
@@ -470,7 +471,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = viewModel::closeArchive) { Text(stringResource(R.string.close_dialog)) }
+                TextButton(onClick = viewModel::closeArchive, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.close_dialog)) }
             },
         )
     }
@@ -499,9 +500,9 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = viewModel::confirmBoardingImport, enabled = preview.selected.isNotEmpty()) { Text(stringResource(R.string.ui_save)) }
+                TextButton(onClick = viewModel::confirmBoardingImport, enabled = preview.selected.isNotEmpty(), shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_save)) }
             },
-            dismissButton = { TextButton(onClick = viewModel::dismissBoardingImport) { Text(stringResource(R.string.ui_cancel)) } },
+            dismissButton = { TextButton(onClick = viewModel::dismissBoardingImport, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
@@ -531,6 +532,7 @@ private fun SettingsDialog(
     val context = androidx.compose.ui.platform.LocalContext.current
     val locales = context.getSystemService(android.app.LocaleManager::class.java)
     val appLanguage = locales?.applicationLocales?.toLanguageTags()?.substringBefore(',')?.substringBefore('-').orEmpty()
+    var appTheme by remember { mutableStateOf(AppTheme.current(context)) }
     var section by rememberSaveable { mutableStateOf(if (startAtSources) 1 else 0) }
     var draftKeys by remember(keys) { mutableStateOf(keys) }
     var notifyAirports by rememberSaveable { mutableStateOf(viewModel.getNotifyAirports()) }
@@ -550,15 +552,15 @@ private fun SettingsDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(backupPreview)
-                    Text("Копия включает личные данные, посадочные и коды залов. JSON без шифрования.")
+                    Text(tr("Копия включает личные данные, посадочные и коды залов. JSON без шифрования.", "The backup includes personal data, boarding passes and lounge codes. The JSON is not encrypted."))
                     Text(stringResource(R.string.ui_restore_notice))
                     OutlinedButton(onClick = { exportLauncher.launch("SkyObs_Backup_${today()}.json") }, shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)) {
                         Text(stringResource(R.string.ui_backup_current))
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = viewModel::confirmBackupImport) { Text(stringResource(R.string.ui_restore)) } },
-            dismissButton = { TextButton(onClick = viewModel::dismissBackupImport) { Text(stringResource(R.string.ui_cancel)) } },
+            confirmButton = { TextButton(onClick = viewModel::confirmBackupImport, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_restore)) } },
+            dismissButton = { TextButton(onClick = viewModel::dismissBackupImport, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_cancel)) } },
         )
         return
     }
@@ -567,7 +569,7 @@ private fun SettingsDialog(
         onDismissRequest = onDismiss,
         title = { Row(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) { SkyGuardBrandMark(screenTitle = stringResource(R.string.ui_settings_backup)) }
-            TextButton(onClick=onDismiss) { Text("×",fontSize=24.sp) }
+            TextButton(onClick=onDismiss, shape = MaterialTheme.shapes.small) { Text("×",fontSize=24.sp) }
         } },
         text = {
             Column(
@@ -602,7 +604,25 @@ private fun SettingsDialog(
                             }
                         }
                     }
-
+                    Text(stringResource(R.string.theme), fontWeight = FontWeight.SemiBold)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        listOf(AppTheme.SYSTEM to R.string.theme_system, AppTheme.LIGHT to R.string.theme_light,
+                            AppTheme.DARK to R.string.theme_dark).forEach { (theme, label) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    if (theme != appTheme) {
+                                        appTheme = theme
+                                        viewModel.selectTheme(theme)
+                                    }
+                                },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.RadioButton(selected = theme == appTheme, onClick = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(label))
+                            }
+                        }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable {
@@ -654,16 +674,16 @@ private fun SettingsDialog(
                     val vfUsage = remember(keys) { viewModel.variFlightUsage() }
                     if (vfUsage.first > 0) {
                         androidx.compose.material3.Surface(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                            color = androidx.compose.ui.graphics.Color(0xFFE8F1FC),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFB6D2F2)),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                            color = SkyTheme.colors.infoBg,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SkyTheme.colors.infoLine),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 stringResource(R.string.variflight_calls_badge, vfUsage.first, vfUsage.second),
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 fontSize = 12.sp,
-                                color = androidx.compose.ui.graphics.Color(0xFF9CDDF7),
+                                color = SkyTheme.colors.onInfoBg,
                             )
                         }
                     }
@@ -680,7 +700,7 @@ private fun SettingsDialog(
                     var journalRows by remember { mutableStateOf(loadStoredJournal(context)) }
                     var journalStatus by remember { mutableStateOf("") }
                     androidx.compose.material3.Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
@@ -696,12 +716,14 @@ private fun SettingsDialog(
                                 OutlinedButton(
                                     onClick = { exportLauncher.launch("SkyObs_Backup_${today()}.json") },
                                     modifier = Modifier.weight(1f),
+                                    shape = MaterialTheme.shapes.small,
                                 ) {
                                     Text(stringResource(R.string.ui_export_backup))
                                 }
                                 OutlinedButton(
                                     onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                                     modifier = Modifier.weight(1f),
+                                    shape = MaterialTheme.shapes.small,
                                 ) {
                                     Text(stringResource(R.string.ui_import_backup))
                                 }
@@ -715,7 +737,7 @@ private fun SettingsDialog(
                     }
                     WalletBackupPanel(loungeCodes)
                     androidx.compose.material3.Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
@@ -759,8 +781,8 @@ private fun SettingsDialog(
                 Text(stringResource(R.string.text_version, BuildConfigInfo.versionName), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(draftKeys) }) { Text("Применить и закрыть") } },
-        dismissButton = { if (section==1) TextButton(onClick = { viewModel.saveKeys(draftKeys, false) }) { Text("Применить") } },
+        confirmButton = { TextButton(onClick = { onSave(draftKeys) }, shape = MaterialTheme.shapes.small) { Text(tr("Применить и закрыть", "Apply and close")) } },
+        dismissButton = { if (section==1) TextButton(onClick = { viewModel.saveKeys(draftKeys, false) }, shape = MaterialTheme.shapes.small) { Text(tr("Применить", "Apply")) } },
     )
 }
 

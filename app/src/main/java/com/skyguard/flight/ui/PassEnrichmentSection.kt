@@ -43,6 +43,7 @@ import com.skyguard.flight.IATA_TIMATIC_URL
 import com.skyguard.flight.MrzParser
 import com.skyguard.flight.PassTextExtractor
 import com.skyguard.flight.R
+import com.skyguard.flight.ui.theme.SkyTheme
 import com.skyguard.flight.uiLocale
 import com.skyguard.flight.SeatHint
 import com.skyguard.flight.TrackedFlight
@@ -139,7 +140,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!validatingCode.isNullOrBlank()) {
             val label = listOfNotNull(stringResource(R.string.pe_ticket_prefix, validatingCode), validatingName).joinToString(" · ")
-            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Surface(shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 12.sp)
             }
         }
@@ -147,12 +148,12 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             Text("e-ticket: $et", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (selfTransferHint) {
-            Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF3A1A1F)) {
+            Surface(shape = RoundedCornerShape(0.dp), color = SkyTheme.colors.badBg) {
                 Text(
                     stringResource(if (docsProfile.enabled) R.string.pe_self_transfer_visa else R.string.pe_self_transfer),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     fontSize = 12.sp,
-                    color = Color(0xFFFFB4AA),
+                    color = SkyTheme.colors.onBadBg,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -162,14 +163,14 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
         }
         if (visaEval != null) {
             val bg = when (visaEval.level) {
-                VisaCheckLevel.OK -> Color(0xFF143025)
-                VisaCheckLevel.WARN -> Color(0xFF302612)
-                VisaCheckLevel.ERROR -> Color(0xFF38191E)
+                VisaCheckLevel.OK -> SkyTheme.colors.goodBg
+                VisaCheckLevel.WARN -> SkyTheme.colors.warnBg
+                VisaCheckLevel.ERROR -> SkyTheme.colors.badBg
             }
             val fg = when (visaEval.level) {
-                VisaCheckLevel.OK -> Color(0xFF8EE5BE)
-                VisaCheckLevel.WARN -> Color(0xFFFFD580)
-                VisaCheckLevel.ERROR -> Color(0xFFFFABA1)
+                VisaCheckLevel.OK -> SkyTheme.colors.onGoodBg
+                VisaCheckLevel.WARN -> SkyTheme.colors.onWarnBg
+                VisaCheckLevel.ERROR -> SkyTheme.colors.onBadBg
             }
             Surface(
                 onClick = {
@@ -177,7 +178,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(visaEval.iataUrl.ifBlank { IATA_TIMATIC_URL })))
                     }
                 },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(0.dp),
                 color = bg,
             ) {
                 Row(
@@ -199,32 +200,32 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             if (docOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF132A23),
+                        shape = RoundedCornerShape(0.dp),
+                        color = SkyTheme.colors.goodBg,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             stringResource(R.string.pe_mrz_privacy),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFA6E9CA),
+                            color = SkyTheme.colors.onGoodBg,
                         )
                     }
                     visaEval?.let {
                         Text(it.detail, style = MaterialTheme.typography.bodySmall)
                         if (it.caution.isNotBlank()) {
-                            Text(it.caution, style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFD580))
+                            Text(it.caution, style = MaterialTheme.typography.labelSmall, color = SkyTheme.colors.warn)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(enabled = !busy, onClick = {
                             runCatching { photoPicker.launch("image/*") }
-                        }) { Text(stringResource(if (busy) R.string.pe_mrz_reading else R.string.pe_mrz_photo)) }
+                        }, shape = MaterialTheme.shapes.small) { Text(stringResource(if (busy) R.string.pe_mrz_reading else R.string.pe_mrz_photo)) }
                         TextButton(onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(IATA_TIMATIC_URL)))
                             }
-                        }) { Text("IATA Timatic ↗") }
+                        }, shape = MaterialTheme.shapes.small) { Text("IATA Timatic ↗") }
                     }
                 }
             }
@@ -236,7 +237,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             onDismissRequest = { mrzSummary = null },
             title = { Text(stringResource(R.string.pe_mrz_dialog_title)) },
             text = { Text(text) },
-            confirmButton = { TextButton(onClick = { mrzSummary = null }) { Text(stringResource(R.string.ui_close)) } },
+            confirmButton = { TextButton(onClick = { mrzSummary = null }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 }

@@ -39,9 +39,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import com.skyguard.flight.ui.theme.SkyTheme
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,21 +59,18 @@ import androidx.compose.ui.unit.sp
 import com.skyguard.flight.AirspaceStatus
 import com.skyguard.flight.StatusTone
 import com.skyguard.flight.WeatherSeverity
-import com.skyguard.flight.ui.theme.Amber400
-import com.skyguard.flight.ui.theme.Green400
-import com.skyguard.flight.ui.theme.Mist400
-import com.skyguard.flight.ui.theme.Red400
-import com.skyguard.flight.ui.theme.Sky400
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
+@Composable
+@ReadOnlyComposable
 fun StatusTone.color(): Color = when (this) {
-    StatusTone.NEUTRAL -> Mist400
-    StatusTone.ACTIVE -> Sky400
-    StatusTone.GOOD -> Green400
-    StatusTone.WARN -> Amber400
-    StatusTone.BAD -> Red400
+    StatusTone.NEUTRAL -> SkyTheme.colors.muted
+    StatusTone.ACTIVE -> SkyTheme.colors.accent
+    StatusTone.GOOD -> SkyTheme.colors.good
+    StatusTone.WARN -> SkyTheme.colors.warn
+    StatusTone.BAD -> SkyTheme.colors.bad
 }
 
 fun AirspaceStatus.tone(): StatusTone = when (this) {
@@ -122,7 +121,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
         Spacer(Modifier.size(4.dp))
         Text(
             label.uppercase(),
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.6.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -140,7 +139,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
         note?.takeIf(String::isNotBlank)?.let {
             Text(
                 it,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -192,7 +191,7 @@ fun SectionCard(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (title != null) {
-                Text(title, fontSize = 19.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.primary)
+                Text(title, fontSize = 20.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.primary)
             }
             content()
         }
@@ -231,9 +230,9 @@ fun EmptyState(icon: ImageVector, title: String, subtitle: String, modifier: Mod
 @Composable
 fun MessageList(messages: List<String>, modifier: Modifier = Modifier) {
     if (messages.isEmpty()) return
-    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(0), color = Amber400.copy(alpha = 0.10f)) {
+    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(0), color = SkyTheme.colors.warnBg) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            messages.forEach { Text("• $it", color = Amber400, fontSize = 13.sp) }
+            messages.forEach { Text("• $it", color = SkyTheme.colors.onWarnBg, fontSize = 13.sp) }
         }
     }
 }
@@ -288,9 +287,9 @@ fun DateSelector(date: String, onDate: (String) -> Unit, modifier: Modifier = Mo
                         onDate(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString())
                     }
                     showPicker = false
-                }) { Text(stringResource(R.string.text_choose)) }
+                }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.text_choose)) }
             },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text(stringResource(R.string.ui_cancel)) } },
+            dismissButton = { TextButton(onClick = { showPicker = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_cancel)) } },
         ) {
             DatePicker(state = state)
         }

@@ -1,5 +1,6 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.tr
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -58,7 +59,7 @@ internal fun ApiSourceSettings(
         mutableStateOf(saved.yandex.isBlank() && saved.rapidApi.isBlank() && saved.oagKey.isBlank())
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { showSources = !showSources }) {
+        TextButton(onClick = { showSources = !showSources }, shape = MaterialTheme.shapes.small) {
             Text(stringResource(if (showSources) R.string.api_sources_collapse else R.string.api_sources_expand))
         }
         if (showSources) {
@@ -67,7 +68,7 @@ internal fun ApiSourceSettings(
                 Text(stringResource(R.string.api_sources_intro), style = MaterialTheme.typography.bodySmall)
                 var advanced by rememberSaveable { mutableStateOf(false) }
                 Text(stringResource(R.string.api_quick_start), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { showGuide = !showGuide }) {
+                TextButton(onClick = { showGuide = !showGuide }, shape = MaterialTheme.shapes.small) {
                     Text(stringResource(if (showGuide) R.string.api_guide_hide else R.string.api_guide_show))
                 }
                 ApiSourceField(
@@ -82,7 +83,7 @@ internal fun ApiSourceSettings(
                     R.string.api_oag_name, saved.oagKey, draft.oagKey, { onChange(draft.copy(oagKey = it)) },
                     showGuide, R.string.api_oag_description, "https://developers.oag.com/",
                 )
-                TextButton(onClick = { advanced = !advanced }) {
+                TextButton(onClick = { advanced = !advanced }, shape = MaterialTheme.shapes.small) {
                     Text(stringResource(if (advanced) R.string.api_sources_collapse else R.string.api_extra_products))
                 }
                 if (advanced) {
@@ -103,16 +104,16 @@ internal fun ApiSourceSettings(
                 val registryUriHandler = LocalUriHandler.current
                 TextButton(onClick = {
                     runCatching { registryUriHandler.openUri("https://github.com/opentraveldata/opentraveldata") }
-                }) { Text(stringResource(R.string.api_registry_optd)) }
+                }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.api_registry_optd)) }
                 TextButton(onClick = {
                     runCatching { registryUriHandler.openUri("https://creativecommons.org/licenses/by/4.0/") }
-                }) { Text(stringResource(R.string.api_registry_license)) }
+                }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.api_registry_license)) }
                 TextButton(onClick = {
                     runCatching { registryUriHandler.openUri("https://ourairports.com/data/") }
-                }) { Text(stringResource(R.string.api_registry_ourairports)) }
+                }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.api_registry_ourairports)) }
                 Text(stringResource(R.string.api_open_meteo_conditions), style = MaterialTheme.typography.bodySmall)
                 val termsUriHandler = LocalUriHandler.current
-                TextButton(onClick = { runCatching { termsUriHandler.openUri("https://open-meteo.com/en/terms") } }) {
+                TextButton(onClick = { runCatching { termsUriHandler.openUri("https://open-meteo.com/en/terms") } }, shape = MaterialTheme.shapes.small) {
                     Text(stringResource(R.string.api_open_meteo_terms))
                 }
                 if (showGuide) {
@@ -229,17 +230,17 @@ private fun OpenSkySourceSettings(
         }
         if (docker && BuildConfig.OPEN_SKY_LAN_TOKEN.isNotEmpty() &&
             (url != OPEN_SKY_LAN_URL || token != BuildConfig.OPEN_SKY_LAN_TOKEN)) {
-            TextButton(onClick = { onChange(draft.copy(openSkyProxyUrl = OPEN_SKY_LAN_URL, openSkyProxyToken = BuildConfig.OPEN_SKY_LAN_TOKEN)) }) {
+            TextButton(onClick = { onChange(draft.copy(openSkyProxyUrl = OPEN_SKY_LAN_URL, openSkyProxyToken = BuildConfig.OPEN_SKY_LAN_TOKEN)) }, shape = MaterialTheme.shapes.small) {
                 Text(stringResource(R.string.api_opensky_lan_preset))
             }
         }
         if (result == R.string.api_opensky_lan_permission) {
             TextButton(onClick = {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
-            }) { Text(stringResource(R.string.api_opensky_lan_settings)) }
+            }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.api_opensky_lan_settings)) }
         }
         Text(
-            "Прямое подключение к OpenSky Network (без Docker). Укажите Client ID и Secret для личного API, либо оставьте поля пустыми для публичных бесплатных запросов.",
+            tr("Прямое подключение к OpenSky Network (без Docker). Укажите Client ID и Secret для личного API, либо оставьте поля пустыми для публичных бесплатных запросов.", "Direct connection to the OpenSky Network (without Docker). Enter a Client ID and Secret for your own API access, or leave the fields empty for free public requests."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -253,6 +254,7 @@ private fun OpenSkySourceSettings(
                 } else check()
             },
             enabled = valid && draft.openSkyLicenseConfirmed && !checking,
+            shape = MaterialTheme.shapes.small,
         ) {
             Text(stringResource(if (checking) R.string.api_opensky_checking else R.string.api_opensky_check))
         }
@@ -260,14 +262,14 @@ private fun OpenSkySourceSettings(
             Text(stringResource(R.string.os_guide322), style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = {
                 linkFailed = runCatching { handler.openUri("https://openskynetwork.github.io/opensky-api/rest.html") }.isFailure
-            }) { Text(stringResource(R.string.api_opensky_docs)) }
+            }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.api_opensky_docs)) }
             TextButton(onClick = {
                 linkFailed = runCatching { handler.openUri("https://opensky-network.org/about/terms-of-use") }.isFailure
-            }) { Text(stringResource(R.string.api_opensky_terms)) }
+            }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.api_opensky_terms)) }
         }
         TextButton(onClick = {
             linkFailed = runCatching { handler.openUri("https://map.opensky-network.org/") }.isFailure
-        }) { Text(stringResource(R.string.api_opensky_map)) }
+        }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.api_opensky_map)) }
         if (linkFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error)
     }
 }
@@ -334,7 +336,10 @@ private fun VariFlightSourceSettings(
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "Экстренный режим (без Docker): Укажите ключи прямо в поле «Токен» (через запятую, если несколько), а в поле URL укажите https://ai.variflight.com/servers/aviation/mcp или оставьте пустым. Кнопка «Проверить подключение» вызывает tools/list для проверки ключа. VariFlight используется при поиске рейсов («Поиск → Найти рейс») и по красной кнопке «Усилить данные» в карточке рейса.",
+            tr(
+                    "Экстренный режим (без Docker): Укажите ключи прямо в поле «Токен» (через запятую, если несколько), а в поле URL укажите https://ai.variflight.com/servers/aviation/mcp или оставьте пустым. Кнопка «Проверить подключение» вызывает tools/list для проверки ключа. VariFlight используется при поиске рейсов («Поиск → Найти рейс») и по красной кнопке «Усилить данные» в карточке рейса.",
+                    "Emergency mode (without Docker): enter the keys in the Token field, separated by commas if there are several, and enter https://ai.variflight.com/servers/aviation/mcp in the URL field or leave it empty. The Check connection button calls tools/list to test the key. VariFlight is used when you search for flights (Search → Find flight) and by the red Boost data button on a flight card.",
+                ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -348,12 +353,13 @@ private fun VariFlightSourceSettings(
                 } else check()
             },
             enabled = valid && !checking,
+            shape = MaterialTheme.shapes.small,
         ) {
             Text(stringResource(if (checking) R.string.api_variflight_checking else R.string.api_variflight_check))
         }
         if (showGuide) {
             Text(stringResource(R.string.api_variflight_steps), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { runCatching { handler.openUri("https://ai.variflight.com/docs/aviation") } }) {
+            TextButton(onClick = { runCatching { handler.openUri("https://ai.variflight.com/docs/aviation") } }, shape = MaterialTheme.shapes.small) {
                 Text(stringResource(R.string.api_variflight_docs))
             }
         }
@@ -390,7 +396,7 @@ private fun ApiSourceField(
         )
         if (showGuide) {
             Text(stringResource(instructions), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { linkFailed = runCatching { uriHandler.openUri(officialUrl) }.isFailure }) {
+            TextButton(onClick = { linkFailed = runCatching { uriHandler.openUri(officialUrl) }.isFailure }, shape = MaterialTheme.shapes.small) {
                 Text(stringResource(R.string.api_open_portal))
             }
             if (linkFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error)

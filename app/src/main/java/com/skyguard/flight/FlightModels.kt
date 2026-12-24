@@ -434,16 +434,20 @@ internal fun TrackedFlight.withNormalizedAviationStackTimes(): TrackedFlight {
         statusSource = if (stackStatus) "AviationStack" else statusSource)
 }
 
-enum class AirspaceStatus(val title: String) {
-    OPEN("Ограничений нет"),
-    RESTRICTED("По согласованию"),
-    CLOSED("Ограничения введены"),
+enum class AirspaceStatus(private val ru: String, private val en: String) {
+    OPEN("Ограничений нет", "No restrictions"),
+    RESTRICTED("По согласованию", "By approval"),
+    CLOSED("Ограничения введены", "Restrictions in place");
+
+    val title: String get() = tr(ru, en)
 }
 
-enum class WeatherSeverity(val title: String) {
-    GOOD("Погода в норме"),
-    MODERATE("Сложные метеоусловия"),
-    SEVERE("Опасные явления"),
+enum class WeatherSeverity(private val ru: String, private val en: String) {
+    GOOD("Погода в норме", "Normal weather"),
+    MODERATE("Сложные метеоусловия", "Difficult weather"),
+    SEVERE("Опасные явления", "Hazardous weather");
+
+    val title: String get() = tr(ru, en)
 }
 
 data class AirportMonitorState(
@@ -509,34 +513,34 @@ fun decodeMetarPhenomenaRu(wx: String?): String? {
     val decoded = parts.mapNotNull { rawCode ->
         val code = rawCode.uppercase()
         when {
-            code.contains("FC") -> "смерч / воронка"
-            code.contains("VA") -> "вулканический пепел"
-            code.contains("DS") || code.contains("SS") -> "пыльная / песчаная буря"
-            code.contains("SQ") -> "шквал"
-            code.contains("TS") && code.contains("GR") -> "гроза с градом"
-            code.contains("TS") && code.contains("SN") -> "гроза со снегом"
-            code.contains("TS") && code.contains("RA") -> "гроза с дождём"
-            code.contains("TS") -> "гроза"
-            code.contains("FZRA") -> "замерзающий дождь / гололёд"
-            code.contains("FZDZ") -> "замерзающая морось / гололёд"
-            code.contains("FZFG") -> "ледяной туман"
-            code.contains("FZ") -> "замерзающие осадки"
-            code.contains("BLSN") -> "метель"
-            code.contains("DRSN") -> "поземок"
-            code.contains("PL") || code.contains("PE") -> "ледяной дождь"
-            code.contains("+SN") || code.contains("+SHSN") -> "сильный снег"
-            code.contains("-SN") || code.contains("-SHSN") -> "небольшой снег"
-            code.contains("SHSN") -> "снегопад (ливневый снег)"
-            code.contains("SN") || code.contains("SG") -> "снег"
-            code.contains("+RA") || code.contains("+SHRA") -> "сильный дождь / ливень"
-            code.contains("-RA") || code.contains("-SHRA") -> "небольшой дождь"
-            code.contains("SHRA") -> "ливневый дождь"
-            code.contains("RA") -> "дождь"
-            code.contains("GR") || code.contains("GS") -> "град"
-            code.contains("FG") -> "туман"
-            code.contains("BR") -> "дымка"
-            code.contains("HZ") -> "мгла"
-            code.contains("DZ") -> "морось"
+            code.contains("FC") -> tr("смерч / воронка", "tornado / funnel cloud")
+            code.contains("VA") -> tr("вулканический пепел", "volcanic ash")
+            code.contains("DS") || code.contains("SS") -> tr("пыльная / песчаная буря", "dust storm / sandstorm")
+            code.contains("SQ") -> tr("шквал", "squall")
+            code.contains("TS") && code.contains("GR") -> tr("гроза с градом", "thunderstorm with hail")
+            code.contains("TS") && code.contains("SN") -> tr("гроза со снегом", "thunderstorm with snow")
+            code.contains("TS") && code.contains("RA") -> tr("гроза с дождём", "thunderstorm with rain")
+            code.contains("TS") -> tr("гроза", "thunderstorm")
+            code.contains("FZRA") -> tr("замерзающий дождь / гололёд", "freezing rain / ice")
+            code.contains("FZDZ") -> tr("замерзающая морось / гололёд", "freezing drizzle / ice")
+            code.contains("FZFG") -> tr("ледяной туман", "freezing fog")
+            code.contains("FZ") -> tr("замерзающие осадки", "freezing precipitation")
+            code.contains("BLSN") -> tr("метель", "blowing snow")
+            code.contains("DRSN") -> tr("поземок", "drifting snow")
+            code.contains("PL") || code.contains("PE") -> tr("ледяной дождь", "ice pellets")
+            code.contains("+SN") || code.contains("+SHSN") -> tr("сильный снег", "heavy snow")
+            code.contains("-SN") || code.contains("-SHSN") -> tr("небольшой снег", "light snow")
+            code.contains("SHSN") -> tr("снегопад (ливневый снег)", "snow showers")
+            code.contains("SN") || code.contains("SG") -> tr("снег", "snow")
+            code.contains("+RA") || code.contains("+SHRA") -> tr("сильный дождь / ливень", "heavy rain")
+            code.contains("-RA") || code.contains("-SHRA") -> tr("небольшой дождь", "light rain")
+            code.contains("SHRA") -> tr("ливневый дождь", "rain showers")
+            code.contains("RA") -> tr("дождь", "rain")
+            code.contains("GR") || code.contains("GS") -> tr("град", "hail")
+            code.contains("FG") -> tr("туман", "fog")
+            code.contains("BR") -> tr("дымка", "mist")
+            code.contains("HZ") -> tr("мгла", "haze")
+            code.contains("DZ") -> tr("морось", "drizzle")
             else -> null
         }
     }.distinct()
@@ -558,32 +562,32 @@ fun formatSevereWeatherNoticeRu(ap: AirportMonitorState): String {
     if (!wxDecoded.isNullOrBlank()) {
         hazards += wxDecoded
     } else if (wxRaw.contains("TS")) {
-        hazards += "Гроза"
+        hazards += tr("Гроза", "Thunderstorm")
     } else if (wxRaw.contains("FZ")) {
-        hazards += "Замерзающие осадки / гололёд"
+        hazards += tr("Замерзающие осадки / гололёд", "Freezing precipitation / ice")
     }
 
     val wind = ap.windMs
     val gust = ap.gustMs
     when {
-        gust != null && gust >= 18 -> hazards += if (wind != null && wind > 0) "Сильный ветер $wind м/с, порывы до $gust м/с" else "Порывы ветра до $gust м/с"
-        wind != null && wind >= 18 -> hazards += "Штормовой ветер $wind м/с"
-        gust != null && gust >= 12 -> details += if (wind != null && wind > 0) "ветер $wind м/с, порывы до $gust м/с" else "порывы до $gust м/с"
-        wind != null && wind > 0 -> details += "ветер $wind м/с"
+        gust != null && gust >= 18 -> hazards += if (wind != null && wind > 0) tr("Сильный ветер $wind м/с, порывы до $gust м/с", "Strong wind $wind m/s, gusts up to $gust m/s") else tr("Порывы ветра до $gust м/с", "Wind gusts up to $gust m/s")
+        wind != null && wind >= 18 -> hazards += tr("Штормовой ветер $wind м/с", "Storm-force wind $wind m/s")
+        gust != null && gust >= 12 -> details += if (wind != null && wind > 0) tr("ветер $wind м/с, порывы до $gust м/с", "wind $wind m/s, gusts up to $gust m/s") else tr("порывы до $gust м/с", "gusts up to $gust m/s")
+        wind != null && wind > 0 -> details += tr("ветер $wind м/с", "wind $wind m/s")
     }
 
     ap.visibilityMeters?.let { vis ->
-        val visText = if (vis >= 1000) "${"%.1f".format(java.util.Locale.forLanguageTag("ru"), vis / 1000.0).replace(",0", "")} км" else "$vis м"
+        val visText = if (vis >= 1000) "%.1f".format(uiTextLocale(), vis / 1000.0).removeSuffix(",0").removeSuffix(".0") + tr(" км", " km") else tr("$vis м", "$vis m")
         when {
-            vis < 1000 -> hazards += "Очень низкая видимость ($visText)"
-            vis < 3000 -> details += "видимость $visText"
+            vis < 1000 -> hazards += tr("Очень низкая видимость ($visText)", "Very low visibility ($visText)")
+            vis < 3000 -> details += tr("видимость $visText", "visibility $visText")
         }
     }
 
     ap.cloudCeilingMeters?.let { ceil ->
         when {
-            ceil < 100 -> hazards += "Низкая облачность (~$ceil м)"
-            ceil < 200 -> details += "низкая облачность (~$ceil м)"
+            ceil < 100 -> hazards += tr("Низкая облачность (~$ceil м)", "Low cloud (~$ceil m)")
+            ceil < 200 -> details += tr("низкая облачность (~$ceil м)", "low cloud (~$ceil m)")
         }
     }
 
@@ -591,13 +595,13 @@ fun formatSevereWeatherNoticeRu(ap: AirportMonitorState): String {
 
     val mainLine = when {
         hazards.isNotEmpty() -> hazards.joinToString(" · ")
-        else -> "Опасные метеоусловия в районе аэропорта"
+        else -> tr("Опасные метеоусловия в районе аэропорта", "Hazardous weather around the airport")
     }
     val extraLine = details.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     val tip = if (wxRaw.contains("FZ") || wxRaw.contains("SN") || (ap.temperatureC != null && ap.temperatureC <= 1 && (wxRaw.contains("RA") || wxRaw.contains("DZ") || wxRaw.contains("FG")))) {
-        "Возможны задержки, противообледенительная обработка и уходы на запасной."
+        tr("Возможны задержки, противообледенительная обработка и уходы на запасной.", "Delays, de-icing and diversions are possible.")
     } else {
-        "Возможны задержки вылетов и прилётов."
+        tr("Возможны задержки вылетов и прилётов.", "Departure and arrival delays are possible.")
     }
     return listOfNotNull(mainLine, extraLine, tip).joinToString("\n")
 }

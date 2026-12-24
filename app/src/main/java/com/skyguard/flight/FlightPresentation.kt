@@ -98,12 +98,12 @@ internal fun Context.statusSourceDetails(flight: TrackedFlight, now: Long): Stri
         ?.let { sourceAttempt(it, flight.departure?.effectiveTimeZoneId) }
     if (received == null) {
         val unknownReceipt = flight.statusSource?.let {
-            listOf(it, getString(R.string.source_saved), getString(R.string.source_time_unknown)).joinToString(" · ")
+            listOf(sourceName(it), getString(R.string.source_saved), getString(R.string.source_time_unknown)).joinToString(" · ")
         }
         return listOfNotNull(unknownReceipt, issue, detail, attempt).joinToString(" · ").ifBlank { getString(R.string.source_no_data) }
     }
     return listOfNotNull(
-        flight.statusSource,
+        flight.statusSource?.let(::sourceName),
         getString(R.string.source_saved).takeIf { flight.isSavedStatus(now) },
         sourceReceipt(received, flight.departure?.effectiveTimeZoneId),
         issue,

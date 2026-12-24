@@ -12,7 +12,7 @@ internal class YandexScheduleProvider(
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val log: (String) -> Unit = {},
 ) : ScheduleBoardProvider {
-    override val coverage = ScheduleCoverage("Яндекс Расписания", "IATA", null, 100, true)
+    override val coverage = ScheduleCoverage(tr("Яндекс Расписания", "Yandex Schedules"), "IATA", null, 100, true)
 
     private data class BoardKey(val station: String, val date: String, val departure: Boolean, val offset: Int)
     private data class RouteKey(val from: String, val to: String, val date: String)
@@ -41,7 +41,7 @@ internal class YandexScheduleProvider(
         if (result.statusCode == 204 && offset == 0) return ScheduleResult(ScheduleOutcome.EmptyConfirmed,
             AirportBoardPage(emptyList(), null, 0, result.receivedAt))
         val response = result.value ?: return scheduleFailure(result.statusCode, result.error)
-        response.error?.text?.let { return scheduleFailure(null, "Яндекс: $it") }
+        response.error?.text?.let { return scheduleFailure(null, tr("Яндекс: $it", "Yandex: $it")) }
         val total = response.pagination?.total
         val rows = response.schedule ?: response.segments ?: if (total == 0) emptyList() else return badPage()
         val next = offset + rows.size
@@ -66,12 +66,12 @@ internal class YandexScheduleProvider(
 
     override suspend fun route(from: String, to: String, date: String): ScheduleResult<List<YandexSegmentDto>> {
         if (apiKey.isBlank()) return ScheduleResult(ScheduleOutcome.AuthOrQuotaError,
-            error = "Задайте ключ Яндекс.Расписаний в настройках")
+            error = tr("Задайте ключ Яндекс.Расписаний в настройках", "Add a Yandex Schedules key in the settings"))
         val origin = selectedYandexAirport(from)
         val destination = selectedYandexAirport(to)
         if (origin == null || destination == null || origin == destination) {
             return ScheduleResult(ScheduleOutcome.Unsupported,
-                error = "Для поиска маршрута выберите два конкретных аэропорта из реестра.")
+                error = tr("Для поиска маршрута выберите два конкретных аэропорта из реестра.", "To search a route, choose two specific airports from the list."))
         }
         return routes.get(RouteKey(origin, destination, date)) {
             val result = withTimeoutOrNull(25_000) {
@@ -79,7 +79,7 @@ internal class YandexScheduleProvider(
             } ?: return@get ScheduleResult(ScheduleOutcome.Timeout, error = message(R.string.board_yandex_timeout))
             if (result.statusCode == 204) return@get ScheduleResult(ScheduleOutcome.EmptyConfirmed, emptyList())
             val response = result.value ?: return@get scheduleFailure(result.statusCode, result.error)
-            response.error?.text?.let { return@get scheduleFailure(null, "Яндекс: $it") }
+            response.error?.text?.let { return@get scheduleFailure(null, tr("Яндекс: $it", "Yandex: $it")) }
             if (response.segments == null) return@get scheduleFailure(null, message(R.string.network_empty))
             val segments = withContext(Dispatchers.Default) {
                 response.routeSegments()

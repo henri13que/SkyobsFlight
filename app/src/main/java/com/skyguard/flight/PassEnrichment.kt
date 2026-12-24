@@ -124,12 +124,12 @@ data class ExtractedPassDetails(
             securityScreening = current.securityScreening ?: securityScreening,
         )
         val extraDetails = buildList {
-            carryOn?.let { add(PkPassDetail("Ручная кладь", it)) }
+            carryOn?.let { add(PkPassDetail(tr("Ручная кладь", "Carry-on"), it)) }
             eTicket?.let { add(PkPassDetail("e-ticket", it)) }
-            validatingCarrier?.let { add(PkPassDetail("Билет выписан", it)) }
+            validatingCarrier?.let { add(PkPassDetail(tr("Билет выписан", "Ticket issued by"), it)) }
             when (ticketLinkType) {
-                "self_transfer" -> add(PkPassDetail("Пересадка", "Самостоятельная пересадка (self-transfer)"))
-                "single" -> add(PkPassDetail("Пересадка", "Единый билет"))
+                "self_transfer" -> add(PkPassDetail(tr("Пересадка", "Transfer"), tr("Самостоятельная пересадка (self-transfer)", "Self-transfer")))
+                "single" -> add(PkPassDetail(tr("Пересадка", "Transfer"), tr("Единый билет", "Single ticket")))
             }
         }
         val existingLabels = pass.pkPassDetails.orEmpty().map { it.label.lowercase() }.toSet()
@@ -181,7 +181,7 @@ object PassTextExtractor {
                 singleTicketRe.containsMatchIn(text) -> "single"
                 else -> null
             },
-            securityScreening = if (ssssRe.containsMatchIn(text)) "SSSS (допконтроль)" else null,
+            securityScreening = if (ssssRe.containsMatchIn(text)) tr("SSSS (допконтроль)", "SSSS (extra screening)") else null,
         )
         return if (result == ExtractedPassDetails()) null else result
     }

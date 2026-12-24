@@ -85,8 +85,9 @@ fun FlightMap(flight: TrackedFlight, modifier: Modifier = Modifier, onVisibility
                 contentColor = Color.Black.copy(alpha = 0.72f),
             ),
             contentPadding = PaddingValues(0.dp),
+            shape = MaterialTheme.shapes.small,
         ) {
-            Text(stringResource(R.string.osm_attribution), style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
+            Text(stringResource(R.string.osm_attribution), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp))
         }
     }
 }

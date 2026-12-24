@@ -37,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import com.skyguard.flight.ui.theme.SkyTheme
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -172,7 +173,6 @@ import com.skyguard.flight.localizedCabin
 import com.skyguard.flight.localizedPassSource
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
-import com.skyguard.flight.ui.theme.Green400
 import com.skyguard.flight.timeOf
 import com.skyguard.flight.AirportSnapshot
 import com.skyguard.flight.PkPassImport
@@ -224,14 +224,15 @@ internal fun PassAccessButton(
             modifier = Modifier.fillMaxWidth(),
             colors = if (saved) {
                 ButtonDefaults.filledTonalButtonColors(
-                    containerColor = Green400.copy(alpha = 0.20f),
-                    contentColor = Green400,
+                    containerColor = SkyTheme.colors.goodBg,
+                    contentColor = SkyTheme.colors.good,
                 )
             } else {
                 ButtonDefaults.filledTonalButtonColors()
             },
-            border = if (saved) BorderStroke(1.dp, Green400.copy(alpha = 0.55f)) else null,
+            border = if (saved) BorderStroke(1.dp, SkyTheme.colors.good.copy(alpha = 0.55f)) else null,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+            shape = MaterialTheme.shapes.small,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
@@ -276,6 +277,7 @@ internal fun PassAccessButton(
             TextButton(
                 onClick = onAttach,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                shape = MaterialTheme.shapes.small,
             ) {
                 Text(stringResource(R.string.ui_replace_code), fontSize = 12.sp)
             }
@@ -295,7 +297,7 @@ internal fun AccessCodeDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(0.dp),
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(
@@ -310,7 +312,7 @@ internal fun AccessCodeDialog(
                 if (isRevealed) {
                     BarcodePreviewBox(code, format, onTap = { isRevealed = false }, onDoubleTap = {}, large = true)
                     AccessCodeValueBox(code)
-                    TextButton(onClick = { isRevealed = false }) { Text(stringResource(R.string.ui_hide_code)) }
+                    TextButton(onClick = { isRevealed = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_hide_code)) }
                 } else {
                     SmallAccessCodeBox(
                         rawValue = code,
@@ -350,7 +352,7 @@ internal fun AccessCodeValueBox(
     val shortCode = value.length <= 24
     if (compact) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(0.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -358,7 +360,7 @@ internal fun AccessCodeValueBox(
                 text = value,
                 fontFamily = FontFamily.Monospace,
                 fontSize = if (shortCode) 11.sp else 10.sp,
-                lineHeight = 13.sp,
+                lineHeight = 16.sp,
                 fontWeight = if (shortCode) FontWeight.SemiBold else FontWeight.Normal,
                 textAlign = if (value.length <= 16) TextAlign.Center else TextAlign.Start,
                 maxLines = 2,
@@ -369,7 +371,7 @@ internal fun AccessCodeValueBox(
         return
     }
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(0.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -405,7 +407,7 @@ internal fun AccessCodeValueBox(
                 Icon(
                     imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                     contentDescription = if (copied) copiedLabel else copyLabel,
-                    tint = if (copied) Green400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (copied) SkyTheme.colors.good else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -440,7 +442,7 @@ internal fun SmallAccessCodeBox(
 
     Surface(
         modifier = sizeModifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(0.dp))
             .then(
                 if (onClick != null) {
                     Modifier.clickable(onClickLabel = tapLabel, onClick = onClick)
@@ -448,11 +450,11 @@ internal fun SmallAccessCodeBox(
                     Modifier
                 },
             ),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(0.dp),
         color = Color.White,
         border = BorderStroke(
             width = if (revealed) 2.dp else 1.dp,
-            color = if (revealed) Green400.copy(alpha = 0.8f) else Green400.copy(alpha = 0.35f),
+            color = if (revealed) SkyTheme.colors.good.copy(alpha = 0.8f) else SkyTheme.colors.good.copy(alpha = 0.35f),
         ),
     ) {
         Box(Modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.Center) {
@@ -488,7 +490,7 @@ internal fun SmallAccessCodeBox(
                         Text(
                             text = stringResource(R.string.ui_tap_to_reveal),
                             color = Color.White,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
@@ -577,14 +579,14 @@ internal fun BarcodePreviewBox(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(0.dp))
             .pointerInput(rawValue, format) {
                 detectTapGestures(
                     onTap = { onTap() },
                     onDoubleTap = { onDoubleTap() },
                 )
             },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(0.dp),
         color = Color.White,
     ) {
         Column(
@@ -625,7 +627,7 @@ internal fun BarcodePreviewBox(
 
             Text(
                 text = if (scannable) format.title else stringResource(R.string.text_open_barcode, format.title),
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xFF44506A),
                 textAlign = TextAlign.Center,
@@ -711,7 +713,7 @@ internal fun FullScreenBoardingPassDialog(
                     SectionCard {
                         PassInfoRows(pass, trackedFlight)
                         if (trackedFlight != null) {
-                            TextButton(onClick = { onOpenFlightDetails(trackedFlight) }) {
+                            TextButton(onClick = { onOpenFlightDetails(trackedFlight) }, shape = MaterialTheme.shapes.small) {
                                 Text(stringResource(R.string.trip_open_flight) + "  →")
                             }
                         }
@@ -725,17 +727,17 @@ internal fun FullScreenBoardingPassDialog(
                 } }
                 if (accessOpen) item {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(0.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             // Fast Track
                             val hasFastTrack = !pass.fastTrackCode.isNullOrBlank()
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (hasFastTrack) Green400.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = if (hasFastTrack) BorderStroke(1.dp, Green400.copy(alpha = 0.50f)) else null,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                shape = RoundedCornerShape(0.dp),
+                                color = if (hasFastTrack) SkyTheme.colors.goodBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = if (hasFastTrack) BorderStroke(1.dp, SkyTheme.colors.good.copy(alpha = 0.50f)) else null,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(0.dp))
                                     .then(if (!hasFastTrack) Modifier.clickable { onAttachFastTrack(pass.id) } else Modifier),
                             ) {
                                 Column(
@@ -744,13 +746,13 @@ internal fun FullScreenBoardingPassDialog(
                                 ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            if (hasFastTrack) Icon(Icons.Outlined.CheckCircle, null, tint = Green400, modifier = Modifier.size(16.dp))
-                                            Text("Fast Track", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (hasFastTrack) Green400 else MaterialTheme.colorScheme.onSurface)
+                                            if (hasFastTrack) Icon(Icons.Outlined.CheckCircle, null, tint = SkyTheme.colors.good, modifier = Modifier.size(16.dp))
+                                            Text("Fast Track", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (hasFastTrack) SkyTheme.colors.good else MaterialTheme.colorScheme.onSurface)
                                         }
                                         Text(
                                             text = if (hasFastTrack) stringResource(R.string.ui_source_added) else stringResource(R.string.ui_source_not_added),
-                                            fontSize = 11.sp,
-                                            color = if (hasFastTrack) Green400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            color = if (hasFastTrack) SkyTheme.colors.good else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     if (hasFastTrack) {
@@ -765,6 +767,7 @@ internal fun FullScreenBoardingPassDialog(
                                         TextButton(
                                             onClick = { onAttachFastTrack(pass.id) },
                                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                            shape = MaterialTheme.shapes.small,
                                         ) { Text(stringResource(R.string.ui_replace_code)) }
                                     } else {
                                         Text(stringResource(R.string.ui_fast_track_add_hint), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
@@ -775,10 +778,10 @@ internal fun FullScreenBoardingPassDialog(
                             // Lounge
                             val hasLounge = !pass.loungeAccessCode.isNullOrBlank()
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (hasLounge) Green400.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = if (hasLounge) BorderStroke(1.dp, Green400.copy(alpha = 0.50f)) else null,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                shape = RoundedCornerShape(0.dp),
+                                color = if (hasLounge) SkyTheme.colors.goodBg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = if (hasLounge) BorderStroke(1.dp, SkyTheme.colors.good.copy(alpha = 0.50f)) else null,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(0.dp))
                                     .then(if (!hasLounge) Modifier.clickable { onAttachLounge(pass.id) } else Modifier),
                             ) {
                                 Column(
@@ -787,13 +790,13 @@ internal fun FullScreenBoardingPassDialog(
                                 ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            if (hasLounge) Icon(Icons.Outlined.CheckCircle, null, tint = Green400, modifier = Modifier.size(16.dp))
-                                            Text(stringResource(R.string.ui_lounge_access), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (hasLounge) Green400 else MaterialTheme.colorScheme.onSurface)
+                                            if (hasLounge) Icon(Icons.Outlined.CheckCircle, null, tint = SkyTheme.colors.good, modifier = Modifier.size(16.dp))
+                                            Text(stringResource(R.string.ui_lounge_access), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (hasLounge) SkyTheme.colors.good else MaterialTheme.colorScheme.onSurface)
                                         }
                                         Text(
                                             text = if (hasLounge) stringResource(R.string.ui_source_added) else stringResource(R.string.ui_source_not_added),
-                                            fontSize = 11.sp,
-                                            color = if (hasLounge) Green400 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            color = if (hasLounge) SkyTheme.colors.good else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     if (hasLounge) {
@@ -808,6 +811,7 @@ internal fun FullScreenBoardingPassDialog(
                                         TextButton(
                                             onClick = { onAttachLounge(pass.id) },
                                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                            shape = MaterialTheme.shapes.small,
                                         ) { Text(stringResource(R.string.ui_replace_code)) }
                                     } else {
                                         Text(stringResource(R.string.ui_lounge_add_hint), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
@@ -815,7 +819,7 @@ internal fun FullScreenBoardingPassDialog(
                                     if (profileLoungeCodes.isNotEmpty()) {
                                         Text(stringResource(R.string.ui_saved_profile_codes), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                                         profileLoungeCodes.forEach { savedCode ->
-                                            TextButton(onClick = { onAttachLoungeFromProfile(pass.id, savedCode) }) {
+                                            TextButton(onClick = { onAttachLoungeFromProfile(pass.id, savedCode) }, shape = MaterialTheme.shapes.small) {
                                                 Text(stringResource(R.string.ui_use_prefix) + savedCode.service)
                                             }
                                         }
@@ -859,13 +863,14 @@ internal fun InlineAccessCodePreview(
         }
         Text(
             if (revealed) stringResource(R.string.ui_hide_after_scan) else stringResource(R.string.ui_reveal_code_hint),
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (revealed) {
             TextButton(
                 onClick = onHide,
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                shape = MaterialTheme.shapes.small,
             ) { Text(stringResource(R.string.ui_hide_code)) }
         }
     }

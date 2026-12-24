@@ -34,7 +34,7 @@ internal fun OpenSkyReadings(live: LiveTelemetry) {
         KeyValueRow(stringResource(R.string.os_signal), listOf("ADS-B", "ASTERIX", "MLAT", "FLARM").getOrNull(it) ?: it.toString())
     }
     var expanded by remember { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }) {
+    TextButton(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.small) {
         Text(stringResource(if (expanded) R.string.os_less else R.string.os_more))
     }
     if (expanded) {
@@ -57,7 +57,7 @@ internal fun ObservedLegDetails(leg: ObservedLeg) {
     var expanded by remember(leg) { mutableStateOf(false) }
     val summary = listOfNotNull(leg.callsign, leg.icao24?.uppercase(),
         uiDuration(((leg.lastSeen - leg.firstSeen) / 60).toInt())).joinToString(" · ")
-    TextButton(onClick = { expanded = !expanded }) { Text(summary + if (expanded) " ▴" else " ▾") }
+    TextButton(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.small) { Text(summary + if (expanded) " ▴" else " ▾") }
     if (expanded) {
         Text(listOfNotNull(leg.from, leg.to).joinToString(" → "))
         Detail(R.string.os_first, clock(leg.firstSeen))

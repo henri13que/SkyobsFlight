@@ -228,7 +228,7 @@ internal object BcbpCodes {
             "5" -> "Не прошёл досмотр"
             "6" -> "Ожидание / резерв"
             "7" -> "Переоформлен на другой рейс"
-            "8" -> "Пересадка"
+            "8" -> tr("Пересадка", "Transfer")
             "9" -> "Особый статус"
             else -> c
         }
@@ -493,10 +493,10 @@ object IataBcbpParser {
     }
 
     private fun formatCabinTitle(code: String): String = when (code) {
-        "F", "A" -> "Первый ($code)"
-        "J", "C", "D", "I", "Z" -> "Бизнес ($code)"
-        "W", "P", "E" -> "Комфорт ($code)"
-        "Y", "B", "M", "H", "K", "L", "Q", "T", "V", "S", "N", "O", "G", "U", "X" -> "Эконом ($code)"
+        "F", "A" -> tr("Первый ($code)", "First ($code)")
+        "J", "C", "D", "I", "Z" -> tr("Бизнес ($code)", "Business ($code)")
+        "W", "P", "E" -> tr("Комфорт ($code)", "Premium economy ($code)")
+        "Y", "B", "M", "H", "K", "L", "Q", "T", "V", "S", "N", "O", "G", "U", "X" -> tr("Эконом ($code)", "Economy ($code)")
         else -> code
     }
 

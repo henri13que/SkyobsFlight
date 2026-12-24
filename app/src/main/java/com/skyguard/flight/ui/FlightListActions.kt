@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.skyguard.flight.*
 import com.skyguard.flight.R
+import com.skyguard.flight.ui.theme.SkyTheme
 
 internal fun List<TrackedFlight>.focusFlight(now: Long): TrackedFlight? {
     val pending = filter { it.status?.isFinal != true && !it.hasLandedAtDestination(now) }
@@ -81,13 +82,10 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
     val now = sourceClock()
     val accents by AviationRegistry.airlineBrandAccents.collectAsState()
     val brand = remember(flight.flightNumber, flight.airlineName, accents) { flight.brandStyle(accents) }
-    val neutralLightBg = remember {
-        androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(Color(0xFFCDDBEB), Color(0xFFE7EFF7), Color(0xFFD5E2F0)),
-        )
-    }
-    val headerBg = brand?.background ?: Color(0xFFE7EFF7)
-    val headerFg = brand?.foreground ?: Color(0xFF0C2138)
+    val sky = SkyTheme.colors
+    val neutralBg = remember(sky) { androidx.compose.ui.graphics.Brush.linearGradient(sky.header) }
+    val headerBg = brand?.background ?: sky.header[1]
+    val headerFg = brand?.foreground ?: sky.onHeader
     val headerPrefix = remember(flight.flightNumber) { carrierPrefix(flight.flightNumber) }
     val context = LocalContext.current
     val number = displayFlightNumber(flight.flightNumber)
@@ -102,7 +100,7 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
                             when {
                                 headerBrush != null -> Modifier.background(headerBrush)
                                 brand != null -> Modifier.background(headerBg)
-                                else -> Modifier.background(neutralLightBg)
+                                else -> Modifier.background(neutralBg)
                             }
                         )
                         .drawBehind {
@@ -112,7 +110,7 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
                             }
                             if (brand == null) {
                                 drawRect(
-                                    Color(0xFF52C4FF).copy(alpha = 0.35f),
+                                    sky.accent.copy(alpha = 0.35f),
                                     topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 1.dp.toPx()),
                                     size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()),
                                 )

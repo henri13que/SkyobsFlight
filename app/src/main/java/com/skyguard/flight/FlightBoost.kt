@@ -45,18 +45,18 @@ internal data class BoostReport(
         if (skippedReason != null && sourcesUsed.isEmpty()) return skippedReason
         val src = sourcesUsed.joinToString(" + ").ifBlank { "—" }
         return if (fieldsFilled.isNotEmpty()) {
-            "$src → обновлено: ${fieldsFilled.joinToString(", ")}"
+            "$src → " + tr("обновлено", "updated") + ": " + fieldsFilled.joinToString(", ")
         } else {
-            "$src → новых полей не получено"
+            tr("$src → новых полей не получено", "$src → no new fields")
         }
     }
 }
 
 internal fun diffBoostFields(before: TrackedFlight, after: TrackedFlight): List<String> = buildList {
-    if (after.status != before.status && after.status != null && after.status != FlightStatus.UNKNOWN) add("статус")
-    if (before.departure?.displayGate.isNullOrBlank() && !after.departure?.displayGate.isNullOrBlank()) add("выход")
-    if (before.departure?.displayTerminal.isNullOrBlank() && !after.departure?.displayTerminal.isNullOrBlank()) add("терминал")
-    if (before.aircraftReg.isNullOrBlank() && !after.aircraftReg.isNullOrBlank()) add("борт")
-    if (before.arrival?.baggageBelt.isNullOrBlank() && !after.arrival?.baggageBelt.isNullOrBlank()) add("лента багажа")
-    if ((after.live?.fetchedAt ?: 0L) > (before.live?.fetchedAt ?: 0L)) add("позиция")
+    if (after.status != before.status && after.status != null && after.status != FlightStatus.UNKNOWN) add(tr("статус", "status"))
+    if (before.departure?.displayGate.isNullOrBlank() && !after.departure?.displayGate.isNullOrBlank()) add(tr("выход", "gate"))
+    if (before.departure?.displayTerminal.isNullOrBlank() && !after.departure?.displayTerminal.isNullOrBlank()) add(tr("терминал", "terminal"))
+    if (before.aircraftReg.isNullOrBlank() && !after.aircraftReg.isNullOrBlank()) add(tr("борт", "aircraft"))
+    if (before.arrival?.baggageBelt.isNullOrBlank() && !after.arrival?.baggageBelt.isNullOrBlank()) add(tr("лента багажа", "baggage belt"))
+    if ((after.live?.fetchedAt ?: 0L) > (before.live?.fetchedAt ?: 0L)) add(tr("позиция", "position"))
 }

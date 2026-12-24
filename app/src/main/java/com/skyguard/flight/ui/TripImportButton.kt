@@ -1,5 +1,6 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.sourceName
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -113,8 +114,8 @@ internal fun TripImportButton(
     }
     if (source == null) Column {
         Row {
-            TextButton(enabled = !busy, onClick = { pick.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.imp_open)) }
-            TextButton(enabled = !busy, onClick = { template.launch("SkyObs.csv") }) { Text(stringResource(R.string.imp_template)) }
+            TextButton(enabled = !busy, onClick = { pick.launch(arrayOf("*/*")) }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.imp_open)) }
+            TextButton(enabled = !busy, onClick = { template.launch("SkyObs.csv") }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.imp_template)) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error && rows.isEmpty()) Text(stringResource(R.string.imp_error))
@@ -124,7 +125,7 @@ internal fun TripImportButton(
             onDismissRequest = close,
             title = { Text(stringResource(source.title)) },
             text = { if (busy) LinearProgressIndicator() else Text(stringResource(failure)) },
-            confirmButton = { TextButton(onClick = close) { Text(stringResource(android.R.string.cancel)) } },
+            confirmButton = { TextButton(onClick = close, shape = MaterialTheme.shapes.small) { Text(stringResource(android.R.string.cancel)) } },
         )
         return
     }
@@ -156,7 +157,7 @@ internal fun TripImportButton(
                                         val label = when {
                                             matches.isNotEmpty() -> stringResource(R.string.imp_saved)
                                             option === input -> stringResource(if (source == AddSource.CALENDAR) R.string.add_event else R.string.imp_file)
-                                            else -> option.scheduleSource ?: option.dataSource ?: option.flightNumber
+                                            else -> (option.scheduleSource ?: option.dataSource)?.let(::sourceName) ?: option.flightNumber
                                         }
                                         Text(listOfNotNull(label, option.departure?.scheduled?.substringAfter('T'),
                                             option.arrival?.scheduled).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
@@ -164,7 +165,7 @@ internal fun TripImportButton(
                                 }
                                 if (matches.isEmpty() && results == null) TextButton(enabled = !busy, onClick = {
                                     perform { found[input.legKey] = vm.lookupImport(input) }
-                                }) { Text(stringResource(R.string.imp_search)) }
+                                }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.imp_search)) }
                                 if (results?.isEmpty() == true) Text(stringResource(R.string.imp_none))
                             }
                         }
@@ -173,13 +174,13 @@ internal fun TripImportButton(
                 if (error) Text(stringResource(R.string.imp_error), color = MaterialTheme.colorScheme.error)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row {
-                    TextButton(enabled = !busy, onClick = { dismiss() }) { Text(stringResource(android.R.string.cancel)) }
+                    TextButton(enabled = !busy, onClick = { dismiss() }, shape = MaterialTheme.shapes.small) { Text(stringResource(android.R.string.cancel)) }
                     Button(enabled = chosen.isNotEmpty() && !busy && chosen.size <= 64, onClick = {
                         perform {
                             vm.saveImport(rows.mapNotNull { chosen[it.line] })
                             dismiss()
                         }
-                    }) { Text(stringResource(R.string.imp_save, chosen.size)) }
+                    }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.imp_save, chosen.size)) }
                 }
             }
         }

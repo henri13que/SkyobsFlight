@@ -1,11 +1,14 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.sourceName
+import com.skyguard.flight.tr
 import androidx.compose.ui.res.stringResource
 import com.skyguard.flight.R
 import com.skyguard.flight.routeProgress
 import com.skyguard.flight.routeObservation
 import com.skyguard.flight.currentPosition
 import com.skyguard.flight.mapAircraft
+import com.skyguard.flight.ui.theme.SkyTheme
 import com.skyguard.flight.uiLocale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -85,8 +88,9 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     val departure = flight.departure?.previewPoint()
     val arrival = flight.arrival?.previewPoint()
     val colors = MaterialTheme.colorScheme
+    val sky = SkyTheme.colors
     val panel = modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(0))
-        .background(Color(0xFFDCE8F5))
+        .background(sky.map)
 
     val first = departure ?: arrival
     if (first == null) {
@@ -131,8 +135,8 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         val depCity = flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()
         val arrCity = flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()
-        Text("🛫 СТАРТ: $depCity", Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        Text("🛬 ФИНИШ: $arrCity", Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Text(tr("🛫 СТАРТ: $depCity", "🛫 FROM: $depCity"), Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(tr("🛬 ФИНИШ: $arrCity", "🛬 TO: $arrCity"), Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
     val fresh = flight.mapAircraft(now)
     Canvas(panel.semantics { contentDescription = previewDescription }) {
@@ -172,7 +176,7 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                 }
                 drawPath(
                     path = path,
-                    color = Color(0xFF6E8CAE).copy(alpha = if (outline.border) 0.48f else 0.85f),
+                    color = if (outline.border) sky.mapBorder else sky.mapCoast,
                     style = Stroke(width = if (outline.border) 0.8.dp.toPx() else 1.1.dp.toPx()),
                 )
             }
@@ -223,9 +227,9 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                         it.source.contains("receiver area", ignoreCase = true)
                     if (isApprox) {
                         val rPx = (scale * 1.35f).coerceIn(18.dp.toPx(), 42.dp.toPx())
-                        drawCircle(Color(0xFFFFBD58).copy(alpha = 0.14f), rPx, point)
+                        drawCircle(sky.mapPoint.copy(alpha = 0.14f), rPx, point)
                         drawCircle(
-                            Color(0xFFFFBD58).copy(alpha = 0.78f),
+                            sky.mapPoint.copy(alpha = 0.78f),
                             rPx,
                             point,
                             style = Stroke(
@@ -349,7 +353,7 @@ internal fun routeCaption(flight: TrackedFlight, now: Long, english: Boolean = f
             else -> "Позиция"
         },
         progress?.takeIf { point == null }?.let { if (english) "By time ≈${(it * 100).toInt()}%" else "По времени ≈${(it * 100).toInt()}%" },
-        if (point != null) listOfNotNull(point.source, ageLabel).joinToString(" · ")
+        if (point != null) listOfNotNull(sourceName(point.source), ageLabel).joinToString(" · ")
         else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..3_600_000L }?.let {
             if (english) "Aircraft found · flight not confirmed" else "Борт найден · рейс не подтверждён"
         }
@@ -407,6 +411,7 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
         value = PreviewAtlas.load(context)
     }
     val frame = remember(atlas) { atlasFrame(atlas.airports, atlas.region != null) }
+    val sky = SkyTheme.colors
     var zoom by remember(atlas) { mutableFloatStateOf(1f) }
     var offset by remember(atlas) { mutableStateOf(Offset.Zero) }
     val description = stringResource(
@@ -417,7 +422,7 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
     )
     Box {
         Canvas(Modifier.fillMaxWidth().aspectRatio(if (atlas.region == null) 2f else 1.5f)
-            .clip(RoundedCornerShape(0)).background(Color(0xFF0B2239))
+            .clip(RoundedCornerShape(0)).background(sky.map)
             .pointerInput(atlas,zoom,offset) {
                 detectTapGestures { p ->
                     val m=6.dp.toPx()
@@ -463,7 +468,7 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
                     else path.lineTo(p.x, p.y)
                     last = x
                 }
-                drawPath(path, if (line.border) Color(0xFF2D506A) else Color(0xFF568CA5),
+                drawPath(path, if (line.border) sky.mapBorder else sky.mapCoast,
                     style = Stroke(width = .85.dp.toPx()))
             }
             atlas.routes.forEach { (a,b) ->
@@ -471,21 +476,21 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
                 val delta = wrapAtlas(b.lon - a.lon) / frame.width
                 for (i in -1..1) {
                     val start = x + i * 360.0 / frame.width
-                    drawLine(Color(0x9955C7FF), point(start,frame.y(a.lat)),
+                    drawLine(sky.mapRoute, point(start,frame.y(a.lat)),
                         point(start + delta, frame.y(b.lat)), 1.dp.toPx())
                 }
             }
             val radius = if (atlas.airports.size > 50 && zoom < 2) 2.25.dp.toPx() else 3.1.dp.toPx()
             atlas.airports.forEach {
                 val p = point(frame.x(it.lon),frame.y(it.lat))
-                drawCircle(Color(0xFF071529), radius + 1.dp.toPx(), p)
-                drawCircle(Color(0xFFFFBC56), radius, p)
+                drawCircle(sky.map, radius + 1.dp.toPx(), p)
+                drawCircle(sky.mapPoint, radius, p)
             }
         }
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-        TextButton(enabled=zoom>1f,onClick={ zoom=(zoom/1.5f).coerceAtLeast(1f);offset=Offset.Zero }){Text("−")}
-        TextButton(onClick = { zoom = 1f; offset = Offset.Zero }) { Text(stringResource(R.string.rp_zoom_reset, (zoom * 100).toInt())) }
-        TextButton(enabled=zoom<5f,onClick={zoom=(zoom*1.5f).coerceAtMost(5f)}){Text("+")}
+        TextButton(enabled=zoom>1f,onClick={ zoom=(zoom/1.5f).coerceAtLeast(1f);offset=Offset.Zero }, shape = MaterialTheme.shapes.small){Text("−")}
+        TextButton(onClick = { zoom = 1f; offset = Offset.Zero }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.rp_zoom_reset, (zoom * 100).toInt())) }
+        TextButton(enabled=zoom<5f,onClick={zoom=(zoom*1.5f).coerceAtMost(5f)}, shape = MaterialTheme.shapes.small){Text("+")}
     }
 }

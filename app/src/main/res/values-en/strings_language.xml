@@ -73,4 +73,8 @@
     <string name="sg_offline">Available offline · original format %1$s</string>
     <string name="sg_mismatch">Flight details differ from this pass. Check with the airline.</string>
     <string name="sg_difference">%1$s · pass %2$s, flight %3$s</string>
+    <string name="theme">App theme</string>
+    <string name="theme_system">Same as system</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
 </resources>

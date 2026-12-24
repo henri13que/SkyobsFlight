@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.skyguard.flight.ui.theme.SkyTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -25,7 +26,7 @@ private val inBrackets = Regex("\\(([^()]*)\\)\\s*$")
 internal class JournalAircraftCatalog(lines: Sequence<String>) {
     private val rules = lines.filterNot { it.isBlank() || it.startsWith('#') }.map {
         val (family,type,expression) = it.split('\t')
-        val name = if (type == "Серия не указана") "$family · серия не указана" else type
+        val name = if (type == "Серия не указана") "$family · " + tr("серия не указана", "series not given") else type
         Regex(expression) to AircraftGroup(family,name)
     }.toList()
 
@@ -87,32 +88,32 @@ internal fun ProfileFleet(rows: List<JournalLeg>) {
     }
     var page by rememberSaveable(rows,familyMode,active,detailed) { mutableIntStateOf(0) }
     StatPanel {
-        Text("Воздушные суда",style = MaterialTheme.typography.titleMedium)
+        Text(tr("Воздушные суда", "Aircraft"),style = MaterialTheme.typography.titleMedium)
         if (known.isEmpty()) {
-            Text("Модели не указаны. Их можно добавить в записях журнала.",color = profileMuted,style = MaterialTheme.typography.bodySmall)
+            Text(tr("Модели не указаны. Их можно добавить в записях журнала.", "No models yet. You can add them in the logbook entries."),color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
             return@StatPanel
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (families.isNotEmpty()) StatChip("Семейства · " + families.size,familyMode) { detailed=false; byFamily = true; filter = null }
-            StatChip("Типы · " + types.size,!familyMode && !detailed) { detailed=false; byFamily = false; filter = null }
-            StatChip("Конфигурации · "+configs.size,detailed) { detailed=true; filter=null }
+            if (families.isNotEmpty()) StatChip(tr("Семейства · ", "Families · ") + families.size,familyMode) { detailed=false; byFamily = true; filter = null }
+            StatChip(tr("Типы · ", "Types · ") + types.size,!familyMode && !detailed) { detailed=false; byFamily = false; filter = null }
+            StatChip(tr("Конфигурации · ", "Configurations · ")+configs.size,detailed) { detailed=true; filter=null }
         }
         if (active != null) {
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                Text(active,Modifier.weight(1f),color = profileIce,style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { filter = null }) { Text("Все типы") }
+                Text(active,Modifier.weight(1f),color = SkyTheme.colors.accent,style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { filter = null }, shape = MaterialTheme.shapes.small) { Text(tr("Все типы", "All types")) }
             }
         }
         val ungrouped = known.count { it.family == null }
-        Text(listOfNotNull(if (active == null) "Модель указана · " + known.size + " из " + rows.size
-            else "Перелёты · " + data.sumOf { it.second },
-            if (ungrouped > 0 && familyMode) "Без семейства · $ungrouped, см. типы" else null,
-            if (familyMode) "Нажмите на семейство, чтобы увидеть типы" else null).joinToString("\n"),
-            color = profileMuted,style = MaterialTheme.typography.bodySmall)
+        Text(listOfNotNull(if (active == null) tr("Модель указана · ", "Model given · ") + known.size + tr(" из ", " of ") + rows.size
+            else tr("Перелёты · ", "Flights · ") + data.sumOf { it.second },
+            if (ungrouped > 0 && familyMode) tr("Без семейства · $ungrouped, см. типы", "No family · $ungrouped, see types") else null,
+            if (familyMode) tr("Нажмите на семейство, чтобы увидеть типы", "Tap a family to see its types") else null).joinToString("\n"),
+            color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
         val first = (page * 5).takeIf { it in data.indices } ?: 0
         data.drop(first).take(5).forEachIndexed { index,(name,n) ->
-            val tint = if (first + index == 0) profileGold else profileIce
-            val action = if (familyMode) Modifier.clickable(onClickLabel = "Показать типы",role = Role.Button) {
+            val tint = if (first + index == 0) SkyTheme.colors.warn else SkyTheme.colors.accent
+            val action = if (familyMode) Modifier.clickable(onClickLabel = tr("Показать типы", "Show types"),role = Role.Button) {
                 filter = name
                 byFamily = false
             } else Modifier
@@ -120,7 +121,7 @@ internal fun ProfileFleet(rows: List<JournalLeg>) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                     Text(name,Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium)
                     Text(n.toString(),color = tint,style = MaterialTheme.typography.titleSmall)
-                    if (familyMode) Icon(Icons.Default.ChevronRight,null,Modifier.size(20.dp),tint = profileMuted)
+                    if (familyMode) Icon(Icons.Default.ChevronRight,null,Modifier.size(20.dp),tint = SkyTheme.colors.muted)
                 }
                 Spacer(Modifier.height(5.dp))
                 Box(Modifier.fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -136,8 +137,8 @@ internal fun ProfileFleet(rows: List<JournalLeg>) {
 internal fun StatsPages(first: Int, total: Int, go: (Int) -> Unit) {
     if (total <= 5) return
     Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween,verticalAlignment = Alignment.CenterVertically) {
-        TextButton(enabled = first > 0,onClick = { go(first / 5 - 1) }) { Text("Назад") }
-        Text((first + 1).toString() + "–" + minOf(first + 5,total) + " из " + total,style = MaterialTheme.typography.bodySmall)
-        TextButton(enabled = first + 5 < total,onClick = { go(first / 5 + 1) }) { Text("Далее") }
+        TextButton(enabled = first > 0,onClick = { go(first / 5 - 1) }, shape = MaterialTheme.shapes.small) { Text(tr("Назад", "Back")) }
+        Text((first + 1).toString() + "–" + minOf(first + 5,total) + tr(" из ", " of ") + total,style = MaterialTheme.typography.bodySmall)
+        TextButton(enabled = first + 5 < total,onClick = { go(first / 5 + 1) }, shape = MaterialTheme.shapes.small) { Text(tr("Далее", "Next")) }
     }
 }

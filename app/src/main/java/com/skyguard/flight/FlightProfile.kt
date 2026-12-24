@@ -25,11 +25,11 @@ internal fun profileLines(rows: List<JournalLeg>, km: Long, measured: Int, count
     val airports = rows.flatMap { listOf(it.from,it.to) }.distinct()
     return buildList {
         add("SkyObs · " + months.firstKey() + " — " + months.lastKey())
-        add("Перелёты · " + rows.size + "   Направления · " + routes.size)
-        add("Аэропорты · " + airports.size + "   Страны с пересадками · " + countries)
-        if (measured > 0) add("≈ " + km + " км по дуге · учтено " + measured + " из " + rows.size)
-        if (timed.isNotEmpty()) add("В пути · " + minutes/60 + " ч " + minutes%60 + " мин · учтено " + timed.size + " из " + rows.size)
-        add("Самый активный месяц · " + busiest.key + " · " + busiest.value)
-        if (tails.isNotEmpty()) add("Разных бортов · " + tails.size + "   Повторных бортов · " + tails.count { it.value > 1 })
+        add(tr("Перелёты · ", "Flights · ") + rows.size + tr("   Направления · ", "   Routes · ") + routes.size)
+        add(tr("Аэропорты · ", "Airports · ") + airports.size + tr("   Страны с пересадками · ", "   Countries incl. transfers · ") + countries)
+        if (measured > 0) add("≈ " + km + tr(" км по дуге · учтено ", " km great circle · counted ") + measured + tr(" из ", " of ") + rows.size)
+        if (timed.isNotEmpty()) add(tr("В пути · ", "Travel time · ") + minutes/60 + tr(" ч ", " h ") + minutes%60 + tr(" мин · учтено ", " min · counted ") + timed.size + tr(" из ", " of ") + rows.size)
+        add(tr("Самый активный месяц · ", "Busiest month · ") + busiest.key + " · " + busiest.value)
+        if (tails.isNotEmpty()) add(tr("Разных бортов · ", "Different aircraft · ") + tails.size + tr("   Повторных бортов · ", "   Repeat aircraft · ") + tails.count { it.value > 1 })
     }
 }

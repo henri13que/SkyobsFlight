@@ -182,7 +182,7 @@ fun ScheduleTab(
         if (state.mode == ScheduleSearchMode.ROUTE && routeCanRun &&
             fromCode in com.skyguard.flight.pilotAirports) {
             item {
-                TextButton(onClick = { onRouteBoard(fromAirport, toCode, state.date) }) {
+                TextButton(onClick = { onRouteBoard(fromAirport, toCode, state.date) }, shape = MaterialTheme.shapes.small) {
                     Text(stringResource(R.string.conn_route, fromAirport.iata, toCode))
                 }
             }
@@ -207,7 +207,7 @@ fun ScheduleTab(
             }
         }
         if (state.mode == ScheduleSearchMode.FLIGHT_NUMBER) {
-            item { TextButton(onClick = onManual, enabled = !state.isLoading) {
+            item { TextButton(onClick = onManual, enabled = !state.isLoading, shape = MaterialTheme.shapes.small) {
                 Text(stringResource(R.string.flight_manual_add))
             } }
         }
@@ -217,7 +217,7 @@ fun ScheduleTab(
                 flightSearchResults(result, trackedIds, onTrackFlight, trackedFlights, onOpenTracked)
                 if (result.flights.isEmpty()) {
                     item {
-                        TextButton(onClick = { onMode(ScheduleSearchMode.ROUTE) }) {
+                        TextButton(onClick = { onMode(ScheduleSearchMode.ROUTE) }, shape = MaterialTheme.shapes.small) {
                             Text(stringResource(R.string.schedule_use_route))
                         }
                     }
@@ -229,7 +229,7 @@ fun ScheduleTab(
                     Column {
                         MessageList(listOf(message))
                         if (state.showSourceSettings) {
-                            TextButton(onClick = onOpenSources) { Text(stringResource(R.string.schedule_open_sources)) }
+                            TextButton(onClick = onOpenSources, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.schedule_open_sources)) }
                         }
                     }
                 }
@@ -305,7 +305,7 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                         Text(
                             number,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            fontSize = 17.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 0.6.sp,
@@ -377,7 +377,7 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                     }
                     Text(
                         airportClock(seg.departure, null, depAp?.timeZoneId) ?: "—",
-                        fontSize = 19.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                     )
@@ -389,7 +389,7 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("→", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     seg.duration?.takeIf { it > 0.0 }?.let {
-                        Text(uiDuration((it / 60).toInt()), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(uiDuration((it / 60).toInt()), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -415,12 +415,12 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (arrDay != null && arrDay != depDay) {
                             uiDate(arrDay)?.let {
-                                Text(it, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                                Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                         Text(
                             airportClock(seg.arrival, null, arrAp?.timeZoneId) ?: "—",
-                            fontSize = 19.sp,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )

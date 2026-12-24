@@ -37,8 +37,8 @@ internal fun BoardingAirportWeather.window(eta: Instant): List<String> {
         val at = eta.plusSeconds(offset * 3600L)
         val sample = atArrival(at) ?: return@mapNotNull null
         val clock = at.atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:00"))
-        listOfNotNull(if (offset == 0) "К прилёту · $clock" else clock,
-            sample.temperature?.let { "$it °C" }, sample.rainProbability?.let { "осадки $it%" },
-            sample.wind?.let { "ветер $it м/с" }).joinToString(" · ")
+        listOfNotNull(if (offset == 0) tr("К прилёту · $clock", "On arrival · $clock") else clock,
+            sample.temperature?.let { "$it °C" }, sample.rainProbability?.let { tr("осадки $it%", "rain $it%") },
+            sample.wind?.let { tr("ветер $it м/с", "wind $it m/s") }).joinToString(" · ")
     }
 }

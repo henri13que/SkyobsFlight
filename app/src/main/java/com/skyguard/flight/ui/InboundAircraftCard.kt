@@ -49,7 +49,7 @@ internal fun InboundAircraftCard(flight: TrackedFlight, model: InboundAircraftUi
                 Text(stringResource(R.string.inbound_recent, formatClock(it).orEmpty()), style = MaterialTheme.typography.bodySmall)
             }
             state?.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            FilledTonalButton(onClick = onLookup, enabled = state?.isLoading != true) {
+            FilledTonalButton(onClick = onLookup, enabled = state?.isLoading != true, shape = MaterialTheme.shapes.small) {
                 Text(stringResource(if (state?.isLoading == true) R.string.inbound_status_checking else R.string.inbound_lookup))
             }
         }

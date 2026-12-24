@@ -45,17 +45,17 @@ internal fun OpenMeteoAttribution(modifier: Modifier = Modifier) {
         Text(
             stringResource(R.string.open_meteo_attribution),
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 textDecoration = TextDecoration.Underline,
             ),
             color = muted,
             modifier = Modifier.clickable { runCatching { uriHandler.openUri("https://open-meteo.com/") } },
         )
-        Text("·", fontSize = 10.sp, color = muted)
+        Text("·", fontSize = 12.sp, color = muted)
         Text(
             "CC BY 4.0",
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 textDecoration = TextDecoration.Underline,
             ),
             color = muted,
@@ -90,6 +90,7 @@ internal fun YandexAttribution(data: YandexCopyright?, modifier: Modifier = Modi
         TextButton(
             onClick = { runCatching { uriHandler.openUri(destination) } },
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+            shape = MaterialTheme.shapes.small,
         ) {
             Text(attribution, style = MaterialTheme.typography.labelSmall)
         }

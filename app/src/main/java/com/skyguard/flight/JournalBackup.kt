@@ -86,8 +86,8 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
     fun process(uri:android.net.Uri?,save:Boolean) {
         val secret=password
         reset()
-        if(uri==null) { report("Выбор файла отменён. Журнал сохранён без изменений."); return }
-        if(secret.isEmpty()) { report("Откройте копию заново и повторите ввод пароля."); return }
+        if(uri==null) { report(tr("Выбор файла отменён. Журнал сохранён без изменений.", "File selection canceled. The logbook has not changed.")); return }
+        if(secret.isEmpty()) { report(tr("Откройте копию заново и повторите ввод пароля.", "Open the backup again and re-enter the password.")); return }
         working=true
         scope.launch {
             try {
@@ -101,31 +101,31 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
                         JournalBackup.decode(data,secret)
                     }
                 }
-                if(save) report("Зашифрованная копия сохранена")
+                if(save) report(tr("Зашифрованная копия сохранена", "Encrypted backup saved"))
             } catch(e:CancellationException){throw e}
-            catch(_:Exception){ report(if(save) "Не удалось записать копию" else "Проверьте пароль и файл копии") }
+            catch(_:Exception){ report(if(save) tr("Не удалось записать копию", "Couldn't save the backup") else tr("Проверьте пароль и файл копии", "Check the password and the backup file")) }
             finally {working=false}
         }
     }
     val output=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { process(it,true) }
     val input=rememberLauncherForActivityResult(OpenDocument()) { process(it,false) }
-    TextButton(enabled=!blocked && !working && rows.isNotEmpty(),onClick={writing=true}) {Text("Зашифрованная копия")}
-    TextButton(enabled=!blocked && !working,onClick={writing=false}) {Text(if(working) "Обработка…" else "Восстановить копию")}
+    TextButton(enabled=!blocked && !working && rows.isNotEmpty(),onClick={writing=true}, shape = MaterialTheme.shapes.small) {Text(tr("Зашифрованная копия", "Encrypted backup"))}
+    TextButton(enabled=!blocked && !working,onClick={writing=false}, shape = MaterialTheme.shapes.small) {Text(if(working) tr("Обработка…", "Working…") else tr("Восстановить копию", "Restore backup"))}
     writing?.let { save ->
-        AlertDialog(onDismissRequest={reset()},title={Text(if(save) "Копия журнала" else "Открыть копию")},text={
+        AlertDialog(onDismissRequest={reset()},title={Text(if(save) tr("Копия журнала", "Logbook backup") else tr("Открыть копию", "Open backup"))},text={
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Только журнал и привязки. Пароль от 12 символов. Восстановить пароль нельзя.")
-                OutlinedTextField(password,{password=it.take(256)},label={Text("Пароль")},singleLine=true,visualTransformation=PasswordVisualTransformation())
-                if(save) OutlinedTextField(repeat,{repeat=it.take(256)},label={Text("Повторите пароль")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+                Text(tr("Только журнал и привязки. Пароль от 12 символов. Восстановить пароль нельзя.", "Logbook and airport links only. Password of 12 characters or more. The password can't be recovered."))
+                OutlinedTextField(password,{password=it.take(256)},label={Text(tr("Пароль", "Password"))},singleLine=true,visualTransformation=PasswordVisualTransformation())
+                if(save) OutlinedTextField(repeat,{repeat=it.take(256)},label={Text(tr("Повторите пароль", "Repeat the password"))},singleLine=true,visualTransformation=PasswordVisualTransformation())
             }
         },confirmButton={TextButton(enabled=password.length>=12 && (!save || repeat==password),onClick={
             if(save) output.launch("SkyObs-journal.skyobs") else input.launch(arrayOf("*/*"))
-        }) {Text("Выбрать файл")}},dismissButton={TextButton(onClick={reset()}){Text("Отмена")}})
+        }, shape = MaterialTheme.shapes.small) {Text(tr("Выбрать файл", "Choose file"))}},dismissButton={TextButton(onClick={reset()}, shape = MaterialTheme.shapes.small){Text(tr("Отмена", "Cancel"))}})
     }
     pending?.let { next ->
-        AlertDialog(onDismissRequest={pending=null},title={Text("Заменить журнал?")},
-            text={Text("Сейчас записей · "+rows.size+". В копии · "+next.size+". Планы · "+rows.count { it.planned==true }+" → "+next.count { it.planned==true }+". Отслеживание планов обновится.")},
-            confirmButton={TextButton(enabled=!blocked,onClick={pending=null;restore(next)}){Text("Заменить")}},
-            dismissButton={TextButton(onClick={pending=null}){Text("Отмена")}})
+        AlertDialog(onDismissRequest={pending=null},title={Text(tr("Заменить журнал?", "Replace the logbook?"))},
+            text={Text(tr("Сейчас записей · ", "Entries now · ")+rows.size+tr(". В копии · ", ". In the backup · ")+next.size+tr(". Планы · ", ". Plans · ")+rows.count { it.planned==true }+" → "+next.count { it.planned==true }+tr(". Отслеживание планов обновится.", ". Tracking of plans will be updated."))},
+            confirmButton={TextButton(enabled=!blocked,onClick={pending=null;restore(next)}, shape = MaterialTheme.shapes.small){Text(tr("Заменить", "Replace"))}},
+            dismissButton={TextButton(onClick={pending=null}, shape = MaterialTheme.shapes.small){Text(tr("Отмена", "Cancel"))}})
     }
 }

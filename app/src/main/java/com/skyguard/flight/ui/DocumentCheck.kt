@@ -45,7 +45,7 @@ internal fun DocumentCheck(leg: TripLegView, returnDate: String?) = key(leg.refe
         scanning = it
         if (!it) result = app.getString(R.string.dc_cam_denied)
     }
-    TextButton(enabled = !busy, onClick = { permission.launch(android.Manifest.permission.CAMERA) }) {
+    TextButton(enabled = !busy, onClick = { permission.launch(android.Manifest.permission.CAMERA) }, shape = MaterialTheme.shapes.small) {
         Text(stringResource(R.string.dc_scan_mrz))
     }
     if (scanning) {
@@ -89,7 +89,7 @@ internal fun DocumentCheck(leg: TripLegView, returnDate: String?) = key(leg.refe
                 this.controller = controller
             }
         },modifier = Modifier.fillMaxWidth().height(230.dp))
-        TextButton(onClick = { scanning = false }) { Text(stringResource(R.string.dc_close_cam)) }
+        TextButton(onClick = { scanning = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.dc_close_cam)) }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -117,12 +117,12 @@ internal fun DocumentCheck(leg: TripLegView, returnDate: String?) = key(leg.refe
     TextButton(enabled = !busy && !scanning, onClick = {
         result = null
         runCatching { picker.launch("image/*") }.onFailure { result = app.getString(R.string.dc_photo_err) }
-    }) { Text(stringResource(if (busy) R.string.dc_reading else R.string.dc_check_photo)) }
+    }, shape = MaterialTheme.shapes.small) { Text(stringResource(if (busy) R.string.dc_reading else R.string.dc_check_photo)) }
     result?.let { summary ->
         AlertDialog(onDismissRequest = { result = null }, title = { Text(stringResource(R.string.dc_dialog_title)) },
             text = { Text(listOf(summary, passenger.orEmpty().takeIf { it.isNotEmpty() }?.let { app.getString(R.string.dc_in_passes, it) }.orEmpty(),
                 app.getString(R.string.dc_disclaimer))
                 .filter { it.isNotEmpty() }.joinToString("\n\n")) },
-            confirmButton = { TextButton(onClick = { result = null }) { Text(stringResource(R.string.ui_close)) } })
+            confirmButton = { TextButton(onClick = { result = null }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_close)) } })
     }
 }

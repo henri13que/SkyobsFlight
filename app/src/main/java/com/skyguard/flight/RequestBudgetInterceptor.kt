@@ -95,11 +95,11 @@ internal class RequestBudgetInterceptor(
             val hostUntil = prefs.getLong(hostKey, 0)
             if (now < maxOf(previous.nextAllowedAt, hostUntil)) {
                 count(host, "blocked")
-                throw RequestDeferredException("Источник временно на паузе после ошибки или ограничения запросов")
+                throw RequestDeferredException(tr("Источник временно на паузе после ошибки или ограничения запросов", "This source is paused for now after an error or a request limit"))
             }
             if (host == OAG_HOST && !reserveOag(providerKey, now)) {
                 count(host, "blocked")
-                throw RequestDeferredException("Исчерпана бесплатная квота OAG Flight Info")
+                throw RequestDeferredException(tr("Исчерпана бесплатная квота OAG Flight Info", "The free OAG Flight Info quota is used up"))
             }
             prefs.edit { putString(stateKey, gson.toJson(previous.copy(attemptedAt = now))) }
             count(host, "network")
@@ -254,16 +254,16 @@ internal class RequestBudgetInterceptor(
     }
 
     fun summary(): String = synchronized(counterLock) {
-        if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return "Сегодня запросов ещё нет"
+        if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return tr("Сегодня запросов ещё нет", "No requests yet today")
         sources.entries.joinToString("\n") { (host, label) ->
-            "$label — сеть ${prefs.getLong("$host:network", 0)}, кэш ${prefs.getLong("$host:cache", 0)}, пауза ${prefs.getLong("$host:blocked", 0)}"
+            usageLine(prefs, label, host)
         }
     }
 
     fun positioningSummary(): String = synchronized(counterLock) {
-        if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return "Сегодня запросов позиционирования ещё нет"
+        if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return tr("Сегодня запросов позиционирования ещё нет", "No position requests yet today")
         sources.entries.filter { (host, _) -> host in positioningSources }.joinToString("\n") { (host, label) ->
-            "$label — сеть ${prefs.getLong("$host:network", 0)}, кэш ${prefs.getLong("$host:cache", 0)}, пауза ${prefs.getLong("$host:blocked", 0)}"
+            usageLine(prefs, label, host)
         }
     }
 
@@ -291,18 +291,24 @@ internal class RequestBudgetInterceptor(
             SkyGuardRepository.OPEN_SKY_STATISTICS,
             "opensky_health",
         )
-        private val sources = linkedMapOf(
+        private fun usageLine(prefs: android.content.SharedPreferences, label: String, host: String): String {
+            val network = prefs.getLong("$host:network", 0)
+            val cache = prefs.getLong("$host:cache", 0)
+            val blocked = prefs.getLong("$host:blocked", 0)
+            return tr("$label — сеть $network, кэш $cache, пауза $blocked", "$label: network $network, cache $cache, paused $blocked")
+        }
+        private val sources: Map<String, String> get() = linkedMapOf(
             AERODATABOX_HOST to "AeroDataBox",
             OAG_HOST to "OAG Flight Info",
-            "api.rasp.yandex.net" to "Яндекс",
-            "api.rasp.yandex-net.ru" to "Яндекс",
+            "api.rasp.yandex.net" to tr("Яндекс", "Yandex"),
+            "api.rasp.yandex-net.ru" to tr("Яндекс", "Yandex"),
             "api.airplanes.live" to "airplanes.live",
-            "variflight_search" to "VariFlight: поиск через прокси",
-            "variflight_status" to "VariFlight: обновление карточки через прокси",
-            "board_proxy" to "Табло · Docker",
-            "oag_status" to "OAG Flight Info: статус через прокси",
-            "variflight_health" to "VariFlight: проверка подключения",
-            "opensky_tracks" to "OpenSky · история траектории",
+            "variflight_search" to tr("VariFlight: поиск через прокси", "VariFlight: search via proxy"),
+            "variflight_status" to tr("VariFlight: обновление карточки через прокси", "VariFlight: card refresh via proxy"),
+            "board_proxy" to tr("Табло · Docker", "Boards · Docker"),
+            "oag_status" to tr("OAG Flight Info: статус через прокси", "OAG Flight Info: status via proxy"),
+            "variflight_health" to tr("VariFlight: проверка подключения", "VariFlight: connection check"),
+            "opensky_tracks" to tr("OpenSky · история траектории", "OpenSky · track history"),
             "opensky_states" to "OpenSky · API /states",
             "opensky_flights" to "OpenSky · API /flights",
             "opensky_oauth" to "OpenSky · OAuth",
@@ -310,7 +316,7 @@ internal class RequestBudgetInterceptor(
             "opensky_health" to "OpenSky · Docker /health",
             "api.adsb.lol" to "adsb.lol",
             "opendata.adsb.fi" to "adsb.fi",
-            "airport-data.com" to "Airport-Data · фото",
+            "airport-data.com" to tr("Airport-Data · фото", "Airport-Data · photos"),
             "commons.wikimedia.org" to "Wikimedia Commons",
             "api.planespotters.net" to "Planespotters Photo",
             "www.planespotters.net" to "Planespotters Registry",
@@ -318,7 +324,7 @@ internal class RequestBudgetInterceptor(
             "www.airfleets.es" to "Airfleets ES",
             "aviationweather.gov" to "METAR",
             "api.open-meteo.com" to "Open-Meteo",
-            "t.me" to "Росавиация",
+            "t.me" to tr("Росавиация", "Rosaviatsia"),
         )
         private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }

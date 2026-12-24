@@ -46,8 +46,8 @@ internal fun AirportGuideSection(
                 verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = {
                     openFailed = runCatching { uriHandler.openUri(link.url) }.isFailure
-                }, modifier = Modifier.weight(1f)) { Text(label) }
-                TextButton(onClick = { onToggle(link.kind) }) {
+                }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.small) { Text(label) }
+                TextButton(onClick = { onToggle(link.kind) }, shape = MaterialTheme.shapes.small) {
                     Text(stringResource(if (link.kind in personal.savedLinks) R.string.airport_link_saved else R.string.ui_save))
                 }
             }
@@ -56,7 +56,7 @@ internal fun AirportGuideSection(
             style = MaterialTheme.typography.bodySmall)
         if (openFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error)
         if (personal.note.isNotBlank()) Text(personal.note)
-        TextButton(onClick = { draft = personal.note; editing = true }) {
+        TextButton(onClick = { draft = personal.note; editing = true }, shape = MaterialTheme.shapes.small) {
             Text(stringResource(if (personal.note.isBlank()) R.string.airport_note else R.string.airport_edit_note))
         }
     }
@@ -65,8 +65,8 @@ internal fun AirportGuideSection(
             onDismissRequest = { editing = false },
             title = { Text(stringResource(R.string.airport_note)) },
             text = { OutlinedTextField(draft, { draft = it.take(2000) }, minLines = 3) },
-            confirmButton = { TextButton(onClick = { onSaveNote(draft); editing = false }) { Text(stringResource(R.string.ui_save)) } },
-            dismissButton = { TextButton(onClick = { editing = false }) { Text(stringResource(R.string.ui_cancel)) } },
+            confirmButton = { TextButton(onClick = { onSaveNote(draft); editing = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_save)) } },
+            dismissButton = { TextButton(onClick = { editing = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 }

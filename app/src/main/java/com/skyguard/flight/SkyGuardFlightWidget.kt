@@ -29,6 +29,7 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
+import androidx.glance.color.ColorProvider
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -46,17 +47,35 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import com.skyguard.flight.ui.theme.DarkSky
+import com.skyguard.flight.ui.theme.LightSky
+import com.skyguard.flight.ui.theme.SkyColors
 
 private val KEY_FLIGHT_INDEX = intPreferencesKey("widget_flight_index")
 
-private val WidgetNight = Color(0xFF0E1626)
-private val WidgetSurface = Color(0xFF152038)
-private val WidgetAccent = Color(0xFF4CC2FF)
-private val WidgetGreen = Color(0xFF4ADE80)
-private val WidgetAmber = Color(0xFFFFB547)
-private val WidgetRed = Color(0xFFFF6B6B)
-private val WidgetMuted = Color(0xFF9FB0CF)
-private val WidgetText = Color(0xFFF2F5FB)
+/** Те же роли, что в приложении. «Как в системе» виджет переключает сам, без обновления. */
+private enum class WidgetTone(val of: (SkyColors) -> Color) {
+    BACK({ it.card }),
+    RAISED({ if (it.dark) it.raised else it.screen }),
+    TRACK({ it.track }),
+    ACCENT({ it.accent }),
+    GOOD({ it.good }),
+    WARN({ it.warn }),
+    BAD({ it.bad }),
+    ON_TONE({ it.onAccent }),
+    MUTED({ it.muted }),
+    TEXT({ it.heading });
+
+    @Composable
+    fun ink(): ColorProvider = when (AppTheme.current(LocalContext.current)) {
+        AppTheme.LIGHT -> ColorProvider(of(LightSky))
+        AppTheme.DARK -> ColorProvider(of(DarkSky))
+        AppTheme.SYSTEM -> ColorProvider(day = of(LightSky), night = of(DarkSky))
+    }
+
+    /** Цвет поверх фирменной шапки: зависит от шапки, а не от темы. */
+    fun over(headerText: Color): Color = of(if (headerText == Color.White) DarkSky else LightSky)
+}
 
 private fun orderedWidgetFlights(flights: List<TrackedFlight>, now: Long): List<TrackedFlight> {
     val active = flights.asSequence()
@@ -98,11 +117,11 @@ private fun flightOpenIntent(context: Context, flight: TrackedFlight, pass: Flig
     }
 }
 
-private fun statusDotColor(flight: TrackedFlight): Color = when {
-    flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED -> WidgetRed
-    flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN -> WidgetAmber
-    flight.status == FlightStatus.ARRIVED || flight.status == FlightStatus.BOARDING -> WidgetGreen
-    else -> WidgetAccent
+private fun statusDotColor(flight: TrackedFlight): WidgetTone = when {
+    flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED -> WidgetTone.BAD
+    flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN -> WidgetTone.WARN
+    flight.status == FlightStatus.ARRIVED || flight.status == FlightStatus.BOARDING -> WidgetTone.GOOD
+    else -> WidgetTone.ACCENT
 }
 
 class RefreshWidgetAction : ActionCallback {
@@ -162,7 +181,7 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
         val size = LocalSize.current
         val intent = if (flight != null) flightOpenIntent(context, flight) else Intent(context, MainActivity::class.java)
         Column(
-            modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(ColorProvider(WidgetNight)).cornerRadius(18.dp),
+            modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(WidgetTone.BACK.ink()).cornerRadius(18.dp),
         ) {
             if (flight == null) {
                 Box(
@@ -171,7 +190,7 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
                 ) {
                     Text(
                         context.getString(R.string.widget_empty),
-                        style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 13.sp),
+                        style = TextStyle(color = WidgetTone.MUTED.ink(), fontSize = 13.sp),
                     )
                 }
                 return@Column
@@ -211,14 +230,14 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         route.ifBlank { displayFlightNumber(flight.flightNumber) },
-                        style = TextStyle(color = ColorProvider(WidgetText), fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = WidgetTone.TEXT.ink(), fontSize = 20.sp, fontWeight = FontWeight.Bold),
                         maxLines = 1,
                     )
                     Spacer(GlanceModifier.defaultWeight())
                     widgetCountdown(flight, now)?.let { mins ->
                         Text(
                             context.countdownDuration(mins),
-                            style = TextStyle(color = ColorProvider(dotColor), fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = dotColor.ink(), fontSize = 13.sp, fontWeight = FontWeight.Bold),
                             maxLines = 1,
                         )
                     }
@@ -227,8 +246,8 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
                 LinearProgressIndicator(
                     progress = progress.fraction.coerceIn(0f, 1f),
                     modifier = GlanceModifier.fillMaxWidth().height(5.dp),
-                    color = ColorProvider(dotColor),
-                    backgroundColor = ColorProvider(WidgetSurface),
+                    color = dotColor.ink(),
+                    backgroundColor = WidgetTone.TRACK.ink(),
                 )
                 Spacer(GlanceModifier.height(7.dp))
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -242,12 +261,12 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
                         Spacer(GlanceModifier.width(6.dp))
                     }
                     endpoint?.displayTerminal?.let { term ->
-                        WidgetBadge("${context.getString(R.string.w_term_short)} $term", WidgetMuted)
+                        WidgetBadge("${context.getString(R.string.w_term_short)} $term", WidgetTone.MUTED)
                         Spacer(GlanceModifier.width(6.dp))
                     }
                     val delayMin = flight.departure?.delayMinutes ?: 0
                     if (!airborne && delayMin >= DELAY_THRESHOLD_MIN) {
-                        WidgetBadge(context.getString(R.string.w_delay_plus, delayMin), WidgetAmber)
+                        WidgetBadge(context.getString(R.string.w_delay_plus, delayMin), WidgetTone.WARN)
                         Spacer(GlanceModifier.width(6.dp))
                     }
                     Spacer(GlanceModifier.defaultWeight())
@@ -255,7 +274,7 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
                     formatClock(freshTs)?.let { clk ->
                         Text(
                             context.getString(R.string.w_updated_clock, clk),
-                            style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 10.sp),
+                            style = TextStyle(color = WidgetTone.MUTED.ink(), fontSize = 10.sp),
                             maxLines = 1,
                         )
                     }
@@ -266,7 +285,7 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
                     if (clocks.isNotBlank()) {
                         Text(
                             clocks,
-                            style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 11.sp),
+                            style = TextStyle(color = WidgetTone.MUTED.ink(), fontSize = 11.sp),
                             maxLines = 1,
                         )
                     }
@@ -281,7 +300,7 @@ class SkyGuardFlightWidget : GlanceAppWidget() {
                         Spacer(GlanceModifier.width(4.dp))
                         Text(
                             "${index + 1}/$count",
-                            style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 10.sp),
+                            style = TextStyle(color = WidgetTone.MUTED.ink(), fontSize = 10.sp),
                         )
                         Spacer(GlanceModifier.width(4.dp))
                         WidgetChip("›", GlanceModifier.clickable(actionRunCallback<NextFlightAction>()))
@@ -327,13 +346,13 @@ class SkyGuardCoverWidget : GlanceAppWidget() {
         val wide = size.width >= 200.dp
         if (flight == null) {
             Box(
-                modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(ColorProvider(WidgetNight)).cornerRadius(18.dp)
+                modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(WidgetTone.BACK.ink()).cornerRadius(18.dp)
                     .clickable(actionStartActivity(Intent(context, MainActivity::class.java))).padding(10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     context.getString(R.string.w_empty_short),
-                    style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 12.sp),
+                    style = TextStyle(color = WidgetTone.MUTED.ink(), fontSize = 12.sp),
                 )
             }
             return
@@ -355,7 +374,7 @@ class SkyGuardCoverWidget : GlanceAppWidget() {
         }
 
         Column(
-            modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(ColorProvider(WidgetNight)).cornerRadius(18.dp),
+            modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(WidgetTone.BACK.ink()).cornerRadius(18.dp),
         ) {
             Row(
                 modifier = GlanceModifier.fillMaxWidth().background(ColorProvider(hdrBg))
@@ -377,7 +396,7 @@ class SkyGuardCoverWidget : GlanceAppWidget() {
                         maxLines = 1,
                     )
                 } else {
-                    Text("●", style = TextStyle(color = ColorProvider(dotColor), fontSize = 10.sp))
+                    Text("●", style = TextStyle(color = ColorProvider(dotColor.over(hdrFg)), fontSize = 10.sp))
                 }
             }
             Column(
@@ -385,7 +404,7 @@ class SkyGuardCoverWidget : GlanceAppWidget() {
             ) {
                 Text(
                     route.ifBlank { displayFlightNumber(flight.flightNumber) },
-                    style = TextStyle(color = ColorProvider(WidgetText), fontSize = if (wide) 20.sp else 17.sp, fontWeight = FontWeight.Bold),
+                    style = TextStyle(color = WidgetTone.TEXT.ink(), fontSize = if (wide) 20.sp else 17.sp, fontWeight = FontWeight.Bold),
                     maxLines = 1,
                 )
                 if (wide) {
@@ -393,15 +412,15 @@ class SkyGuardCoverWidget : GlanceAppWidget() {
                     LinearProgressIndicator(
                         progress = progress.fraction.coerceIn(0f, 1f),
                         modifier = GlanceModifier.fillMaxWidth().height(4.dp),
-                        color = ColorProvider(dotColor),
-                        backgroundColor = ColorProvider(WidgetSurface),
+                        color = dotColor.ink(),
+                        backgroundColor = WidgetTone.TRACK.ink(),
                     )
                 }
                 Spacer(GlanceModifier.height(4.dp))
                 countdown?.let {
                     Text(
                         it,
-                        style = TextStyle(color = ColorProvider(dotColor), fontSize = if (wide) 16.sp else 15.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = dotColor.ink(), fontSize = if (wide) 16.sp else 15.sp, fontWeight = FontWeight.Bold),
                         maxLines = 1,
                     )
                 }
@@ -422,7 +441,7 @@ class SkyGuardCoverWidget : GlanceAppWidget() {
                         }
                         WidgetChip("↻", GlanceModifier.clickable(actionRunCallback<RefreshWidgetAction>()))
                     } else if (pass != null) {
-                        WidgetBadge(context.getString(R.string.w_pass), WidgetAccent)
+                        WidgetBadge(context.getString(R.string.w_pass), WidgetTone.ACCENT)
                     }
                 }
             }
@@ -449,7 +468,7 @@ class SkyGuardTransferWidget : GlanceAppWidget() {
                 .putExtra(SkyGuardNotifications.EXTRA_FLIGHT_ID, item.outbound.reference.id)
             GlanceTheme {
                 Column(
-                    modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(ColorProvider(WidgetNight)).cornerRadius(18.dp),
+                    modifier = GlanceModifier.fillMaxSize().appWidgetBackground().background(WidgetTone.BACK.ink()).cornerRadius(18.dp),
                 ) {
                     if (item == null) {
                         Box(
@@ -458,7 +477,7 @@ class SkyGuardTransferWidget : GlanceAppWidget() {
                         ) {
                             Text(
                                 context.getString(R.string.transfer_empty),
-                                style = TextStyle(color = ColorProvider(WidgetMuted), fontSize = 13.sp),
+                                style = TextStyle(color = WidgetTone.MUTED.ink(), fontSize = 13.sp),
                             )
                         }
                     } else {
@@ -474,28 +493,28 @@ class SkyGuardTransferWidget : GlanceAppWidget() {
                             else -> null
                         }
                         val tone = when {
-                            left <= 0 || c.changesAirport -> WidgetRed
-                            warning != null -> WidgetAmber
-                            else -> WidgetGreen
+                            left <= 0 || c.changesAirport -> WidgetTone.BAD
+                            warning != null -> WidgetTone.WARN
+                            else -> WidgetTone.GOOD
                         }
                         val totalPlanned = (c.plannedMinutes ?: c.minutes ?: 120L).coerceAtLeast(1L)
                         val barProgress = (left.toFloat() / totalPlanned.toFloat()).coerceIn(0f, 1f)
 
                         Row(
-                            modifier = GlanceModifier.fillMaxWidth().background(ColorProvider(tone))
+                            modifier = GlanceModifier.fillMaxWidth().background(tone.ink())
                                 .clickable(actionStartActivity(intent))
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 "${displayFlightNumber(item.inbound.reference.flightNumber)} → ${displayFlightNumber(item.outbound.reference.flightNumber)}",
-                                style = TextStyle(color = ColorProvider(Color(0xFF0B1220)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                style = TextStyle(color = WidgetTone.ON_TONE.ink(), fontSize = 12.sp, fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                             )
                             Spacer(GlanceModifier.defaultWeight())
                             Text(
                                 airport,
-                                style = TextStyle(color = ColorProvider(Color(0xFF0B1220)), fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                                style = TextStyle(color = WidgetTone.ON_TONE.ink(), fontSize = 11.sp, fontWeight = FontWeight.Medium),
                                 maxLines = 1,
                             )
                         }
@@ -505,14 +524,14 @@ class SkyGuardTransferWidget : GlanceAppWidget() {
                             if (left > 0) {
                                 Text(
                                     context.getString(if (gate == left) R.string.w_gate else R.string.w_left, context.countdownDuration(left.toInt())),
-                                    style = TextStyle(color = ColorProvider(tone), fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                                    style = TextStyle(color = tone.ink(), fontSize = 16.sp, fontWeight = FontWeight.Bold),
                                     maxLines = 1,
                                 )
                             }
                             if (warning != null) {
                                 Text(
                                     context.getString(warning),
-                                    style = TextStyle(color = ColorProvider(tone), fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                                    style = TextStyle(color = tone.ink(), fontSize = 11.sp, fontWeight = FontWeight.Medium),
                                     maxLines = 1,
                                 )
                             }
@@ -520,17 +539,17 @@ class SkyGuardTransferWidget : GlanceAppWidget() {
                             LinearProgressIndicator(
                                 progress = barProgress,
                                 modifier = GlanceModifier.fillMaxWidth().height(5.dp),
-                                color = ColorProvider(tone),
-                                backgroundColor = ColorProvider(WidgetSurface),
+                                color = tone.ink(),
+                                backgroundColor = WidgetTone.TRACK.ink(),
                             )
                             Spacer(GlanceModifier.defaultWeight())
                             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 next?.displayGate?.let {
-                                    WidgetBadge("${context.getString(R.string.w_gate_short)} $it", WidgetAccent)
+                                    WidgetBadge("${context.getString(R.string.w_gate_short)} $it", WidgetTone.ACCENT)
                                     Spacer(GlanceModifier.width(6.dp))
                                 }
                                 next?.displayTerminal?.let {
-                                    WidgetBadge("${context.getString(R.string.w_term_short)} $it", WidgetMuted)
+                                    WidgetBadge("${context.getString(R.string.w_term_short)} $it", WidgetTone.MUTED)
                                 }
                                 Spacer(GlanceModifier.defaultWeight())
                                 WidgetChip("↻", GlanceModifier.clickable(actionRunCallback<RefreshWidgetAction>()))
@@ -544,14 +563,14 @@ class SkyGuardTransferWidget : GlanceAppWidget() {
 }
 
 @Composable
-private fun WidgetBadge(text: String, accent: Color) {
+private fun WidgetBadge(text: String, accent: WidgetTone) {
     Box(
-        modifier = GlanceModifier.background(ColorProvider(WidgetSurface)).cornerRadius(6.dp)
+        modifier = GlanceModifier.background(WidgetTone.RAISED.ink()).cornerRadius(6.dp)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
             text,
-            style = TextStyle(color = ColorProvider(accent), fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = accent.ink(), fontSize = 10.sp, fontWeight = FontWeight.Bold),
             maxLines = 1,
         )
     }
@@ -561,7 +580,7 @@ private fun WidgetBadge(text: String, accent: Color) {
 private fun WidgetChip(text: String, modifier: GlanceModifier, highlight: Boolean = false) {
     Box(
         modifier = modifier
-            .background(ColorProvider(if (highlight) WidgetAccent else WidgetSurface))
+            .background((if (highlight) WidgetTone.ACCENT else WidgetTone.RAISED).ink())
             .cornerRadius(8.dp)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
@@ -569,7 +588,7 @@ private fun WidgetChip(text: String, modifier: GlanceModifier, highlight: Boolea
         Text(
             text,
             style = TextStyle(
-                color = ColorProvider(if (highlight) WidgetNight else WidgetText),
+                color = (if (highlight) WidgetTone.ON_TONE else WidgetTone.TEXT).ink(),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
             ),

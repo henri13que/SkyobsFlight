@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.skyguard.flight.ui.theme.SkyTheme
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -65,7 +66,7 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
                     if (listOf(historyMode,futureMode).any { it==JournalMode.ADD || it==JournalMode.FILL })
                         Text(stringResource(R.string.jr_enrich_stats, plans.models + history.models, plans.tails + history.tails))
                     val conflicts = history.conflicts + plans.conflicts
-                    if (conflicts.isNotEmpty()) Text(stringResource(R.string.jr_conflicts, conflicts.size), color = profileGold)
+                    if (conflicts.isNotEmpty()) Text(stringResource(R.string.jr_conflicts, conflicts.size), color = SkyTheme.colors.warn)
                     if (futureMode == JournalMode.ADD || futureMode == JournalMode.REPLACE) {
                         val missingFuture = selection.count { it.planned == true && it.trackingFlight() == null }
                         Text(stringResource(R.string.jr_future_track_hint, missingFuture))
@@ -83,7 +84,7 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
                                 chosen.entries.firstOrNull { it.value==dest }?.key?.let { chosen.remove(it) }
                                 chosen[source]=dest
                             }
-                        }) { Text((if(chosen[source]==dest) "✓ " + dest.label() else stringResource(R.string.jr_enrich_choice, dest.label()))) }
+                        }, shape = MaterialTheme.shapes.small) { Text((if(chosen[source]==dest) "✓ " + dest.label() else stringResource(R.string.jr_enrich_choice, dest.label()))) }
                     }
                 }
             } else {
@@ -93,8 +94,8 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
                         Row {
                             val noLabel = stringResource(R.string.jr_no)
                             val yesLabel = stringResource(R.string.jr_yes)
-                            TextButton(onClick = { change(JournalMode.SKIP) }) { Text(if (mode == JournalMode.SKIP) "✓ $noLabel" else noLabel) }
-                            TextButton(onClick = { change(JournalMode.ADD) }) { Text(if (mode != null && mode != JournalMode.SKIP) "✓ $yesLabel" else yesLabel) }
+                            TextButton(onClick = { change(JournalMode.SKIP) }, shape = MaterialTheme.shapes.small) { Text(if (mode == JournalMode.SKIP) "✓ $noLabel" else noLabel) }
+                            TextButton(onClick = { change(JournalMode.ADD) }, shape = MaterialTheme.shapes.small) { Text(if (mode != null && mode != JournalMode.SKIP) "✓ $yesLabel" else yesLabel) }
                         }
                     }
                     if (step == 0 || mode != null && mode != JournalMode.SKIP) {
@@ -103,11 +104,11 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
                         val fillLabel = stringResource(R.string.jr_mode_fill)
                         val skipLabel = stringResource(R.string.jr_mode_skip)
                         Row {
-                            TextButton(onClick = { change(JournalMode.ADD) }) { Text(if (mode == JournalMode.ADD) "✓ $addLabel" else addLabel) }
-                            TextButton(onClick = { change(JournalMode.REPLACE) }) { Text(if (mode == JournalMode.REPLACE) "✓ $replaceLabel" else replaceLabel) }
+                            TextButton(onClick = { change(JournalMode.ADD) }, shape = MaterialTheme.shapes.small) { Text(if (mode == JournalMode.ADD) "✓ $addLabel" else addLabel) }
+                            TextButton(onClick = { change(JournalMode.REPLACE) }, shape = MaterialTheme.shapes.small) { Text(if (mode == JournalMode.REPLACE) "✓ $replaceLabel" else replaceLabel) }
                         }
-                        TextButton(onClick = { change(JournalMode.FILL) }) { Text(if (mode == JournalMode.FILL) "✓ $fillLabel" else fillLabel) }
-                        if (step == 0) TextButton(onClick = { change(JournalMode.SKIP) }) { Text(if (mode == JournalMode.SKIP) "✓ $skipLabel" else skipLabel) }
+                        TextButton(onClick = { change(JournalMode.FILL) }, shape = MaterialTheme.shapes.small) { Text(if (mode == JournalMode.FILL) "✓ $fillLabel" else fillLabel) }
+                        if (step == 0) TextButton(onClick = { change(JournalMode.SKIP) }, shape = MaterialTheme.shapes.small) { Text(if (mode == JournalMode.SKIP) "✓ $skipLabel" else skipLabel) }
                     }
                     if (mode == JournalMode.FILL) Text(stringResource(R.string.jr_hint_fill), style = MaterialTheme.typography.bodySmall)
                     if (mode == JournalMode.ADD) Text(stringResource(R.string.jr_hint_add), style = MaterialTheme.typography.bodySmall)
@@ -116,7 +117,7 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
                     if (mode != null && mode != JournalMode.SKIP) {
                         Text(summary(if (step == 0) history else plans))
                         val warnings = rows.count { it.key !in excluded && it.timeWarning() }
-                        if (warnings > 0) Text(stringResource(R.string.jr_check_duration, warnings), color = profileGold)
+                        if (warnings > 0) Text(stringResource(R.string.jr_check_duration, warnings), color = SkyTheme.colors.warn)
                         Spacer(Modifier.height(8.dp))
                         JournalFold(stringResource(R.string.jr_file_flights), "$count / " + rows.size, rowsOpen) { rowsOpen = !rowsOpen }
                         if (rowsOpen) {
@@ -126,7 +127,7 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
                             val toggleLabel = if (allOff) stringResource(R.string.jr_select) else stringResource(R.string.jr_deselect)
                             TextButton(enabled = visible.isNotEmpty(), onClick = {
                                 visible.forEach { if (allOff) excluded.remove(it.key) else excluded[it.key] = true }
-                            }) { Text("$toggleLabel · ${visible.size}") }
+                            }, shape = MaterialTheme.shapes.small) { Text("$toggleLabel · ${visible.size}") }
                         }
                     }
                 }
@@ -144,15 +145,15 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
     }, confirmButton = {
         TextButton(enabled = if (step == 2) changed && !invalid else step == 0 || mode != null || future.isEmpty(),
             onClick = { if (step == 2) apply(history.next + plans.next)
-                else step = if (step == 0 && future.isNotEmpty()) 1 else 2 }) {
+                else step = if (step == 0 && future.isNotEmpty()) 1 else 2 }, shape = MaterialTheme.shapes.small) {
             Text(stringResource(if (step == 2) R.string.jr_apply else R.string.jr_next))
         }
     }, dismissButton = {
         Row {
             if (step > 0 && (past.isNotEmpty() || step == 2 && future.isNotEmpty())) TextButton(onClick = {
                 step = if (step == 2 && future.isNotEmpty()) 1 else 0
-            }) { Text(stringResource(R.string.jr_back)) }
-            TextButton(onClick = close) { Text(stringResource(R.string.jr_cancel)) }
+            }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.jr_back)) }
+            TextButton(onClick = close, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.jr_cancel)) }
         }
     })
 }
@@ -215,5 +216,5 @@ internal fun EditJournal(row: JournalLeg?, old: List<JournalLeg>, close: () -> U
                     observedKm = row.observedKm, km = row.km) else entry
             }
             result.onSuccess(save).onFailure { error = errorText }
-        }) { Text(stringResource(R.string.jr_save)) } }, dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.jr_cancel)) } })
+        }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.jr_save)) } }, dismissButton = { TextButton(onClick = close, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.jr_cancel)) } })
 }

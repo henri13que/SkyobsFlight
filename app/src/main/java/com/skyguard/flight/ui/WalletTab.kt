@@ -173,7 +173,6 @@ import com.skyguard.flight.localizedCabin
 import com.skyguard.flight.localizedPassSource
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
-import com.skyguard.flight.ui.theme.Green400
 import com.skyguard.flight.timeOf
 import com.skyguard.flight.AirportSnapshot
 import com.skyguard.flight.PkPassImport
@@ -292,7 +291,7 @@ fun WalletTab(
             onDismissRequest = { profileImportError = false },
             title = { Text(stringResource(R.string.ui_code_not_found)) },
             text = { Text(stringResource(R.string.ui_readable_file)) },
-            confirmButton = { TextButton(onClick = { profileImportError = false }) { Text(stringResource(R.string.ui_close)) } },
+            confirmButton = { TextButton(onClick = { profileImportError = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_close)) } },
         )
     }
     profileImport?.let { (service, document) ->
@@ -309,12 +308,12 @@ fun WalletTab(
                             TextButton(onClick = {
                                 onSaveProfileLoungeCode(service, code.rawValue, code.format)
                                 profileImport = null
-                            }) { Text(stringResource(R.string.text_save_numbered_code, index + 1, code.format.title)) }
+                            }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.text_save_numbered_code, index + 1, code.format.title)) }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { profileImport = null }) { Text(stringResource(R.string.ui_cancel)) } },
+            confirmButton = { TextButton(onClick = { profileImport = null }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_cancel)) } },
         )
     }
 
@@ -380,13 +379,13 @@ fun WalletTab(
                     )
                 }
                 profileLoungeCodes.forEach { loungeCode ->
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = {
                                 showLoungeSheet = false
                                 inlineCodePassId = null
                                 profileCodeToShow = loungeCode
-                            }, modifier = Modifier.weight(1f)) {
+                            }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.small) {
                                 Text(stringResource(R.string.text_show_service_code, loungeCode.service))
                             }
                             IconButton(onClick = { onDeleteProfileLoungeCode(loungeCode.id) }) {
@@ -418,7 +417,7 @@ fun WalletTab(
             onDismissRequest = { showShareHelp = false },
             title = { Text(stringResource(R.string.wallet_from_other_apps)) },
             text = { Text(stringResource(R.string.wallet_share_help)) },
-            confirmButton = { TextButton(onClick = { showShareHelp = false }) { Text(stringResource(R.string.ui_close)) } },
+            confirmButton = { TextButton(onClick = { showShareHelp = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_close)) } },
         )
     }
 
@@ -620,7 +619,7 @@ fun WalletTab(
                                                         if (pass.canArchive(now, trackedFlights) { code ->
                                                             AviationRegistry.findAirport(code)?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
                                                         }) {
-                                                            TextButton(onClick = { onSetArchived(pass, true) }) {
+                                                            TextButton(onClick = { onSetArchived(pass, true) }, shape = MaterialTheme.shapes.small) {
                                                                 Text(stringResource(R.string.wallet_archive_pass))
                                                             }
                                                         }
@@ -667,7 +666,7 @@ fun WalletTab(
                                                     if (pass.canArchive(now, trackedFlights) { code ->
                                                         AviationRegistry.findAirport(code)?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
                                                     }) {
-                                                        TextButton(onClick = { onSetArchived(pass, true) }) {
+                                                        TextButton(onClick = { onSetArchived(pass, true) }, shape = MaterialTheme.shapes.small) {
                                                             Text(stringResource(R.string.wallet_archive_pass))
                                                         }
                                                     }
@@ -751,7 +750,7 @@ fun WalletTab(
                 }
                 if (archivedPasses.isNotEmpty()) {
                     item {
-                        OutlinedButton(onClick = { showArchive = !showArchive }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { showArchive = !showArchive }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
                             Text(stringResource(R.string.wallet_archive_count, archivedPasses.size))
                             Spacer(Modifier.width(8.dp))
                             Icon(if (showArchive) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
@@ -1021,6 +1020,7 @@ private fun ArchivedBoardingPassCard(
                     TextButton(
                         onClick = onRestore,
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                        shape = MaterialTheme.shapes.small,
                     ) { Text(stringResource(R.string.wallet_restore_pass)) }
                 }
             }
@@ -1149,7 +1149,7 @@ private fun BoardingPassCard(
             BaggageSection(pass, trackedFlight)
             if (!pass.previousFlightNumber.isNullOrBlank() || !pass.previousRoute.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(0.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1170,7 +1170,7 @@ private fun BoardingPassCard(
             ) {
                 Text(
                     text = stringResource(R.string.text_bcbp_original_format, LocalContext.current.localizedPassSource(pass), pass.safeOriginalFormat.title),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
@@ -1390,7 +1390,7 @@ internal fun BoardingPassFace(
                             Surface(
                                 color = foreground,
                                 contentColor = if (foreground.luminance() > 0.179f) Color.Black else Color.White,
-                                shape = RoundedCornerShape(6.dp),
+                                shape = RoundedCornerShape(0.dp),
                             ) {
                                 Text(badge, style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
@@ -1539,13 +1539,13 @@ private fun ImportedPassDetails(pass: BoardingPass) {
 private fun ImportSourceRow(icon: ImageVector, title: Int, subtitle: Int, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(0.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+            Surface(shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                 Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
                     Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }

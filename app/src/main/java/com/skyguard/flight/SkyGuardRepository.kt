@@ -286,8 +286,9 @@ class SkyGuardRepository(context: Context) {
             .followRedirects(false).followSslRedirects(false).build()))
     private val weatherApi: AviationWeatherApi = api("https://aviationweather.gov/")
 
-    private suspend fun <T> call(source: String, block: suspend () -> Response<T>): Fetch<T> =
+    private suspend fun <T> call(provider: String, block: suspend () -> Response<T>): Fetch<T> =
         withContext(Dispatchers.IO) {
+            val source = sourceName(provider)
             try {
                 val r = block()
                 when {
@@ -1226,7 +1227,7 @@ class SkyGuardRepository(context: Context) {
                 }
             }
             refreshNotice = if (force && !queried && snapshot.isNotEmpty()) {
-                "Показаны сохранённые данные. Интервал ручного обновления — 2 минуты. Опрос завершённых рейсов остановлен."
+                tr("Показаны сохранённые данные. Интервал ручного обновления — 2 минуты. Опрос завершённых рейсов остановлен.", "Showing saved data. You can refresh manually every 2 minutes. Finished flights are no longer checked.")
             } else null
             val unchanged = refreshed.associateBy(TrackedFlight::id) == snapshot.associateBy(TrackedFlight::id)
             if (unchanged) {
@@ -1315,11 +1316,11 @@ class SkyGuardRepository(context: Context) {
         refreshMutex.withLock {
             val snapshot = getSavedFlights()
             val original = snapshot.firstOrNull { it.id == flightId }
-                ?: return@withLock "Рейс не найден в активном списке."
+                ?: return@withLock tr("Рейс не найден в активном списке.", "The flight isn't in the active list.")
             val now = System.currentTimeMillis()
             val gaps = flightDataGaps(original, now)
             if (!gaps.any) {
-                return@withLock "Все ключевые данные уже свежие — платные запросы не тратились."
+                return@withLock tr("Все ключевые данные уже свежие — платные запросы не тратились.", "All key data is already fresh, so no paid requests were used.")
             }
             val sourcesUsed = mutableListOf<String>()
             var current = original
@@ -1353,7 +1354,7 @@ class SkyGuardRepository(context: Context) {
                             sourcesUsed += "VariFlight"
                             current = directRes.value.applyTo(current)
                         } else {
-                            val err = directRes.statusCode?.let { "HTTP $it" } ?: "ошибка сети"
+                            val err = directRes.statusCode?.let { "HTTP $it" } ?: tr("ошибка сети", "network error")
                             sourcesUsed += "VariFlight ($err)"
                         }
                     } else {
@@ -1367,7 +1368,7 @@ class SkyGuardRepository(context: Context) {
                             sourcesUsed += "VariFlight"
                             current = result.value.applyTo(current).checked("VariFlight", result, result.providerDiagnostic?.parsedRows, true)
                         } else {
-                            val err = result.statusCode?.let { "HTTP $it" } ?: "ошибка сети"
+                            val err = result.statusCode?.let { "HTTP $it" } ?: tr("ошибка сети", "network error")
                             sourcesUsed += "VariFlight ($err)"
                         }
                     }
@@ -2267,20 +2268,20 @@ class SkyGuardRepository(context: Context) {
     internal suspend fun archivedPath(leg: ObservedLeg): Fetch<List<List<PastPoint>>> {
         val settings = keys
         if (!settings.openSkyLicenseConfirmed || settings.skyChannel != SkyChannel.PERSONAL)
-            return Fetch(null, "Нужен личный доступ OpenSky")
+            return Fetch(null, tr("Нужен личный доступ OpenSky", "Your own OpenSky access is needed"))
         val now = System.currentTimeMillis() / 1000
-        val second = leg.trackSecond(now) ?: return Fetch(null, "Нет идентификатора или прошло более 30 дней")
-        val hex = leg.icao24.openSkyHex() ?: return Fetch(null, "Нет HEX")
+        val second = leg.trackSecond(now) ?: return Fetch(null, tr("Нет идентификатора или прошло более 30 дней", "No identifier, or more than 30 days have passed"))
+        val hex = leg.icao24.openSkyHex() ?: return Fetch(null, tr("Нет HEX", "No HEX code"))
         val auth = authorizeOpenSky(settings)
         val bearer = auth.value ?: return Fetch(null, auth.error)
         val response = call(OPEN_SKY_SOURCE) { openSkyPersonal.track(bearer, hex, second) }
         val lines = response.value?.segments(leg, now)
-        if (lines.isNullOrEmpty()) return Fetch(null, response.error ?: "Нет подтверждённого трека для этого участка")
+        if (lines.isNullOrEmpty()) return Fetch(null, response.error ?: tr("Нет подтверждённого трека для этого участка", "No confirmed track for this leg"))
         return Fetch(lines)
     }
 
     suspend fun loadHistory(flight: TrackedFlight): Fetch<FlightHistory> {
-        val route = flight.routeKey ?: return Fetch(null, "Для истории сначала уточните маршрут рейса")
+        val route = flight.routeKey ?: return Fetch(null, tr("Для истории сначала уточните маршрут рейса", "Set the flight's route first to see its history"))
         val now = System.currentTimeMillis()
         val cached = flight.historyForRoute
         val cacheMinutes = when {
@@ -2382,17 +2383,17 @@ class SkyGuardRepository(context: Context) {
         if (!settings.openSkyLicenseConfirmed) return null
         val config = ProxyConfig.from(settings.openSkyProxyUrl, settings.openSkyProxyToken)
         if (settings.skyChannel !in listOf(SkyChannel.PERSONAL, SkyChannel.PROXY)) return null
-        val departure = flight.departure ?: return Fetch(null, "Для истории OpenSky нужен аэропорт вылета")
-        val arrival = flight.arrival ?: return Fetch(null, "Для истории OpenSky нужен аэропорт прилёта")
+        val departure = flight.departure ?: return Fetch(null, tr("Для истории OpenSky нужен аэропорт вылета", "OpenSky history needs a departure airport"))
+        val arrival = flight.arrival ?: return Fetch(null, tr("Для истории OpenSky нужен аэропорт прилёта", "OpenSky history needs an arrival airport"))
         val origin = departure.icao?.uppercase()?.takeIf(AviationRegistry::isValidIcao)
             ?: AviationRegistry.findAirport(departure.iata)?.icao?.takeIf(AviationRegistry::isValidIcao)
-            ?: return Fetch(null, "Для истории OpenSky нужен ICAO-код аэропорта вылета")
+            ?: return Fetch(null, tr("Для истории OpenSky нужен ICAO-код аэропорта вылета", "OpenSky history needs the ICAO code of the departure airport"))
         val destination = arrival.icao?.uppercase()?.takeIf(AviationRegistry::isValidIcao)
             ?: AviationRegistry.findAirport(arrival.iata)?.icao?.takeIf(AviationRegistry::isValidIcao)
-            ?: return Fetch(null, "Для истории OpenSky нужен ICAO-код аэропорта прилёта")
+            ?: return Fetch(null, tr("Для истории OpenSky нужен ICAO-код аэропорта прилёта", "OpenSky history needs the ICAO code of the arrival airport"))
         val callsign = radarCallsign(flight)?.trim()?.uppercase()?.filter(Char::isLetterOrDigit)
             ?.takeIf { it.matches(Regex("[A-Z0-9]{2,8}")) }
-            ?: return Fetch(null, "Не удалось определить ICAO-callsign рейса для поиска в OpenSky")
+            ?: return Fetch(null, tr("Не удалось определить ICAO-callsign рейса для поиска в OpenSky", "Couldn't work out the flight's ICAO callsign for the OpenSky search"))
         val days = 30
         val observations = mutableListOf<OpenSkyProxyHistoryFlight>()
         var error: String? = null
@@ -2481,7 +2482,7 @@ class SkyGuardRepository(context: Context) {
                 apiKey = key,
                 api = yandexApi,
                 request = { block -> call("Яндекс", block) },
-                message = { id -> appContext.getString(id, "Яндекс") },
+                message = { id -> appContext.getString(id, sourceName("Яндекс")) },
                 log = { Log.i(TAG_NET, it) },
             ).also {
                 scheduleKey = key
@@ -2498,7 +2499,7 @@ class SkyGuardRepository(context: Context) {
         val cacheLifetime = if (cached == null) YANDEX_COPYRIGHT_RETRY_MS else YANDEX_COPYRIGHT_CACHE_MS
         if (now - cachedAt in 0 until cacheLifetime) return@withLock cached
         val apiKey = keys.yandex.takeIf(String::isNotBlank) ?: return@withLock cached
-        val result = call("Яндекс Расписания") { yandexApi.copyright(apiKey) }
+        val result = call(tr("Яндекс Расписания", "Yandex Schedules")) { yandexApi.copyright(apiKey) }
         val copyright = result.value?.copyright?.takeIf { !it.text.isNullOrBlank() } ?: run {
             prefs.edit { putLong(KEY_YANDEX_COPYRIGHT_AT, now) }
             return@withLock cached
@@ -2626,7 +2627,7 @@ class SkyGuardRepository(context: Context) {
             backup.profileLoungeCodes?.let { appContext.getString(R.string.backup_lounge_items, it.size) },
             backup.travelWalletItems?.let { appContext.getString(R.string.tw_backup_items, it.size) },
             backup.baggageItems?.let { appContext.getString(R.string.backup_baggage_items, it.size) },
-            backup.reminders?.let { "Напоминания · " + it.size },
+            backup.reminders?.let { tr("Напоминания · ", "Reminders · ") + it.size },
             backup.trips?.let { appContext.getString(R.string.backup_trip_items, it.size) },
         ).joinToString(" · ")
     }
@@ -3387,7 +3388,7 @@ class SkyGuardRepository(context: Context) {
             val sunriseClock = sunTimes?.sunrise?.toString()?.take(5)
             val sunsetClock = sunTimes?.sunset?.toString()?.take(5)
             val daylightMinutes = sunTimes?.daylightMinutes
-            val daylight = daylightMinutes?.let { "${it / 60} ч ${it % 60} мин" }
+            val daylight = daylightMinutes?.let { tr("${it / 60} ч ${it % 60} мин", "${it / 60} h ${it % 60} min") }
             val dayProgress = localNow?.let {
                 (it.toLocalTime().toSecondOfDay() / 86_400f).coerceIn(0f, 1f)
             }

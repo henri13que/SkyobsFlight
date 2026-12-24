@@ -239,6 +239,7 @@ fun BoardingPassScannerDialog(
                         FilledTonalButton(
                             onClick = { filePicker.launch(arrayOf("image/*", "application/pdf")) },
                             modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                            shape = MaterialTheme.shapes.small,
                         ) {
                             Icon(Icons.Outlined.UploadFile, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
@@ -256,10 +257,10 @@ fun BoardingPassScannerDialog(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                                Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }, shape = MaterialTheme.shapes.small) {
                                     Text(stringResource(R.string.ui_allow_camera))
                                 }
-                                OutlinedButton(onClick = { filePicker.launch(arrayOf("image/*", "application/pdf")) }) {
+                                OutlinedButton(onClick = { filePicker.launch(arrayOf("image/*", "application/pdf")) }, shape = MaterialTheme.shapes.small) {
                                     Icon(Icons.Outlined.UploadFile, null)
                                     Spacer(Modifier.width(8.dp))
                                     Text(stringResource(R.string.ui_choose_file))

@@ -23,9 +23,9 @@ import com.skyguard.flight.R
 @Composable
 internal fun MetroTitle(label: String) {
     Column {
-        Text("SKYOBS", fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 2.sp,
+        Text("SKYOBS", fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 2.sp,
             color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-        Text(label, fontSize = 29.sp, lineHeight = 33.sp, fontWeight = FontWeight.Light,
+        Text(label, style = MaterialTheme.typography.displaySmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -42,7 +42,7 @@ internal fun MetroFold(title: String, open: Boolean, detail: String? = null,
                 contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(title, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal)
+            Text(title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium)
             if (!detail.isNullOrBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -53,6 +53,6 @@ internal fun MetroFold(title: String, open: Boolean, detail: String? = null,
 internal fun MetroStat(label: String, value: String, modifier: Modifier, color: Color) {
     Column(modifier.background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-        Text(value, color = color, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Light)
+        Text(value, color = color, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Light)
     }
 }
