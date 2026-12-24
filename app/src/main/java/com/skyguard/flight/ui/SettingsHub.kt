@@ -70,6 +70,9 @@ import com.skyguard.flight.ModulePreset
 import com.skyguard.flight.R
 import com.skyguard.flight.TesterKeysTabPanel
 import com.skyguard.flight.WalletBackupPanel
+import com.skyguard.flight.BackupKind
+import com.skyguard.flight.BackupReminder
+import com.skyguard.flight.DamagedRecords
 import com.skyguard.flight.loadStoredJournal
 import com.skyguard.flight.saveStoredJournal
 import com.skyguard.flight.today
@@ -99,6 +102,7 @@ private enum class HubSection {
 @Composable
 internal fun SettingsHub(
     startAtSources: Boolean,
+    startAtData: Boolean,
     viewModel: FlightDashboardViewModel,
     keys: ApiKeys,
     backupPreview: String?,
@@ -106,7 +110,11 @@ internal fun SettingsHub(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var section by rememberSaveable { mutableStateOf(if (startAtSources) HubSection.KEYS else HubSection.MODULES) }
+    var section by rememberSaveable { mutableStateOf(when {
+        startAtData -> HubSection.DATA
+        startAtSources -> HubSection.KEYS
+        else -> HubSection.MODULES
+    }) }
     var draftKeys by remember(keys) { mutableStateOf(keys) }
     val savedModules by AppModules.observe(context).collectAsState()
     val docs by DocsProfileStore.observe(context).collectAsState()
@@ -354,6 +362,14 @@ private fun DataSection(viewModel: FlightDashboardViewModel, keys: ApiKeys, onEx
     Text(tr("Все резервные копии в одном месте. Файлы .skyobs, .skyobs-wallet и .skyobs-keys зашифрованы и открываются на сайте.",
         "All backups in one place. The .skyobs, .skyobs-wallet and .skyobs-keys files are encrypted and open on the website."),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
+    val backupChanges by BackupReminder.changes.collectAsState()
+    val missing by produceState(emptyList<BackupKind>(), backupChanges, journal) { value = viewModel.missingBackups() }
+    if (missing.isNotEmpty()) Text(tr("Нет свежей копии: ", "No recent backup: ") + missing.joinToString { it.title },
+        style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.accent)
+    val damaged = remember(journal) { DamagedRecords.all(context).values.sumOf { it.size } }
+    if (damaged > 0) Text(tr("Не удалось прочитать записей: $damaged. Остальные на месте, а эти сохранены отдельно и попадут в полную копию JSON.",
+        "Records that could not be read: $damaged. The rest are in place. These are kept separately and go into the full JSON backup."),
+        style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
     HubCard {
         Text(stringResource(R.string.data_hub_journal_title), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.data_hub_journal_desc, journal.size), style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)

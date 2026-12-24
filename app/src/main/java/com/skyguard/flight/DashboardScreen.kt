@@ -44,11 +44,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -99,6 +101,14 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
         com.skyguard.flight.ui.TripImportButton(state.flights, viewModel, source) { source = null }
     }
     var openSources by rememberSaveable { mutableStateOf(false) }
+    var openData by rememberSaveable { mutableStateOf(false) }
+    val backupChanges by BackupReminder.changes.collectAsState()
+    val context = LocalContext.current
+    val missingBackups by produceState(emptyList<BackupKind>(), backupChanges, state.flights.size,
+        state.boardingPasses.size, state.tab, state.showSettings) {
+        val missing = viewModel.missingBackups()
+        value = missing.takeIf { BackupReminder.due(it, BackupReminder.snoozedUntil(context), System.currentTimeMillis()) }.orEmpty()
+    }
     var showManualFlight by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val undoLabel = stringResource(R.string.ui_undo)
@@ -132,7 +142,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     }
-                    IconButton(onClick = { openSources = false; viewModel.openSettings(true) }) { Icon(Icons.Outlined.Settings, stringResource(R.string.ui_settings)) }
+                    IconButton(onClick = { openSources = false; openData = false; viewModel.openSettings(true) }) { Icon(Icons.Outlined.Settings, stringResource(R.string.ui_settings)) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -211,6 +221,9 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onPass = { id, segment -> viewModel.selectBoardingPass(id, segment) },
                 onAirport = viewModel::openAirportFromFlight,
                 airspace = state.airspace,
+                missingBackups = missingBackups,
+                onBackup = { openSources = false; openData = true; viewModel.openSettings(true) },
+                onBackupLater = { BackupReminder.snooze(context) },
                 contentPadding = padding,
             )
             AppTab.STATS -> PersonalArchive(
@@ -247,7 +260,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onFrom = { viewModel.updateSchedule(from = it) },
                 onTo = { viewModel.updateSchedule(to = it) },
                 onFlightNumber = { viewModel.updateSchedule(flightNumber = it) },
-                onOpenSources = { openSources = true; viewModel.openSettings(true) },
+                onOpenSources = { openSources = true; openData = false; viewModel.openSettings(true) },
                 onMode = { viewModel.updateSchedule(mode = it) },
                 onSwap = viewModel::swapSchedule,
                 onDate = { viewModel.updateSchedule(date = it) },
@@ -500,6 +513,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     if (state.showSettings) {
         com.skyguard.flight.ui.SettingsHub(
             startAtSources = openSources,
+            startAtData = openData,
             viewModel = viewModel,
             keys = state.keys,
             backupPreview = state.backupPreview,

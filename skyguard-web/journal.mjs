@@ -2,7 +2,7 @@ import {drawProfile} from './stats.mjs'
 import {encodeSkyobs,decodeSkyobs} from './skyobs-backup.mjs'
 export {world} from './stats.mjs'
 import {wall,instant,km,duration} from './routes.mjs'
-import {flight} from './model.mjs'
+import {flight,readStored} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
 const route=r=>[r.day,r.from,r.to].join('/')
 const num=n=>n.replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
@@ -260,6 +260,8 @@ export function repairRows(rows,ports,code,chosen){
   }
   return {next,changed}
 }
+// Rows without a date or route break sorting and statistics.
+export const journalRow=row=>row&&typeof row.day==='string'&&typeof row.from==='string'&&typeof row.to==='string'?row:null
 export function setupJournal(catalog,flights,save,zone){
   const $=s=>document.getElementById(s),key='skyobs-history-1'
   const dialog=$('journal'),ports=()=>catalog().airports,today=()=>wall(Date.now(),zone).slice(0,10)
@@ -499,7 +501,14 @@ export function setupJournal(catalog,flights,save,zone){
   }
   $('stats').onclick=()=>{
     if(!dialog.hidden)return
-    try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch{return alert(tr('Не удалось прочитать журнал.','Could not read the logbook.'))}
+    try{
+      const text=localStorage.getItem(key)
+      const stored=readStored(key,journalRow)
+      // The text as a whole is unreadable: leave it alone rather than start an empty logbook over it.
+      if(!stored.kept||stored.damaged[0]===text&&text!==null)throw Error('journal')
+      if(stored.damaged.length)localStorage.setItem(key,JSON.stringify(stored.rows))
+      saved=stored.rows
+    }catch{return alert(tr('Не удалось прочитать журнал.','Could not read the logbook.'))}
     if(!Object.keys(ports()).length){alert(tr('Дождитесь загрузки справочника аэропортов.','Wait for the airport directory to load.'));return}
     undo=null
     try{

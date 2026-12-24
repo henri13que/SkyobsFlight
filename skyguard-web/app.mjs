@@ -6,9 +6,9 @@ import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normali
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
-import {renderWalletView} from './wallet.mjs'
+import {renderWalletView,PASS_STORE} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
-import {loadBaggageItems,saveBaggageItems} from './baggage.mjs'
+import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {qrSvgElement} from './qr.mjs'
 import {loadPdf417Tables,pdf417SvgElement} from './pdf417.mjs'
 import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
@@ -18,7 +18,7 @@ import {setupJournal} from './journal.mjs'
 import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
-import {calendar,flight,timeline,shareText} from './model.mjs'
+import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
 import {wall,instant,km,duration,connection,draw,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
@@ -49,11 +49,14 @@ function describeZones(){
 describeZones()
 let rows=[], editing=null, shared=null, expiry, showTarget=null
 let boardsOnlyFav=false,favtState={ok:false,fetchedAt:0,posts:[],byAirport:{},loaded:false},favtLoading=false
-try {
-  const data=JSON.parse(localStorage.getItem(store)||'[]')
-  rows=data.map(row=>({...row,...flight(row)}))
-} catch {notice(tr('Не удалось прочитать локальный список.','Could not read the local list.'))}
+const storedFlights=readStored(store,row=>({...row,...flight(row)}))
+rows=storedFlights.rows
+// Without a copy of the unreadable text a save would erase it, so saving stays off.
+const saveBlocked=!storedFlights.kept
+if(saveBlocked)notice(tr('Не удалось прочитать локальный список. Изменения не сохраняются.','Could not read the local list. Changes are not saved.'))
+else if(storedFlights.damaged.length)notice(tr('Не удалось прочитать записей: ','Records that could not be read: ')+storedFlights.damaged.length+tr('. Остальные рейсы на месте. Скачать непрочитанное: «Настройки», «Данные и копии».','. Other flights are in place. To download the unread ones: Settings, Data and backups.'))
 function save(next){
+  if(saveBlocked){notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
   try{localStorage.setItem(store,JSON.stringify(next))}
   catch {notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
   rows=next
@@ -1847,7 +1850,22 @@ function setupSettingsHub(){
     st.hidden=!text
   }
   const readArr=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[]}catch{return []}}
+  const damagedKeys=[store,'skyobs-history-1',PASS_STORE,BAGGAGE_STORAGE_KEY]
+  const refreshDamaged=()=>{
+    const lost=Object.fromEntries(damagedKeys.map(k=>[k,damagedRecords(k)]).filter(([,list])=>list.length))
+    const count=Object.values(lost).flat().length,card=$('#dhDamaged')
+    if(!card)return
+    card.hidden=!count
+    $('#dhDamagedCount').textContent=tr('Не удалось прочитать записей: ','Records that could not be read: ')+count
+    $('#dhDamagedSave').textContent=tr('Скачать файл','Download file')
+    $('#dhDamagedSave').onclick=()=>{
+      const url=URL.createObjectURL(new Blob([JSON.stringify(lost,null,2)],{type:'application/json'}))
+      const a=document.createElement('a');a.href=url;a.download='skyobs-damaged.json';a.click()
+      setTimeout(()=>URL.revokeObjectURL(url),1000)
+    }
+  }
   const refreshHubCounts=()=>{
+    refreshDamaged()
     const jCount=$('#dhJournalCount'),wCount=$('#dhWalletCount')
     if(jCount)jCount.textContent='Перелётов в журнале: '+readArr('skyobs-history-1').length
     if(wCount)wCount.textContent='Багаж: '+loadBaggageItems().length+' · Лаунж-карты: '+readArr('skyobs.loungeCards.v1').length+' · Карточки: '+readArr('skyobs.travelWallet.v1').length
