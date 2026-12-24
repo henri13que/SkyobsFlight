@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clipToBounds
 import com.skyguard.flight.ui.theme.SkyTheme
+import com.skyguard.flight.ui.theme.SkyColors
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalUriHandler
@@ -66,15 +68,15 @@ fun FlightMap(flight: TrackedFlight, modifier: Modifier = Modifier, onVisibility
     }
 
     val uriHandler = LocalUriHandler.current
-    val dark = SkyTheme.colors.dark
+    val sky = SkyTheme.colors
     Column(modifier) {
         // osmdroid рисует за границами своей области, поэтому карту нужно обрезать.
         AndroidView(
             modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
             factory = { mapView },
             update = { map ->
-                map.applyTheme(dark)
-                render(map, flight, viewport, tick, past)
+                map.applyTheme(sky.dark)
+                render(map, flight, viewport, tick, past, sky)
             },
         )
         Text(
@@ -122,7 +124,7 @@ private class MapViewport {
     var routeKey: List<Any?>? = null
 }
 
-private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, now: Long, past: List<List<com.skyguard.flight.PastPoint>>) {
+private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, now: Long, past: List<List<com.skyguard.flight.PastPoint>>, sky: SkyColors) {
     map.overlays.clear()
     val ctx = map.context
 
@@ -162,12 +164,13 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
     }
     fun endpoint(point: GeoPoint, label:String, start:Boolean) {
         val density=ctx.resources.displayMetrics.density
-        val color=if(start)0xff64d8ff.toInt() else 0xffffbd55.toInt()
+        val color=(if(start)sky.routeFrom else sky.routeTo).toArgb()
+        val plate=sky.card.toArgb()
         map.overlays += airportMarker(point,label).apply {
             icon=android.graphics.drawable.GradientDrawable().apply {
                 shape=if(start)android.graphics.drawable.GradientDrawable.OVAL else android.graphics.drawable.GradientDrawable.RECTANGLE
                 setSize((14*density).toInt(),(14*density).toInt())
-                setStroke((2*density).toInt(),0xff071529.toInt());setColor(color)
+                setStroke((2*density).toInt(),plate);setColor(color)
             }
         }
         map.overlays += object:org.osmdroid.views.overlay.Overlay(){
@@ -180,7 +183,7 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
                 val width=paint.measureText(text)+16*density
                 val x=(pt.x-width/2).coerceIn(0f,view.width-width)
                 val y=(pt.y+(if(start)-37 else 11)*density).coerceIn(0f,view.height-25*density)
-                paint.color=0xf20b172b.toInt()
+                paint.color=plate
                 canvas.drawRoundRect(x,y,x+width,y+24*density,4*density,4*density,paint)
                 paint.color=color
                 canvas.drawText(text,x+8*density,y+16*density,paint)

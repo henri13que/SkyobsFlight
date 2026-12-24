@@ -4,38 +4,12 @@ import androidx.compose.ui.res.stringResource
 import com.skyguard.flight.R
 import com.skyguard.flight.flightStatus
 
-import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.mlkit.vision.MlKitAnalyzer
-import androidx.camera.view.CameraController
-import androidx.camera.view.LifecycleCameraController
-import androidx.camera.view.PreviewView
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.launch
@@ -44,13 +18,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -64,19 +36,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FlashlightOff
-import androidx.compose.material.icons.filled.FlashlightOn
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.FlightTakeoff
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Image as ImageIcon
@@ -103,17 +67,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -124,37 +83,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
 import com.skyguard.flight.BarcodeCodec
 import com.skyguard.flight.DecodedBarcode
 import com.skyguard.flight.BarcodeDisplayFormat
@@ -171,9 +128,6 @@ import java.time.format.DateTimeFormatter
 import com.skyguard.flight.scheduledClock
 import com.skyguard.flight.localizedCabin
 import com.skyguard.flight.localizedPassSource
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
-import com.skyguard.flight.timeOf
 import com.skyguard.flight.AirportSnapshot
 import com.skyguard.flight.PkPassImport
 import com.skyguard.flight.AirportEntry
@@ -183,7 +137,6 @@ import com.skyguard.flight.walletGroups
 import com.skyguard.flight.atArrival
 import com.skyguard.flight.carrierPalette
 import androidx.compose.ui.draw.drawBehind
-import com.skyguard.flight.WalletTicket
 import com.skyguard.flight.BoardingAirportWeather
 import com.skyguard.flight.WuWeatherUtils
 import kotlin.math.roundToInt
@@ -198,8 +151,6 @@ import com.skyguard.flight.uiLocale
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -258,7 +209,7 @@ fun WalletTab(
     LaunchedEffect(canRevealInlineCode) {
         if (!canRevealInlineCode) inlineCodePassId = null
     }
-    val visibleCodeId = if (canRevealInlineCode && !stackExpanded && accessCodeToShow == null && profileCodeToShow == null &&
+    val visibleCodeId = if (canRevealInlineCode && accessCodeToShow == null && profileCodeToShow == null &&
         !showImportSources && !showShareHelp && !showProfileScanner && !showLoungeSheet && profileImport == null && !profileImportError
     ) {
         resolvedActiveId
@@ -495,33 +446,13 @@ fun WalletTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (groups.isNotEmpty()) {
-                    val showFan = stackExpanded && groups.size > 1
                     item(key = "wallet_deck") {
-                        AnimatedContent(
-                            targetState = showFan,
-                            transitionSpec = {
-                                if (targetState) {
-                                    (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                        slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { -it / 8 })
-                                        .togetherWith(
-                                            fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 12 },
-                                        )
-                                } else {
-                                    (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                        scaleIn(initialScale = 0.96f, animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)))
-                                        .togetherWith(
-                                            fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 10 },
-                                        )
-                                } using SizeTransform(clip = false) { _, _ ->
-                                    spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-                                }
-                            },
-                            label = "walletDeckTransition",
-                        ) { expanded ->
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (expanded) {
+                        val fanned = stackExpanded && groups.size > 1
+                        BackHandler(enabled = fanned) { stackExpanded = false }
+                            Column {
+                                AnimatedVisibility(fanned) {
                                     Row(
-                                        Modifier.fillMaxWidth(),
+                                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -530,36 +461,26 @@ fun WalletTab(
                                             Icon(Icons.Default.Close, contentDescription = stringResource(R.string.wallet_collapse_stack))
                                         }
                                     }
-                                    WalletExpandedFan(
-                                        groups = groups,
-                                        trackedFlights = trackedFlights,
-                                        activeGroupId = resolvedActiveId,
-                                        onSelectGroup = { id ->
-                                            activeGroupId = id
-                                            stackExpanded = false
-                                        },
-                                    )
-                                } else {
+                                }
                                     val activeGroup = groups.getOrNull(activeGroupIndex) ?: groups.first()
                                     val otherGroups = groups.filter { it.first().ticket.id != activeGroup.first().ticket.id }
-                                    val rearGroups = otherGroups.take(5)
-                                    val peekStep = 30.dp
-                                    val activeTopPadding = if (rearGroups.isNotEmpty()) peekStep * rearGroups.size else 0.dp
                                     val groupId = activeGroup.first().ticket.id
-                                    val pagerScope = rememberCoroutineScope()
-                                    var chosen by rememberSaveable(groupId) { mutableStateOf(groupId) }
-                                    val initialPage = activeGroup.indexOfFirst { it.ticket.id == chosen }.coerceAtLeast(0)
-                                    Box(Modifier.fillMaxWidth()) {
-                                        if (rearGroups.isNotEmpty()) {
-                                            WalletCollapsedPeeks(
-                                                rearGroups = rearGroups,
-                                                trackedFlights = trackedFlights,
-                                                peekStep = peekStep,
-                                                onExpand = { stackExpanded = true },
-                                                modifier = Modifier.zIndex(0f),
-                                            )
-                                        }
-                                        Box(Modifier.fillMaxWidth().padding(top = activeTopPadding).zIndex(1f)) {
+                                    WalletPassDeck(
+                                        rearGroups = otherGroups.reversed(),
+                                        trackedFlights = trackedFlights,
+                                        expanded = fanned,
+                                        onExpandedChange = { stackExpanded = it },
+                                        onSelect = { id ->
+                                            activeGroupId = id
+                                            stackExpanded = false
+                                            scope.launch { walletListState.animateScrollToItem(0) }
+                                        },
+                                        onOverscroll = { walletListState.dispatchRawDelta(-it) },
+                                    ) {
+                                        key(groupId) {
+                                            val pagerScope = rememberCoroutineScope()
+                                            var chosen by rememberSaveable(groupId) { mutableStateOf(groupId) }
+                                            val initialPage = activeGroup.indexOfFirst { it.ticket.id == chosen }.coerceAtLeast(0)
                                             if (activeGroup.size > 1) {
                                                 val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { activeGroup.size })
                                                 LaunchedEffect(pagerState.currentPage, activeGroup) {
@@ -676,7 +597,7 @@ fun WalletTab(
                                     }
                                     // Two-column Google Wallet quick tiles right beneath the active card
                                     val nextGroup = otherGroups.firstOrNull()
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         if (nextGroup != null) {
                                             NextFlightQuickTile(
                                                 group = nextGroup,
@@ -707,9 +628,7 @@ fun WalletTab(
                                             onClick = { showLoungeSheet = true },
                                         )
                                     }
-                                }
                             }
-                        }
                     }
                 }
                 item(key = "wallet_import_actions") {
@@ -1233,17 +1152,19 @@ internal fun BoardingSegments(pass: BoardingPass, selected: Int, onSelect: (Int)
     }
 }
 
-private val BoardingPassWaist = GenericShape { size, _ ->
-    val inset = (size.height * 0.48f).coerceAtMost(size.width / 4f)
-    val middle = size.height / 2f
-    moveTo(0f, 0f)
-    lineTo(size.width, 0f)
-    quadraticTo(size.width - inset, middle * 0.15f, size.width - inset, middle)
-    quadraticTo(size.width - inset, size.height - middle * 0.15f, size.width, size.height)
-    lineTo(0f, size.height)
-    quadraticTo(inset, size.height - middle * 0.15f, inset, middle)
-    quadraticTo(inset, middle * 0.15f, 0f, 0f)
-    close()
+/** Талон со скруглёнными углами и двумя вырезами на линии отрыва. */
+private class TicketShape(private val notchY: Float?) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val corner = with(density) { 18.dp.toPx() }
+        val card = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(corner))) }
+        if (notchY == null) return Outline.Generic(card)
+        val radius = with(density) { 8.dp.toPx() }
+        val notches = Path().apply {
+            addOval(Rect(Offset(0f, notchY), radius))
+            addOval(Rect(Offset(size.width, notchY), radius))
+        }
+        return Outline.Generic(Path.combine(PathOperation.Difference, card, notches))
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1304,22 +1225,24 @@ internal fun BoardingPassFace(
         pass.seat?.let { R.string.ui_seat to it },
     )
     val headerBrush = remember(colors) { colors?.headerBrush() }
-    val passShape = RoundedCornerShape(18.dp)
+    var notchY by remember { mutableStateOf<Float?>(null) }
+    val passShape = remember(notchY) { TicketShape(notchY) }
     CompositionLocalProvider(LocalContentColor provides foreground) {
         Column(
             Modifier.fillMaxWidth()
                 .shadow(elevation = 10.dp, shape = passShape)
                 .clip(passShape)
+                // Фирменный градиент идёт через весь талон, а не только по шапке.
+                .then(if (headerBrush != null) Modifier.background(headerBrush) else Modifier.background(background))
+                .drawBehind {
+                    if (numberBackground == null && accent != null && accent != heading) {
+                        drawRect(accent, size = Size(5.dp.toPx(), size.height))
+                    }
+                }
                 .border(0.75.dp, foreground.copy(alpha = 0.14f), passShape),
         ) {
             Column(
-                Modifier.fillMaxWidth()
-                    .then(if (headerBrush != null) Modifier.background(headerBrush) else Modifier.background(background))
-                    .drawBehind {
-                    if (numberBackground == null && accent != null && accent != heading) {
-                        drawRect(accent, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
-                    }
-                }.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
@@ -1372,11 +1295,11 @@ internal fun BoardingPassFace(
             if ((!pass.fromIata.isNullOrBlank() || !pass.toIata.isNullOrBlank()) &&
                 (pass.passengerName != null || badges.isNotEmpty() || fields.isNotEmpty())
             ) {
-                Box(Modifier.fillMaxWidth().height(16.dp).clip(BoardingPassWaist).background(background))
+                Box(Modifier.fillMaxWidth().height(16.dp).onPlaced { notchY = it.positionInParent().y + it.size.height / 2f })
             }
 
             Column(
-                Modifier.fillMaxWidth().background(background).padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 14.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (passengerCount > 1) {

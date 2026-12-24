@@ -11,12 +11,8 @@ import androidx.camera.mlkit.vision.MlKitAnalyzer
 import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +53,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -66,13 +61,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -298,161 +291,6 @@ internal fun resolvePassBrandColors(
 }
 
 @Composable
-internal fun WalletCollapsedPeeks(
-    rearGroups: List<List<WalletTicket>>,
-    trackedFlights: List<TrackedFlight>,
-    peekStep: Dp = 30.dp,
-    onExpand: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shown = rearGroups.reversed()
-    val peekOverlap = 28.dp
-    val totalHeight = peekStep * shown.size + peekOverlap
-    val peekShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
-    Box(
-        modifier = modifier.fillMaxWidth().height(totalHeight).clickable { onExpand() },
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        shown.forEachIndexed { idx, group ->
-            val pass = group.first().ticket
-            val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
-            val (bg, fg, brandCode) = resolvePassBrandColors(pass, matched)
-            val brush = remember(brandCode, matched?.airlineName) { carrierPalette(brandCode, matched?.airlineName)?.headerBrush() }
-            val topOffset = peekStep * idx
-            Surface(
-                shape = peekShape,
-                color = if (brush != null) Color.Transparent else bg,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = topOffset)
-                    .zIndex(idx.toFloat())
-                    .shadow(elevation = 4.dp, shape = peekShape)
-                    .then(if (brush != null) Modifier.background(brush) else Modifier)
-                    .border(
-                        width = 0.75.dp,
-                        color = fg.copy(alpha = 0.16f),
-                        shape = peekShape,
-                    ),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Text(
-                        listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { stringResource(R.string.wallet_pass_fallback) },
-                        color = fg.copy(alpha = 0.94f),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (group.size > 1) {
-                        Text(
-                            "×${group.size}",
-                            color = fg,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    } else uiDate(pass.flightDateIso)?.let {
-                        Text(it, color = fg.copy(alpha = 0.88f), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun WalletExpandedFan(
-    groups: List<List<WalletTicket>>,
-    trackedFlights: List<TrackedFlight>,
-    activeGroupId: String?,
-    onSelectGroup: (String) -> Unit,
-) {
-    var fannedOut by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { fannedOut = true }
-    val step by animateDpAsState(
-        targetValue = if (fannedOut) 68.dp else 22.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "walletFanStep",
-    )
-    val cardHeight = 104.dp
-    val fanOrder = remember(groups) { groups.reversed() }
-    val totalHeight = cardHeight + step * (fanOrder.size - 1).coerceAtLeast(0)
-    Box(Modifier.fillMaxWidth().height(totalHeight)) {
-        fanOrder.forEachIndexed { idx, group ->
-            val pass = group.first().ticket
-            val groupId = pass.id
-            val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
-            val (bg, fg, brandCode) = resolvePassBrandColors(pass, matched)
-            val brush = remember(brandCode, matched?.airlineName) { carrierPalette(brandCode, matched?.airlineName)?.headerBrush() }
-            val isSelected = groupId == activeGroupId
-            val cardShape = RoundedCornerShape(18.dp)
-            Surface(
-                onClick = { onSelectGroup(groupId) },
-                shape = cardShape,
-                color = if (brush != null) Color.Transparent else bg,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = step * idx)
-                    .height(cardHeight)
-                    .zIndex(idx.toFloat())
-                    .shadow(elevation = if (isSelected) 10.dp else 5.dp, shape = cardShape)
-                    .then(if (brush != null) Modifier.background(brush) else Modifier)
-                    .then(
-                        if (isSelected) Modifier.border(1.5.dp, fg.copy(alpha = 0.65f), cardShape)
-                        else Modifier.border(0.75.dp, fg.copy(alpha = 0.16f), cardShape),
-                    ),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (BuildConfig.DEBUG) {
-                        CarrierLogo(brandCode, carrierPalette(brandCode, matched?.airlineName)?.mark, fg)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { stringResource(R.string.wallet_pass_fallback) },
-                            color = fg,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val sub = listOfNotNull(
-                            uiDate(pass.flightDateIso),
-                            matched?.departure?.displayGate?.let { stringResource(R.string.wallet_gate_short, it) },
-                            if (group.size > 1) stringResource(R.string.wallet_pax_count, group.size) else pass.seat?.let { stringResource(R.string.wallet_seat_short, it) },
-                        ).joinToString(" · ")
-                        if (sub.isNotBlank()) {
-                            Text(sub, color = fg.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                        }
-                    }
-                    if (group.size > 1) {
-                        Surface(
-                            color = fg.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(0.dp),
-                        ) {
-                            Text(
-                                "×${group.size}",
-                                color = fg,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun NextFlightQuickTile(
     group: List<WalletTicket>,
     trackedFlights: List<TrackedFlight>,
@@ -463,11 +301,12 @@ internal fun NextFlightQuickTile(
     val pass = group.first().ticket
     val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
     val (bg, fg, brandCode) = resolvePassBrandColors(pass, matched)
+    val brush = remember(brandCode, matched?.airlineName) { carrierPalette(brandCode, matched?.airlineName)?.headerBrush() }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = bg.copy(alpha = 0.92f),
-        modifier = modifier.heightIn(min = 78.dp),
+        color = if (brush != null) Color.Transparent else bg,
+        modifier = modifier.heightIn(min = 78.dp).then(if (brush != null) Modifier.background(brush, RoundedCornerShape(18.dp)) else Modifier),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(14.dp),

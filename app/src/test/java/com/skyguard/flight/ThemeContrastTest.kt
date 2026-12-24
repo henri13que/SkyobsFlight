@@ -35,6 +35,10 @@ class ThemeContrastTest {
             put("bad notice text", sky.onBadBg to sky.badBg)
             put("info notice", sky.accent to sky.infoBg)
             put("info notice text", sky.onInfoBg to sky.infoBg)
+            for ((ink, color) in mapOf("route from" to sky.routeFrom, "route to" to sky.routeTo)) {
+                put("$ink on card", color to sky.card)
+                put("$ink on map", color to sky.map)
+            }
             put("button", sky.onAccent to sky.accent)
             put("selected", sky.heading to sky.accentSoft)
             put("transfer good", sky.onAccent to sky.good)
@@ -57,7 +61,7 @@ class ThemeContrastTest {
 
     @Test fun `themes do not share colours except map markers`() {
         fun SkyColors.all() = listOf(screen, card, raised, track, line, outline, heading, body, muted, accent, accentSoft,
-            violet, good, goodBg, onGoodBg, warn, warnBg, onWarnBg, bad, badBg, onBadBg, infoBg, infoLine, onInfoBg, onHeader, map) + header
+            violet, good, goodBg, onGoodBg, warn, warnBg, onWarnBg, bad, badBg, onBadBg, infoBg, infoLine, onInfoBg, onHeader, map, routeFrom, routeTo) + header
         assertEquals(emptySet<Color>(), LightSky.all().toSet() intersect DarkSky.all().toSet())
     }
 
