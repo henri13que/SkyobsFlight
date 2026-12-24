@@ -98,7 +98,7 @@ jobs:
         run: |
           GSON="$RUNNER_TEMP/gson.jar"
           OUT="$RUNNER_TEMP/classes"
-          curl -sfL --retry 3 -o "$GSON" https://repo1.maven.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar
+          curl -sSfL --retry 5 --retry-all-errors -o "$GSON" https://repo1.maven.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar
           echo "$GSON_SHA256  $GSON" | sha256sum --check --quiet
           javac --release 21 -cp "$GSON" -d "$OUT" *.java
           for TEST in *Test.java; do
