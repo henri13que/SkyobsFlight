@@ -1318,7 +1318,7 @@ private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
     val rad = Math.toRadians(lat.coerceIn(-85.0, 85.0))
     val tileY = (((1.0 - kotlin.math.ln(kotlin.math.tan(rad) + 1.0 / kotlin.math.cos(rad)) / Math.PI) / 2.0) * n).toInt().coerceIn(0, n - 1)
     val satellite = !com.skyguard.flight.Edition.play
-    val tiles = remember { com.skyguard.flight.MapTileConfig.current(context) }
+    val tiles = remember { com.skyguard.flight.PlayConfig.current(context) }
     val tileUrl = if (!satellite) tiles.tile(zoom, tileX, tileY) else
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$zoom/$tileY/$tileX"
     Box(

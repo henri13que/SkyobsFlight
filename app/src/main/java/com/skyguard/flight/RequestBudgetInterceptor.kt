@@ -314,7 +314,7 @@ internal class RequestBudgetInterceptor(
             SkyGuardRepository.OPEN_SKY_STATISTICS,
             "opensky_health",
         )
-        private val absentInPlay = listOf("oag_status", "opensky_health", SkyGuardRepository.OPEN_SKY_STATISTICS, "variflight", "board_proxy", "airport-data", "planespotters", "airfleets")
+        private val absentInPlay = listOf("oag_status", "opensky_health", SkyGuardRepository.OPEN_SKY_STATISTICS, "variflight", "board_proxy", "www.planespotters", "airfleets")
         /** Источники, которых в этой версии приложения нет, в статистике не показываются. */
         private val visibleSources: Map<String, String> get() =
             if (Edition.play) sources.filterKeys { host -> absentInPlay.none { it in host } } else sources

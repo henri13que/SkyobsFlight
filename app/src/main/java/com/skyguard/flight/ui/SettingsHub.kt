@@ -331,7 +331,7 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
     Text(tr("Состав списка меняется в «Модулях». Выберите источник, введите ключ и нажмите «Применить».",
         "The list depends on Modules. Choose a source, enter its key and tap Apply."),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
-    if (Edition.play) OwnKeysNotice()
+    if (Edition.play) KeyedSourcesList()
     if (Edition.play) QuotaCard(remember(saved) { viewModel.aeroDataBoxLimit() }, saved.rapidApi.isNotBlank())
     ApiSourceSettings(
         saved = saved, draft = draft, modules = modules, onChange = onDraft,

@@ -90,6 +90,7 @@ private fun isTintableLocalAsset(context: android.content.Context, iata: String)
 @Composable
 internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Color? = null, transparentLightStrip: Boolean = false) {
     if (!com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.LOGOS)) return
+    if (!com.skyguard.flight.PlayConfig.allowed(LocalContext.current, "logos")) return
     if (vector != null) {
         Icon(painterResource(vector), contentDescription = null, modifier = Modifier.size(28.dp), tint = tint)
         return

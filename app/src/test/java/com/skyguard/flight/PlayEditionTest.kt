@@ -48,7 +48,7 @@ class PlayEditionTest {
     @Test fun `play guide never mentions absent sources`() {
         val text = sourceGuides(true).joinToString { listOf(it.title, it.note, it.steps, it.links).joinToString() } +
             licences().joinToString()
-        listOf("Docker", "Planespotters", "Airfleets", "Airport-Data", "docker.lan").forEach { assertFalse(it, it in text) }
+        listOf("Docker", "Airfleets", "docker.lan").forEach { assertFalse(it, it in text) }
         assertTrue("http://rasp.yandex.ru/" in text)
         assertTrue("не представляет" in text)
         assertTrue("только бизнесу" in text && "письменная лицензия" in text)
@@ -100,7 +100,7 @@ class PlayEditionTest {
     }
 
     @Test fun `map server can change without an app update`() {
-        assertEquals(MapTiles.DEFAULT, MapTiles.parse(java.io.File("../config/map-tiles.json").readText()))
+        assertEquals(MapTiles.DEFAULT, MapTiles.parse(java.io.File("../config/play.json").readText()))
         assertEquals("https://tile.openstreetmap.org/3/1/2.png", MapTiles.DEFAULT.tile(3, 1, 2))
         assertEquals("https://tile.openstreetmap.org/" to ".png", MapTiles.DEFAULT.base to MapTiles.DEFAULT.ending)
         fun config(url: String) = MapTiles.parse("""{"url":"$url","attribution":"© Someone"}""")
@@ -108,5 +108,32 @@ class PlayEditionTest {
         listOf("http://maps.example.org/{z}/{x}/{y}.png", "https://maps.example.org/{x}/{y}.png", "https://{z}/{x}/{y}.png", "").forEach { assertNull(it, config(it)) }
         assertNull(MapTiles.parse("<html>"))
         assertNull(MapTiles.parse(null))
+    }
+
+    @Test fun `every source with a key shows its rules and the disclaimer`() {
+        val keyed = ApiSource.offered(true) - ApiSource.ADSB
+        keyed.forEach { source ->
+            val rules = com.skyguard.flight.ui.sourceRules(source)
+            assertTrue("$source", rules != null && rules.rules.size >= 2 && rules.terms.startsWith("https://"))
+        }
+        assertEquals(keyed.toSet() - ApiSource.EXTRAS, com.skyguard.flight.ui.keyedSources.toSet())
+        assertTrue("только бизнесу" in com.skyguard.flight.ui.sourceRules(ApiSource.OAG)!!.rules.joinToString())
+        assertTrue("письменная лицензия" in com.skyguard.flight.ui.sourceRules(ApiSource.OPENSKY)!!.rules.joinToString())
+    }
+
+    @Test fun `planespotters answers live for a day in the play edition`() {
+        val picture = AircraftPicture("TCJJZ", "https://t.plnspttrs.net/1.jpg", "Author", "https://www.planespotters.net/photo/1", fetchedAt = now)
+        assertFalse(picture.expired(now + 23 * hour, play = true))
+        assertTrue(picture.expired(now + 24 * hour, play = true))
+        assertTrue("no time means unknown age", picture.copy(fetchedAt = null).expired(now, play = true))
+        assertFalse("personal edition", picture.expired(now + 48 * hour, play = false))
+        assertFalse(picture.copy(page = "https://airport-data.com/aircraft/photo/1").expired(now + 48 * hour, play = true))
+    }
+
+    @Test fun `a source can be switched off remotely`() {
+        assertEquals(setOf("airport-data"), PlayConfig.switchedOff("""{"url":"x","off":["airport-data",3]}"""))
+        assertEquals(emptySet<String>(), PlayConfig.switchedOff(java.io.File("../config/play.json").readText()))
+        assertEquals(emptySet<String>(), PlayConfig.switchedOff("<html>"))
+        assertEquals(emptySet<String>(), PlayConfig.switchedOff(null))
     }
 }

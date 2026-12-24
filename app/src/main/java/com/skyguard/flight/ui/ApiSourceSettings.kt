@@ -151,6 +151,7 @@ internal fun ApiSourceSettings(
         SourceBadge(source, saved, draft)
         MetroFold(tr("Как подключить и проверить", "How to connect and check"), guide) { guide = !guide }
         if (guide) SourceGuideText(source)
+        if (Edition.play) SourceRulesCard(source)
 
         when (source) {
             ApiSource.OAG -> KeyField("OAG · Subscription Key", draft.oagKey) { onChange(draft.copy(oagKey = it)) }

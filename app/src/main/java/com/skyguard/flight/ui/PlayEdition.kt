@@ -122,7 +122,7 @@ internal fun ConnectKeyDialog(
                     ) { Text(if (running) tr("Проверяю…", "Checking…") else tr("Проверить ключ", "Check the key")) }
                     if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading)
                 }
-                OwnKeysNotice()
+                SourceRulesCard(ApiSource.RAPID)
                 Button(onClick = { onSave(keys.copy(rapidApi = key)); onDismiss() }, enabled = key.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) { Text(tr("Сохранить ключ", "Save the key")) }
                 Text(tr("Яндекс Расписания, OAG, VariFlight и OpenSky можно добавить позже в настройках. Рейсы вручную, талоны, погода и карта работают без ключей.",
@@ -254,9 +254,9 @@ internal fun licences(): List<LicenceEntry> {
             listOf("OurAirports ↗" to "https://ourairports.com/data/", "OpenTravelData ↗" to "https://github.com/opentraveldata/opentraveldata")),
         LicenceEntry(tr("Логотипы авиакомпаний", "Airline logos"), tr("Логотипы и названия принадлежат авиакомпаниям и помогают узнать рейс. SkyObs не связан с авиакомпаниями.",
             "Logos and names belong to the airlines and help you recognize a flight. SkyObs is not affiliated with any airline."), emptyList()),
-        LicenceEntry(tr("Самолёты", "Aircraft"), tr("Реестр FAA и база tar1090-db. Фотографии Wikimedia Commons, автор и лицензия указаны под снимком.",
-            "The FAA registry and tar1090-db. Photos from Wikimedia Commons, with the author and license under each photo."),
-            listOf("tar1090-db ↗" to "https://github.com/wiedehopf/tar1090-db", "Wikimedia Commons ↗" to "https://commons.wikimedia.org/")),
+        LicenceEntry(tr("Самолёты", "Aircraft"), tr("Реестр FAA и база tar1090-db. Фотографии Planespotters, Airport-Data и Wikimedia Commons принадлежат авторам: имя указано рядом со снимком, нажатие открывает оригинал.",
+            "The FAA registry and tar1090-db. Photos from Planespotters, Airport-Data and Wikimedia Commons belong to their authors: the name is shown next to the photo, and a tap opens the original."),
+            listOf("tar1090-db ↗" to "https://github.com/wiedehopf/tar1090-db", "Planespotters ↗" to "https://www.planespotters.net/", "Airport-Data ↗" to "https://airport-data.com/", "Wikimedia Commons ↗" to "https://commons.wikimedia.org/")),
         LicenceEntry(tr("Ограничения в аэропортах России", "Restrictions at Russian airports"), tr("Источник: официальный канал Росавиации. SkyObs не представляет Росавиацию или другой государственный орган.",
             "Source: the official Rosaviatsia channel. SkyObs does not represent Rosaviatsia or any other government body."),
             listOf("t.me/favt_info ↗" to "https://t.me/favt_info")),

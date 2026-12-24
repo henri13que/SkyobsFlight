@@ -57,12 +57,23 @@ internal class AircraftPhotoSources(
     private val gson = Gson()
     private val pending = PendingRequests<PhotoResult>()
 
+    /** Ответы Planespotters старше суток удаляются, даже если этот борт больше не открывали. */
+    private fun dropExpired() {
+        if (!Edition.play) return
+        val old = cache.all.filterValues { raw ->
+            raw is String && raw.contains("www.planespotters.net") &&
+                runCatching { gson.fromJson(raw, PhotoRecord::class.java).result.picture?.expired() }.getOrNull() != false
+        }.keys
+        if (old.isNotEmpty()) cache.edit().apply { old.forEach(::remove) }.apply()
+    }
+
     suspend fun resolve(flight: TrackedFlight, refresh: Boolean): PhotoResult {
         val reg = flight.aircraftReg ?: return PhotoResult(null)
         val key = SkyGuardRepository.normalizeRegKey(reg)
         if (!key.matches(Regex("[A-Z0-9]{4,10}")) || !key.any(Char::isLetter)) return PhotoResult(null)
         val hex = flight.aircraftModeS.openSkyHex()
         val id = key + "_" + hex.orEmpty()
+        dropExpired()
         return pending.get(id) {
             val record = runCatching { gson.fromJson(cache.getString(id,null), PhotoRecord::class.java) }.getOrNull()
             val now = System.currentTimeMillis()
@@ -71,6 +82,8 @@ internal class AircraftPhotoSources(
             var mismatch = false
             var unavailable = false
             suspend fun decode(picture: AircraftPicture): Boolean {
+                // Такой снимок загружается один раз, уже на экране.
+                if (Edition.play && picture.fromSpotters) return true
                 val request = ImageRequest.Builder(context).data(picture.url).size(560,360).build()
                 val ok = context.imageLoader.execute(request) is SuccessResult
                 if (!ok) failed = true
@@ -81,7 +94,10 @@ internal class AircraftPhotoSources(
                 return result
             }
             suspend fun choose(options: List<AircraftPicture>): PhotoResult? =
-                firstDecoded(options,seen,::decode)?.let { store(PhotoResult(it), 30L * 86400000) }
+                firstDecoded(options.filterNot { it.expired(now) },seen,::decode)?.let { picture ->
+                    val since = picture.fetchedAt
+                    store(PhotoResult(picture), if (Edition.play && picture.fromSpotters && since != null) since + SPOTTERS_LIMIT - now else 30L * 86400000)
+                }
             suspend fun <T> request(fetch: suspend () -> Response<T>): T? = try {
                 val response = fetch()
                 if (!response.isSuccessful && response.code() != 404) unavailable = true
@@ -96,14 +112,15 @@ internal class AircraftPhotoSources(
                 flight.matchedPicture?.let { choose(listOf(it)) }?.let { return@get it }
             }
             val registration = commonsRegistration(reg)
-            // Условия фотосервисов для публичного приложения не подтверждены: там остаётся только Wikimedia Commons.
-            val result = if (Edition.play) null else request { spotters.photosByReg(registration) }
-            choose(result?.pictures(key).orEmpty())?.let { return@get it }
+            val spottersOn = PlayConfig.allowed(context, "planespotters")
+            val result = if (!spottersOn) null else request { spotters.photosByReg(registration) }
+            fun PlanespottersResponse?.found() = this?.pictures(key).orEmpty().map { it.copy(fetchedAt = now) }
+            choose(result.found())?.let { return@get it }
             if (registration != key && result != null && result.photos.isNullOrEmpty()) {
                 val compact = request { spotters.photosByReg(key) }
-                choose(compact?.pictures(key).orEmpty())?.let { return@get it }
+                choose(compact.found())?.let { return@get it }
             }
-            if (hex != null && !Edition.play) {
+            if (hex != null && PlayConfig.allowed(context, "airport-data")) {
                 val info = request { airport.info(hex) }
                 if (info?.matches(key, hex) == true) {
                     val images = request { airport.images(hex,registration) }

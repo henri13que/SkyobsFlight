@@ -31,14 +31,23 @@ internal data class MapTiles(val url: String, val attribution: String) {
 
 /**
  * OpenStreetMap может закрыть доступ без предупреждения и просит уметь менять сервер без обновления приложения.
- * Адрес раз в сутки читается из config/map-tiles.json в репозитории. Только в версии для Google Play.
+ * Адрес раз в сутки читается из config/play.json в репозитории. Там же список off: источники,
+ * которые нужно выключить без обновления приложения, если их владелец возразит. Только в версии для Google Play.
  */
-internal object MapTileConfig {
-    private const val SOURCE = "https://raw.githubusercontent.com/henri13que/SkyobsFlight/main/config/map-tiles.json"
+internal object PlayConfig {
+    private const val SOURCE = "https://raw.githubusercontent.com/henri13que/SkyobsFlight/main/config/play.json"
     private const val PREFS = "skyobs_map_tiles"
     private val INTERVAL = TimeUnit.HOURS.toMillis(24)
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Имена для списка off: planespotters, airport-data, tar1090-db, logos. */
+    fun allowed(context: Context, source: String): Boolean =
+        !Edition.play || source !in switchedOff(prefs(context).getString("json", null))
+
+    fun switchedOff(json: String?): Set<String> =
+        ((runCatching { Gson().fromJson(json, Map::class.java) }.getOrNull()?.get("off") as? List<*>)
+            .orEmpty()).filterIsInstance<String>().toSet()
 
     fun current(context: Context): MapTiles =
         if (!Edition.play) MapTiles.DEFAULT else MapTiles.parse(prefs(context).getString("json", null)) ?: MapTiles.DEFAULT

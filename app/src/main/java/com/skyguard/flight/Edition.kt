@@ -25,6 +25,9 @@ internal object Edition {
     fun userAgent(personal: String): String =
         if (play) "SkyObs/${BuildConfig.VERSION_NAME} (Android; ${BuildConfig.APPLICATION_ID})" else personal
 
+    /** Planespotters просит имя приложения и адрес для связи. */
+    val photoAgent: String get() = "SkyObs/${BuildConfig.VERSION_NAME} (Android; ${BuildConfig.APPLICATION_ID}; +https://github.com/henri13que/SkyobsFlight)"
+
     /** Так Яндекс Расписания просят приложения представляться в заголовке Referer. */
     fun yandexReferer(applicationId: String = BuildConfig.APPLICATION_ID): String = "http://$applicationId.yraspapp"
 }

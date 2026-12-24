@@ -1706,7 +1706,7 @@ internal fun AircraftThumbnail(flight: TrackedFlight) {
     if (failed) { Text(stringResource(R.string.fl_photo_failed)); return }
     Row(Modifier.fillMaxWidth().clickable { runCatching { handler.openUri(picture.page) } }.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        AsyncImage(model = picture.url, contentDescription = flight.aircraftReg,
+        AsyncImage(model = LocalContext.current.let { context -> remember(picture.url) { com.skyguard.flight.photoRequest(context, picture) } }, contentDescription = flight.aircraftReg,
             contentScale = ContentScale.Fit, modifier = Modifier.width(112.dp).height(76.dp),
             onError = { failed = true })
         Spacer(Modifier.width(10.dp))

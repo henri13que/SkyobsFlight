@@ -27,6 +27,9 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import kotlin.math.roundToInt
 
+/** Название источника в сохранённых карточках. На экране его переводит [sourceName]. */
+internal const val YANDEX_SOURCE = "Яндекс.Расписания"
+
 /** Результат обращения к API: данные или понятная причина отказа. */
 data class Fetch<T>(
     val value: T?,
@@ -317,73 +320,16 @@ class SkyGuardRepository(context: Context) {
         .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Referer", Edition.yandexReferer()).build()) }.build())
     private val commonsApi: CommonsPhotoApi = api("https://commons.wikimedia.org/")
     private val photos = AircraftPhotoSources(appContext, api<AirportDataApi>("https://airport-data.com/"), commonsApi,
-        api<PlanespottersApi>("https://api.planespotters.net/", baseClient.newBuilder()
+        api<PlanespottersApi>("https://api.planespotters.net/", baseClient.newBuilder().apply {
+            if (Edition.play) addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", Edition.photoAgent).build()) }
+        }
             .followRedirects(false).followSslRedirects(false).build()))
     private val weatherApi: AviationWeatherApi = api("https://aviationweather.gov/")
 
-    private suspend fun <T> call(provider: String, block: suspend () -> Response<T>): Fetch<T> =
-        withContext(Dispatchers.IO) {
-            val source = sourceName(provider)
-            try {
-                val r = block()
-                when {
-                    r.code() == 204 -> Fetch(
-                        null, appContext.getString(R.string.network_no_data, source), r.code(),
-                        r.raw().receivedResponseAtMillis.takeIf { it > 0 },
-                    )
-                    r.isSuccessful -> Fetch(r.body(),
-                        if (r.body() == null) appContext.getString(R.string.network_empty, source) else null,
-                        r.code(), r.raw().receivedResponseAtMillis.takeIf { it > 0 })
-                    else -> {
-                        val proxyError = if (source == "VariFlight") {
-                            r.errorBody()?.string()?.let { body ->
-                                runCatching { gson.fromJson(body, VariFlightSearchEnvelope::class.java) }.getOrNull()
-                            }
-                        } else null
-                        val proxyMessage = safeVariFlightProxyError(proxyError?.error)
-                        val providerStatus = proxyError?.providerStatus ?: proxyError?.diagnostic?.providerStatus
-                        val providerStatusMessage = providerStatus?.let {
-                            appContext.getString(R.string.api_variflight_provider_status, it)
-                        }
-                        val reason = listOfNotNull("$source: ${httpReason(r.code())}", proxyMessage, providerStatusMessage)
-                            .joinToString(" — ")
-                        Fetch(null, reason, r.code(), diagnostic = proxyMessage,
-                            providerStatus = providerStatus, providerDiagnostic = proxyError?.diagnostic)
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: RequestDeferredException) {
-                Fetch(null, "$source: ${e.message}", if (e.message?.endsWith("429") == true) 429 else null)
-            } catch (e: Exception) {
-                val errorType = e.javaClass.simpleName
-                Log.w(TAG_NET, "$source failed ($errorType)")
-                Fetch(null, appContext.getString(R.string.network_unreachable, source, errorType),
-                    if (e is java.net.SocketTimeoutException) 408 else null)
-            }
-        }
+    private val calls = ProviderCalls({ Log.w(TAG_NET, it) }) { id, args -> appContext.getString(id, *args) }
+    private val statusSources = StatusSources(oagApi, aeroApi, calls)
 
-    private fun safeVariFlightProxyError(message: String?): String? {
-        val safeMessages = setOf(
-            "VariFlight provider returned an HTTP error",
-            "VariFlight search tool returned an error",
-            "VariFlight MCP returned an error",
-            "VariFlight MCP transport failed",
-            "VariFlight MCP response could not be parsed",
-            "VariFlight search failed",
-        )
-        return message?.takeIf { it in safeMessages || it.matches(Regex("VariFlight HTTP [1-5][0-9]{2}")) }
-    }
-
-    private fun httpReason(code: Int): String = when (code) {
-        400 -> appContext.getString(R.string.http_bad_request)
-        401 -> appContext.getString(R.string.http_bad_key)
-        403 -> appContext.getString(R.string.http_denied)
-        404 -> appContext.getString(R.string.http_not_found)
-        429 -> appContext.getString(R.string.http_rate_limited)
-        in 500..599 -> appContext.getString(R.string.http_unavailable, code)
-        else -> appContext.getString(R.string.http_failure, code)
-    }
+    private suspend fun <T> call(provider: String, block: suspend () -> Response<T>): Fetch<T> = calls.call(provider, block)
 
     // ---------------- Поиск рейса ----------------
 
@@ -584,30 +530,12 @@ class SkyGuardRepository(context: Context) {
         )
     }
 
-    private fun flightSearchDiagnostic(provider: String, statusCode: Int?, rows: Int, matches: Int): String? {
-        if (!BuildConfig.DEBUG || statusCode == null) return null
-        return appContext.getString(R.string.text_flight_search_source_diagnostic, provider, statusCode, rows, matches)
-    }
-
     private suspend fun findAeroFlights(
         number: String,
         date: String,
         allowNetwork: () -> Boolean = { true },
         accept: (TrackedFlight) -> Boolean = { true },
-    ): Fetch<List<TrackedFlight>> = lookupFlightNumberVariants(number) { query ->
-        if (!allowNetwork()) return@lookupFlightNumberVariants Fetch(null)
-        val response = call("AeroDataBox") { aeroApi.flightByNumber(query, date) }
-        val providerRows = response.value.orEmpty().filterNotNull()
-        val flights = providerRows.asSequence()
-            .filter { it.isCargo != true }
-            .map { it.toTracked(date, response.receivedAt) }
-            .filter { it.matchesFlightNumber(number) && it.date == date && accept(it) }
-            .toList()
-        Fetch(
-            flights, response.error, response.statusCode, response.receivedAt,
-            flightSearchDiagnostic("AeroDataBox", response.statusCode, providerRows.size, flights.size),
-        )
-    }
+    ): Fetch<List<TrackedFlight>> = statusSources.findAeroFlights(number, date, allowNetwork, accept)
 
     private suspend fun findOagFlights(
         key: String,
@@ -694,90 +622,6 @@ class SkyGuardRepository(context: Context) {
         airlinePrimaryHubs[carrier.uppercase()].orEmpty()
 
     // ---------------- Маппинг API → модель ----------------
-
-    private fun AdbMovementDto.toEndpoint(): FlightEndpoint {
-        val iataCode = airport?.iata
-        val icaoCode = airport?.icao
-        val localAirport = AviationRegistry.findAirport(
-            iataCode = iataCode,
-            icaoCode = icaoCode,
-            title = airport?.shortName ?: airport?.name,
-        )
-        val estimate = revisedTime?.takeIf { !it.local.isNullOrBlank() || !it.utc.isNullOrBlank() } ?: predictedTime
-        val actual = gateTime?.takeIf { !it.local.isNullOrBlank() || !it.utc.isNullOrBlank() } ?: runwayTime
-        return FlightEndpoint(
-            iata = localAirport?.iata ?: iataCode?.takeIf(AviationRegistry::isValidIata),
-            icao = icaoCode?.takeIf(AviationRegistry::isValidIcao) ?: localAirport?.icao,
-            airportName = localAirport?.nameRu ?: airport?.shortName ?: airport?.name,
-            city = localAirport?.cityRu ?: airport?.municipalityName,
-            lat = airport?.location?.lat ?: localAirport?.lat,
-            lon = airport?.location?.lon ?: localAirport?.lon,
-            timeZoneId = localAirport?.timeZoneId ?: airport?.timeZone,
-            scheduled = scheduledTime?.local,
-            revised = estimate?.local,
-            actual = actual?.local,
-            scheduledUtc = scheduledTime?.utc,
-            revisedUtc = estimate?.utc,
-            actualUtc = actual?.utc,
-            terminal = terminal,
-            gate = gate,
-            checkInDesk = checkInDesk,
-            baggageBelt = baggageBelt,
-        )
-    }
-
-    private fun AdbFlightDto.toTracked(requestDate: String, receivedAt: Long? = null): TrackedFlight {
-        val now = receivedAt ?: System.currentTimeMillis()
-        val dep = departure?.toEndpoint()?.withAssignmentObservation(AirportAssignmentSource.AERODATABOX, now)
-        val arr = arrival?.toEndpoint()?.withAssignmentObservation(AirportAssignmentSource.AERODATABOX, now)
-        val num = normalizeFlightNumber(number.orEmpty()).ifBlank { normalizeFlightNumber(callSign.orEmpty()) }
-        val flightDate = dep?.scheduledDate ?: requestDate
-        val live = location?.let { loc ->
-            if (loc.problem(now) != null || loc.lat == null || loc.lon == null) return@let null
-            val measured = sourceUtc(loc.reportedAtUtc, now) ?: return@let null
-            LiveTelemetry(
-                lat = loc.lat,
-                lon = loc.lon,
-                altitudeM = (loc.pressureAltitude?.meter ?: loc.altitude?.meter)?.roundToInt(),
-                speedKmh = loc.groundSpeed?.kmPerHour?.roundToInt(),
-                headingDeg = loc.trueTrack?.deg,
-                source = "AeroDataBox",
-                fetchedAt = measured,
-            )
-        }
-        val airlineTitle = airline?.name ?: AviationRegistry.findAirline(airline?.iata ?: airline?.icao)?.nameRu
-        val operatingCarrierIata = if (codeshareStatus.equals("IsOperator", ignoreCase = true)) {
-            airline?.iata?.uppercase()?.takeIf { it.length == 2 }
-                ?: AviationRegistry.findAirline(airline?.icao ?: num.takeWhile(Char::isLetter))?.iata
-                ?: num.take(2).takeIf { num.length >= 6 && !num[2].isLetter() }
-        } else null
-        val callsignFallback = FlightIdentity.withCarrier(num, operatingCarrierIata) ?: num
-        return TrackedFlight(
-            id = flightLegId(num, flightDate, dep.airportKey(), arr.airportKey()),
-            flightNumber = num,
-            date = flightDate,
-            callsign = FlightIdentity.callsign(callSign, callsignFallback),
-            operationalCallsign = FlightIdentity.operational(callSign),
-            airlineName = airlineTitle,
-            operatingCarrierIata = operatingCarrierIata,
-            status = FlightStatus.fromAeroDataBox(knownField(status)),
-            statusRaw = knownField(status),
-            departure = dep,
-            arrival = arr,
-            aircraftReg = aircraft?.reg,
-            aircraftModeS = aircraft?.modeS,
-            aircraftModel = aircraft?.model,
-            aircraftPhotoUrl = aircraft?.image?.url,
-            locationIssue = location?.problem(now),
-            live = live,
-            dataSource = "AeroDataBox",
-            lastUpdated = now,
-            scheduleUpdatedAt = now,
-            statusUpdatedAt = (sourceUtc(lastUpdatedUtc, now) ?: now).takeIf { knownField(status) != null },
-            scheduleSource = "AeroDataBox",
-            statusSource = "AeroDataBox".takeIf { knownField(status) != null },
-        )
-    }
 
     /** Рейс из табло аэропорта (если полный запрос по номеру не удался). */
     fun fidsToTracked(item: AdbFidsItemDto, airport: AirportMonitorState, isDeparture: Boolean): TrackedFlight? {
@@ -1632,12 +1476,7 @@ class SkyGuardRepository(context: Context) {
         val departure = flight.departure?.iata?.takeIf(AviationRegistry::isValidIata) ?: return null
         val arrival = flight.arrival?.iata?.takeIf(AviationRegistry::isValidIata) ?: return null
         if (settings.oagKey.isNotBlank()) {
-            val response = call(OAG_SOURCE) {
-                oagApi.flight(settings.oagKey, designator.carrier, designator.number, date, departure, arrival)
-            }
-            val value = response.value ?: return response
-            if (!value.paging?.next.isNullOrBlank()) return Fetch(null, statusCode = 422)
-            return response.copy(value = value.copy(receivedAt = response.receivedAt))
+            return statusSources.askOag(settings.oagKey, designator, date, departure, arrival)
         }
         val config = ProxyConfig.from(settings.openSkyProxyUrl, settings.openSkyProxyToken) ?: return null
         return call(OAG_SOURCE) {
@@ -1683,63 +1522,21 @@ class SkyGuardRepository(context: Context) {
             }
         }
         val oagEligible = refreshStatus && (keys.oagKey.isNotBlank() || keys.oagEnabled) && (manual || oagEarly || original.needsArrivalDetails(now) || isLiveWindow(original))
-        val oagResponse = if (oagEligible) findOagStatus(original, keys) else null
-        val oagData = oagResponse?.value
-        val designator = OagDesignator.from(number)
-        val oag = if (oagData?.receivedAt != null && designator != null) {
-            selectRefreshLeg(
-                oagData.data.orEmpty().mapNotNull { it.toTrackedFlight(original, designator, oagData.receivedAt) },
-                original,
-            )
-        } else null
-        original = original.checked(if (keys.oagKey.isBlank()) "OAG · Docker" else "OAG", oagResponse, oagData?.data?.size, oag != null)
-        if (oag != null) {
-            val updated = mergeFresh(original, oag).copy(statusIssue = null, statusAttemptedAt = now, statusErrorDetail = null)
-            original = if (preferYandex) updated.copy(dataSource = "Яндекс.Расписания · " + OAG_SOURCE) else updated
-            if (original.hasLandedAtDestination(now)) {
-                if (!original.needsArrivalDetails(now)) return original
-            } else if (!original.aircraftReg.isNullOrBlank() && !original.departure?.gate.isNullOrBlank()) return original
-        }
-
-        val aeroResult = if (refreshStatus && keys.rapidApi.isNotBlank() && allowAeroDataBox()) {
-            findAeroFlights(number, date, allowNetwork = allowAeroDataBox) { it.sameRoute(original) }
-        } else null
-        val aero = aeroResult?.let { selectRefreshLeg(it.value.orEmpty(), original) }
-        original = original.checked("AeroDataBox", aeroResult, aeroResult?.value?.size, aero != null)
-        val status = if (oag?.aircraftReg.isNullOrBlank() || aero?.aircraftReg.isNullOrBlank() ||
-            sameAircraftIdentity(requireNotNull(oag), requireNotNull(aero))) aero
-        else aero?.copy(aircraftReg = null, aircraftModeS = null, aircraftPhotoUrl = null, aircraftModel = null,
-            live = null, aircraftPicture = null, operationalCallsign = null, callsign = null)
-        // Between two early OAG checks nothing was asked, so the last answer still stands.
-        val waitingForOag = !oagEligible && aeroResult == null && original.statusAttemptedAt != null &&
-            (keys.oagKey.isNotBlank() || keys.oagEnabled)
-        val issue = if (!refreshStatus || waitingForOag) original.statusIssue else if (oag != null || status?.hasRecognizedStatus == true) null else statusSourceIssue(
-            configured = oagEligible && oagResponse != null || keys.rapidApi.isNotBlank(),
-            results = listOfNotNull(oagResponse, aeroResult),
-        )
-        val statusAttempted = refreshStatus && (oagResponse != null || aeroResult != null)
-        val detail = if (issue == null || !statusAttempted) null else statusErrorDetail(
-            listOf(
-                "OAG" to oagResponse,
-                "AeroDataBox" to aeroResult,
-            )
-        )
-        val withStatus = (status?.let { mergeFresh(original, it.preserveUnknownStatusAsMissing()) } ?: original)
-            .copy(
-                statusIssue = issue,
-                statusAttemptedAt = if (statusAttempted) now else original.statusAttemptedAt,
-                statusErrorDetail = if (issue == null) null else (detail ?: original.statusErrorDetail),
-                retryAt = listOfNotNull(
+        return statusSources.refresh(
+            flight = original, number = number, date = date, now = now,
+            oagChannel = if (keys.oagKey.isBlank()) "OAG · Docker" else "OAG",
+            oagConfigured = keys.oagKey.isNotBlank() || keys.oagEnabled,
+            aeroConfigured = keys.rapidApi.isNotBlank(),
+            refreshStatus = refreshStatus, preferYandex = preferYandex, reuseSchedule = reuseSchedule,
+            askOag = if (oagEligible) { { findOagStatus(it, keys) } } else null,
+            allowAero = allowAeroDataBox,
+            pausedUntil = {
+                listOfNotNull(
                     requestBudget.statusPause(keys.rapidApi, keys.oagKey, now),
                     if (keys.oagEnabled && keys.oagKey.isBlank()) requestBudget.proxyPause("oag_status") else null
                 ).minOrNull()
-            )
-        if (original.hasLandedAtDestination(now)) return withStatus.copy(
-            status = original.status, statusSource = original.statusSource, statusRaw = original.statusRaw,
-            statusUpdatedAt = original.statusUpdatedAt, arrivalAnchor = original.landingAnchor(now), live = null
+            },
         )
-        return if (reuseSchedule && preferYandex && status != null)
-            withStatus.copy(dataSource = "Яндекс.Расписания · ${status.dataSource}") else withStatus
     }
 
     private suspend fun directSkyState(settings: ApiKeys, hex: String): Fetch<OpenSkyProxyState> {
@@ -2193,6 +1990,7 @@ class SkyGuardRepository(context: Context) {
     }
 
     private suspend fun ensureTar1090Index(): File? {
+        if (!PlayConfig.allowed(appContext, "tar1090-db")) return null
         val indexFile = File(appContext.filesDir, TAR1090_INDEX_FILE)
         val now = System.currentTimeMillis()
         if (indexFile.exists() && indexFile.length() > 0 && now - indexFile.lastModified() < TAR1090_MAX_AGE_MS) {
@@ -2730,7 +2528,7 @@ class SkyGuardRepository(context: Context) {
                 if (it.preferYandexSchedule == true && it.status == FlightStatus.EXPECTED &&
                     it.statusSource == null && it.statusUpdatedAt == null) it.copy(status = null) else it
             }.let(AircraftFleetRegistry::withoutUnverifiedAge)
-            if (allowOpenSkyData) flight else flight.withoutOpenSky()
+            (if (allowOpenSkyData) flight else flight.withoutOpenSky()).withoutExpiredPicture()
         }
     }
 
@@ -3321,7 +3119,7 @@ class SkyGuardRepository(context: Context) {
     private val airportRegistryTtlMs = TimeUnit.DAYS.toMillis(180)
 
     suspend fun refreshAirportRegistry(): Int = airportRegistryMutex.withLock {
-        if (Edition.play) withContext(Dispatchers.IO) { MapTileConfig.refresh(appContext, baseClient) }
+        if (Edition.play) withContext(Dispatchers.IO) { PlayConfig.refresh(appContext, baseClient) }
         withContext(Dispatchers.IO) {
             val airportsFresh = airportDataFile.exists() &&
                 System.currentTimeMillis() - airportDataFile.lastModified() < airportRegistryTtlMs

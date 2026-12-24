@@ -80,7 +80,7 @@ fun FlightMap(flight: TrackedFlight, modifier: Modifier = Modifier, onVisibility
             },
         )
         Text(
-            com.skyguard.flight.MapTileConfig.current(LocalContext.current).takeIf { it != com.skyguard.flight.MapTiles.DEFAULT }?.attribution
+            com.skyguard.flight.PlayConfig.current(LocalContext.current).takeIf { it != com.skyguard.flight.MapTiles.DEFAULT }?.attribution
                 ?: stringResource(R.string.osm_attribution),
             Modifier.clickable { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } }.padding(vertical = 4.dp),
             style = MaterialTheme.typography.labelSmall, color = SkyTheme.colors.muted,
@@ -111,7 +111,7 @@ private fun createMapView(context: Context): MapView {
         osmdroidTileCache = File(osmdroidBasePath, "tiles")
     }
     return MapView(context).apply {
-        val map = com.skyguard.flight.MapTileConfig.current(context)
+        val map = com.skyguard.flight.PlayConfig.current(context)
         setTileSource(if (map == com.skyguard.flight.MapTiles.DEFAULT) TileSourceFactory.MAPNIK else org.osmdroid.tileprovider.tilesource.XYTileSource(
             "map-" + map.url.hashCode().toUInt(), 0, 19, 256, map.ending, arrayOf(map.base), map.attribution))
         setMultiTouchControls(true)
