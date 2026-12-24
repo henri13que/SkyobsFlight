@@ -1,12 +1,12 @@
 # SkyObs
 
-**Android `4.0.5 (405)` + рабочая версия «Кошелёк» · Web `TEST 1.0.2`.** Пассажирское приложение и веб-клиент для отслеживания рейсов, тревел-кошелька, проверки аэропортов и ограничений Росавиации, личной статистики перелётов и (опционально, выключено по умолчанию) визового модуля для граждан РФ.
+**Android `4.0.11 (411)` + рабочая версия «Кошелёк» · Web `TEST 1.0.2`.** Пассажирское приложение и веб-клиент для отслеживания рейсов, тревел-кошелька, проверки аэропортов и ограничений Росавиации, личной статистики перелётов и (опционально, выключено по умолчанию) визового модуля для граждан РФ.
 
 [Документация Android](docs/ANDROID_PLAN.md) · [Документация Web и Telegram](docs/WEB_PLAN.md) · [План следующей сессии и чек-лист](docs/NEXT_SESSION.md) · [Визы и документы](docs/VISA_AND_DOCUMENTS.md) · [Аудит виз РФ 2026](docs/RU_VISA_AUDIT_2026.md)
 
 **Android 15 и выше · `com.skyguard.flight`**
 
-- **Опубликованный APK `4.0.5`:** [Google Диск — `05 — Версии Android`](https://drive.google.com/drive/folders/1YVCTa7CTkPc3AVkyJg05HCGwNdKUzIFU) · [прямая ссылка на `SkyObs-v4.0.5-arm64-debug.apk`](https://drive.google.com/file/d/1okInpbNfqS_S6zShneL3ps3lIJk26Np7/view) (`118 860 773` Б, SHA-256 `2451EAA3B10B526A45CD8007A3205614B2D8E8D165C06C7B558D705FB6A530C6`, коммит `b96740b`).
+- **Опубликованный APK `4.0.11`:** [релиз на GitHub](https://github.com/henri13que/SkyobsFlight/releases/tag/v4.0.11) · [прямая ссылка на `SkyObs-v4.0.11-arm64-debug.apk`](https://github.com/henri13que/SkyobsFlight/releases/download/v4.0.11/SkyObs-v4.0.11-arm64-debug.apk) (`119 419 473` Б, SHA-256 `53BA7D9502AB5579969A84356CC7A39C1117FFC9E6540A06C7F1AB0B0C1E6E51`).
 - **Веб и Telegram:** [skyobs.pages.dev](https://skyobs.pages.dev/) · [проверка обработчика](https://skyobs.pages.dev/api/v1/health) · [локальный запуск Node.js](skyguard-web/README.md) · [настройка Telegram-бота](TELEGRAM_MINI_APP.md).
 
 ## Ключевые возможности

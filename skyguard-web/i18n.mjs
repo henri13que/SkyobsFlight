@@ -538,6 +538,216 @@ function syncObserver(doc, lang) {
   }
 }
 
+// Static interface text of index.html, keyed by the Russian source text. Text nodes and
+// title / placeholder / aria-label attributes are matched after whitespace is collapsed.
+// The settings dialogs (UNTRANSLATED_DIALOGS) are translated by translateTree instead.
+export const STATIC_EN = {
+  // Header, footer, navigation
+  'Настройки': 'Settings',
+  'Разделы': 'Sections',
+  'Рейсы хранятся только в этом браузере.': 'Flights are stored only in this browser.',
+  // Flights
+  'Импорт .ics': 'Import .ics',
+  'Ваш первый маршрут': 'Your first route',
+  'Введите данные билета или откройте пример. Рейсы сохраняются в этом браузере.': 'Enter your ticket details or open the sample. Flights are saved in this browser.',
+  'Посмотреть пример': 'View sample',
+  'Добавить рейс': 'Add flight',
+  'Номер рейса': 'Flight number',
+  'Откуда · IATA': 'From · IATA',
+  'Куда · IATA': 'To · IATA',
+  'Время': 'Time',
+  'Местное для каждого аэропорта': 'Local time at each airport',
+  'Часовой пояс устройства': 'Device time zone',
+  'Вылет': 'Departure',
+  'Прилёт': 'Arrival',
+  'Терминал прилёта': 'Arrival terminal',
+  'Необязательно': 'Optional',
+  'Сохранить': 'Save',
+  'Отмена': 'Cancel',
+  'Закрыть': 'Close',
+  'Схема маршрута': 'Route diagram',
+  'Расчётный прогресс': 'Estimated progress',
+  'Поделиться рейсом': 'Share flight',
+  'Проверьте время и часовой пояс. Получатель увидит текст без автоматических обновлений.': 'Check the time and time zone. The recipient sees plain text that does not update.',
+  'Поделиться…': 'Share…',
+  'Копировать': 'Copy',
+  'Борт и ICAO24': 'Aircraft and ICAO24',
+  'Задайте': 'Set',
+  'один': 'one',
+  'параметр вручную (': 'value manually (',
+  'или позывной) — поиск в небе через': 'or callsign) and the search in the sky via',
+  'выполнится без двойной проверки.': 'will run without the double check.',
+  'ICAO24 (HEX, 6 символов)': 'ICAO24 (hex, 6 characters)',
+  'Позывной рейса (Callsign)': 'Flight callsign',
+  'Регистрация борта': 'Aircraft registration',
+  'Год выпуска или дата первого полёта': 'Year built or first flight date',
+  '2014 или 2014-05-01': '2014 or 2014-05-01',
+  'Сохранить и найти': 'Save and find',
+  'Сбросить': 'Reset',
+  'Посадочный талон': 'Boarding pass',
+  'Кошелёк: посадочные, карты и проходы': 'Wallet: boarding passes, cards and access',
+  // Airports
+  'Статусы аэропортов, погода Open-Meteo и оперативные сообщения Росавиации (@favt_info).': 'Airport status, Open-Meteo weather and live notices from Rosaviatsia (@favt_info).',
+  'Поиск аэропорта': 'Find an airport',
+  'SVO, Пулково, Стамбул, JFK': 'SVO, Pulkovo, Istanbul, JFK',
+  'Росавиация (@favt_info) · загрузка…': 'Rosaviatsia (@favt_info) · loading…',
+  'Открыть канал @favt_info ↗': 'Open the @favt_info channel ↗',
+  'Аэропорт': 'Airport',
+  'Погода, воздух и световой день': 'Weather, air and daylight',
+  'Прогноз на 5 дней': '5-day forecast',
+  'Табло': 'Board',
+  'Назад': 'Back',
+  'Направление': 'Direction',
+  'Вылеты': 'Departures',
+  'Прилёты': 'Arrivals',
+  'Другая дата': 'Another date',
+  'Номер рейса, город или аэропорт': 'Flight number, city or airport',
+  // Search
+  'Поиск и табло': 'Search & boards',
+  'Режим поиска': 'Search mode',
+  'Источник': 'Source',
+  'Яндекс Расписания · табло': 'Yandex Schedules · board',
+  'Мои API': 'My APIs',
+  'Откуда': 'From',
+  'Куда': 'To',
+  'Поменять аэропорты местами': 'Swap airports',
+  'Направление табло': 'Board direction',
+  'Дата по местному времени': 'Date in local time',
+  'Карточка аэропорта': 'Airport card',
+  'Открыть OAG JSON': 'Open OAG JSON',
+  'Фильтр табло': 'Filter board',
+  'Номер рейса, город или направление': 'Flight number, city or direction',
+  'Или открыть ответ OAG · JSON до 2 МБ': 'Or open an OAG response · JSON up to 2 MB',
+  // Totals
+  'Данные ▾': 'Data ▾',
+  'Ваши отметки и импорт хранятся в этом браузере.': 'Your entries and imports are stored in this browser.',
+  'Год': 'Year',
+  'Поиск в статистике': 'Search in stats',
+  'Рейс, аэропорт, модель, борт': 'Flight, airport, model, registration',
+  'Будущие планы актуальны?': 'Are the upcoming plans still valid?',
+  'Выберите ответ': 'Choose an answer',
+  'Нет, ничего не менять': 'No, change nothing',
+  'Да, проверить и добавить в отслеживание': 'Yes, review and add to tracking',
+  'Режим импорта': 'Import mode',
+  'Дополнить без повторов': 'Add without duplicates',
+  'Только обогатить · без новых строк': 'Only fill in details · no new rows',
+  'Заменить предыдущий импорт': 'Replace the previous import',
+  'Пропустить раздел': 'Skip this section',
+  'Далее': 'Next',
+  'Перелёт в личном журнале': 'Flight in your logbook',
+  'Дата вылета': 'Departure date',
+  'Вылет по местному времени': 'Departure, local time',
+  'Длительность в минутах': 'Duration in minutes',
+  'Авиакомпания': 'Airline',
+  'Модель': 'Model',
+  'После правки запись защищена от замены через CSV.': 'Once edited, the entry is protected from being replaced by a CSV import.',
+  'Добавить перелёт вручную': 'Add a flight manually',
+  'Скачать историю myFlightradar24 ↗': 'Download myFlightradar24 history ↗',
+  'Импорт myFlightradar24 · CSV до 4 МБ': 'Import myFlightradar24 · CSV up to 4 MB',
+  'Если файл недоступен в Telegram': 'If Telegram cannot open the file',
+  'Сохраните CSV в «Файлы» или «Загрузки». Если выбор по-прежнему недоступен, откройте CSV текстовым редактором и вставьте весь текст вместе с заголовком.': 'Save the CSV to Files or Downloads. If you still cannot select it, open the CSV in a text editor and paste all of the text, including the header row.',
+  'Текст CSV': 'CSV text',
+  'Проверить CSV': 'Check CSV',
+  'Восстановить раздел': 'Restore section',
+  'Отменить весь импорт': 'Undo the whole import',
+  'Аэропорты без координат': 'Airports without coordinates',
+  // Totals · documents and visas
+  'Мои документы и визы': 'My documents and visas',
+  '· РФ · тип паспорта не указан': '· Russia · passport type not set',
+  '🔒 Считывание нужно только для удобства ввода. Оно просто смотрит цифры в нижней строчке, чтобы подставить страну, месяц/год окончания или флаг визы — сам документ, ФИО, дата рождения и номер': '🔒 Reading the code only saves typing. It looks at the bottom lines to fill in the country, the expiry month and year or the visa flag. The document itself, your name, date of birth and number are',
+  'не сохраняются и никуда не отправляются': 'never saved or sent anywhere',
+  'Строки MRZ паспорта или визы': 'MRZ lines of a passport or visa',
+  'Распознать и заполнить': 'Read and fill in',
+  'Указать / поправить вручную (ролеты)': 'Set or correct manually',
+  'Гражданство': 'Citizenship',
+  'Гражданства': 'Citizenships',
+  'Тип паспорта РФ': 'Russian passport type',
+  'Срок действия паспорта:': 'Passport valid until:',
+  'не указано': 'not set',
+  'Выбрать': 'Choose',
+  'Предыдущий месяц': 'Previous month',
+  'Месяц': 'Month',
+  'Следующий месяц': 'Next month',
+  'Предыдущий год': 'Previous year',
+  'Следующий год': 'Next year',
+  'Действующие визы / ВНЖ': 'Valid visas / residence permits',
+  'Действующие визы и ВНЖ': 'Valid visas and residence permits',
+  'Сохранить профиль': 'Save profile',
+}
+
+// Settings dialogs whose text comes from RU_TO_EN_EXACT and not from STATIC_EN.
+export const UNTRANSLATED_DIALOGS = ['builder', 'keys', 'dataHub', 'directory']
+
+const pairsByRu = new Map(Object.values(WEB_DICT))
+export function staticEn(ru) {
+  const key = String(ru || '').replace(/\s+/g, ' ').trim()
+  return Object.hasOwn(STATIC_EN, key) ? STATIC_EN[key] : pairsByRu.get(key)
+}
+
+// Statuses, weather and aircraft ages stay Russian in stored and published data.
+// These helpers translate them only when they are shown.
+const STATUS_EN = {
+  'Прибыл': 'Arrived', 'В полёте': 'In flight', 'Вылетел': 'Departed', 'По расписанию': 'Scheduled', 'Задержан': 'Delayed',
+  'Отменён': 'Cancelled', 'Приземлился': 'Landed', 'Ожидается': 'Expected', 'Регистрация': 'Check-in', 'У гейта': 'At gate',
+  'Отход от гейта': 'Off gate', 'Посадка': 'Boarding', 'Изменён маршрут': 'Diverted', 'Статус не получен': 'Status unavailable',
+  'На подлёте': 'Approaching', 'Приближается': 'Approaching',
+}
+const WEATHER_EN = {
+  'Ясно': 'Clear', 'Малооблачно': 'Partly cloudy', 'Пасмурно': 'Overcast', 'Туман': 'Fog', 'Морось': 'Drizzle',
+  'Дождь': 'Rain', 'Снег': 'Snow', 'Гроза': 'Thunderstorm', 'м/с': 'm/s',
+}
+
+export function statusLabel(status, en = getWebLang() === 'en') {
+  return (en && STATUS_EN[status]) || status || ''
+}
+
+export function weatherLabel(text, en = getWebLang() === 'en') {
+  const s = String(text || '')
+  return en ? s.replace(/[а-яё]+(?:\/с)?/gi, word => WEATHER_EN[word] || word) : s
+}
+
+export function ageLabel(age, en = getWebLang() === 'en') {
+  const s = String(age || '')
+  const m = en && /^(\d+) (?:год|года|лет) \((первый полёт|выпущен) в (\d{4}) г\.\)$/.exec(s)
+  if (!m) return s
+  return `${m[1]} ${m[1] === '1' ? 'year' : 'years'} (${m[2] === 'выпущен' ? 'built' : 'first flight'} in ${m[3]})`
+}
+
+const staticNodes = new WeakMap()
+function collectStatic(doc) {
+  const found = []
+  const skip = new Set(UNTRANSLATED_DIALOGS)
+  const walk = node => {
+    if (node.nodeType === 3) {
+      if (staticEn(node.data) !== undefined) found.push([node, null, node.data])
+      return
+    }
+    if (node.nodeType === 1) {
+      if (skip.has(node.id) || node.tagName === 'SCRIPT') return
+      for (const attr of ['title', 'placeholder', 'aria-label']) {
+        const v = node.getAttribute(attr)
+        if (v && staticEn(v) !== undefined) found.push([node, attr, v])
+      }
+      if (node.tagName === 'TEMPLATE') walk(node.content)
+    }
+    for (const child of node.childNodes) walk(child)
+  }
+  walk(doc.body)
+  return found
+}
+
+// The first call must run before any dynamic content is rendered, so that only
+// text shipped in index.html is collected and user data is never touched.
+function applyStatic(doc, lang) {
+  if (!doc.body?.childNodes) return
+  if (!staticNodes.has(doc)) staticNodes.set(doc, collectStatic(doc))
+  for (const [node, attr, ru] of staticNodes.get(doc)) {
+    const text = lang === 'en' ? ru.replace(/\S[\s\S]*\S|\S/, () => staticEn(ru)) : ru
+    if (attr) node.setAttribute(attr, text)
+    else node.data = text
+  }
+}
+
 export function getWebLang() {
   try {
     const v = localStorage.getItem(LANG_STORAGE_KEY)
@@ -569,6 +779,7 @@ export function applyWebLang(doc = globalThis.document, lang = getWebLang()) {
   if (typeof doc.title === 'string' && doc.title) {
     doc.title = lang === 'en' ? translateText(doc.title, 'en') : (doc.title === 'SkyObs · Flights' ? 'SkyObs · Рейсы' : doc.title)
   }
+  applyStatic(doc, lang)
   const setText = (sel, key) => {
     const el = doc.querySelector(sel)
     if (el) el.textContent = tKey(key, lang)

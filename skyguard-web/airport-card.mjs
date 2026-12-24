@@ -30,6 +30,15 @@ function el(parent, tag, text = '', cls = '') {
   return node
 }
 
+function regionNameEn(iso) {
+  if (!/^[A-Z]{2}$/.test(iso || '')) return ''
+  try { return new Intl.DisplayNames('en', { type: 'region' }).of(iso) || '' } catch { return '' }
+}
+
+// live-extras returns Russian labels, and the weather cache is shared by both languages.
+const WIND_EN = { 'С': 'N', 'СВ': 'NE', 'В': 'E', 'ЮВ': 'SE', 'Ю': 'S', 'ЮЗ': 'SW', 'З': 'W', 'СЗ': 'NW' }
+const AQI_EN = { 'Хороший': 'Good', 'Удовлетв.': 'Fair', 'Средний': 'Moderate', 'Плохой': 'Poor', 'Очень плохой': 'Very poor' }
+
 function wmoInfo(code, en) {
   if (code === 0) return ['☀️', en ? 'Clear' : 'Ясно']
   if (code === 1) return ['🌤', en ? 'Mostly clear' : 'Преим. ясно']
@@ -213,7 +222,7 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
   const subRow = el(dlg, 'div', '', 'apHeroSub')
   const nameTxt = name && name !== city ? name + (p[1] && p[1] !== name ? ' · ' + p[1] : '') : (p[1] || '')
   if (nameTxt) el(subRow, 'span', nameTxt, 'muted')
-  const tip = formatCountryTip(code, country)
+  const tip = formatCountryTip(code, country, en)
   if (tip) el(subRow, 'span', tip, 'apCountryPill')
 
   // Live ticking airport clock bar
@@ -272,7 +281,7 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
     el(fBox, 'strong', head)
     if (favtNotice.text) el(fBox, 'small', favtNotice.text.slice(0, 220))
   }
-  const countryName = (!en && countryForAirport(code, country)?.name) || country
+  const countryName = (en ? regionNameEn(country) : countryForAirport(code, country)?.name) || country
   const tiles = el(bodyOverview, 'div', '', 'airportTiles')
   for (const [lbl, val] of [
     ['IATA / ICAO', `${code} / ${icao}`],
@@ -332,7 +341,7 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
       if (cur.windMs != null) {
         const wBox = el(hero, 'div', '', 'apWindPill')
         el(wBox, 'strong', `${cur.windMs}${cur.gustMs != null && cur.gustMs > cur.windMs ? `–${cur.gustMs}` : ''} ${en ? 'm/s' : 'м/с'}`)
-        if (cur.windDir) el(wBox, 'small', cur.windDir)
+        if (cur.windDir) el(wBox, 'small', (en && WIND_EN[cur.windDir]) || cur.windDir)
       }
       const grid = el(wxContent, 'div', '', 'airportTiles')
       const items = []
@@ -340,9 +349,9 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
       if (cur.humidity != null) items.push([en ? 'Humidity' : 'Влажность', `${cur.humidity}%`])
       if (cur.cloudCover != null) items.push([en ? 'Cloud cover' : 'Облачность', `${cur.cloudCover}%`])
       if (cur.precipMm != null) items.push([en ? 'Precipitation' : 'Осадки сейчас', `${cur.precipMm} ${en ? 'mm' : 'мм'}`])
-      if (aqi?.aqi != null) items.push([en ? 'Air quality' : 'Качество воздуха', `AQI ${aqi.aqi} · ${aqi.label}`])
+      if (aqi?.aqi != null) items.push([en ? 'Air quality' : 'Качество воздуха', `AQI ${aqi.aqi} · ${(en && AQI_EN[aqi.label]) || aqi.label}`])
       if (aqi?.pm25 != null) items.push(['PM2.5', `${aqi.pm25} µg/m³`])
-      if (aqi?.pollenPeak != null) items.push([en ? 'Pollen' : 'Пыльца', `${aqi.pollenPeak} /м³`])
+      if (aqi?.pollenPeak != null) items.push([en ? 'Pollen' : 'Пыльца', `${aqi.pollenPeak} ${en ? '/m³' : '/м³'}`])
       if (aurora != null) items.push([en ? 'Aurora (NOAA)' : 'Северное сияние', `~${aurora}%`])
       for (const [lbl, val] of items) {
         const cell = el(grid, 'div', '')

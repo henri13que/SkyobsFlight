@@ -136,9 +136,14 @@ export function countryForAirport(iata, fallbackIso) {
   return COUNTRIES[iso] ? { iso, ...COUNTRIES[iso] } : null
 }
 
-export function formatCountryTip(iata, fallbackIso) {
+function englishName(type, code) {
+  try { return new Intl.DisplayNames('en', { type }).of(code) || code } catch { return code }
+}
+
+export function formatCountryTip(iata, fallbackIso, english = false) {
   const c = countryForAirport(iata, fallbackIso)
   if (!c) return ''
+  if (english) return `${c.flag} ${englishName('region', c.iso)} · ${englishName('currency', c.currency)}`
   const cur = CURRENCY_NAMES[c.currency] || c.currency
   return `${c.flag} ${c.name} · ${cur}`
 }

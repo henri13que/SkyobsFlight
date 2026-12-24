@@ -51,6 +51,7 @@ export function deviceStore(tg){
   })
 }
 import {validKey} from './personal-api.mjs'
+import {tr} from './i18n.mjs'
 import {positionText,explain,providerLabels} from './api-client.mjs'
 export function transportHelp(k,direct,hostname){
   const local=hostname==='127.0.0.1'||hostname==='localhost'
@@ -66,8 +67,8 @@ export function transportHelp(k,direct,hostname){
 }
 export function boardText(data,station){
   const visible=data.list.slice(0,30)
-  return 'Яндекс Расписания · '+station.toUpperCase()+' · '+data.total+
-    (data.total>visible.length?' · показано '+visible.length:'')+'\n'+
+  return tr('Яндекс Расписания','Yandex Schedules')+' · '+station.toUpperCase()+' · '+data.total+
+    (data.total>visible.length?tr(' · показано ',' · shown ')+visible.length:'')+'\n'+
     visible.map(x=>[x.time.slice(11,16),x.number,x.title].filter(Boolean).join(' · ')).join('\n')
 }
 export function attribution(element,data){
@@ -75,13 +76,13 @@ export function attribution(element,data){
   element.hidden=!data
   if(!data)return
   const link=document.createElement('a')
-  link.textContent='Данные предоставлены сервисом Яндекс.Расписания'
+  link.textContent=tr('Данные предоставлены сервисом Яндекс.Расписания','Data provided by Yandex Schedules')
   link.href='https://rasp.yandex.ru/';link.rel='noreferrer';link.target='_blank'
   element.append(link)
   if(data.banner&&/^https:\/\/(yandex\.st|yastatic\.net|rasp\.yandex\.ru)\/[a-zA-Z0-9_./-]+\.html$/.test(data.banner)){
     const banner=document.createElement('iframe')
     banner.referrerPolicy='no-referrer';banner.setAttribute('sandbox','allow-popups')
-    banner.title='Яндекс Расписания';banner.src=data.banner;banner.width='240';banner.height='64'
+    banner.title=tr('Яндекс Расписания','Yandex Schedules');banner.src=data.banner;banner.width='240';banner.height='64'
     element.append(banner)
   }
 }
