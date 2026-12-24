@@ -11,11 +11,11 @@ import com.skyguard.flight.R
 
 /** Весь текст, коды аэропортов и числа. */
 internal val TextFamily = FontFamily(
-    Font(R.font.commissioner_light, FontWeight.Light),
-    Font(R.font.commissioner_regular, FontWeight.Normal),
-    Font(R.font.commissioner_medium, FontWeight.Medium),
-    Font(R.font.commissioner_semibold, FontWeight.SemiBold),
-    Font(R.font.commissioner_bold, FontWeight.Bold),
+    Font(R.font.mulish_light, FontWeight.Light),
+    Font(R.font.mulish_regular, FontWeight.Normal),
+    Font(R.font.mulish_medium, FontWeight.Medium),
+    Font(R.font.mulish_semibold, FontWeight.SemiBold),
+    Font(R.font.mulish_bold, FontWeight.Bold),
 )
 
 /** Только заголовки экранов, разделов и окон. */
