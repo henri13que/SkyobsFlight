@@ -94,7 +94,8 @@ internal fun validClientLinks(saved:Map<String,String?>?,now:Long=System.current
 internal fun exportClientLinks(c:Context):Map<String,String> =
     validClientLinks(ClientStreams.prefs(c).all.mapValues { it.value as? String }).mapValues { streamGson.toJson(it.value) }
 /** Links already on this phone are newer than the ones in the file and stay as they are. */
-internal suspend fun restoreClientLinks(c:Context,saved:Map<String,String?>?)=ClientStreams.lock.withLock {
+internal suspend fun restoreClientLinks(c:Context,saved:Map<String,String?>?):Unit=ClientStreams.lock.withLock {
+    if(Edition.play)return@withLock
     val present=validClientLinks(ClientStreams.prefs(c).all.mapValues { it.value as? String })
     val owners=present.values.map { it.owner }.toSet()
     validClientLinks(saved).filter { (id,s) -> id !in present && s.owner !in owners }.forEach { (id,s) -> ClientStreams.save(c,id,s) }
@@ -156,7 +157,7 @@ private object ClientStreams {
 }
 
 internal fun scheduleClientLinks(c:Context) {
-    if(ClientStreams.prefs(c).all.isEmpty())return
+    if(Edition.play || ClientStreams.prefs(c).all.isEmpty())return
     val job=OneTimeWorkRequestBuilder<ClientLinkWorker>().setConstraints(Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
     WorkManager.getInstance(c).enqueueUniqueWork("skyobs-publish",ExistingWorkPolicy.APPEND_OR_REPLACE,job)

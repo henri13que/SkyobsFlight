@@ -22,6 +22,13 @@ class ProBrandTest {
         assertTrue(shared.toString(), shared.isEmpty())
     }
 
+    /** Папка logos общая с версией для Google Play: красный значок оттуда попал бы и в неё. */
+    @Test fun `the red icon never reaches the Google Play build`() {
+        val leaked = listOf("logos", "play").flatMap { dir -> File("src/$dir/res").walk().toList() }
+            .filter { it.name.startsWith("ic_launcher") || it.name == "ic_skyguard_symbol.xml" }
+        assertTrue(leaked.toString(), leaked.isEmpty())
+    }
+
     /** Новое название виджета или подсказка с именем приложения должны появиться и в личной версии. */
     @Test fun `widget names and share hints use the Pro name`() {
         listOf("values", "values-en").forEach { dir ->

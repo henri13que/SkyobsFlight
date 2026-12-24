@@ -136,6 +136,7 @@ class SkyGuardRepository(context: Context) {
                 putBoolean(KEY_VARIFLIGHT_USE_PROXY, split.variFlightUseProxy)
             }
         }
+        Economy.start(appContext)
         AppModules.startAgent(appContext, prefs.getBoolean("opensky_use_proxy", false) || prefs.getBoolean(KEY_VARIFLIGHT_USE_PROXY, false))
     }
 
@@ -149,7 +150,7 @@ class SkyGuardRepository(context: Context) {
         get() {
             val openSkyUrl = prefs.getString(KEY_OPENSKY_URL, null).orEmpty()
             val openSkyToken = secretStorage.get(KEY_OPENSKY_TOKEN)
-            return ApiKeys(
+            return Edition.keys(ApiKeys(
                 rapidApi = secretStorage.get(KEY_RAPID),
                 yandex = secretStorage.get(KEY_YANDEX),
                 openSkyProxyUrl = openSkyUrl,
@@ -166,7 +167,7 @@ class SkyGuardRepository(context: Context) {
                 oagKey = secretStorage.get(KEY_OAG),
                 oagConnectionsKey = secretStorage.get(KEY_OAG_CONNECTIONS),
                 oagMasterDataKey = secretStorage.get(KEY_OAG_MASTER),
-            )
+            ))
         }
         set(value) = prefs.edit {
             secretStorage.put(this, KEY_RAPID, value.rapidApi)
@@ -191,6 +192,7 @@ class SkyGuardRepository(context: Context) {
 
     private val requestBudget = RequestBudgetInterceptor(appContext)
     fun requestStatistics(): String = requestBudget.summary()
+    internal fun aeroDataBoxLimit(): ProviderQuotaObservation? = requestBudget.aeroDataBoxObservation(storedKeys.rapidApi)
     fun positioningStatistics(): String = requestBudget.positioningSummary()
 
     private val baseClient = OkHttpClient.Builder()
@@ -314,10 +316,13 @@ class SkyGuardRepository(context: Context) {
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build())
     private val adsbLolApi: AdsbLolApi = api("https://api.adsb.lol/")
     private val adsbFiApi: AdsbFiApi = api("https://opendata.adsb.fi/api/")
-    private val yandexApi: YandexSchedulesApi = api("https://api.rasp.yandex-net.ru/v3.0/")
+    private val yandexApi: YandexSchedulesApi = api("https://api.rasp.yandex-net.ru/v3.0/", if (!Edition.play) baseClient else baseClient.newBuilder()
+        .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Referer", Edition.yandexReferer()).build()) }.build())
     private val commonsApi: CommonsPhotoApi = api("https://commons.wikimedia.org/")
     private val photos = AircraftPhotoSources(appContext, api<AirportDataApi>("https://airport-data.com/"), commonsApi,
-        api<PlanespottersApi>("https://api.planespotters.net/", baseClient.newBuilder()
+        api<PlanespottersApi>("https://api.planespotters.net/", baseClient.newBuilder().apply {
+            if (Edition.play) addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", Edition.photoAgent).build()) }
+        }
             .followRedirects(false).followSslRedirects(false).build()))
     private val weatherApi: AviationWeatherApi = api("https://aviationweather.gov/")
 
@@ -1121,6 +1126,7 @@ class SkyGuardRepository(context: Context) {
         refreshMutex.withLock {
             val snapshot = getSavedFlights()
             var queried = false
+            val nearest = Economy.nearestFlight(snapshot, System.currentTimeMillis())
             val refreshed = statusRefreshOrder(snapshot, System.currentTimeMillis()).map { flight ->
                 val now = System.currentTimeMillis()
                 val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, now)
@@ -1141,6 +1147,7 @@ class SkyGuardRepository(context: Context) {
                 }
                 val fetched = if (statusDue || scheduleDue) refreshSchedule(
                     flight, trackedRefresh = true, manual = force, refreshStatus = true, oagEarly = oagEarly,
+                    nearest = flight.id == nearest,
                 ) else flight.copy(live = freshLive(flight))
                 val refreshed = if (flight.hasLandedAtDestination(now)) fetched.copy(
                     status = flight.status, statusRaw = flight.statusRaw, statusUpdatedAt = flight.statusUpdatedAt,
@@ -1484,13 +1491,16 @@ class SkyGuardRepository(context: Context) {
         manual: Boolean = false,
         refreshStatus: Boolean = true,
         oagEarly: Boolean = false,
+        nearest: Boolean = true,
     ): TrackedFlight {
+        if (flight.isDemo) return flight
         if ((flight.hasLandedAtDestination() && !flight.needsArrivalDetails(System.currentTimeMillis())) || flight.status == FlightStatus.CANCELED) return flight
         val now = System.currentTimeMillis()
         val keys = keys
         val allowAeroDataBox = {
             val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, System.currentTimeMillis())
-            !trackedRefresh || (if (manual) quota != ProviderQuota.EXHAUSTED else quota.allowsAutomaticStatus(flight, now))
+            !trackedRefresh || (if (manual) quota != ProviderQuota.EXHAUSTED else quota.allowsAutomaticStatus(flight, now) &&
+                (nearest || !Economy.on || !Economy.inReserve(requestBudget.aeroDataBoxObservation(keys.rapidApi))))
         }
         if (!flight.hasCompleteLeg) {
             val match = routeRecoveryCandidates(flight, allowAeroDataBox).singleOrNull() ?: return flight
@@ -1809,11 +1819,11 @@ class SkyGuardRepository(context: Context) {
             cacheKeys.forEach { cacheAircraftMeta(it, combined) }
             onUpdate(combined)
         }
-        if (cleanReg != null) accept(fetchFromAirfleets(cleanReg))
+        if (cleanReg != null && !Edition.play) accept(fetchFromAirfleets(cleanReg))
         if (combined.resolvedAge == null && allowAdsb) accept(fetchFromOpenAdsb(cleanReg, cleanModeS))
         if (combined.resolvedAge == null) accept(lookupInOpenSkyDb(cleanReg, cleanModeS))
         if (combined.resolvedAge == null) accept(lookupInTar1090Db(cleanReg, cleanModeS))
-        if (combined.resolvedAge == null && cleanReg != null) accept(fetchFromPlanespotters(cleanReg))
+        if (combined.resolvedAge == null && cleanReg != null && !Edition.play) accept(fetchFromPlanespotters(cleanReg))
         if (combined.resolvedAge != null) return@withContext combined
         if (keys.rapidApi.isNotBlank()) {
             val queries = buildList {
@@ -1929,6 +1939,7 @@ class SkyGuardRepository(context: Context) {
     }
 
     private suspend fun ensureOpenSkyDbIndex(): File? {
+        if (Edition.play && !keys.hasPersonalOpenSky) return null
         val indexFile = File(appContext.filesDir, OPENSKY_INDEX_FILE)
         val now = System.currentTimeMillis()
         if (indexFile.exists() && indexFile.length() > 0 && now - indexFile.lastModified() < TAR1090_MAX_AGE_MS) {
@@ -1946,7 +1957,7 @@ class SkyGuardRepository(context: Context) {
             val downloaded = runCatching {
                 val req = Request.Builder()
                     .url(OPENSKY_DB_URL)
-                    .header("User-Agent", BROWSER_UA)
+                    .header("User-Agent", Edition.userAgent(BROWSER_UA))
                     .build()
                 baseClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
@@ -1979,6 +1990,7 @@ class SkyGuardRepository(context: Context) {
     }
 
     private suspend fun ensureTar1090Index(): File? {
+        if (!PlayConfig.allowed(appContext, "tar1090-db")) return null
         val indexFile = File(appContext.filesDir, TAR1090_INDEX_FILE)
         val now = System.currentTimeMillis()
         if (indexFile.exists() && indexFile.length() > 0 && now - indexFile.lastModified() < TAR1090_MAX_AGE_MS) {
@@ -1996,7 +2008,7 @@ class SkyGuardRepository(context: Context) {
             val downloaded = runCatching {
                 val req = Request.Builder()
                     .url(TAR1090_CSV_GZ_URL)
-                    .header("User-Agent", BROWSER_UA)
+                    .header("User-Agent", Edition.userAgent(BROWSER_UA))
                     .build()
                 baseClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
@@ -2033,7 +2045,7 @@ class SkyGuardRepository(context: Context) {
 
     /** Uses the same HTTP budget/backoff as API calls. No retries around an access denial. */
     private fun aircraftDocument(url: String): org.jsoup.nodes.Document? = runCatching {
-        val request = Request.Builder().url(url).header("User-Agent", "SkyGuardFlight/2.7 (aircraft metadata)")
+        val request = Request.Builder().url(url).header("User-Agent", Edition.userAgent("SkyGuardFlight/2.7 (aircraft metadata)"))
             .header("Accept-Language", "en-US,en;q=0.9").build()
         aircraftWebClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@use null
@@ -2516,7 +2528,7 @@ class SkyGuardRepository(context: Context) {
                 if (it.preferYandexSchedule == true && it.status == FlightStatus.EXPECTED &&
                     it.statusSource == null && it.statusUpdatedAt == null) it.copy(status = null) else it
             }.let(AircraftFleetRegistry::withoutUnverifiedAge)
-            if (allowOpenSkyData) flight else flight.withoutOpenSky()
+            (if (allowOpenSkyData) flight else flight.withoutOpenSky()).withoutExpiredPicture()
         }
     }
 
@@ -2626,7 +2638,7 @@ class SkyGuardRepository(context: Context) {
             backup.baggageItems?.let { appContext.getString(R.string.backup_baggage_items, it.size) },
             backup.reminders?.let { tr("Напоминания · ", "Reminders · ") + it.size },
             backup.trips?.let { appContext.getString(R.string.backup_trip_items, it.size) },
-            validClientLinks(backup.clientLinks).size.takeIf { it > 0 }?.let { tr("Ссылки клиентов · ", "Client links · ") + it },
+            validClientLinks(backup.clientLinks).size.takeIf { it > 0 && !Edition.play }?.let { tr("Ссылки клиентов · ", "Client links · ") + it },
         ).joinToString(" · ")
     }
 
@@ -3113,6 +3125,7 @@ class SkyGuardRepository(context: Context) {
     private val airportRegistryTtlMs = TimeUnit.DAYS.toMillis(180)
 
     suspend fun refreshAirportRegistry(): Int = airportRegistryMutex.withLock {
+        if (Edition.play) withContext(Dispatchers.IO) { PlayConfig.refresh(appContext, baseClient) }
         withContext(Dispatchers.IO) {
             val airportsFresh = airportDataFile.exists() &&
                 System.currentTimeMillis() - airportDataFile.lastModified() < airportRegistryTtlMs
@@ -3452,7 +3465,7 @@ class SkyGuardRepository(context: Context) {
             val doc = runCatching {
                 requestBudget.recordExternalRequest("t.me")
                 Jsoup.connect("https://t.me/s/favt_info" + (before?.let { "?before=$it" } ?: ""))
-                    .userAgent("Mozilla/5.0 (Linux; Android 15)")
+                    .userAgent(Edition.userAgent("Mozilla/5.0 (Linux; Android 15)"))
                     .timeout(10_000)
                     .get()
             }.getOrElse { if (page == 0) throw it else return result }

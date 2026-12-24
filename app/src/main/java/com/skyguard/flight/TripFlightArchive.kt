@@ -9,6 +9,7 @@ internal fun flightArchiveCandidates(
     now: Long,
 ): Map<String, FlightArchiveReason> = buildMap {
     for (flight in flights) {
+        if (flight.isDemo) continue
         val reason = flight.archiveReason(now) ?: continue
         put(flight.id, reason)
     }

@@ -109,6 +109,8 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
         val missing = viewModel.missingBackups()
         value = missing.takeIf { BackupReminder.due(it, BackupReminder.snoozedUntil(context), System.currentTimeMillis()) }.orEmpty()
     }
+    var connecting by rememberSaveable { mutableStateOf(false) }
+    if (connecting) com.skyguard.flight.ui.ConnectKeyDialog(state.keys, { viewModel.saveKeys(it) }, viewModel::trialSearch) { connecting = false }
     var showManualFlight by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val undoLabel = stringResource(R.string.ui_undo)
@@ -225,10 +227,13 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onBackup = { openSources = false; openData = true; viewModel.openSettings(true) },
                 onBackupLater = { BackupReminder.snooze(context) },
                 oag = viewModel.oagConnections.takeIf { state.keys.oagConnectionsKey.isNotBlank() && moduleOn(AppModule.OAG) },
+                firstSteps = if (!Edition.play) null else {
+                    { com.skyguard.flight.ui.FirstSteps(state.keys.rapidApi.isNotBlank(), { connecting = true }, viewModel::addDemoFlight) }
+                },
                 contentPadding = padding,
             )
             AppTab.STATS -> PersonalArchive(
-                flights = state.tripArchiveFlights + state.flights,
+                flights = state.tripArchiveFlights + state.flights.filterNot { it.isDemo },
                 sync = viewModel::syncJournal,
                 padding = padding,
                 onOpenAirport = viewModel::openAirportByIata,
@@ -375,7 +380,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             onPastTrack = viewModel::archivedPath,
             onRefreshPhoto = { viewModel.loadPhoto(flight.id) },
             onOpenAirportInfo = viewModel::openAirportFromFlight,
-            onBoostFlight = viewModel::boostFlightData,
+            onBoostFlight = if (flight.isDemo) null else viewModel::boostFlightData,
             passes = state.boardingPasses,
             onPass = { id, seg ->
                 viewModel.selectFlight(null)

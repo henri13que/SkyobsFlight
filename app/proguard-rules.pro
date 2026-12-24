@@ -32,3 +32,7 @@
 -keep public class com.skyguard.flight.SkyGuardFlightWidget* { *; }
 -keep public class com.skyguard.flight.SkyGuardTransferWidget* { *; }
 -keep public class com.skyguard.flight.SkyGuardCoverWidget* { *; }
+
+# WorkManager (через App Startup) создаёт свою базу Room рефлексией. Правило самой Room хранит только класс,
+# и R8 удаляет конструктор: приложение падает при запуске с NoSuchMethodException: WorkDatabase_Impl.<init>.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }

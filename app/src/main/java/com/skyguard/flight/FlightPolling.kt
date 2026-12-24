@@ -90,13 +90,15 @@ internal object FlightPolling {
     const val APPROACH_WINDOW_AFTER_ETA_MS = 20 * 60_000L
     val DISTANT_INTERVAL = TimeUnit.HOURS.toMillis(6)
 
-    fun intervalMillis(flight: TrackedFlight, now: Long, manual: Boolean = false): Long? {
-        if (flight.needsArrivalDetails(now)) return 300_000L
+    fun intervalMillis(flight: TrackedFlight, now: Long, manual: Boolean = false, economy: Boolean = Economy.on): Long? {
+        if (flight.isDemo) return null
+        if (flight.needsArrivalDetails(now)) return if (economy && !manual) 900_000L else 300_000L
         if (flight.status == FlightStatus.CANCELED || flight.hasLandedAtDestination(now)) return null
         val departure = flight.departure?.expectedInstant?.toEpochMilli()
         val arrival = flight.arrival?.expectedInstant?.toEpochMilli()
         if (manual) return MANUAL_COOLDOWN
         val toDeparture = departure?.minus(now)
+        if (economy) return economyInterval(flight, now, toDeparture, arrival)
         if (flight.hasDeparted(now)) {
             if (detectLandingTrigger(flight, now)) return LANDING_TRIGGER_COOLDOWN
             if (arrival != null && now in (arrival - APPROACH_WINDOW_BEFORE_ETA_MS)..(arrival + APPROACH_WINDOW_AFTER_ETA_MS)) {
@@ -110,6 +112,25 @@ internal object FlightPolling {
             toDeparture > TimeUnit.HOURS.toMillis(4) -> TimeUnit.HOURS.toMillis(2)
             toDeparture > TimeUnit.HOURS.toMillis(1) -> TimeUnit.MINUTES.toMillis(25)
             else -> TimeUnit.MINUTES.toMillis(7)
+        }
+    }
+
+    /** Вдвое-вчетверо реже обычного, пока до вылета или прилёта далеко. */
+    private fun economyInterval(flight: TrackedFlight, now: Long, toDeparture: Long?, arrival: Long?): Long {
+        if (flight.hasDeparted(now)) return when {
+            detectLandingTrigger(flight, now) -> TimeUnit.MINUTES.toMillis(10)
+            arrival != null && now in (arrival - APPROACH_WINDOW_BEFORE_ETA_MS)..(arrival + APPROACH_WINDOW_AFTER_ETA_MS) ->
+                TimeUnit.MINUTES.toMillis(15)
+            else -> TimeUnit.HOURS.toMillis(1)
+        }
+        if (isDistant(flight, now)) return TimeUnit.HOURS.toMillis(24)
+        return when {
+            toDeparture == null -> TimeUnit.HOURS.toMillis(2)
+            toDeparture > TimeUnit.HOURS.toMillis(6) -> TimeUnit.HOURS.toMillis(6)
+            toDeparture > TimeUnit.HOURS.toMillis(4) -> TimeUnit.HOURS.toMillis(3)
+            toDeparture > TimeUnit.HOURS.toMillis(2) -> TimeUnit.HOURS.toMillis(1)
+            toDeparture > TimeUnit.HOURS.toMillis(1) -> TimeUnit.MINUTES.toMillis(30)
+            else -> TimeUnit.MINUTES.toMillis(20)
         }
     }
 
@@ -130,11 +151,12 @@ internal object FlightPolling {
         now: Long,
         manual: Boolean,
         quota: ProviderQuota = ProviderQuota.UNKNOWN,
+        economy: Boolean = Economy.on,
     ): Boolean {
-        val interval = intervalMillis(flight, now, manual) ?: return false
+        val interval = intervalMillis(flight, now, manual, economy) ?: return false
         val effectiveInterval = when {
             flight.hasLandedAtDestination(now) -> interval
-            manual -> interval
+            manual || economy -> interval
             quota == ProviderQuota.HIGH && flight.transitionWindow(now) -> 30_000L
             else -> minOf(interval, quota.enhancedPollingInterval(flight, now) ?: interval)
         }
@@ -209,7 +231,7 @@ internal object FlightPolling {
     }
 
     fun nextOpenSky(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {
-        if (flight.status?.isFinal == true || flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null
+        if (flight.isDemo || flight.status?.isFinal == true || flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null
         val depBest = flight.departure?.actualInstant?.toEpochMilli() ?: flight.departure?.expectedInstant?.toEpochMilli()
         val inAutoWindow = flight.hasDeparted(now) || (depBest != null && now >= depBest - TimeUnit.MINUTES.toMillis(15))
         if (!flight.hasManualTracker && !inAutoWindow) return null
