@@ -45,4 +45,14 @@ class FavtNoticesTest {
         assertEquals("Без ограничений", airspaceBriefText(AirspaceStatus.OPEN))
         assertEquals("Нет данных", airspaceBriefText(null))
     }
+
+    @Test fun `lifting posted as a reply is read and not the quoted restriction`() {
+        val page = org.jsoup.Jsoup.parse("""<div class="tgme_widget_message_wrap"><div class="tgme_widget_message" data-post="favt_info/2">
+<a class="tgme_widget_message_reply user-color-default" href="https://t.me/favt_info/1"><div class="tgme_widget_message_text js-message_reply_text">Аэропорт ТАМБОВ (Донское) ВВЕДЕНЫ временные ограничения на прием и выпуск воздушных судов.</div></a>
+<div class="tgme_widget_message_text js-message_text">Аэропорт <b>ТАМБОВ</b><br/><b><u>СНЯТЫ</u> ограничения</b> на прием и выпуск воздушных судов.</div>
+<time datetime="2026-12-24T03:00:00+00:00"></time></div></div>""")
+        val post = FavtNotices.parse(page).single()
+        assertEquals(Instant.parse("2026-12-24T03:00:00Z").toEpochMilli(), post.at)
+        assertEquals(AirspaceStatus.OPEN, FavtNotices.latest(listOf(post), listOf("Тамбов"))?.second)
+    }
 }

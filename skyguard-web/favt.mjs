@@ -134,7 +134,9 @@ export function parseFavtHtml(html, limit = 25) {
   if (!src) return []
   const blocks = src.split(/<div class="tgme_widget_message_wrap/i).slice(1)
   const items = []
-  for (const block of blocks) {
+  for (const raw of blocks) {
+    // Restrictions are lifted in a reply that quotes the original post. The quote comes first and must not be read.
+    const block = raw.replace(/<a class="tgme_widget_message_reply[\s\S]*?<\/a>/gi, '')
     const textMatch = block.match(/<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
     if (!textMatch) continue
     const text = decodeEntities(textMatch[1]).slice(0, 600)

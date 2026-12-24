@@ -3547,13 +3547,7 @@ class SkyGuardRepository(context: Context) {
                     .timeout(10_000)
                     .get()
             }.getOrElse { if (page == 0) throw it else return result }
-            result += doc.select("div.tgme_widget_message").reversed().mapNotNull { message ->
-                val text = message.selectFirst("div.tgme_widget_message_text")?.text()?.takeIf(String::isNotBlank)
-                    ?: return@mapNotNull null
-                val at = message.selectFirst("time[datetime]")?.attr("datetime")
-                    ?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
-                FavtPost(text, at)
-            }
+            result += FavtNotices.parse(doc)
             val oldestId = doc.select("div.tgme_widget_message[data-post]")
                 .mapNotNull { it.attr("data-post").substringAfterLast('/').toLongOrNull() }.minOrNull() ?: break
             val oldestAt = result.lastOrNull { it.at != null }?.at ?: break

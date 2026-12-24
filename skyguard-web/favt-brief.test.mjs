@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classifyFavtText, matchFavtAirports, summarizeFavtByAirport, fetchFavtFeed, isRussianAirport, resetFavtCacheForTest } from './favt.mjs'
+import { parseFavtHtml, classifyFavtText, matchFavtAirports, summarizeFavtByAirport, fetchFavtFeed, isRussianAirport, resetFavtCacheForTest } from './favt.mjs'
 import { favtBriefState } from './airport-card.mjs'
 import { isRuAirportCode } from './country-info.mjs'
 import { readFileSync } from 'node:fs'
@@ -68,4 +68,14 @@ test('older channel pages are read until the last day is covered', async () => {
   assert.deepEqual(asked, ['', '100'])
   assert.equal(data.byAirport.PEZ.state, 'restricted')
   resetFavtCacheForTest()
+})
+
+test('a lifting posted as a reply is read, not the quoted restriction', () => {
+  const [post] = parseFavtHtml(`<div class="tgme_widget_message_wrap"><div class="tgme_widget_message" data-post="favt_info/2">
+<a class="tgme_widget_message_reply user-color-default" href="https://t.me/favt_info/1"><div class="tgme_widget_message_text js-message_reply_text">Аэропорт ТАМБОВ (Донское) ВВЕДЕНЫ временные ограничения на прием и выпуск воздушных судов.</div></a>
+<div class="tgme_widget_message_text js-message_text">Аэропорт <b>ТАМБОВ</b><br/><b><u>СНЯТЫ</u> ограничения</b> на прием и выпуск воздушных судов.</div>
+<time datetime="2026-12-24T03:00:00+00:00"></time></div></div>`)
+  assert.equal(post.state, 'lifted')
+  assert.deepEqual(post.airports, ['TBW'])
+  assert.ok(!post.text.includes('ВВЕДЕНЫ'))
 })

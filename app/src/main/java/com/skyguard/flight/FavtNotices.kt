@@ -1,5 +1,8 @@
 package com.skyguard.flight
 
+import org.jsoup.nodes.Document
+import java.time.OffsetDateTime
+
 /** Сообщение канала @favt_info. */
 data class FavtPost(val text: String, val at: Long? = null)
 
@@ -8,6 +11,17 @@ object FavtNotices {
     private val lifted = Regex("""(?iu)(?<!не\s)(?<!будут\s)снят[ыо]?(?!\p{L})|возобновил\p{L}*\s+при[её]м|штатном\s+режиме""")
     private val approval = Regex("""(?iu)по\s+согласованию""")
     private val closed = Regex("""(?iu)ков[её]р|введен[ыо](?!\p{L})|временн\p{L}*\s+ограничен\p{L}*\s+на\s+при[её]м|ограничен\p{L}*\s+введен|закрыт\s+на\s+при[её]м|приостановлен\p{L}*\s+при[её]м|не\s+принимает\s+и\s+не\s+отправляет""")
+
+    /** Сообщения страницы канала от новых к старым. */
+    fun parse(page: Document): List<FavtPost> = page.select("div.tgme_widget_message").reversed().mapNotNull { message ->
+        // О снятии канал пишет ответом на старое сообщение: цитата идёт первой, её читать нельзя.
+        message.select(".tgme_widget_message_reply").remove()
+        val text = message.selectFirst("div.tgme_widget_message_text")?.text()?.takeIf(String::isNotBlank)
+            ?: return@mapNotNull null
+        val at = message.selectFirst("time[datetime]")?.attr("datetime")
+            ?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+        FavtPost(text, at)
+    }
 
     /** null — сообщение не говорит ни о введении, ни о снятии ограничений. */
     fun classify(text: String): AirspaceStatus? = when {
