@@ -1,0 +1,113 @@
+name: Tests
+
+# No "paths" filter: a required check that never starts would block the pull request forever.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The job names are the required checks of the "main" ruleset. Rename them in both places.
+jobs:
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Website, Worker and bot tests
+        run: node --test skyguard-web/*.test.mjs
+      - name: Build and verify the website zips
+        run: |
+          python3 skyguard-web/pages.py
+          python3 skyguard-web/verify-packages.py
+
+  android:
+    name: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.1 build-tools;37.0.0'
+      - name: Unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      # Unit tests exist only for the debug build. The Google Play code is checked by compiling it.
+      - name: Compile the Google Play build
+        shell: bash
+        run: |
+          if grep -q 'create("play")' app/build.gradle.kts; then
+            ./gradlew --no-daemon :app:compilePlayKotlin
+          else
+            echo "No Google Play build type on this branch"
+          fi
+      - name: Keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-report
+          path: app/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7
+
+  proxy:
+    name: proxy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GSON_SHA256: 57928d6e5a6edeb2abd3770a8f95ba44dce45f3b23b7a9dc2b309c581552a78b
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: OpenSky and VariFlight proxy tests
+        working-directory: opensky-proxy
+        shell: bash
+        run: |
+          GSON="$RUNNER_TEMP/gson.jar"
+          OUT="$RUNNER_TEMP/classes"
+          curl -sfL --retry 3 -o "$GSON" https://repo1.maven.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar
+          echo "$GSON_SHA256  $GSON" | sha256sum --check --quiet
+          javac --release 21 -cp "$GSON" -d "$OUT" *.java
+          for TEST in *Test.java; do
+            java -cp "$OUT:$GSON" "${TEST%.java}"
+          done
+
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: backend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - name: Types
+        run: pnpm run check
+      - name: Tests
+        run: pnpm exec tsx --test flight/flight.test.ts
