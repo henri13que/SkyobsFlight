@@ -46,6 +46,7 @@
 | Android: функции, Кошелёк, импорт, Google Wallet, сборки | [docs/ANDROID_PLAN.md](docs/ANDROID_PLAN.md) |
 | Web и Telegram: пакеты, OAG авто-опрос, безопасность, Cloudflare | [docs/WEB_PLAN.md](docs/WEB_PLAN.md) |
 | Текущий статус, чек-лист проверок и ближайшие задачи | [docs/NEXT_SESSION.md](docs/NEXT_SESSION.md) |
+| План версии для iPhone (не начата) | [docs/IOS_PLAN.md](docs/IOS_PLAN.md) |
 | Профиль, импорт `myFlightradar24` и привязка аэропортов | [docs/PROFILE_GUIDE.md](docs/PROFILE_GUIDE.md) |
 | Визы, MRZ, 88 правил, 25 хабов Шенгена и политика РФ | [docs/VISA_AND_DOCUMENTS.md](docs/VISA_AND_DOCUMENTS.md) · [docs/RU_VISA_AUDIT_2026.md](docs/RU_VISA_AUDIT_2026.md) |
 | Сравнение функций Android и Web | [docs/FEATURE_COMPARISON_2026-12-22.md](docs/FEATURE_COMPARISON_2026-12-22.md) · [docs/Сравнение_платформ_SkyObs.md](docs/Сравнение_платформ_SkyObs.md) |
