@@ -8,18 +8,19 @@ import { countryForAirport, formatCountryTip, formatCountryShortTip, isRuAirport
 import { gateway } from './gateway.mjs'
 import { agentGateway, agentDigest, checkAndNotifyFavtDepartures, encryptLinkToken, decryptLinkToken, buildAlertReplyMarkup } from './agent-api.mjs'
 
+const minutesAgo = m => new Date(Date.now() - m * 60000).toISOString()
 const sampleFavtHtml = `
 <div class="tgme_widget_message_wrap js-widget_message_wrap">
   <div class="tgme_widget_message_text js-message_text">В аэропорту Пулково &laquo;введены&raquo; временные ограничения на прием и выпуск воздушных судов <script>alert(1)</script></div>
-  <time datetime="2026-12-22T12:00:00+00:00"></time>
+  <time datetime="${minutesAgo(120)}"></time>
 </div>
 <div class="tgme_widget_message_wrap js-widget_message_wrap">
   <div class="tgme_widget_message_text js-message_text">Ограничения на прием и выпуск ВС в аэропорту Пулково сняты. Шереметьево работает в штатном режиме.</div>
-  <time datetime="2026-12-22T12:45:00+00:00"></time>
+  <time datetime="${minutesAgo(75)}"></time>
 </div>
 <div class="tgme_widget_message_wrap js-widget_message_wrap">
   <div class="tgme_widget_message_text js-message_text">В аэропорту Казань временные ограничения на прием и выпуск воздушных судов.</div>
-  <time datetime="2026-12-22T13:00:00+00:00"></time>
+  <time datetime="${minutesAgo(60)}"></time>
 </div>
 `
 

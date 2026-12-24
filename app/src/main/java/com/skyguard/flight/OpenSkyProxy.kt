@@ -130,6 +130,8 @@ internal data class VariFlightSearchFlight(
     val aircraftReg: String? = null,
     val aircraftModeS: String? = null,
     val observedAt: Long? = null,
+    val departureEstimated: String? = null,
+    val arrivalEstimated: String? = null,
 )
 
 data class VariFlightSearchDiagnostic(

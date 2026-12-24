@@ -67,7 +67,8 @@ final class VariFlightTest {
         var gson = new Gson();
         var fromTgd = Map.of("FlightNo", "TK0001", "FlightDepcode", "TGD", "FlightArrcode", "IST",
                 "FlightDeptimePlanDate", "2026-12-08 13:00:00", "FlightArrtimePlanDate", "2026-12-08 15:00:00",
-                "FlightState", "scheduled", "BoardGate", "A3");
+                "FlightState", "scheduled", "BoardGate", "A3", "FlightDeptimeDate", "2026-12-08 13:07:00",
+                "CheckinTable", "12");
         var fromSvo = Map.of("FlightNo", "TK0001", "FlightDepcode", "SVO", "FlightArrcode", "IST",
                 "FlightDeptimePlanDate", "2026-12-08 14:00:00");
         var suffixed = Map.of("FlightNo", "TK0001A", "FlightDepcode", "TGD", "FlightArrcode", "IST",
@@ -95,6 +96,8 @@ final class VariFlightTest {
         check(first.get("flightNumber").getAsString().equals("TK1"));
         check(first.get("departureIata").getAsString().equals("TGD"));
         check(first.get("departureGate").getAsString().equals("A3"));
+        check(first.get("departureActual").getAsString().equals("2026-12-08 13:07:00"));
+        check(first.get("checkInDesk").getAsString().equals("12"));
         check(first.get("observedAt").getAsLong() == 1_796_700_000L);
         check("matched".equals(diagnostic(reply).get("category")));
         check(((Number) diagnostic(reply).get("providerStatus")).intValue() == 200);

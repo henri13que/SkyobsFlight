@@ -245,7 +245,9 @@ final class VariFlight {
         JsonObject flight=matches.get(0), out=new JsonObject();
         out.addProperty("observedAt",now);
         for (var pair : Map.of("status","FlightState","gate","BoardGate","terminal","FlightHTerminal",
-                "arrivalTerminal","FlightTerminal","desk","CheckInTable","scheduled","FlightDeptimePlanDate").entrySet()) {
+                "arrivalTerminal","FlightTerminal","desk","CheckinTable|CheckInTable","scheduled","FlightDeptimePlanDate",
+                "estimated","FlightDeptimeReadyDate","actual","FlightDeptimeDate|FlightDeptimeActDate",
+                "arrivalEstimated","FlightArrtimeReadyDate","arrivalActual","FlightArrtimeDate|FlightArrtimeActDate").entrySet()) {
             String value=field(flight,pair.getValue());
             if (value!=null && !value.isBlank()) out.addProperty(pair.getKey(),value);
         }
@@ -314,6 +316,8 @@ final class VariFlight {
             throw new IllegalArgumentException("Flight row has no FlightNo field");
         }
         int parsedRows = 1;
+        // Extra legs of a diverted flight come next to the planned one.
+        if (List.of("1", "2").contains(String.valueOf(field(row, "LegFlag")))) return parsedRows;
         String planned=field(row,"FlightDeptimePlanDate");
         String number=normalizeNumber(flightNumber);
         boolean sameDay = planned != null && planned.length() >= 16 && planned.substring(0,10).equals(args.get("date"))
@@ -390,10 +394,11 @@ final class VariFlight {
         String[][] fields={
             {"departureIata", "FlightDepcode"}, {"arrivalIata", "FlightArrcode"},
             {"departureScheduled", "FlightDeptimePlanDate"}, {"arrivalScheduled", "FlightArrtimePlanDate"},
-            {"departureActual", "FlightDeptimeActDate"}, {"arrivalActual", "FlightArrtimeActDate"},
+            {"departureEstimated", "FlightDeptimeReadyDate"}, {"arrivalEstimated", "FlightArrtimeReadyDate"},
+            {"departureActual", "FlightDeptimeDate|FlightDeptimeActDate"}, {"arrivalActual", "FlightArrtimeDate|FlightArrtimeActDate"},
             {"status", "FlightState"}, {"departureTerminal", "FlightHTerminal"},
             {"arrivalTerminal", "FlightTerminal"}, {"departureGate", "BoardGate"},
-            {"checkInDesk", "CheckInTable"}, {"aircraftReg", "FlightAircraftNumber"},
+            {"checkInDesk", "CheckinTable|CheckInTable"}, {"aircraftReg", "AircraftNumber|FlightAircraftNumber|Registration"},
             {"aircraftModeS", "AircraftModeS"},
         };
         for (var field : fields) put(out, field[0], field(row, field[1]));
@@ -411,8 +416,12 @@ final class VariFlight {
         return value.replaceFirst("^(.{2})0+(?=[0-9])", "$1");
     }
 
-    private static String field(JsonObject object,String name) {
-        JsonElement value=object.get(name);
-        return value!=null && value.isJsonPrimitive()?value.getAsString().strip():null;
+    /** The first non-empty value. Names of the same field in different versions are separated by "|". */
+    private static String field(JsonObject object,String names) {
+        for (String name : names.split("\\|")) {
+            JsonElement value=object.get(name);
+            if (value!=null && value.isJsonPrimitive() && !value.getAsString().isBlank()) return value.getAsString().strip();
+        }
+        return null;
     }
 }

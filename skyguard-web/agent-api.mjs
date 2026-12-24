@@ -9,6 +9,40 @@ const AUTO_POLL_EARLY_MS=15*60000
 const AUTO_POLL_FINAL_MS=7*60000
 const AUTO_POLL_LANDING_MS=5*60000
 const AUTO_POLL_ERR_BACKOFF_MS=15*60000
+// A cancellation the evening before must not wait for the 3-hour window. A few cheap checks in the last day.
+const AUTO_POLL_DAY_BEFORE_MS=24*3600000
+const AUTO_POLL_DAY_MS=4*3600000
+const AUTO_POLL_DIVERTED_MS=30*60000
+const LINK_MAX_MS=31*agentDay
+const LINK_MAX_DELAY_MS=7*agentDay
+/** Statuses a client must know at any time. The app and the website use different words. */
+export function criticalStatus(value){
+  const s=String(value||'')
+  return /отмен|cancel/i.test(s)?'cancelled':/изменён маршрут|изменен маршрут|запасн|divert/i.test(s)?'diverted':null
+}
+const noStatus=value=>!value||/^статус не/i.test(String(value))
+/** The best known arrival. A delayed departure moves the arrival even when nobody has sent a new estimate. */
+function expectedArrival(leg){
+  const departs=leg.depActual||leg.depEstimate||leg.departure
+  return leg.arrActual||Math.max(leg.arrEstimate||leg.arrival,departs+(leg.arrival-leg.departure))
+}
+/** The link lives until a day after arrival and follows a delay, within a week of the planned arrival. */
+export function linkExpiry(leg,now){
+  return Math.min(now+LINK_MAX_MS,leg.arrival+LINK_MAX_DELAY_MS,expectedArrival(leg)+agentDay)
+}
+/** Changes between two versions of one leg, for the client page history and Telegram. */
+function legChanges(i,before,after,history,at){
+  const list=[]
+  for(const field of ['gate','checkIn','status','depEstimate','arrEstimate','depActual','arrActual','departureTerminal','arrivalTerminal','baggage']){
+    const old=before?.[field]??history.find(e=>e.i===i&&e.field===field)?.to
+    const value=after[field]
+    if(!value||old===value)continue
+    // The first gate or estimate is not a change. A first departure, belt, desk or cancellation is news.
+    if(old||['depActual','arrActual','baggage','checkIn'].includes(field)||field==='status'&&criticalStatus(value))
+      list.push({i,field,from:old||null,to:value,at})
+  }
+  return list
+}
 export function preDepWindowStart(leg){
   const planned=Number(leg?.departure)||0
   const est=Number(leg?.depEstimate)||0
@@ -16,7 +50,7 @@ export function preDepWindowStart(leg){
   return ref?ref-PRE_DEP_WINDOW_MS:0
 }
 export function isInPreDepartureWindow(leg,now=Date.now()){
-  if(!leg||leg.depActual||leg.arrActual)return false
+  if(!leg||leg.depActual||leg.arrActual||criticalStatus(leg.status)==='cancelled')return false
   const start=preDepWindowStart(leg)
   return start>0&&now>=start
 }
@@ -26,6 +60,22 @@ export function filterChangesForTelegram(changes,oldLegs,newLegs,history=[],now=
     const leg=newLegs[e.i]
     const oldLeg=oldLegs[e.i]
     if(!leg)return false
+    const current=criticalStatus(leg.status)
+    if(e.field==='status'){
+      const was=criticalStatus(e.from),is=criticalStatus(e.to)
+      if(is||was){
+        // Different words for the same event, or a source that lost the status, are not news.
+        if(is===was||noStatus(e.to)||oldLeg?.arrActual)return false
+        // Two sources that disagree must not send the same pair of messages all day.
+        const kind=is||was
+        const repeats=history.filter(h=>h.i===e.i&&h.field==='status'&&criticalStatus(h.to)===kind&&now-h.at<agentDay/2).length
+        if(repeats>=2)return false
+        // Cancellation, diversion and their withdrawal go out at once, at any time before or during the flight.
+        if(is||!leg.depActual)return true
+      }
+    }
+    // A cancelled flight has no other news, and a diverted one has not arrived at the planned airport.
+    if(current==='cancelled'||current==='diverted'&&e.field==='arrActual')return false
     // Actual arrival is sent exactly ONCE (never repeated), even after takeoff.
     if(e.field==='arrActual'){
       const alreadySent=Boolean(oldLeg?.arrActual)||history.some(h=>h.i===e.i&&h.field==='arrActual')
@@ -154,12 +204,13 @@ export async function agentGateway(request,env,now=Date.now()){
     }
     const last=legs.at(-1)
     const identity=legs.map(v=>[v.number,v.from,v.to,v.departure].join('/')).join('|')
-    const expires=Math.min(current?.expires??now+31*agentDay,(last.arrActual||last.arrEstimate||last.arrival)+agentDay)
+    const expires=linkExpiry(last,now)
     if(expires<=now)return reply(410)
     if(x.op==='create'){
       if(current)return reply(409)
       const name=typeof x.signature==='string'?x.signature.trim().slice(0,48):''
       await db.batch([sql('DELETE FROM streams WHERE expires<=?',now),
+        sql('DELETE FROM favt_sent WHERE sent_at<?',now-LINK_MAX_MS),
         sql('INSERT INTO streams VALUES (?,?,?,?,1,?,?)',owner,identity,name,JSON.stringify(card),expires,now),
         sql('INSERT INTO viewers VALUES (?,?)',token,owner)])
       return reply(200,{expires,revision:1,published:now})
@@ -168,18 +219,14 @@ export async function agentGateway(request,env,now=Date.now()){
     const history=previous.history||[]
     delete previous.history
     const old=[previous,...(previous.legs||[])]
+    // A source that no longer sends a status has not withdrawn the cancellation.
+    legs.forEach((leg,i)=>{if(noStatus(leg.status)&&criticalStatus(old[i]?.status))leg.status=old[i].status})
     // A retry after a lost response is safe only for the exact same normalized payload.
     if(current.identity===identity&&x.revision===current.revision-1&&JSON.stringify(previous)===JSON.stringify(card))
       return reply(200,{revision:current.revision,expires:current.expires,published:current.published})
     if(current.identity!==identity||current.revision!==x.revision|| legs.some((leg,i)=>(old[i]?.updated||0)>(leg.updated||0)))return reply(409,{revision:current.revision})
     const changes=[]
-    legs.forEach((leg,i)=>{
-      for(const field of ['gate','checkIn','status','depEstimate','arrEstimate','depActual','arrActual','departureTerminal','arrivalTerminal','baggage']){
-        const before=old[i]?.[field]??history.find(e=>e.i===i&&e.field===field)?.to
-        if((field==='depActual'||field==='arrActual'||field==='baggage'||field==='checkIn')&&!before&&leg[field])changes.push({i,field,from:null,to:leg[field],at:now})
-        else if(before&&leg[field]&&before!==leg[field])changes.push({i,field,from:before,to:leg[field],at:now})
-      }
-    })
+    legs.forEach((leg,i)=>changes.push(...legChanges(i,old[i],leg,history,now)))
     card.history=[...changes,...history].slice(0,40)
     const result=await sql('UPDATE streams SET card=?,revision=revision+1,published=?,expires=? WHERE id=? AND revision=?',JSON.stringify(card),now,expires,owner,current.revision).run()
     if(!result.meta.changes)return reply(409)
@@ -299,6 +346,20 @@ function formatAlertText(changes,legs){
     const takeoffEvent=items.find(e=>e.field==='depActual')||items.find(e=>e.field==='status'&&/в полёте|вылетел|in flight|departed/i.test(String(e.to)))
     const lines=[]
     let headerShown=false
+    const statusEvent=items.find(e=>e.field==='status')
+    const critical=criticalStatus(statusEvent?.to)
+    if(critical){
+      const route=leg.from+' → '+leg.to
+      const plan=shortDay(leg.departure,depZone)+', '+hm(leg.departure,depZone)
+      blocks.push(critical==='cancelled'
+        ?'❌ Рейс '+num+' отменён\n'+route+' · вылет по плану '+plan+'\nУточните у авиакомпании замену рейса или возврат.'
+        :'⚠️ У рейса '+num+' изменён маршрут\n'+route+' · самолёт не следует в '+leg.to+' по плану. Новый аэропорт прилёта уточняйте у авиакомпании.')
+      continue
+    }
+    if(criticalStatus(statusEvent?.from)==='cancelled'&&!landedEvent&&!takeoffEvent){
+      lines.push('✅ Рейс '+num+' снова выполняется, отмена снята','Вылет: '+fmtTime(depT,depZone))
+      headerShown=true
+    }
     if(landedEvent){
       const arrAt=leg.arrActual||arrT
       const extras=[leg.arrivalTerminal?'терм. '+leg.arrivalTerminal:null,leg.baggage?'багаж '+leg.baggage:null].filter(Boolean).join(' · ')
@@ -320,7 +381,7 @@ function formatAlertText(changes,legs){
     const wxHazard=raw=>raw&&/дожд|снег|туман|гроз|град|метел|ливень|шторм|rain|snow|fog|storm|thunder/i.test(String(raw))
     for(const e of items){
       if(e.field==='arrActual'||e.field==='depActual')continue
-      if(e.field==='status'&&(landedEvent||takeoffEvent))continue
+      if(e.field==='status'&&(landedEvent||takeoffEvent||headerShown))continue
       if(e.field==='arrEstimate'&&landedEvent)continue
       if(e.field==='baggage'&&landedEvent&&e.to===leg.baggage)continue
       if(e.field==='gate')lines.push('Выход: '+e.from+' → '+e.to)
@@ -328,7 +389,7 @@ function formatAlertText(changes,legs){
       else if(e.field==='departureTerminal')lines.push('Терминал вылета: '+e.from+' → '+e.to)
       else if(e.field==='arrivalTerminal')lines.push('Терминал прилёта: '+e.from+' → '+e.to)
       else if(e.field==='baggage')lines.push(e.from?'Багаж: '+e.from+' → '+e.to:'Багаж: лента '+e.to)
-      else if(e.field==='status')lines.push('Статус: '+e.from+' → '+e.to)
+      else if(e.field==='status')lines.push('Статус: '+(e.from?e.from+' → ':'')+e.to)
       else if(e.field==='depEstimate'){
         const d=Math.round((e.to-e.from)/60000)
         lines.push('Вылет: '+fmtTime(e.from,depZone)+' → '+fmtTime(e.to,depZone)+(d?' ('+(d>0?'+':'')+d+' мин)':''))
@@ -352,10 +413,13 @@ export function formatFavtDepartureAlert(flightNumber,airport,notice){
   const excerpt=String(notice?.text||'').trim().slice(0,220)
   const head=notice?.state==='lifted'
     ?'✅ Росавиация · '+code+': ограничения сняты, аэропорт возобновляет работу'
+    :notice?.partial
+    ?'✅ Росавиация · '+code+': вылеты разрешены, ограничения на приём рейсов ещё действуют'
     :notice?.state==='approval'
     ?'⚠️ Росавиация · '+code+': аэропорт принимает и выпускает рейсы по согласованию'
     :'⚠️ Росавиация · '+code+': введены ограничения на приём и выпуск ВС'
-  return [head,'Рейс вылета: '+num,excerpt].filter(Boolean).join('\n')
+  const posted=notice?.at?'Сообщение от '+shortDay(notice.at,'Europe/Moscow')+', '+hm(notice.at,'Europe/Moscow')+' МСК':''
+  return [head,'Рейс вылета: '+num,posted,excerpt].filter(Boolean).join('\n')
 }
 export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(),sendFn=telegramSend){
   if(!db||!favtData?.ok||!favtData?.byAirport)return 0
@@ -375,24 +439,36 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
       if(!isInPreDepartureWindow(leg,now))continue
       const notice=favtData.byAirport[from]
       if(!notice||!['restricted','approval','lifted'].includes(notice.state))continue
-      const fp=notice.state+'|'+String(notice.text||'').slice(0,80)
-      const dup=await db.prepare('SELECT 1 ok FROM favt_sent WHERE stream=? AND airport=? AND fingerprint=?').bind(s.id,from,fp).first()
-      if(dup)continue
+      // Restrictions that no longer apply to departures are good news only for those who were told about them.
+      const kind=notice.partial?'partial':notice.state
+      const relief=kind==='lifted'||kind==='partial'
+      const at=Number(notice.at)||0
       const {results:chats}=await db.prepare('SELECT chat, link_enc FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(s.id).all()
       if(!chats?.length)continue
       const msg=formatFavtDepartureAlert(leg.number,from,notice)
       const uniqueByChat=new Map()
       for(const c of chats)if(!uniqueByChat.has(c.chat)||c.link_enc)uniqueByChat.set(c.chat,c)
       const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async c=>{
-        const rawTok=await decryptLinkToken(c.link_enc,env.HOOK_SECRET?.trim())
-        const markup=buildAlertReplyMarkup(leg.number,[from],rawTok)
-        return sendFn(env,c.chat,msg,markup)
+        const target=s.id+'/'+c.chat
+        const last=await db.prepare('SELECT fingerprint FROM favt_sent WHERE stream=? AND airport=? AND sent_at>? ORDER BY sent_at DESC,rowid DESC').bind(target,from,now-agentDay).first()
+        const [lastKind,lastAt]=String(last?.fingerprint||'').split('|')
+        // The same state again, or an older post from a copy of the channel that was cached elsewhere.
+        if(lastKind===kind||at&&Number(lastAt)>at||relief&&!['restricted','approval','partial'].includes(lastKind))return false
+        // Three places run this check. The row is claimed before sending, so only one of them sends.
+        const fp=kind+'|'+(at||String(notice.text||'').slice(0,80))
+        const claim=await db.prepare('INSERT OR IGNORE INTO favt_sent(stream,airport,fingerprint,sent_at) VALUES(?,?,?,?)').bind(target,from,fp,now).run()
+        if(!claim?.meta?.changes)return false
+        let delivered=false
+        try{
+          const rawTok=await decryptLinkToken(c.link_enc,env.HOOK_SECRET?.trim())
+          delivered=await sendFn(env,c.chat,msg,buildAlertReplyMarkup(leg.number,[from],rawTok))
+        }finally{
+          // Not delivered: the next check tries again.
+          if(!delivered)await db.prepare('DELETE FROM favt_sent WHERE stream=? AND airport=? AND fingerprint=?').bind(target,from,fp).run()
+        }
+        return delivered
       }))
-      const delivered=outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
-      if(delivered>0){
-        await db.prepare('INSERT OR IGNORE INTO favt_sent(stream,airport,fingerprint,sent_at) VALUES(?,?,?,?)').bind(s.id,from,fp,now).run()
-        sent+=delivered
-      }
+      sent+=outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
     }
   }
   return sent
@@ -423,7 +499,8 @@ export function autoPollIntervalForLeg(leg,now=Date.now()){
   if(!leg||leg.arrActual)return null
   const depStart=preDepWindowStart(leg)
   if(!leg.depActual){
-    if(!depStart||now<depStart)return null
+    if(!depStart||now<depStart-(AUTO_POLL_DAY_BEFORE_MS-PRE_DEP_WINDOW_MS))return null
+    if(now<depStart)return AUTO_POLL_DAY_MS
     const depRef=Number(leg.depEstimate)||Number(leg.departure)||0
     const toDep=depRef-now
     // Hard safety cutoff: don't poll pre-departure forever if abandoned > 6h past planned departure
@@ -435,7 +512,7 @@ export function autoPollIntervalForLeg(leg,now=Date.now()){
   if(!eta)return null
   if(now<eta-AUTO_POLL_LANDING_LEAD_MS)return null
   if(now>eta+AUTO_POLL_LANDING_TAIL_MS)return null
-  return AUTO_POLL_LANDING_MS
+  return criticalStatus(leg.status)==='diverted'?AUTO_POLL_DIVERTED_MS:AUTO_POLL_LANDING_MS
 }
 function mergeOagIntoLeg(oldLeg,hit,now){
   const next={...oldLeg,updated:now}
@@ -481,6 +558,8 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
       const leg=oldLegs[i]
       const interval=autoPollIntervalForLeg(leg,now)
       if(!interval)continue
+      // Early checks never use up the requests that flights about to depart or land need.
+      if(interval===AUTO_POLL_DAY_MS&&usedToday>=dailyCap/2)continue
       const meta=await db.prepare('SELECT last_poll,last_err,polls FROM auto_poll WHERE stream=? AND leg_idx=?').bind(s.id,i).first()
       const lastPoll=Number(meta?.last_poll||0)
       const lastErr=Number(meta?.last_err||0)
@@ -508,22 +587,16 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
       if(!hit)continue
       let merged
       try{merged=mergeOagIntoLeg(leg,hit,now)}catch{continue}
-      const legChanges=[]
-      for(const field of ['gate','checkIn','status','depEstimate','arrEstimate','depActual','arrActual','departureTerminal','arrivalTerminal','baggage']){
-        const before=leg[field]??history.find(e=>e.i===i&&e.field===field)?.to
-        if((field==='depActual'||field==='arrActual'||field==='baggage'||field==='checkIn')&&!before&&merged[field])legChanges.push({i,field,from:null,to:merged[field],at:now})
-        else if(before&&merged[field]&&before!==merged[field])legChanges.push({i,field,from:before,to:merged[field],at:now})
-      }
       nextLegs[i]=merged
       dirty=true
-      allChanges.push(...legChanges)
+      allChanges.push(...legChanges(i,leg,merged,history,now))
     }
     if(!dirty)continue
     const nextCard={...nextLegs[0]}
     if(nextLegs.length>1)nextCard.legs=nextLegs.slice(1)
     nextCard.history=[...allChanges,...history].slice(0,40)
     const last=nextLegs.at(-1)
-    const nextExpires=Math.min(s.expires,(last.arrActual||last.arrEstimate||last.arrival)+agentDay)
+    const nextExpires=linkExpiry(last,now)
     const upd=await db.prepare('UPDATE streams SET card=?,revision=revision+1,published=?,expires=? WHERE id=? AND revision=?').bind(JSON.stringify(nextCard),now,nextExpires,s.id,s.revision).run()
     if(!upd?.meta?.changes)continue
     updated++

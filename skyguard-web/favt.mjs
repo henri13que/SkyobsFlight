@@ -77,10 +77,30 @@ const AIRPORT_NAMES = [
   ['NSK', /норильск|\bnsk\b|\buooo\b/i],
   ['CEE', /черепов[а-яё]*|\bcee\b|\bulwc\b/i],
 ]
+// Other Russian airports, code=name|name. The same list is in the app: FavtNotices.kt.
+const MORE_AIRPORT_NAMES = [
+  'GSV=Саратов|Гагарин;ULY=Ульяновск|Ульяновск Восточный;UCT=Ухта;UUA=Бугульма;IWA=Иваново;KVK=Апатиты|Хибины;ABA=Абакан;ACS=Ачинск;ADH=Алдан;AMV=Амдерма',
+  'BCX=Белорецк;BGN=Белая Гора;BTK=Братск;BVJ=Бованенково;BVV=Итуруп;BWO=Балаково;BZK=Брянск;CKH=Чокурдах;CSH=Соловки;CYX=Черский',
+  'DEE=Менделеево|Южно-Курильск;DKS=Диксон;DYR=Анадырь;EIE=Енисейск;EIK=Ейск;EKS=Шахтёрск;ERG=Ербогачён;GDG=Магдагачи;GVN=Советская Гавань;GYG=Маган',
+  'HTG=Хатанга;IAA=Игарка;IGT=Магас;IKS=Тикси;INA=Инта;IRM=Игрим;KCK=Киренск;KGP=Когалым;KKQ=Красноселькуп;KMW=Кострома;KPW=Кепервеем;KSZ=Котлас',
+  'KXD=Кондинское;KXK=Комсомольск-на-Амуре;KYZ=Кызыл;LDG=Лешуконское;LNX=Смоленск;LPK=Липецк;MJZ=Мирный;NEF=Нефтекамск;NER=Нерюнгри|Чульман',
+  'NFG=Нефтеюганск;NLI=Николаевск-на-Амуре;NNM=Нарьян-Мар;NOJ=Ноябрьск;NOZ=Новокузнецк|Спиченково;NYA=Нягань;NYM=Надым;NYR=Нюрба;ODO=Бодайбо;OEL=Орёл|Орла',
+  'OHH=Оха;OHO=Охотск;OKT=Октябрьский;OLZ=Олёкминск;PEX=Печора;PKC=Петропавловск-Камчатский|Елизово;PVS=Провидения;PWE=Певек;PYJ=Полярный',
+  'RGK=Горно-Алтайск;RYB=Рыбинск;RZN=Рязань;SBT=Сабетта;SLY=Салехард;SUY=Сунтар;SWT=Стрежевой;TGK=Таганрог;TGP=Подкаменная Тунгуска;THX=Туруханск',
+  'TLK=Талакан;TQL=Тарко-Сале;TYD=Тында;UEN=Уренгой;UIK=Усть-Илимск;UKX=Усть-Кут;ULK=Ленск;UMS=Усть-Мая;URS=Курск;USK=Усинск;USR=Усть-Нера;UTS=Усть-Цильма',
+  'VGD=Вологда;VKT=Воркута;VLU=Великие Луки;VUS=Великий Устюг;VYI=Вилюйск;YMK=Мыс Каменный;ZKP=Зырянка;ZZO=Зональное',
+].join(';')
+/** A name in any grammatical case, and never inside a longer word: "Орск" is not found in "Магнитогорск". */
+const namePattern = name => name.split(/[\s-]+/).map(word =>
+  (word.replace(/[аеёиоуыюяьй]+$/i, '') || word).replace(/[её]/gi, '[её]') + '[аеёиоуыюяьймхг]{0,3}').join('[\\s-]+') + '(?![а-яё])'
 // A name must start a word, otherwise "указано" is read as Kazan and "Магнитогорск" as Orsk.
 // JS \b ignores Cyrillic letters, so the check is added to every Russian alternative here.
 const RU_AIRPORT_PATTERNS = AIRPORT_NAMES.map(([code, re]) =>
   [code, new RegExp(re.source.replace(/(^|\|)(?=[а-яё])/g, '$1(?<![а-яё])'), 'i')])
+  .concat(MORE_AIRPORT_NAMES.split(';').map(row => {
+    const [code, names] = row.split('=')
+    return [code, new RegExp('(?<![а-яё])(?:' + names.split('|').map(namePattern).join('|') + ')', 'i')]
+  }))
 
 const APPROVAL_RE = /по\s+согласованию/i
 const RESTRICTED_RE = /ков[её]р|введен[ыо](?![а-яё])|временн[а-яё]*\s+ограничен[а-яё]*\s+на\s+при[её]м|ограничен[а-яё]*\s+введен|закрыт\s+на\s+при[её]м|приостановлен[а-яё]*\s+при[её]м|не\s+принимает\s+и\s+не\s+отправляет/i
@@ -109,7 +129,19 @@ function decodeEntities(raw) {
     .trim()
 }
 
+// "СНЯТЫ ограничения на выпуск. Ограничения на прием введены": departures are open, arrivals are not.
+const PARTIAL_RE = /снят[ыо]?\s+(?:временн[а-яё]*\s+)?ограничен[а-яё]*\s*на\s+выпуск[\s\S]*ограничен[а-яё]*\s+на\s+при[её]м\s+введен/i
+// The channel sometimes reopens an airport by editing the original post: "UPD: аэропорт открыт".
+const REOPENED_RE = /аэропорт[а-яё]*\s+(?:снова\s+)?открыт[ыо]?(?![а-яё])/i
+
+/** Departures are allowed again while arrivals are still restricted. */
+export function isFavtPartial(text) {
+  return PARTIAL_RE.test(text)
+}
+
 export function classifyFavtText(text) {
+  if (isFavtPartial(text)) return 'restricted'
+  if (REOPENED_RE.test(text)) return 'lifted'
   if (LIFTED_RE.test(text)) return 'lifted'
   if (APPROVAL_RE.test(text)) return 'approval'
   if (RESTRICTED_RE.test(text)) return 'restricted'
@@ -155,14 +187,17 @@ export function parseFavtHtml(html, limit = 25) {
   return items.slice(-limit).reverse()
 }
 
-export function summarizeFavtByAirport(posts) {
+export function summarizeFavtByAirport(posts, now = Date.now()) {
   const byAirport = {}
   for (const post of posts || []) {
+    // An old post says nothing about today. The lifting may be older than the pages that were read.
+    if (post.at != null && now - post.at > COVER_MS) continue
     for (const code of post.airports || []) {
       // Newest first. A general notice must not hide an earlier restriction or its lifting.
       if (!byAirport[code] || (byAirport[code].state === 'info' && post.state && post.state !== 'info')) {
         byAirport[code] = {
           state: post.state || 'info',
+          ...(isFavtPartial(post.text) ? { partial: true } : {}),
           text: String(post.text || '').slice(0, 280),
           at: post.at ?? null,
         }
@@ -227,7 +262,7 @@ export async function fetchFavtFeed(fetcher = fetch, now = Date.now()) {
       ok: posts.length > 0,
       fetchedAt: now,
       posts,
-      byAirport: summarizeFavtByAirport(all),
+      byAirport: summarizeFavtByAirport(all, now),
     }
     if (data.ok) {
       favtCache = data

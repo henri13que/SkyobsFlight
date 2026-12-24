@@ -55,4 +55,22 @@ class FavtNoticesTest {
         assertEquals(Instant.parse("2026-12-24T03:00:00Z").toEpochMilli(), post.at)
         assertEquals(AirspaceStatus.OPEN, FavtNotices.latest(listOf(post), listOf("Тамбов"))?.second)
     }
+
+    @Test fun `real channel wordings`() {
+        assertEquals(AirspaceStatus.CLOSED, FavtNotices.classify("Аэропорт ВНУКОВО СНЯТЫ ограничения на выпуск воздушных судов. Ограничения на прием введены для обеспечения безопасности полетов."))
+        assertEquals(AirspaceStatus.OPEN, FavtNotices.classify("Аэропорт ИЖЕВСК ВВЕДЕНЫ временные ограничения на прием и выпуск воздушных судов. UPD: аэропорт открыт на прием и выпуск воздушных судов"))
+        assertEquals(AirspaceStatus.OPEN, FavtNotices.classify("СНЯТЫ временные ограниченияна прием и выпуск воздушных судов. Ограничения вводили для обеспечения безопасности полетов."))
+        val names = FavtNotices.russianNames("UCT", "Ukhta Airport", "Ukhta")
+        val posts = listOf(FavtPost("Аэропорт УХТА ВВЕДЕНЫ временные ограничения на прием и выпуск воздушных судов."))
+        assertEquals(AirspaceStatus.CLOSED, FavtNotices.latest(posts, names)?.second)
+        assertEquals(listOf("Калуга", "Грабцево"), FavtNotices.russianNames("KLF"))
+    }
+
+    @Test fun `post older than a day is not the current state`() {
+        val now = Instant.parse("2026-12-24T12:00:00Z").toEpochMilli()
+        fun at(hours: Int) = FavtNotices.latest(
+            listOf(FavtPost("Аэропорт Пенза. Введены ограничения", now - hours * 3_600_000L)), listOf("Пенза"), now)?.second
+        assertEquals(AirspaceStatus.CLOSED, at(23))
+        assertNull(at(25))
+    }
 }

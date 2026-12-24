@@ -418,8 +418,8 @@ test('runAutoPoll polls OAG autonomously only for subscribed flights in T-3h..ta
  assert.equal(oagCalls,0)
  // Add TG subscriber
  db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'555')
- // Before T-3h -> 0 calls
- const rEarly=await runAutoPoll(env.AGENT_DB,env,dep-4*3600000,makeOag({data:[]}),async()=>true)
+ // More than a day before departure -> 0 calls
+ const rEarly=await runAutoPoll(env.AGENT_DB,env,dep-25*3600000,makeOag({data:[]}),async()=>true)
  assert.equal(rEarly.polled,0)
  // Inside T-3h..T-1h: gate changes A1 -> A7, TG alert sent!
  const sent=[]
@@ -538,4 +538,116 @@ test('startViewer keeps last valid card on transient network error and clears on
   if(prevOpt===undefined)delete globalThis.Option;else globalThis.Option=prevOpt
   if(prevImg===undefined)delete globalThis.Image;else globalThis.Image=prevImg
  }
+})
+
+const subscribed=async(t0,flightCard,extraEnv={})=>{
+ const f=await fixture({BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot',...extraEnv})
+ await f.call({op:'create',owner,token,code,card:flightCard},t0)
+ f.db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'777')
+ let revision=1
+ const sent=[]
+ f.publish=async(changes,at)=>{
+  const prev=globalThis.fetch
+  globalThis.fetch=async(_url,opts)=>{sent.push(JSON.parse(opts.body).text);return Response.json({ok:true})}
+  try{const r=await f.call({op:'publish',owner,revision,card:{...flightCard,...changes,updated:at}},at);if(r.status===200)revision=r.revision;return r}
+  finally{globalThis.fetch=prev}
+ }
+ return {...f,sent}
+}
+const longCard=dep=>({number:'SU2136',from:'SVO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:dep,arrival:dep+4*3600000,updated:dep-6*86400000})
+
+test('early cancellation goes out at once and once, and its withdrawal too',async()=>{
+ const dep=Date.UTC(2026,11,24,6,0),t0=dep-5*86400000
+ const {publish,sent,call}=await subscribed(t0,longCard(dep))
+ // No status before, two days ahead.
+ await publish({status:'Отменён'},t0+60000)
+ assert.equal(sent.length,1)
+ assert.match(sent[0],/Рейс SU2136 отменён/)
+ assert.match(sent[0],/24 дек\.?, 09:00/)
+ // The same event in other words, a lost status and other fields of a cancelled flight are silent.
+ await publish({status:'Cancelled',gate:'A1'},t0+120000)
+ await publish({},t0+180000)
+ await publish({status:'Статус не передан'},t0+240000)
+ assert.equal((await call({op:'read',token},t0+240000)).card.status,'Cancelled')
+ await publish({status:'Отменён',gate:'A2'},dep-3600000)
+ assert.equal(sent.length,1)
+ await publish({status:'По расписанию'},dep-3000000)
+ assert.equal(sent.length,2)
+ assert.match(sent[1],/снова выполняется/)
+})
+
+test('sources that disagree about a cancellation do not send messages endlessly',async()=>{
+ const dep=Date.UTC(2026,11,24,6,0),t0=dep-86400000
+ const {publish,sent}=await subscribed(t0,{...longCard(dep),status:'По расписанию'})
+ for(let i=1;i<=10;i++)await publish({status:i%2?'Отменён':'По расписанию'},t0+i*60000)
+ assert.equal(sent.length,3)
+ assert.match(sent.at(-1),/отменён/)
+})
+
+test('diversion in flight is reported once and is not an arrival',async()=>{
+ const dep=Date.UTC(2026,11,24,6,0),t0=dep-3600000
+ const {publish,sent}=await subscribed(t0,longCard(dep))
+ const flying={status:'В полёте',depActual:dep}
+ await publish(flying,dep+60000)
+ await publish({...flying,status:'Ушёл на запасной'},dep+2*3600000)
+ await publish({...flying,status:'Изменён маршрут',arrActual:dep+3*3600000},dep+3*3600000+60000)
+ assert.equal(sent.length,2)
+ assert.match(sent[1],/изменён маршрут/)
+ assert.match(sent[1],/не следует в IST/)
+})
+
+test('the link follows a delay and closes a day after arrival',async()=>{
+ const dep=Date.UTC(2026,11,24,6,0),hour=3600000,t0=dep-hour
+ const {publish,call}=await subscribed(t0,longCard(dep))
+ const planned=dep+4*hour+24*hour
+ assert.equal((await publish({status:'Задержан',depEstimate:dep+30*hour},dep)).expires,planned+30*hour)
+ assert.equal((await call({op:'read',token},planned+hour)).status,200)
+ assert.equal((await publish({arrEstimate:dep+300*24*hour},dep+hour)).expires,dep+4*hour+7*24*hour)
+ assert.equal((await publish({status:'Прибыл',arrActual:dep+33*hour},dep+34*hour)).expires,dep+57*hour)
+ assert.equal((await call({op:'read',token},dep+58*hour)).status,410)
+})
+
+test('OAG checks the last day before departure sparsely and reports a cancellation',async()=>{
+ const dep=Date.UTC(2026,11,23,15,0),hour=3600000
+ const card={...longCard(dep),number:'TK414',from:'VKO'}
+ const {env,db}=await subscribed(dep-3*24*hour,card,{OAG_KEY:'secret-oag-key',AUTO_POLL_DAILY_CAP:'4'})
+ const reply=state=>async()=>Response.json({data:[{carrier:{iata:'TK'},flightNumber:414,
+  departure:{airport:{iata:'VKO'},scheduledTime:{utc:'2026-12-23T15:00:00Z',local:'2026-12-23T18:00:00'}},
+  arrival:{airport:{iata:'IST'},scheduledTime:{utc:'2026-12-23T19:00:00Z',local:'2026-12-23T22:00:00'}},statusDetails:[{state}]}]})
+ const sent=[]
+ const poll=(at,state)=>runAutoPoll(env.AGENT_DB,env,at,reply(state),async(_e,_c,text)=>{sent.push(text);return true})
+ assert.equal((await poll(dep-14*hour,'Scheduled')).polled,1)
+ assert.equal((await poll(dep-12*hour,'Scheduled')).polled,0)
+ assert.equal((await poll(dep-10*hour,'Cancelled')).notified,1)
+ assert.match(sent[0],/TK414 отменён/)
+ // Half of the daily limit is kept for flights that are about to depart or land.
+ assert.equal((await poll(dep-6*hour,'Scheduled')).polled,0)
+ assert.equal((await poll(dep-2*hour,'Cancelled')).polled,1)
+ assert.equal(sent.length,1)
+ assert.equal(db.prepare('SELECT count FROM auto_poll_quota').get().count,3)
+})
+
+test('Rosaviatsia alerts: one per state, no stale lifting, no duplicates from parallel checks',async()=>{
+ const dep=Date.UTC(2026,11,24,12,0),min=60000,t0=dep-120*min
+ const {env}=await subscribed(t0-86400000,longCard(dep))
+ const sent=[]
+ let ok=true
+ const check=(notice,at)=>checkAndNotifyFavtDepartures(env.AGENT_DB,env,{ok:true,byAirport:{SVO:notice}},at,async(_e,_c,text)=>{sent.push(text);await null;return ok})
+ const closed=(at,extra={})=>({state:'restricted',text:'ВВЕДЕНЫ временные ограничения',at,...extra}),lifted=at=>({state:'lifted',text:'СНЯТЫ ограничения',at})
+ // Nobody was told about a restriction, so its lifting is not news.
+ assert.equal(await check(lifted(t0-60*min),t0),0)
+ // Not delivered: tried again later.
+ ok=false
+ assert.equal(await check(closed(t0),t0+min),0)
+ ok=true;sent.length=0
+ assert.deepEqual((await Promise.all([1,2,3].map(()=>check(closed(t0),t0+2*min)))).sort(),[0,0,1])
+ assert.match(sent[0],/Сообщение от 24 дек\.?, 13:00 МСК/)
+ assert.equal(await check(closed(t0+5*min),t0+6*min),0)
+ assert.equal(await check(closed(t0+7*min,{partial:true}),t0+8*min),1)
+ assert.match(sent[1],/вылеты разрешены/)
+ assert.equal(await check(lifted(t0+10*min),t0+11*min),1)
+ // An older copy of the channel, then a new closure with the same words.
+ assert.equal(await check(closed(t0),t0+12*min),0)
+ assert.equal(await check(closed(t0+20*min),t0+21*min),1)
+ assert.equal(sent.length,4)
 })

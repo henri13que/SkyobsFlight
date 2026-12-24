@@ -3430,7 +3430,7 @@ class SkyGuardRepository(context: Context) {
         }
         val airportsToFetch = airportIatas.mapNotNull { iata ->
             val explicit = registryAirport?.takeIf { it.lookupCode == iata }
-            explicit?.let { ap -> AirportRef(ap.lookupCode, ap.icao, ap.cityRu, ap.nameRu, listOf(ap.nameRu, ap.cityRu), ap.country) }
+            explicit?.let { ap -> AirportRef(ap.lookupCode, ap.icao, ap.cityRu, ap.nameRu, FavtNotices.russianNames(ap.lookupCode, ap.nameRu, ap.cityRu), ap.country) }
                 ?: airportRef(iata)
         }.filter { !subscribedRussianOnly || it.isRussian }
         if (airportsToFetch.isEmpty()) return@withContext emptyList()
@@ -3518,7 +3518,7 @@ class SkyGuardRepository(context: Context) {
 
     private fun airportRef(iata: String): AirportRef? = DEFAULT_AIRPORTS.firstOrNull { it.iata == iata }
         ?: AviationRegistry.findAirport(iata)?.let { ap ->
-            AirportRef(ap.lookupCode, ap.icao, ap.cityRu, ap.nameRu, listOf(ap.nameRu, ap.cityRu), ap.country)
+            AirportRef(ap.lookupCode, ap.icao, ap.cityRu, ap.nameRu, FavtNotices.russianNames(ap.lookupCode, ap.nameRu, ap.cityRu), ap.country)
         }
 
     /**

@@ -7,6 +7,7 @@
 !gateway.mjs
 !normalize.mjs
 !personal-api.mjs
+!airport-zones.mjs
 !api-client.mjs
 !credits.txt
 !catalog.json
