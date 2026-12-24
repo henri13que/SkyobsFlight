@@ -80,6 +80,8 @@ data class VisaRulesCatalog(
     val schengenCountries: List<String> = emptyList(),
     val rules: Map<String, VisaRuleEntry> = emptyMap(),
     val transitHubs: Map<String, TransitHubRisk> = emptyMap(),
+    /** Английские пояснения по русскому тексту. */
+    val en: Map<String, String> = emptyMap(),
 )
 
 data class VisaEvaluation(
@@ -231,11 +233,11 @@ object VisaRules {
         if (stale) extra += (rule.verifiedAt ?: tr("давно", "long ago")).let {
             tr("Правило проверено $it (> 6 мес. назад) — сверьте в IATA.", "Rule last checked: $it (over 6 months ago). Check with IATA.")
         }
-        catalogNote(rule.passportTypeNote)?.let(extra::add)
+        catalogNote(catalog, rule.passportTypeNote)?.let(extra::add)
         expiryWarning?.second?.let(extra::add)
 
         if (rule.entry == "domestic") {
-            return VisaEvaluation(VisaCheckLevel.OK, tr("Внутренний рейс", "Domestic flight"), catalogNote(rule.notesRu) ?: tr("Внутренний рейс.", "Domestic flight."), sourceUrl = rule.sourceUrl ?: iataUrl, iataUrl = iataUrl)
+            return VisaEvaluation(VisaCheckLevel.OK, tr("Внутренний рейс", "Domestic flight"), catalogNote(catalog, rule.notesRu) ?: tr("Внутренний рейс.", "Domestic flight."), sourceUrl = rule.sourceUrl ?: iataUrl, iataUrl = iataUrl)
         }
 
         var level = VisaCheckLevel.WARN
@@ -289,7 +291,7 @@ object VisaRules {
         return VisaEvaluation(
             level = level,
             badge = badge,
-            detail = (listOf(catalogNote(rule.notesRu) ?: CHECK_CONDITIONS) + extra).joinToString(" "),
+            detail = (listOf(catalogNote(catalog, rule.notesRu) ?: CHECK_CONDITIONS) + extra).joinToString(" "),
             caution = if (isRu) RU_CONSERVATIVE_CAUTION else "",
             stale = stale,
             sourceUrl = rule.sourceUrl ?: iataUrl,
@@ -344,9 +346,9 @@ object VisaRules {
                     else -> tr("Средний риск перестраховки", "Medium risk of an overcautious refusal")
                 }
                 val parts = mutableListOf(riskLbl)
-                if (hubInfo.nightClosure.isNotBlank()) parts += tr("ночное закрытие", "night closure") + ": " + (catalogNote(hubInfo.nightClosure) ?: hubInfo.nightClosure.replace("(огранич.)", "(restricted)").replace("ночные ограничения", "restricted hours"))
+                if (hubInfo.nightClosure.isNotBlank()) parts += tr("ночное закрытие", "night closure") + ": " + (catalogNote(catalog, hubInfo.nightClosure) ?: hubInfo.nightClosure)
                 if (hubInfo.problemCarriers.isNotEmpty()) parts += tr("риск а/к", "airlines at risk") + ": ${hubInfo.problemCarriers.joinToString(", ")}"
-                warnings += "$hubCode: ${parts.joinToString(" · ")}. ${catalogNote(hubInfo.noteRu).orEmpty()}".trim()
+                warnings += "$hubCode: ${parts.joinToString(" · ")}. ${catalogNote(catalog, hubInfo.noteRu).orEmpty()}".trim()
                 if (p.ruPassportType == RuPassportType.NON_BIOMETRIC && hubInfo.rejects5y) {
                     warnings += tr("Аэропорт $hubCode НЕ принимает 5-летний небиометрический паспорт РФ даже для транзита!", "$hubCode airport DOES NOT accept a 5-year non-biometric Russian passport, even for transit!")
                 }
@@ -376,7 +378,7 @@ object VisaRules {
         if (warnings.isEmpty()) {
             if (rule?.entry == "visa_free" || rule?.entry == "voa") {
                 if (rule.landsideNotes.isNullOrBlank()) return null
-                val land = catalogNote(rule.landsideNotes) ?: CHECK_CONDITIONS
+                val land = catalogNote(catalog, rule.landsideNotes) ?: CHECK_CONDITIONS
                 return VisaEvaluation(VisaCheckLevel.WARN, tr("Стыковка $hub", "Connection $hub"), tr("Проверка стыковки ($hub): $land", "Connection check ($hub): $land"), iataUrl = catalog.iataUrl.ifBlank { IATA_TIMATIC_URL })
             }
             return null
@@ -390,8 +392,9 @@ object VisaRules {
         )
     }
 
-    /** Пояснения в visa-rules.json есть только на русском. На английском вместо них идёт ссылка на Timatic. */
-    private fun catalogNote(note: String?): String? = note?.takeIf { it.isNotBlank() && !englishUi() }
+    /** Пояснение из visa-rules.json на языке приложения. Если перевода нет, на английском идёт ссылка на Timatic. */
+    private fun catalogNote(catalog: VisaRulesCatalog, note: String?): String? =
+        note?.takeIf { it.isNotBlank() }?.let { if (englishUi()) catalog.en[it] else it }
     private val CHECK_CONDITIONS: String
         get() = tr("Проверьте полные условия в IATA Travel Centre.", "Check the full conditions in the IATA Travel Centre.")
 

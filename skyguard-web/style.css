@@ -733,8 +733,6 @@ article:first-child{border-top-color:var(--blue)}
 .walletStatus.error,.docLine.error,.autoLink.risky,.boardBadge.restricted{background:transparent;border-left-color:var(--err-line);color:var(--err)}
 
 #mainTabs button[aria-pressed=true]{box-shadow:inset 0 2.5px 0 var(--blue)}
-#mainTabs button#walletTab{border:1px solid var(--accent-line);background:var(--tint);color:var(--accent);box-shadow:inset 0 2.5px 0 var(--accent)}
-#mainTabs button#walletTab[aria-pressed=true]{border-color:var(--warn-line);background:var(--warn-bg);color:var(--warn);box-shadow:inset 0 2.5px 0 var(--warn)}
 
 /* Выбор темы */
 .themePick{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid var(--line)}
@@ -754,3 +752,15 @@ article:first-child{border-top-color:var(--blue)}
   --text:#0C1829;--text-soft:#2A3B52;--muted:#52657F;--blue:#0062CC;--accent:#0062CC;--on-accent:#FFFFFF;
   --tint:#E8F1FC;--line:#D3DCE8;--line-strong:#C8D4E4;--ok:#14663A;--warn:#9A4508;--err:#B3152A;
 }
+/* The header fits a 360 px phone, and the search button does not touch the date field. */
+.inlineFindForm .actions,#find .actions,.walletBcbp .actions{margin-top:14px}
+.walletBcbp>small{display:block}
+.walletBcbp>small+small{margin-top:8px}
+@media(max-width:430px){
+  header{gap:7px;letter-spacing:1.5px}
+  header img{width:30px;height:30px}
+  header small{letter-spacing:0;font-size:11px}
+  .utilIcons{gap:5px}
+  .utilBtn.settingsPill{padding:0 10px;gap:4px}
+}
+@media(max-width:375px){header small#host{display:none}}

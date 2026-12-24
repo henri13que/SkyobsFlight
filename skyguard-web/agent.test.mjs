@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {agentGateway,agentDigest,clientBot,filterChangesForTelegram,checkAndNotifyFavtDepartures,runAutoPoll} from './agent-api.mjs'
+import {agentGateway,agentDigest,clientBot,formatFavtDepartureAlert,filterChangesForTelegram,checkAndNotifyFavtDepartures,runAutoPoll} from './agent-api.mjs'
 const now=Date.now(),owner='a'.repeat(64),token='b'.repeat(64),second='c'.repeat(64)
 const card={number:'ZZ123',from:'CDG',to:'IST',departure:now,arrival:now+7200000,updated:now-50000,gate:'B8',note:'private',pnr:'private',apiKey:'private',seat:'2B'}
 const code=await agentDigest('synthetic')
@@ -650,4 +650,37 @@ test('Rosaviatsia alerts: one per state, no stale lifting, no duplicates from pa
  assert.equal(await check(closed(t0),t0+12*min),0)
  assert.equal(await check(closed(t0+20*min),t0+21*min),1)
  assert.equal(sent.length,4)
+})
+
+test('the bot writes in the language of the page where the client subscribed',async()=>{
+ const {call,env}=await fixture({BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+ const sent=[],prevFetch=globalThis.fetch,cyrillic=/[а-яё]/i
+ globalThis.fetch=async(url,opts)=>{sent.push(JSON.parse(opts.body));return new Response('{"ok":true}')}
+ const say=(id,text,language_code)=>clientBot(new Request('https://example.org/api/v1/client-bot',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':'hook-secret'},body:JSON.stringify({message:{chat:{id,type:'private'},from:{id,language_code},text}})}),env)
+ const subscribe=async(id,tok,lang,code)=>say(id,(await call({op:'subscribe',token:tok,lang})).command,code)
+ try{
+  await call({op:'create',owner,token,card,code});await call({op:'add',owner,token:second})
+  await say(1,'/start','en');await say(1,'/start','ru');await say(1,'/start');await say(1,'/start','de-DE')
+  assert.deepEqual(sent.map(m=>cyrillic.test(m.text)),[false,true,true,false])
+  sent.length=0
+  // The page decides, not the language of the Telegram app.
+  await subscribe(10,token,'en','ru');await subscribe(20,second,'ru','en')
+  assert.deepEqual(sent.map(m=>cyrillic.test(m.text)),[false,true])
+  let revision=1
+  const publish=async change=>{sent.length=0;await call({op:'publish',owner,revision:revision++,card:{...card,updated:now+revision,...change}});return Object.fromEntries(sent.map(m=>[m.chat_id,m]))}
+  for(const change of [{gate:'B12',checkIn:'1-9',departureTerminal:'C',originWeather:'❄️ -5 °C Снег 3 м/с',depEstimate:card.departure+1800000},
+    {gate:'B12',status:'Отменён'},{gate:'B12',status:'По расписанию'},
+    {gate:'B12',status:'В полёте',depActual:now-3600000,arrEstimate:now+3600000,destinationWeather:'🌧 9 °C Дождь 4 м/с'},
+    {gate:'B12',status:'Изменён маршрут',depActual:now-3600000},
+    {gate:'B12',status:'Прибыл',depActual:now-3600000,arrActual:now-60000,baggage:'24',destinationWeather:'🌧 9 °C Дождь 4 м/с'}]){
+   const got=await publish(change)
+   if(!Object.keys(got).length)continue
+   assert.ok(got[10]&&!cyrillic.test(JSON.stringify(got[10])),JSON.stringify(got[10]))
+   assert.ok(cyrillic.test(got[20].text))
+  }
+  sent.length=0;await say(10,'/stop','ru')
+  assert.equal(cyrillic.test(sent[0].text),false)
+ }finally{globalThis.fetch=prevFetch}
+ for(const notice of [{state:'lifted'},{state:'restricted',partial:true},{state:'approval'},{state:'restricted',at:now}])assert.ok(!cyrillic.test(formatFavtDepartureAlert('SU1','KRR',notice,true)))
+ assert.match(formatFavtDepartureAlert('SU1','KRR',{state:'restricted',text:'ВВЕДЕНЫ'},true),/Original message in Russian: ВВЕДЕНЫ$/)
 })

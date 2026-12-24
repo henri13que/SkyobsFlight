@@ -1,4 +1,4 @@
-import {wall,duration,draw,km,friendlyTimeZone} from './routes.mjs'
+import {wall,duration,draw,km,localPort,friendlyTimeZone} from './routes.mjs'
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
 import {openRichAirportDialog,renderFavtBrief} from './airport-card.mjs'
@@ -133,7 +133,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const opCode=r.operatingCarrier?.trim()?.toUpperCase()
   const flightCode=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
   const opName=opCode&&opCode!==flightCode?(catalog?.airlines?.[opCode]||opCode):null
-  const flightDur=arr>dep?(en?Math.floor((arr-dep)/3600000)+'h '+Math.round(((arr-dep)%3600000)/60000)+'m':duration(arr-dep)):null
+  const flightDur=arr>dep?duration(arr-dep,en):null
   const routeKm=a&&b?km(a,b)+t(' км',' km'):null
   const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
@@ -168,7 +168,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000,Boolean(r.approx)]:null
   if(a&&b&&!preview&&opts.map!==false){
     const map=element(card,'canvas');map.width=660;map.height=206
-    draw(map,a,b,catalog.lines,point,en)
+    draw(map,localPort(catalog,r.from,en),localPort(catalog,r.to,en),catalog.lines,point,en)
     const ageMin=point?Math.max(0,Math.floor((now-r.signal)/60000)):0
     const ageTxt=ageMin===0?t('<1 мин назад','<1 min ago'):ageMin>=60?Math.floor(ageMin/60)+t(' ч ','h ')+(ageMin%60?ageMin%60+t(' мин назад','m ago'):t('назад','ago')):ageMin+t(' мин назад',' min ago')
     const approxTxt=point&&r.approx?t(' · район приёмника (без GPS)',' · receiver area (no GPS)'):''
@@ -183,7 +183,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     }
   }
   if(!/отмен|изменён маршрут/i.test(r.status||'')&&arr>dep){
-    const dur=ms=>en?Math.ceil(ms/60000)+' min':duration(ms)
+    const dur=ms=>duration(ms,en)
     const remKm=point&&b&&!r.arrActual?km(point,b):null
     const groundTouchdown=departed&&!landed&&detectLandingTrigger(r,b,now)
     const awaitingDeparture=!departed&&!landed&&now>=dep&&now<arr
@@ -666,7 +666,7 @@ export function startViewer(target){
       const subWrap=element(target,'div','','tgSubscribe')
       button(subWrap,t('Включить уведомления Telegram','Enable Telegram alerts'),async()=>{
         try{
-          const {url,command}=await exchange({op:'subscribe',token})
+          const {url,command}=await exchange({op:'subscribe',token,lang:en?'en':'ru'})
           subWrap.replaceChildren()
           const open=element(subWrap,'a',t('Открыть бота Telegram ↗','Open Telegram bot ↗'))
           open.href=url;open.target='_blank';open.rel='noreferrer'
