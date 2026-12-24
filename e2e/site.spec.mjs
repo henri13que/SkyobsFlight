@@ -1,0 +1,134 @@
+import {readFile} from 'node:fs/promises'
+import {fileURLToPath} from 'node:url'
+import {test as base,expect} from '@playwright/test'
+
+// The site runs from the repository, and every request to another host is refused: no key, no quota, no real provider.
+const test=base.extend({
+  page:async({page,baseURL},use)=>{
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    await page.route(url=>url.origin!==new URL(baseURL).origin,route=>route.abort())
+    await page.route('**/api/v1/favt',route=>route.fulfill({json:{ok:false,posts:[],byAirport:{}}}))
+    await use(page)
+    expect(errors).toEqual([])
+  },
+})
+const siteFile=name=>fileURLToPath(new URL('../skyguard-web/'+name,import.meta.url))
+const tab=(page,name)=>page.locator(`#mainTabs [data-tab-btn="${name}"]`)
+const localTime=ms=>new Date(ms+3*3600000).toISOString().slice(0,16)
+
+test('рейс добавляется вручную и остаётся после перезагрузки',async({page})=>{
+  await page.goto('/')
+  await page.locator('#add').click()
+  await page.locator('#manualAdd').click()
+  const form=page.locator('#form')
+  await form.locator('[name=number]').fill('SU6')
+  await form.locator('[name=from]').fill('SVO')
+  await form.locator('[name=to]').fill('LED')
+  const departure=Date.now()+48*3600000
+  await form.locator('[name=departure]').fill(localTime(departure))
+  await form.locator('[name=arrival]').fill(localTime(departure+90*60000))
+  await form.locator('[type=submit]').click()
+  await expect(page.locator('#editor')).toBeHidden()
+  await page.reload()
+  const card=page.locator('#cards article')
+  await expect(card).toHaveCount(1)
+  await expect(card.locator('.from')).toContainText('SVO')
+  await expect(card.locator('.to')).toContainText('LED')
+})
+
+test('посадочный талон добавляется из строки штрихкода и показывает код',async({page})=>{
+  await page.goto('/')
+  await tab(page,'wallet').click()
+  await page.locator('.walletImportCard > summary').click()
+  await page.getByPlaceholder(/^M1IVANOV/).fill('M1IVANOV/IVAN         EABC123 SVOISTTK 0414 356Y014A0023 100')
+  await page.getByRole('button',{name:'Добавить из BCBP'}).click()
+  await page.reload()
+  await tab(page,'wallet').click()
+  const pass=page.locator('#walletSection .passCard').filter({hasText:'TK414'})
+  await expect(pass).toHaveCount(1)
+  await expect(pass).toContainText('14A')
+  await expect(pass.locator('canvas, svg, img').first()).toBeVisible()
+})
+
+test('копия журнала восстанавливается после очистки браузера',async({page})=>{
+  const password='e2e-password-2026'
+  page.on('dialog',d=>d.type()==='prompt'?d.accept(password):d.accept())
+  const openTools=async()=>{
+    // The profile opens only after the airport directory has loaded.
+    await page.waitForLoadState('networkidle')
+    await tab(page,'stats').click()
+    if(await page.locator('#dataToggle').getAttribute('aria-expanded')==='false')await page.locator('#dataToggle').click()
+  }
+  // The rows are drawn only after the group is opened.
+  const own=page.locator('#personalList details').filter({hasText:'Мои отметки и ручные записи'})
+  await page.goto('/')
+  await openTools()
+  await page.locator('#addLeg').click()
+  const leg=page.locator('#editLeg')
+  await leg.locator('[name=day]').fill('2026-05-10')
+  await leg.locator('[name=from]').fill('SVO')
+  await leg.locator('[name=to]').fill('IST')
+  await leg.locator('[name=number]').fill('TK414')
+  await leg.getByRole('button',{name:'Сохранить'}).click()
+  await own.locator('summary').click()
+  await expect(own).toContainText('TK414')
+  await openTools()
+  const download=page.waitForEvent('download')
+  await page.locator('#exportSkyobs').click()
+  // As a buffer: a path with Russian letters from the test title does not reach the browser in every locale.
+  const file={name:'journal.skyobs',mimeType:'application/octet-stream',buffer:await readFile(await (await download).path())}
+
+  await page.evaluate(()=>localStorage.clear())
+  await page.reload()
+  await openTools()
+  await expect(own).toHaveCount(0)
+  await page.locator('#skyobsFile').setInputFiles(file)
+  await expect(page.locator('#personalList')).toContainText('· 1')
+  await page.locator('#personalList summary').first().click()
+  await expect(page.locator('#personalList')).toContainText('TK414')
+})
+
+test('клиентская ссылка открывает рейс, а отозванная его скрывает',async({page})=>{
+  const now=Date.now()
+  let revoked=false
+  await page.route('**/api/v1/agent',route=>revoked?route.fulfill({status:410,json:{error:'gone'}}):route.fulfill({json:{
+    revision:1,edited:now,expires:now+86400000,signature:'Агент',message:'Ждём вас у стойки',
+    card:{number:'TK414',from:'SVO',to:'IST',departure:now+7200000,arrival:now+21600000,status:'По расписанию',updated:now},
+  }}))
+  // Cloudflare Pages serves these two files, the local server does not.
+  await page.route('**/track',route=>route.fulfill({path:siteFile('track.html')}))
+  await page.route('**/track.mjs',route=>route.fulfill({path:siteFile('track.mjs'),contentType:'text/javascript'}))
+  const link='/track#'+'a'.repeat(64)
+  await page.goto(link)
+  const view=page.locator('#tracking')
+  await expect(view).toContainText('TK414')
+  await expect(view).toContainText('Ждём вас у стойки')
+  revoked=true
+  await page.reload()
+  await expect(view).toContainText('Доступ завершён или ссылка недействительна.')
+  await expect(view).not.toContainText('TK414')
+})
+
+test('без ключей и без сети открываются все разделы и сохранённый рейс',async({page,context})=>{
+  await page.goto('/')
+  await page.locator('#demo').click()
+  await context.setOffline(true)
+  for(const name of ['search','wallet','boards','stats','flights']){
+    await tab(page,name).click()
+    await expect(tab(page,name)).toHaveAttribute('aria-pressed','true')
+  }
+  await expect(page.locator('#cards article')).toHaveCount(1)
+})
+
+test('язык и тема переключаются и запоминаются',async({page})=>{
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme','light')
+  await page.locator('#langToggleBtn').click()
+  await expect(tab(page,'flights')).toContainText('Flights')
+  await page.evaluate(()=>window.skyobsTheme.set('dark'))
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+  await expect(tab(page,'flights')).toContainText('Flights')
+  await expect(page.locator('#add')).not.toContainText(/[а-яё]/i)
+})
