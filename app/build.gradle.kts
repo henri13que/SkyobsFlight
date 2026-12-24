@@ -45,6 +45,8 @@ android {
         compose = true
         buildConfig = true
     }
+    // Большинство тестов сверяют русские тексты, английские проверяет UiTextTest.
+    testOptions.unitTests.all { it.systemProperty("user.language", "ru") }
 }
 
 androidComponents {

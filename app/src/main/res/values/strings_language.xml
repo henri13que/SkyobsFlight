@@ -73,4 +73,8 @@
     <string name="sg_offline">Доступен офлайн · исходный формат %1$s</string>
     <string name="sg_mismatch">Данные рейса отличаются от талона. Сверьте их с авиакомпанией.</string>
     <string name="sg_difference">%1$s · в талоне %2$s, в рейсе %3$s</string>
+    <string name="theme">Тема приложения</string>
+    <string name="theme_system">Как в системе</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_dark">Тёмная</string>
 </resources>

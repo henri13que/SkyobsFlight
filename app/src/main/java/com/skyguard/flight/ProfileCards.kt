@@ -26,14 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skyguard.flight.ui.VisitedAirports
+import com.skyguard.flight.ui.theme.SkyTheme
+import com.skyguard.flight.ui.theme.TextFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal val profileIce = Color(0xFF79DCFF)
-internal val profileGold = Color(0xFFFFC269)
-internal val profileMuted = Color(0xFFB5CBE1)
 
-internal fun profileTime(minutes: Long) = (minutes / 60).toString() + " ч " + minutes % 60 + " мин"
+internal fun profileTime(minutes: Long) = (minutes / 60).toString() + tr(" ч ", " h ") + minutes % 60 + tr(" мин", " min")
 
 @Composable
 internal fun StatChip(title: String, active: Boolean, click: () -> Unit) {
@@ -42,21 +41,21 @@ internal fun StatChip(title: String, active: Boolean, click: () -> Unit) {
         .semantics { selected = active }.clickable(role = Role.Tab, onClick = click)
         .defaultMinSize(minHeight = 44.dp).padding(horizontal = 12.dp,vertical = 6.dp),
         contentAlignment = Alignment.Center) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = if (active) colors.onPrimary else profileMuted)
+        Text(title, style = MaterialTheme.typography.labelLarge, color = if (active) colors.onPrimary else SkyTheme.colors.muted)
     }
 }
 
 @Composable
 internal fun JournalFold(title: String, amount: String, open: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-        .semantics { stateDescription = if (open) "Развёрнуто" else "Свёрнуто" }
-        .clickable(role = Role.Button, onClickLabel = if (open) "Свернуть" else "Развернуть", onClick = toggle)
+        .semantics { stateDescription = if (open) tr("Развёрнуто", "Expanded") else tr("Свёрнуто", "Collapsed") }
+        .clickable(role = Role.Button, onClickLabel = if (open) tr("Свернуть", "Collapse") else tr("Развернуть", "Expand"), onClick = toggle)
         .padding(horizontal = 12.dp,vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title,Modifier.weight(1f),style = MaterialTheme.typography.titleSmall)
-        Text(amount, color = profileIce,style = MaterialTheme.typography.labelLarge)
+        Text(amount, color = SkyTheme.colors.accent,style = MaterialTheme.typography.labelLarge)
         Icon(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-            contentDescription = null,tint = profileIce)
+            contentDescription = null,tint = SkyTheme.colors.accent)
     }
 }
 
@@ -67,11 +66,11 @@ internal fun StatPanel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun RowScope.StatValue(value: String, caption: String, color: Color = Color.White, large: Boolean = false) {
+internal fun RowScope.StatValue(value: String, caption: String, color: Color = MaterialTheme.colorScheme.onSurface, large: Boolean = false) {
     Column(Modifier.weight(1f)) {
-        Text(value, color = color, style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
+        Text(value, color = color, style = if (large) MaterialTheme.typography.headlineMedium.copy(fontFamily = TextFamily) else MaterialTheme.typography.titleMedium,
             fontWeight = if (large) FontWeight.Normal else FontWeight.Medium)
-        Text(caption, color = profileMuted,style = MaterialTheme.typography.bodySmall)
+        Text(caption, color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -80,39 +79,40 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
     val timed = remember(rows) { rows.mapNotNull { it.minutes?.takeIf { n -> n > 0 }?.toLong() } }
     val years = rows.map { it.day.take(4) }
     val range = listOf(years.min(),years.max()).distinct().joinToString(" – ")
-    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF103A55),Color(0xFF192044))))
+    Column(Modifier.fillMaxWidth().background(SkyTheme.colors.card)
         .padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text((if (future) "ПЛАНЫ" else "МОИ ПОЛЁТЫ") + "   /   " + range,
-                color = profileIce,style = MaterialTheme.typography.labelMedium)
+            Text((if (future) tr("ПЛАНЫ", "PLANS") else tr("МОИ ПОЛЁТЫ", "MY FLIGHTS")) + "   /   " + range,
+                color = SkyTheme.colors.accent,style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.width(18.dp))
+            val sky = SkyTheme.colors
             Canvas(Modifier.weight(1f).height(22.dp)) {
                 val route = Path().apply {
                     moveTo(3.dp.toPx(),size.height * .8f)
                     quadraticTo(size.width * .45f,-size.height * .45f,size.width - 3.dp.toPx(),size.height * .42f)
                 }
-                drawPath(route,profileIce.copy(alpha = .65f),style = Stroke(1.dp.toPx()))
-                drawCircle(profileIce,2.5.dp.toPx(),Offset(3.dp.toPx(),size.height * .8f))
-                drawCircle(profileGold,3.dp.toPx(),Offset(size.width - 3.dp.toPx(),size.height * .42f))
+                drawPath(route,sky.accent.copy(alpha = .65f),style = Stroke(1.dp.toPx()))
+                drawCircle(sky.accent,2.5.dp.toPx(),Offset(3.dp.toPx(),size.height * .8f))
+                drawCircle(sky.warn,3.dp.toPx(),Offset(size.width - 3.dp.toPx(),size.height * .42f))
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            StatValue(rows.size.toString(),"Перелёты",large = true)
-            StatValue(airports.toString(),"Аэропорты",profileIce,true)
-            StatValue(countries.toString(),"Страны¹",profileGold,true)
+            StatValue(rows.size.toString(),tr("Перелёты", "Flights"),large = true)
+            StatValue(airports.toString(),tr("Аэропорты", "Airports"),SkyTheme.colors.accent,true)
+            StatValue(countries.toString(),tr("Страны¹", "Countries¹"),SkyTheme.colors.warn,true)
         }
-        HorizontalDivider(color = profileMuted.copy(alpha = .2f))
+        HorizontalDivider(color = SkyTheme.colors.muted.copy(alpha = .2f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatValue(if (distances.isEmpty()) "—" else "≈ %,d км".format(distances.sumOf { it.toLong() }),
-                "По дуге · " + distances.size + "/" + rows.size,profileIce)
+            StatValue(if (distances.isEmpty()) "—" else tr("≈ %,d км", "≈ %,d km").format(distances.sumOf { it.toLong() }),
+                tr("По дуге · ", "Great circle · ") + distances.size + "/" + rows.size,SkyTheme.colors.accent)
             StatValue(if (timed.isEmpty()) "—" else profileTime(timed.sum()),
-                "В пути · " + timed.size + "/" + rows.size)
+                tr("В пути · ", "Travel time · ") + timed.size + "/" + rows.size)
         }
-        Text("¹ Включая пересадки",color = profileMuted,style = MaterialTheme.typography.bodySmall)
+        Text(tr("¹ Включая пересадки", "¹ Including transfers"),color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
     }
     val months = remember(rows) { journalMonths(rows) }
     StatPanel {
-        Text("Перелёты по месяцам",style = MaterialTheme.typography.titleMedium)
+        Text(tr("Перелёты по месяцам", "Flights by month"),style = MaterialTheme.typography.titleMedium)
         val max = months.totals.max().coerceAtLeast(1)
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val minColumn = maxOf(21, max.toString().length * 7)
@@ -124,12 +124,12 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
                         val peak = n == max
                         Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = calendarMonths[i] + " · " + n },
                             horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(if (n > 0) n.toString() else "",fontSize = 11.sp,letterSpacing = 0.sp,
-                                color = if (peak) profileGold else Color.White,style = MaterialTheme.typography.labelSmall)
+                            Text(if (n > 0) n.toString() else "",fontSize = 12.sp,letterSpacing = 0.sp,
+                                color = if (peak) SkyTheme.colors.warn else SkyTheme.colors.heading,style = MaterialTheme.typography.labelSmall)
                             Box(Modifier.fillMaxWidth().height((2 + 62f * n / max).dp)
-                                .background(if (peak) profileGold else if (n == 0) profileMuted.copy(alpha = .2f) else MaterialTheme.colorScheme.primary))
+                                .background(if (peak) SkyTheme.colors.warn else if (n == 0) SkyTheme.colors.muted.copy(alpha = .2f) else MaterialTheme.colorScheme.primary))
                             Text(romanMonths[i],style = MaterialTheme.typography.labelSmall,letterSpacing = 0.sp,
-                                color = if (peak) profileGold else profileMuted,maxLines = 1)
+                                color = if (peak) SkyTheme.colors.warn else SkyTheme.colors.muted,maxLines = 1)
                         }
                     }
                 }
@@ -139,10 +139,10 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
             val best = calendarMonths[record.takeLast(2).toInt() - 1] + " " + record.take(4)
             Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (months.multipleYears) {
-                    StatValue(calendarMonths[months.totals.indexOf(max)] + " · " + max, "Сумма за все годы",profileGold)
+                    StatValue(calendarMonths[months.totals.indexOf(max)] + " · " + max, tr("Сумма за все годы", "Total for all years"),SkyTheme.colors.warn)
                 }
-                StatValue(best + " · " + months.count, if (future) "Самый загруженный месяц" else "Рекорд за один месяц",
-                    if (months.multipleYears) Color.White else profileGold)
+                StatValue(best + " · " + months.count, if (future) tr("Самый загруженный месяц", "Busiest month") else tr("Рекорд за один месяц", "Most in one month"),
+                    if (months.multipleYears) SkyTheme.colors.heading else SkyTheme.colors.warn)
             }
         }
     }
@@ -166,15 +166,15 @@ internal fun ProfileMap(rows: List<JournalLeg>, registry: Map<String,AirportEntr
     }
     val directions = remember(rows) { rows.map { it.from to it.to }.distinct().size }
     StatPanel {
-        Text("География",style = MaterialTheme.typography.titleMedium)
+        Text(tr("География", "Geography"),style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatValue(cities.toString(), "Города")
-            StatValue(atlas.regions.size.toString(),"Континенты",profileIce)
-            StatValue(directions.toString(),"Направления")
+            StatValue(cities.toString(), tr("Города", "Cities"))
+            StatValue(atlas.regions.size.toString(),tr("Континенты", "Continents"),SkyTheme.colors.accent)
+            StatValue(directions.toString(),tr("Направления", "Routes"))
         }
         if (atlas.airports.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatChip("Мир", atlas.region == null) { selection = null }
+                StatChip(tr("Мир", "World"), atlas.region == null) { selection = null }
                 atlasRegions.forEach { (code, name) ->
                     atlas.regions[code]?.let { count ->
                         StatChip(name + " · " + count, atlas.region == code) { selection = code }
@@ -184,24 +184,24 @@ internal fun ProfileMap(rows: List<JournalLeg>, registry: Map<String,AirportEntr
             var airport by remember(atlas){mutableStateOf<String?>(null)}
             VisitedAirports(atlas){airport=it}
             airport?.let { code ->
-                RegistrationFlights(listOfNotNull(code,registry[code]?.let { it.cityRu.ifBlank { it.cityEn } }?.takeIf(String::isNotBlank)).joinToString(" · "),rows.filter{it.from==code||it.to==code},true){airport=null}
+                RegistrationFlights(listOfNotNull(code,registry[code]?.let { if (englishUi()) it.cityEn.ifBlank { it.cityRu } else it.cityRu.ifBlank { it.cityEn } }?.takeIf(String::isNotBlank)).joinToString(" · "),rows.filter{it.from==code||it.to==code},true){airport=null}
             }
-            Text(if (atlas.region == null) "На карте · " + atlas.airports.size + " из " + registry.size + " аэропортов"
-                else atlasRegions[atlas.region] + " · направления внутри региона " + atlas.routes.size,
-                color = profileMuted,style = MaterialTheme.typography.bodySmall)
+            Text(if (atlas.region == null) tr("На карте · ", "On the map · ") + atlas.airports.size + tr(" из ", " of ") + registry.size + tr(" аэропортов", " airports")
+                else atlasRegions[atlas.region] + tr(" · направления внутри региона ", " · routes within the region ") + atlas.routes.size,
+                color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
         }
         if (distances.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("≈ %.2f ×".format(distances.sumOf { it.toLong() } / 40075.0),color = profileIce,style = MaterialTheme.typography.titleLarge)
-                Text("Вокруг Земли по экватору",color = profileMuted,style = MaterialTheme.typography.bodySmall)
+                Text("≈ %.2f ×".format(distances.sumOf { it.toLong() } / 40075.0),color = SkyTheme.colors.accent,style = MaterialTheme.typography.titleLarge.copy(fontFamily = TextFamily))
+                Text(tr("Вокруг Земли по экватору", "Around the Earth at the equator"),color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
             }
         }
         if (atlas.missing.isNotEmpty()) {
-            JournalFold("Без координат",atlas.missing.size.toString(),missingOpen) { missingOpen = !missingOpen }
-            if (missingOpen) TextButton(onClick=repair) { Text("Привязать к справочнику") }
+            JournalFold(tr("Без координат", "No coordinates"),atlas.missing.size.toString(),missingOpen) { missingOpen = !missingOpen }
+            if (missingOpen) TextButton(onClick=repair, shape = MaterialTheme.shapes.small) { Text(tr("Привязать к справочнику", "Link to the airport list")) }
             if (missingOpen) Text(atlas.missing.joinToString(" · ") +
-                "\nРейсы учтены. Проверьте коды в записях журнала. Без обеих точек линию построить нельзя.",
-                color = profileMuted,style = MaterialTheme.typography.bodySmall)
+                tr("\nРейсы учтены. Проверьте коды в записях журнала. Без обеих точек линию построить нельзя.", "\nThe flights are counted. Check the codes in the logbook entries. A line needs both airports."),
+                color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
         }
     }
 }

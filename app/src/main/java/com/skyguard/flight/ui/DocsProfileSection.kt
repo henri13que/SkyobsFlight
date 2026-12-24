@@ -75,6 +75,7 @@ import com.skyguard.flight.MrzParser
 import com.skyguard.flight.RuPassportType
 import com.skyguard.flight.VisaBenefits
 import com.skyguard.flight.R
+import com.skyguard.flight.ui.theme.SkyTheme
 import com.skyguard.flight.uiLocale
 import androidx.compose.ui.res.stringResource
 import java.time.LocalDate
@@ -123,7 +124,7 @@ private fun formatExpiry(yyyyMm: String, english: Boolean, notSet: String): Stri
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DocsProfileSection() {
+internal fun DocsProfileSection(showSwitch: Boolean = true) {
     val context = LocalContext.current
     val isEnglish = context.uiLocale().language.equals("en", ignoreCase = true)
     val months = remember(isEnglish) { monthNames(isEnglish) }
@@ -236,20 +237,18 @@ internal fun DocsProfileSection() {
         (if (saved.expiryMonth.isNotBlank()) stringResource(R.string.dp_until_part, formatExpiry(saved.expiryMonth, isEnglish, notSetText)) else "") +
         (if (saved.visas.isNotEmpty()) stringResource(R.string.dp_visas_part, saved.visas.joinToString(", ")) else "")
 
-    val visaAccent = Color(0xFF2CE6A3)
-    val visaOnContainer = Color(0xFF0E2F2A)
-    val visaOffContainer = Color(0xFF10222E)
+    val sky = SkyTheme.colors
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (saved.enabled) visaOnContainer else visaOffContainer,
+        shape = RoundedCornerShape(0.dp),
+        color = if (saved.enabled) sky.goodBg else sky.card,
         border = BorderStroke(
             width = if (saved.enabled) 2.dp else 1.5.dp,
-            color = if (saved.enabled) visaAccent else Color(0xFF2CE6A3).copy(alpha = 0.55f),
+            color = if (saved.enabled) sky.good else sky.outline,
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
+            if (showSwitch) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
@@ -273,18 +272,18 @@ internal fun DocsProfileSection() {
                             stringResource(R.string.dp_toggle_title),
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (saved.enabled) Color(0xFFDFFFF1) else MaterialTheme.colorScheme.onSurface,
+                            color = if (saved.enabled) sky.onGoodBg else sky.heading,
                         )
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (saved.enabled) visaAccent else Color(0xFF234154),
+                            shape = RoundedCornerShape(0.dp),
+                            color = if (saved.enabled) sky.good else sky.track,
                         ) {
                             Text(
                                 text = if (saved.enabled) "ON" else "OFF",
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (saved.enabled) Color(0xFF042219) else Color(0xFF9CD4C0),
+                                color = if (saved.enabled) sky.onAccent else sky.body,
                                 letterSpacing = 0.6.sp,
                             )
                         }
@@ -292,7 +291,7 @@ internal fun DocsProfileSection() {
                     Text(
                         stringResource(if (saved.enabled) R.string.dp_toggle_on else R.string.dp_toggle_off),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (saved.enabled) Color(0xFFA6F5D7) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (saved.enabled) sky.onGoodBg else sky.muted,
                     )
                 }
                 Switch(
@@ -306,12 +305,12 @@ internal fun DocsProfileSection() {
                         }
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF042219),
-                        checkedTrackColor = visaAccent,
-                        checkedBorderColor = Color(0xFF6BFFC8),
-                        uncheckedThumbColor = Color(0xFFBCEEE0),
-                        uncheckedTrackColor = Color(0xFF1A3440),
-                        uncheckedBorderColor = visaAccent.copy(alpha = 0.7f),
+                        checkedThumbColor = sky.onAccent,
+                        checkedTrackColor = sky.good,
+                        checkedBorderColor = sky.good,
+                        uncheckedThumbColor = sky.muted,
+                        uncheckedTrackColor = sky.track,
+                        uncheckedBorderColor = sky.muted,
                     ),
                 )
             }
@@ -319,15 +318,15 @@ internal fun DocsProfileSection() {
                 MetroFold(stringResource(R.string.dp_fold_title), open, summary) { open = !open }
                 if (open) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF132A23),
+                    shape = RoundedCornerShape(0.dp),
+                    color = sky.infoBg,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         stringResource(R.string.dp_privacy_note),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFA6E9CA),
+                        color = sky.onInfoBg,
                         lineHeight = 16.sp,
                     )
                 }
@@ -341,11 +340,13 @@ internal fun DocsProfileSection() {
                             else camPermission.launch(Manifest.permission.CAMERA)
                         },
                         modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.small,
                     ) { Text(stringResource(if (scanning) R.string.dp_stop else R.string.dp_scanner_btn), fontSize = 13.sp) }
                     OutlinedButton(
                         enabled = !busyPhoto && !scanning,
                         onClick = { runCatching { photoPicker.launch("image/*") } },
                         modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.small,
                     ) { Text(stringResource(if (busyPhoto) R.string.dp_reading else R.string.dp_photo_btn), fontSize = 13.sp) }
                 }
 
@@ -392,7 +393,7 @@ internal fun DocsProfileSection() {
                                 this.controller = controller
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(12.dp)),
+                        modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(0.dp)),
                     )
                     Text(
                         stringResource(R.string.dp_cam_hint),
@@ -408,18 +409,18 @@ internal fun DocsProfileSection() {
                 // Shown ONLY for visas & residence permits (NOT passports).
                 benefitCode?.let { VisaBenefits.forCode(it) }?.let { guide ->
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF12253A),
+                        shape = RoundedCornerShape(0.dp),
+                        color = sky.infoBg,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(guide.title, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color(0xFF8DD8FF))
+                            Text(guide.title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = sky.onInfoBg)
                             guide.points.forEach { pt ->
-                                Text("• $pt", fontSize = 11.5.sp, color = Color(0xFFDCEBFA), lineHeight = 15.sp)
+                                Text("• $pt", fontSize = 12.sp, color = sky.body, lineHeight = 16.sp)
                             }
                             Text(
                                 stringResource(R.string.dp_benefits_disclaimer),
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -441,12 +442,14 @@ internal fun DocsProfileSection() {
                                     citizenships = next.ifEmpty { setOf(code) }
                                 },
                                 label = { Text(label, fontSize = 12.sp) },
+                                shape = MaterialTheme.shapes.small,
                             )
                         }
                         FilterChip(
                             selected = showOtherCit,
                             onClick = { showOtherCit = !showOtherCit },
                             label = { Text(stringResource(R.string.dp_other_cit), fontSize = 12.sp) },
+                            shape = MaterialTheme.shapes.small,
                         )
                     }
                     if (showOtherCit) {
@@ -465,7 +468,7 @@ internal fun DocsProfileSection() {
                                     otherCitText = ""
                                     showOtherCit = false
                                 }
-                            }) { Text(stringResource(R.string.dp_add)) }
+                            }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.dp_add)) }
                         }
                     }
 
@@ -481,6 +484,7 @@ internal fun DocsProfileSection() {
                                     selected = ruType == type,
                                     onClick = { ruType = type },
                                     label = { Text(stringResource(lblRes), fontSize = 12.sp) },
+                                    shape = MaterialTheme.shapes.small,
                                 )
                             }
                         }
@@ -499,7 +503,7 @@ internal fun DocsProfileSection() {
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
                         )
-                        TextButton(onClick = { hasExpiry = !hasExpiry }) {
+                        TextButton(onClick = { hasExpiry = !hasExpiry }, shape = MaterialTheme.shapes.small) {
                             Text(stringResource(if (hasExpiry) R.string.fl_reset else R.string.dp_choose), fontSize = 12.sp)
                         }
                     }
@@ -532,6 +536,7 @@ internal fun DocsProfileSection() {
                                 }
                             },
                                 label = { Text(label, fontSize = 12.sp) },
+                                shape = MaterialTheme.shapes.small,
                             )
                         }
                     }
@@ -550,12 +555,12 @@ internal fun DocsProfileSection() {
                                 ),
                             )
                             feedback = context.getString(R.string.dp_saved_local)
-                        }) { Text(stringResource(R.string.ui_save), fontWeight = FontWeight.Bold) }
+                        }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_save), fontWeight = FontWeight.Bold) }
                         TextButton(onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(IATA_TIMATIC_URL)))
                             }
-                        }) { Text("IATA Timatic ↗") }
+                        }, shape = MaterialTheme.shapes.small) { Text("IATA Timatic ↗") }
                     }
                 }
             }
@@ -578,7 +583,7 @@ private fun MonthYearWheelPicker(
     val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(0.dp),
         color = surfaceColor,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -588,7 +593,7 @@ private fun MonthYearWheelPicker(
                     .fillMaxWidth()
                     .height(itemHeight)
                     .align(Alignment.Center)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(0.dp))
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

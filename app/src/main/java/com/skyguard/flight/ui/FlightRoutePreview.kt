@@ -1,15 +1,23 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.sourceName
+import com.skyguard.flight.tr
 import androidx.compose.ui.res.stringResource
 import com.skyguard.flight.R
 import com.skyguard.flight.routeProgress
 import com.skyguard.flight.routeObservation
 import com.skyguard.flight.currentPosition
 import com.skyguard.flight.mapAircraft
+import com.skyguard.flight.ui.theme.SkyTheme
 import com.skyguard.flight.uiLocale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 
@@ -77,11 +85,13 @@ private data class PreviewOutline(val border: Boolean, val points: List<PreviewP
 
 @Composable
 internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modifier) {
+    if (!com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.MAP)) return
     val departure = flight.departure?.previewPoint()
     val arrival = flight.arrival?.previewPoint()
     val colors = MaterialTheme.colorScheme
+    val sky = SkyTheme.colors
     val panel = modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(0))
-        .background(Color(0xFF0B2239))
+        .background(sky.map)
 
     val first = departure ?: arrival
     if (first == null) {
@@ -110,10 +120,24 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     val now = sourceClock()
     val remaining = flight.journeyRemaining(now)
     val position = flight.routeObservation(now)
+
+    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "routeAnim")
+    val animProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(2200, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+        ),
+        label = "animProgress",
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-        Text(stringResource(R.string.rp_dep_label, flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()), Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium)
-        Text(stringResource(R.string.rp_arr_label, flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()), Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        val depCity = flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()
+        val arrCity = flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()
+        Text(tr("🛫 ОТПРАВЛЕНИЕ: $depCity", "🛫 DEPARTURE: $depCity"), Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(tr("🛬 ПРИБЫТИЕ: $arrCity", "🛬 ARRIVAL: $arrCity"), Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
     val fresh = flight.mapAircraft(now)
     Canvas(panel.semantics { contentDescription = previewDescription }) {
@@ -153,22 +177,49 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                 }
                 drawPath(
                     path = path,
-                    color = Color(0xFF6EB0CB).copy(alpha = if (outline.border) 0.42f else 0.74f),
-                    style = Stroke(width = if (outline.border) 0.8.dp.toPx() else 1.dp.toPx()),
+                    color = if (outline.border) sky.mapBorder else sky.mapCoast,
+                    style = Stroke(width = if (outline.border) 0.8.dp.toPx() else 1.1.dp.toPx()),
                 )
             }
 
             val from = departure?.let(::project)
             val to = arrival?.let(::project)
-            if (position == null && from != null && to != null && (from - to).getDistance() > 1.dp.toPx()) {
+            if (from != null && to != null && (from - to).getDistance() > 1.dp.toPx()) {
+                val dashPhase = animProgress * 30.dp.toPx()
                 drawLine(
                     color = colors.primary,
                     start = from,
                     end = to,
-                    strokeWidth = 2.dp.toPx(),
+                    strokeWidth = 2.5.dp.toPx(),
                     cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(8.dp.toPx(), 6.dp.toPx()),
+                        phase = -dashPhase,
+                    ),
                 )
+
+                val movingX = from.x + (to.x - from.x) * animProgress
+                val movingY = from.y + (to.y - from.y) * animProgress
+                val movingPos = Offset(movingX, movingY)
+
+                drawCircle(colors.primary.copy(alpha = 0.85f), 4.5.dp.toPx(), movingPos)
+                drawCircle(colors.primary.copy(alpha = 0.35f), 9.dp.toPx(), movingPos)
+
+                val angle = kotlin.math.atan2((to.y - from.y).toDouble(), (to.x - from.x).toDouble()).toFloat()
+                val arrowSize = 10.dp.toPx()
+                val arrowPath = Path().apply {
+                    moveTo(to.x, to.y)
+                    lineTo(
+                        to.x - arrowSize * kotlin.math.cos(angle - 0.45f).toFloat(),
+                        to.y - arrowSize * kotlin.math.sin(angle - 0.45f).toFloat(),
+                    )
+                    lineTo(
+                        to.x - arrowSize * kotlin.math.cos(angle + 0.45f).toFloat(),
+                        to.y - arrowSize * kotlin.math.sin(angle + 0.45f).toFloat(),
+                    )
+                    close()
+                }
+                drawPath(arrowPath, color = colors.tertiary)
             }
             position?.let {
                 val point = project(PreviewPoint(it.lat.toFloat(), it.lon.toFloat()))
@@ -177,9 +228,9 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                         it.source.contains("receiver area", ignoreCase = true)
                     if (isApprox) {
                         val rPx = (scale * 1.35f).coerceIn(18.dp.toPx(), 42.dp.toPx())
-                        drawCircle(Color(0xFFFFBD58).copy(alpha = 0.14f), rPx, point)
+                        drawCircle(sky.mapPoint.copy(alpha = 0.14f), rPx, point)
                         drawCircle(
-                            Color(0xFFFFBD58).copy(alpha = 0.78f),
+                            sky.mapPoint.copy(alpha = 0.78f),
                             rPx,
                             point,
                             style = Stroke(
@@ -188,9 +239,9 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                             ),
                         )
                     } else {
-                        drawCircle(Color.White.copy(alpha = 0.2f), 11.dp.toPx(), point)
+                        drawCircle(colors.primary.copy(alpha = 0.22f), 11.dp.toPx(), point)
                     }
-                    drawCircle(Color.White, 5.dp.toPx(), point)
+                    drawCircle(colors.primary, 5.dp.toPx(), point)
                 }
             }
             from?.let { drawAirportPin(it, colors.primary, colors.onPrimary) }
@@ -223,13 +274,13 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
 
 private fun drawTu204Canvas(canvas: android.graphics.Canvas) {
     val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.WHITE
+        color = 0xFF0C1829.toInt()
         style = android.graphics.Paint.Style.FILL
     }
     val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF0A1729.toInt()
+        color = android.graphics.Color.WHITE
         style = android.graphics.Paint.Style.STROKE
-        strokeWidth = 3.0f
+        strokeWidth = 4.0f
         strokeJoin = android.graphics.Paint.Join.ROUND
         strokeCap = android.graphics.Paint.Cap.ROUND
     }
@@ -303,7 +354,7 @@ internal fun routeCaption(flight: TrackedFlight, now: Long, english: Boolean = f
             else -> "Позиция"
         },
         progress?.takeIf { point == null }?.let { if (english) "By time ≈${(it * 100).toInt()}%" else "По времени ≈${(it * 100).toInt()}%" },
-        if (point != null) listOfNotNull(point.source, ageLabel).joinToString(" · ")
+        if (point != null) listOfNotNull(sourceName(point.source), ageLabel).joinToString(" · ")
         else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..3_600_000L }?.let {
             if (english) "Aircraft found · flight not confirmed" else "Борт найден · рейс не подтверждён"
         }
@@ -361,6 +412,7 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
         value = PreviewAtlas.load(context)
     }
     val frame = remember(atlas) { atlasFrame(atlas.airports, atlas.region != null) }
+    val sky = SkyTheme.colors
     var zoom by remember(atlas) { mutableFloatStateOf(1f) }
     var offset by remember(atlas) { mutableStateOf(Offset.Zero) }
     val description = stringResource(
@@ -371,7 +423,7 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
     )
     Box {
         Canvas(Modifier.fillMaxWidth().aspectRatio(if (atlas.region == null) 2f else 1.5f)
-            .clip(RoundedCornerShape(0)).background(Color(0xFF0B2239))
+            .clip(RoundedCornerShape(0)).background(sky.map)
             .pointerInput(atlas,zoom,offset) {
                 detectTapGestures { p ->
                     val m=6.dp.toPx()
@@ -417,7 +469,7 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
                     else path.lineTo(p.x, p.y)
                     last = x
                 }
-                drawPath(path, if (line.border) Color(0xFF2D506A) else Color(0xFF568CA5),
+                drawPath(path, if (line.border) sky.mapBorder else sky.mapCoast,
                     style = Stroke(width = .85.dp.toPx()))
             }
             atlas.routes.forEach { (a,b) ->
@@ -425,21 +477,21 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
                 val delta = wrapAtlas(b.lon - a.lon) / frame.width
                 for (i in -1..1) {
                     val start = x + i * 360.0 / frame.width
-                    drawLine(Color(0x9955C7FF), point(start,frame.y(a.lat)),
+                    drawLine(sky.mapRoute, point(start,frame.y(a.lat)),
                         point(start + delta, frame.y(b.lat)), 1.dp.toPx())
                 }
             }
             val radius = if (atlas.airports.size > 50 && zoom < 2) 2.25.dp.toPx() else 3.1.dp.toPx()
             atlas.airports.forEach {
                 val p = point(frame.x(it.lon),frame.y(it.lat))
-                drawCircle(Color(0xFF071529), radius + 1.dp.toPx(), p)
-                drawCircle(Color(0xFFFFBC56), radius, p)
+                drawCircle(sky.map, radius + 1.dp.toPx(), p)
+                drawCircle(sky.mapPoint, radius, p)
             }
         }
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-        TextButton(enabled=zoom>1f,onClick={ zoom=(zoom/1.5f).coerceAtLeast(1f);offset=Offset.Zero }){Text("−")}
-        TextButton(onClick = { zoom = 1f; offset = Offset.Zero }) { Text(stringResource(R.string.rp_zoom_reset, (zoom * 100).toInt())) }
-        TextButton(enabled=zoom<5f,onClick={zoom=(zoom*1.5f).coerceAtMost(5f)}){Text("+")}
+        TextButton(enabled=zoom>1f,onClick={ zoom=(zoom/1.5f).coerceAtLeast(1f);offset=Offset.Zero }, shape = MaterialTheme.shapes.small){Text("−")}
+        TextButton(onClick = { zoom = 1f; offset = Offset.Zero }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.rp_zoom_reset, (zoom * 100).toInt())) }
+        TextButton(enabled=zoom<5f,onClick={zoom=(zoom*1.5f).coerceAtMost(5f)}, shape = MaterialTheme.shapes.small){Text("+")}
     }
 }

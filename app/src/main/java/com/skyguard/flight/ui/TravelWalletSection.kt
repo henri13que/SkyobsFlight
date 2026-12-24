@@ -97,6 +97,7 @@ internal fun TravelWalletSection() {
                     addSheetOpen = true
                 },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                shape = MaterialTheme.shapes.small,
             ) {
                 Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
@@ -113,6 +114,7 @@ internal fun TravelWalletSection() {
                 selected = filterKind == null,
                 onClick = { filterKind = null },
                 label = { Text(stringResource(R.string.ui_airports_all)) },
+                shape = MaterialTheme.shapes.small,
             )
             TravelWalletKind.entries.forEach { kind ->
                 val count = items.count { it.kind == kind }
@@ -124,13 +126,14 @@ internal fun TravelWalletSection() {
                         val base = stringResource(kind.labelRes)
                         Text(if (count > 0) "$base · $count" else base, maxLines = 1)
                     },
+                    shape = MaterialTheme.shapes.small,
                 )
             }
         }
 
         if (shown.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(0.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
@@ -215,7 +218,7 @@ private fun TravelWalletCardRow(item: TravelWalletItem, onClick: () -> Unit) {
     val accent = item.kind.tint()
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(0.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -227,7 +230,7 @@ private fun TravelWalletCardRow(item: TravelWalletItem, onClick: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                    .background(accent.copy(alpha = 0.16f), RoundedCornerShape(0.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(item.kind.icon(), null, tint = accent, modifier = Modifier.size(22.dp))
@@ -333,6 +336,7 @@ private fun TravelWalletAddSheet(
                         onClick = { kind = k },
                         leadingIcon = { Icon(k.icon(), null, Modifier.size(16.dp)) },
                         label = { Text(stringResource(k.labelRes), maxLines = 1) },
+                        shape = MaterialTheme.shapes.small,
                     )
                 }
             }
@@ -408,7 +412,7 @@ private fun TravelWalletAddSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.small) {
                     Text(stringResource(R.string.ui_cancel))
                 }
                 Button(
@@ -430,6 +434,7 @@ private fun TravelWalletAddSheet(
                     },
                     enabled = title.isNotBlank(),
                     modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.small,
                 ) {
                     Text(stringResource(R.string.ui_save))
                 }
@@ -472,7 +477,7 @@ private fun TravelWalletDetailDialog(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .background(Color.White, RoundedCornerShape(14.dp))
+                            .background(Color.White, RoundedCornerShape(0.dp))
                             .padding(12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -486,7 +491,7 @@ private fun TravelWalletDetailDialog(
                     }
                 }
                 if (onCall != null) {
-                    Button(onClick = onCall, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = onCall, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
                         Icon(Icons.Outlined.Call, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.tw_call_assistance))
@@ -496,16 +501,16 @@ private fun TravelWalletDetailDialog(
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onDelete, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                TextButton(onClick = onDelete, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), shape = MaterialTheme.shapes.small) {
                     Text(stringResource(R.string.ui_delete))
                 }
-                TextButton(onClick = onEdit) {
+                TextButton(onClick = onEdit, shape = MaterialTheme.shapes.small) {
                     Text(stringResource(R.string.tw_edit_btn))
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_close)) }
+            TextButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_close)) }
         },
     )
 }

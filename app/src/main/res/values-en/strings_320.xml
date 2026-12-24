@@ -11,7 +11,7 @@
     <string name="turn320">About %1$d min between aircraft arrival and scheduled departure</string>
     <string name="late320">Aircraft arrives %1$d min after scheduled departure. Delay unconfirmed.</string>
     <string name="os_license320">Confirm OpenSky terms in settings</string>
-    <string name="os_setup320">Set up personal API or proxy</string>
+    <string name="os_setup320">Complete the OpenSky settings</string>
     <string name="os_final320">Polling stopped</string>
     <string name="os_wait320">Waiting for departure</string>
     <string name="os_aircraft320">No registration or ICAO24</string>

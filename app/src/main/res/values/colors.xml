@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Фон заставки и окна, картинки виджетов в списке выбора. Остальные цвета в ui/theme/Color.kt. Тёмная пара в values-night. -->
 <resources>
-    <color name="skyguard_bg_primary">#0B101C</color>
-    <color name="skyguard_bg_surface">#121A2A</color>
-    <color name="skyguard_accent_cyan">#4CC3FF</color>
-    <color name="skyguard_accent_glow">#7ED6FF</color>
-    <color name="skyguard_text_primary">#EAF4FF</color>
-    <color name="skyguard_text_secondary">#8FA3BF</color>
+    <color name="skyguard_bg_primary">#F2F5FA</color>
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="widget_track">#E6ECF4</color>
+    <color name="widget_accent">#0062CC</color>
+    <color name="widget_good">#15803D</color>
+    <color name="widget_muted">#52657F</color>
+    <color name="widget_text">#0C1829</color>
+    <color name="widget_on_tone">#FFFFFF</color>
+    <color name="brand_line">#0062CC</color>
+    <color name="brand_detail">#0C1829</color>
 </resources>

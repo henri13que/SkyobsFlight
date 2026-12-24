@@ -65,7 +65,7 @@ internal fun TripItineraryCard(
             Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (steps.size > 1) {
-            TextButton(onClick = { expanded = !expanded }) {
+            TextButton(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.small) {
                 Text(stringResource(if (expanded) R.string.trip_itinerary_collapse else R.string.trip_itinerary_expand))
             }
             if (expanded) steps.drop(1).forEach { step ->
@@ -132,11 +132,11 @@ private fun TripStepRow(
             iata = code.takeIf(AviationRegistry::isValidIata),
             icao = code.takeIf(AviationRegistry::isValidIcao),
         )
-        TextButton(onClick = { onOpenAirport(destination) }) { Text(stringResource(R.string.trip_open_airport, code)) }
+        TextButton(onClick = { onOpenAirport(destination) }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.trip_open_airport, code)) }
     }
     if (step.kind == TripStepKind.DEPARTURE || step.kind == TripStepKind.ARRIVAL) {
         leg?.flight?.let { flight ->
-            TextButton(onClick = { onOpenFlight(flight) }) { Text(stringResource(R.string.trip_open_flight)) }
+            TextButton(onClick = { onOpenFlight(flight) }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.trip_open_flight)) }
         }
     }
     if (step.kind == TripStepKind.BOARD || step.kind == TripStepKind.DEPARTURE) {
@@ -147,7 +147,7 @@ private fun TripStepRow(
 @Composable
 internal fun TripPassButton(pass: LinkedTripPass, onOpen: (String, Int) -> Unit) {
     val passenger = listOfNotNull(pass.passenger, pass.seat).joinToString(" · ")
-    TextButton(onClick = { onOpen(pass.passId, pass.segmentIndex) }) {
+    TextButton(onClick = { onOpen(pass.passId, pass.segmentIndex) }, shape = MaterialTheme.shapes.small) {
         Text(if (passenger.isBlank()) stringResource(R.string.ui_boarding_pass) else stringResource(R.string.trip_open_pass, passenger))
     }
 }
@@ -214,7 +214,7 @@ internal fun TripConnectionCard(
         } else if (awaitingDeparture) {
             Text(stringResource(R.string.trip_gate_cutoff_unknown), style = MaterialTheme.typography.bodySmall)
         }
-        if (onEditGate != null) TextButton(onClick = onEditGate) {
+        if (onEditGate != null) TextButton(onClick = onEditGate, shape = MaterialTheme.shapes.small) {
             Text(stringResource(if (cutoff == null) R.string.trip_gate_cutoff_edit else R.string.trip_gate_cutoff_change))
         }
         bufferMinutes?.let {
@@ -222,7 +222,7 @@ internal fun TripConnectionCard(
             if (connection.belowBuffer) Text(stringResource(R.string.trip_connection_short, context.tripDuration(it.toLong())),
                 color = MaterialTheme.colorScheme.error)
         }
-        if (onEditBuffer != null) TextButton(onClick = onEditBuffer) { Text(stringResource(R.string.trip_connection_buffer_edit)) }
+        if (onEditBuffer != null) TextButton(onClick = onEditBuffer, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.trip_connection_buffer_edit)) }
         Text(stringResource(R.string.trip_connection_gap_explainer), style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -252,14 +252,14 @@ internal fun EditTripGateClose(leg: TripLegView, zone: String, onDismiss: () -> 
             )
         },
         confirmButton = {
-            TextButton(onClick = { parsed?.let { onSave(it.toEpochMilli()) } }, enabled = parsed != null) {
+            TextButton(onClick = { parsed?.let { onSave(it.toEpochMilli()) } }, enabled = parsed != null, shape = MaterialTheme.shapes.small) {
                 Text(stringResource(R.string.ui_save))
             }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (current != null) TextButton(onClick = { onSave(null) }) { Text(stringResource(R.string.trip_gate_cutoff_remove)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) }
+                if (current != null) TextButton(onClick = { onSave(null) }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.trip_gate_cutoff_remove)) }
+                TextButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_cancel)) }
             }
         },
     )

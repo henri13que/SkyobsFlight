@@ -49,7 +49,7 @@ object FlightChangeDetector {
                 route.takeIf(String::isNotBlank),
                 time?.let { context?.getString(expectedId, it) ?: it },
             ).joinToString(" · ")
-            val title = context?.getString(R.string.notification_delay, name, duration) ?: "$name · задержан на +$duration"
+            val title = context?.getString(R.string.notification_delay, name, duration) ?: tr("$name · задержан на +$duration", "$name · delayed by +$duration")
             add(FlightChange(n.id, FlightChange.Kind.DELAY, title, info))
         }
 
@@ -71,15 +71,15 @@ object FlightChangeDetector {
             val title = when {
                 planned -> {
                     val after = timestamp(departure, departure.scheduledInstant, departure.scheduledClock()).orEmpty()
-                    context?.getString(R.string.live_departure_time_fact, name, after) ?: "$name · вылет $after"
+                    context?.getString(R.string.live_departure_time_fact, name, after) ?: tr("$name · вылет $after", "$name · departure $after")
                 }
                 estimated -> {
                     val after = timestamp(departure, departure.expectedInstant, departure.departureClock()).orEmpty()
-                    context?.getString(R.string.live_departure_time_fact, name, after) ?: "$name · вылет $after"
+                    context?.getString(R.string.live_departure_time_fact, name, after) ?: tr("$name · вылет $after", "$name · departure $after")
                 }
                 actual -> {
                     val time = departure.departureClock().orEmpty()
-                    context?.getString(R.string.live_actual_departure_fact, name, time) ?: "$name · вылетел $time"
+                    context?.getString(R.string.live_actual_departure_fact, name, time) ?: tr("$name · вылетел $time", "$name · departed $time")
                 }
                 else -> null
             }
@@ -91,7 +91,7 @@ object FlightChangeDetector {
         val oldGate = o.departure?.displayGate
         val newGate = departure?.displayGate
         if (!newGate.isNullOrBlank() && newGate != oldGate) {
-            val title = context?.getString(R.string.notification_gate, name, newGate) ?: "$name · выход $newGate"
+            val title = context?.getString(R.string.notification_gate, name, newGate) ?: tr("$name · выход $newGate", "$name · gate $newGate")
             val changed = oldGate?.takeIf(String::isNotBlank)?.let {
                 context?.getString(R.string.notification_gate_changed, it, newGate) ?: "$it → $newGate"
             }
@@ -102,7 +102,7 @@ object FlightChangeDetector {
         val newTerminal = departure?.displayTerminal
         if (!newTerminal.isNullOrBlank() && newTerminal != oldTerminal) {
             val title = context?.getString(R.string.notification_terminal, name, newTerminal)
-                ?: "$name · терминал $newTerminal"
+                ?: tr("$name · терминал $newTerminal", "$name · terminal $newTerminal")
             val changed = oldTerminal?.takeIf(String::isNotBlank)?.let {
                 context?.getString(R.string.notification_terminal_changed, it, newTerminal) ?: "$it → $newTerminal"
             }
@@ -147,7 +147,7 @@ object SkyGuardNotifications {
         return FlightChange(
             flight.id, FlightChange.Kind.AIRCRAFT,
             context?.getString(R.string.notification_aircraft, name, registration)
-                ?: "$name · назначен борт $registration",
+                ?: tr("$name · назначен борт $registration", "$name · aircraft assigned $registration"),
             listOfNotNull(flight.effectiveAircraftModel, age).joinToString(" · "),
         )
     }

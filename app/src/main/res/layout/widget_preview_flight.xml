@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0E1626"
+    android:background="@color/widget_bg"
     android:orientation="vertical">
 
     <LinearLayout
@@ -42,7 +42,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="IST → JFK"
-            android:textColor="#F2F5FB"
+            android:textColor="@color/widget_text"
             android:textSize="20sp"
             android:textStyle="bold" />
 
@@ -53,15 +53,15 @@
             android:layout_marginTop="8dp"
             android:max="100"
             android:progress="42"
-            android:progressBackgroundTint="#152038"
-            android:progressTint="#4CC2FF" />
+            android:progressBackgroundTint="@color/widget_track"
+            android:progressTint="@color/widget_accent" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:text="15:20 → 18:20 · Gate B12 · T1"
-            android:textColor="#9FB0CF"
+            android:textColor="@color/widget_muted"
             android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

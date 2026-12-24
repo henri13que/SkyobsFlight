@@ -150,7 +150,7 @@ internal object ApiKeysBackup {
             when (it) {
                 "oag" -> "OAG"
                 "rapid" -> "AeroDataBox"
-                "yandex" -> "Яндекс"
+                "yandex" -> tr("Яндекс", "Yandex")
                 else -> it.uppercase()
             }
         }
@@ -178,11 +178,11 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
         val secret = password
         reset()
         if (uri == null) {
-            status = "Экспорт отменён."
+            status = tr("Экспорт отменён.", "Export canceled.")
             return@rememberLauncherForActivityResult
         }
         if (secret.length < ApiKeysBackup.MIN_PERSONAL_PASSWORD) {
-            status = "Пароль должен быть не короче 12 символов."
+            status = tr("Пароль должен быть не короче 12 символов.", "The password must be at least 12 characters.")
             return@rememberLauncherForActivityResult
         }
         working = true
@@ -192,11 +192,11 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
                     val data = ApiKeysBackup.encode(keys, secret)
                     requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
                 }
-                status = "Файл .skyobs-keys сохранён (ключей: ${exportable.size}). Загружайте в браузер и Telegram."
+                status = tr("Файл .skyobs-keys сохранён (ключей: ${exportable.size}). Загружайте в браузер и Telegram.", ".skyobs-keys file saved (keys: ${exportable.size}). You can load it in the browser and Telegram.")
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                status = "Не удалось сохранить файл ключей."
+                status = tr("Не удалось сохранить файл ключей.", "Couldn't save the key file.")
             } finally {
                 working = false
             }
@@ -206,7 +206,7 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
     val plainCreateLauncher = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
         plainDialogOpen = false
         if (uri == null) {
-            status = "Экспорт открытого JSON отменён."
+            status = tr("Экспорт открытого JSON отменён.", "Plain JSON export canceled.")
             return@rememberLauncherForActivityResult
         }
         working = true
@@ -216,11 +216,11 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
                     val data = ApiKeysBackup.encodePlainJson(keys)
                     requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
                 }
-                status = "Открытый JSON сохранён (ключей: ${exportable.size}). Удалите файл после передачи клиенту."
+                status = tr("Открытый JSON сохранён (ключей: ${exportable.size}). Удалите файл после передачи клиенту.", "Plain JSON saved (keys: ${exportable.size}). Delete the file after giving it to the client.")
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                status = "Не удалось сохранить JSON-файл ключей."
+                status = tr("Не удалось сохранить JSON-файл ключей.", "Couldn't save the JSON key file.")
             } finally {
                 working = false
             }
@@ -231,10 +231,9 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        HorizontalDivider()
-        Text("Перенос ключей в браузер и Telegram", style = MaterialTheme.typography.titleSmall)
+        Text(tr("Перенос ключей в браузер и Telegram", "Move keys to the browser and Telegram"), style = MaterialTheme.typography.titleSmall)
         Text(
-            "Зашифрованный файл .skyobs-keys (OAG, AeroDataBox, Яндекс) — можно загружать сколько угодно раз. OpenSky client_secret в файл не включается.",
+            tr("Зашифрованный файл .skyobs-keys (OAG, AeroDataBox, Яндекс) — можно загружать сколько угодно раз. OpenSky client_secret в файл не включается.", "Encrypted .skyobs-keys file (OAG, AeroDataBox, Yandex). You can load it any number of times. The OpenSky client_secret is not included."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -242,15 +241,17 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
             OutlinedButton(
                 enabled = !working && exportable.isNotEmpty(),
                 onClick = { dialogOpen = true },
+                shape = MaterialTheme.shapes.small,
             ) {
-                Text(if (working) "Шифрование…" else "Выгрузить .skyobs-keys (${exportable.size})")
+                Text(if (working) tr("Шифрование…", "Encrypting…") else tr("Выгрузить .skyobs-keys (${exportable.size})", "Export .skyobs-keys (${exportable.size})"))
             }
         }
         TextButton(
             enabled = !working && exportable.isNotEmpty(),
             onClick = { plainDialogOpen = true },
+            shape = MaterialTheme.shapes.small,
         ) {
-            Text("Выдать клиенту (JSON без пароля)")
+            Text(tr("Выдать клиенту (JSON без пароля)", "Give to a client (JSON without a password)"))
         }
         if (status.isNotBlank()) {
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -260,24 +261,24 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
     if (dialogOpen) {
         AlertDialog(
             onDismissRequest = { reset() },
-            title = { Text("Экспорт ключей (.skyobs-keys)") },
+            title = { Text(tr("Экспорт ключей (.skyobs-keys)", "Export keys (.skyobs-keys)")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "В файл попадут: ${ApiKeysBackup.keySourceLabels(exportable)}. Придумайте пароль от 12 символов — без него файл не расшифровать.",
+                        tr("В файл попадут: ${ApiKeysBackup.keySourceLabels(exportable)}. Придумайте пароль от 12 символов — без него файл не расшифровать.", "The file will contain: ${ApiKeysBackup.keySourceLabels(exportable)}. Choose a password of at least 12 characters. The file can't be opened without it."),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it.take(256) },
-                        label = { Text("Пароль") },
+                        label = { Text(tr("Пароль", "Password")) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )
                     OutlinedTextField(
                         value = repeat,
                         onValueChange = { repeat = it.take(256) },
-                        label = { Text("Повторите пароль") },
+                        label = { Text(tr("Повторите пароль", "Repeat the password")) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )
@@ -287,12 +288,13 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
                 TextButton(
                     enabled = password.length >= ApiKeysBackup.MIN_PERSONAL_PASSWORD && password == repeat,
                     onClick = { createLauncher.launch("SkyObs-keys.skyobs-keys") },
+                    shape = MaterialTheme.shapes.small,
                 ) {
-                    Text("Сохранить файл")
+                    Text(tr("Сохранить файл", "Save file"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { reset() }) { Text("Отмена") }
+                TextButton(onClick = { reset() }, shape = MaterialTheme.shapes.small) { Text(tr("Отмена", "Cancel")) }
             },
         )
     }
@@ -300,20 +302,20 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
     if (plainDialogOpen) {
         AlertDialog(
             onDismissRequest = { plainDialogOpen = false },
-            title = { Text("Экспорт JSON без пароля") },
+            title = { Text(tr("Экспорт JSON без пароля", "Export JSON without a password")) },
             text = {
                 Text(
-                    "Внимание: ключи (${ApiKeysBackup.keySourceLabels(exportable)}) будут сохранены В ОТКРЫТОМ ВИДЕ без шифрования!\n\nНе отправляйте файл в открытых чатах и удалите его после импорта клиентом. Для личного хранения используйте .skyobs-keys.",
+                    tr("Внимание: ключи (${ApiKeysBackup.keySourceLabels(exportable)}) будут сохранены В ОТКРЫТОМ ВИДЕ без шифрования!\n\nНе отправляйте файл в открытых чатах и удалите его после импорта клиентом. Для личного хранения используйте .skyobs-keys.", "Warning: the keys (${ApiKeysBackup.keySourceLabels(exportable)}) will be saved AS PLAIN TEXT, without encryption.\n\nDon't send the file in open chats, and delete it once the client has imported it. For your own storage, use .skyobs-keys."),
                     style = MaterialTheme.typography.bodySmall,
                 )
             },
             confirmButton = {
-                TextButton(onClick = { plainCreateLauncher.launch("SkyObs-client-keys.json") }) {
-                    Text("Сохранить JSON")
+                TextButton(onClick = { plainCreateLauncher.launch("SkyObs-client-keys.json") }, shape = MaterialTheme.shapes.small) {
+                    Text(tr("Сохранить JSON", "Save JSON"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { plainDialogOpen = false }) { Text("Отмена") }
+                TextButton(onClick = { plainDialogOpen = false }, shape = MaterialTheme.shapes.small) { Text(tr("Отмена", "Cancel")) }
             },
         )
     }
@@ -346,7 +348,7 @@ internal fun TesterKeysTabPanel(
                 runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
             }
             if (bytes == null || bytes.size < 53) {
-                importError = "Не удалось прочитать файл .skyobs-keys."
+                importError = tr("Не удалось прочитать файл .skyobs-keys.", "Couldn't read the .skyobs-keys file.")
             } else {
                 pendingImportBytes = bytes
                 importPassword = ""
@@ -382,7 +384,7 @@ internal fun TesterKeysTabPanel(
 
     val saveTesterKeysLauncher = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) {
-            exportStatus = "Сохранение отменено."
+            exportStatus = tr("Сохранение отменено.", "Saving canceled.")
             return@rememberLauncherForActivityResult
         }
         val secret = simplePassword
@@ -398,11 +400,11 @@ internal fun TesterKeysTabPanel(
                 }
                 lastFileName = fileName
                 lastPassword = secret
-                exportStatus = "Готово: $fileName (ключей: ${keysSnapshot.size} — ${ApiKeysBackup.keySourceLabels(keysSnapshot)})."
+                exportStatus = tr("Готово: $fileName (ключей: ${keysSnapshot.size} — ${ApiKeysBackup.keySourceLabels(keysSnapshot)}).", "Done: $fileName (keys: ${keysSnapshot.size}, ${ApiKeysBackup.keySourceLabels(keysSnapshot)}).")
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                exportStatus = "Не удалось сохранить файл ключей."
+                exportStatus = tr("Не удалось сохранить файл ключей.", "Couldn't save the key file.")
             } finally {
                 exportWorking = false
             }
@@ -415,17 +417,17 @@ internal fun TesterKeysTabPanel(
     ) {
         // 1. Импорт ключей (для тестеров)
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(0.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.UploadFile, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Text("Импорт ключей (.skyobs-keys)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(tr("Импорт ключей (.skyobs-keys)", "Import keys (.skyobs-keys)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    "Загружаются только ключи источников. Ваши рейсы, талоны, архив и статистика не изменяются.",
+                    tr("Загружаются только ключи источников. Ваши рейсы, талоны, архив и статистика не изменяются.", "Only source keys are loaded. Your flights, passes, archive and statistics don't change."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -433,8 +435,9 @@ internal fun TesterKeysTabPanel(
                     onClick = { openKeysLauncher.launch(arrayOf("*/*")) },
                     enabled = !importWorking,
                     modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
                 ) {
-                    Text("Выбрать файл .skyobs-keys")
+                    Text(tr("Выбрать файл .skyobs-keys", "Choose a .skyobs-keys file"))
                 }
                 if (importError.isNotBlank()) {
                     Text(importError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -448,10 +451,10 @@ internal fun TesterKeysTabPanel(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.Key, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Text("Выдать файл тестеру", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(tr("Выдать файл тестеру", "Give a file to a tester"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             }
             Text(
-                "Отдельная форма — ваши личные ключи не меняются. В файл попадают только вписанные ниже ключи (без рейсов и бэкапов). OpenSky client_secret сюда не включается.",
+                tr("Отдельная форма — ваши личные ключи не меняются. В файл попадают только вписанные ниже ключи (без рейсов и бэкапов). OpenSky client_secret сюда не включается.", "This is a separate form, so your own keys don't change. The file contains only the keys entered below, without flights or backups. The OpenSky client_secret is not included."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -462,7 +465,8 @@ internal fun TesterKeysTabPanel(
                         rapidKey = currentKeys.rapidApi
                         yandexKey = currentKeys.yandex
                     },
-                ) { Text("Подставить мои") }
+                    shape = MaterialTheme.shapes.small,
+                ) { Text(tr("Подставить мои", "Use mine")) }
                 TextButton(
                     onClick = {
                         testerLabel = ""
@@ -472,12 +476,13 @@ internal fun TesterKeysTabPanel(
                         simplePassword = ""
                         exportStatus = ""
                     },
-                ) { Text("Очистить") }
+                    shape = MaterialTheme.shapes.small,
+                ) { Text(tr("Очистить", "Clear")) }
             }
             OutlinedTextField(
                 value = testerLabel,
                 onValueChange = { testerLabel = it.take(32) },
-                label = { Text("Метка тестера (имя файла)") },
+                label = { Text(tr("Метка тестера (имя файла)", "Tester label (file name)")) },
                 placeholder = { Text("alex") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -499,38 +504,39 @@ internal fun TesterKeysTabPanel(
             OutlinedTextField(
                 value = yandexKey,
                 onValueChange = { yandexKey = it.take(256) },
-                label = { Text("Яндекс Расписания Key") },
+                label = { Text(tr("Яндекс Расписания Key", "Yandex Schedules key")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = simplePassword,
                 onValueChange = { simplePassword = it.take(128) },
-                label = { Text("Простой пароль (от 4 символов)") },
+                label = { Text(tr("Простой пароль (от 4 символов)", "Simple password (4 characters or more)")) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                "Простой пароль подходит только для передачи тестеру. Для личного хранения используйте экспорт от 12 символов во вкладке «Источники».",
-                fontSize = 11.sp,
+                tr("Простой пароль подходит только для передачи тестеру. Для личного хранения используйте экспорт от 12 символов во вкладке «Источники».", "A simple password is only for passing the file to a tester. For your own storage, use the 12-character export on the Sources tab."),
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Button(
                 enabled = !exportWorking && draftMap.isNotEmpty() && simplePassword.length >= ApiKeysBackup.MIN_TESTER_PASSWORD,
                 onClick = { saveTesterKeysLauncher.launch(ApiKeysBackup.sanitizeTesterFileName(testerLabel)) },
                 modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
             ) {
                 Text(
-                    if (exportWorking) "Шифрование…"
-                    else "Создать .skyobs-keys (${draftMap.size})",
+                    if (exportWorking) tr("Шифрование…", "Encrypting…")
+                    else tr("Создать .skyobs-keys (${draftMap.size})", "Create .skyobs-keys (${draftMap.size})"),
                 )
             }
             if (exportStatus.isNotBlank()) {
                 Text(exportStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             if (lastFileName.isNotBlank() && lastPassword.isNotBlank()) {
-                val note = "SkyObs: откройте Настройки → Ключи → Импорт .skyobs-keys, выберите $lastFileName и введите пароль: $lastPassword (рейсы и личные данные не затрагиваются)."
+                val note = tr("SkyObs: откройте Настройки → Ключи → Импорт .skyobs-keys, выберите $lastFileName и введите пароль: $lastPassword (рейсы и личные данные не затрагиваются).", "SkyObs: open Settings → Keys → Import .skyobs-keys, choose $lastFileName and enter the password: $lastPassword (flights and personal data are not affected).")
                 OutlinedButton(
                     onClick = {
                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -538,6 +544,7 @@ internal fun TesterKeysTabPanel(
                         copiedNote = true
                     },
                     modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
                 ) {
                     Icon(
                         if (copiedNote) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
@@ -545,7 +552,7 @@ internal fun TesterKeysTabPanel(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (copiedNote) "Памятка скопирована" else "Скопировать памятку тестеру")
+                    Text(if (copiedNote) tr("Памятка скопирована", "Instructions copied") else tr("Скопировать памятку тестеру", "Copy instructions for the tester"))
                 }
             }
         }
@@ -555,14 +562,14 @@ internal fun TesterKeysTabPanel(
     pendingImportBytes?.let { bytes ->
         AlertDialog(
             onDismissRequest = { pendingImportBytes = null; importPassword = "" },
-            title = { Text("Пароль от файла ключей") },
+            title = { Text(tr("Пароль от файла ключей", "Key file password")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Введите пароль, который передал владелец SkyObs:", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("Введите пароль, который передал владелец SkyObs:", "Enter the password you got from the SkyObs owner:"), style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = importPassword,
                         onValueChange = { importPassword = it.take(128) },
-                        label = { Text("Пароль") },
+                        label = { Text(tr("Пароль", "Password")) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )
@@ -584,7 +591,7 @@ internal fun TesterKeysTabPanel(
                             }
                             importWorking = false
                             if (decoded == null) {
-                                importError = "Неверный пароль или повреждённый файл."
+                                importError = tr("Неверный пароль или повреждённый файл.", "Wrong password or damaged file.")
                             } else {
                                 pendingImportBytes = null
                                 importPassword = ""
@@ -592,10 +599,11 @@ internal fun TesterKeysTabPanel(
                             }
                         }
                     },
-                ) { Text(if (importWorking) "Проверка…" else "Расшифровать") }
+                    shape = MaterialTheme.shapes.small,
+                ) { Text(if (importWorking) tr("Проверка…", "Checking…") else tr("Расшифровать", "Decrypt")) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingImportBytes = null; importPassword = "" }) { Text("Отмена") }
+                TextButton(onClick = { pendingImportBytes = null; importPassword = "" }, shape = MaterialTheme.shapes.small) { Text(tr("Отмена", "Cancel")) }
             },
         )
     }
@@ -604,10 +612,10 @@ internal fun TesterKeysTabPanel(
     importPreview?.let { map ->
         AlertDialog(
             onDismissRequest = { importPreview = null },
-            title = { Text("Подтвердите импорт ключей") },
+            title = { Text(tr("Подтвердите импорт ключей", "Confirm the key import")) },
             text = {
                 Text(
-                    "Будут обновлены ключи: ${ApiKeysBackup.keySourceLabels(map)}.\n\nРейсы, посадочные талоны, архив и статистика останутся без изменений.",
+                    tr("Будут обновлены ключи: ${ApiKeysBackup.keySourceLabels(map)}.\n\nРейсы, посадочные талоны, архив и статистика останутся без изменений.", "These keys will be updated: ${ApiKeysBackup.keySourceLabels(map)}.\n\nFlights, boarding passes, the archive and statistics stay as they are."),
                     style = MaterialTheme.typography.bodySmall,
                 )
             },
@@ -617,12 +625,13 @@ internal fun TesterKeysTabPanel(
                         importPreview = null
                         val updated = ApiKeysBackup.applyImported(currentKeys, map)
                         onApplyImportedKeys(updated)
-                        exportStatus = "Импортированы ключи: ${ApiKeysBackup.keySourceLabels(map)}."
+                        exportStatus = tr("Импортированы ключи: ${ApiKeysBackup.keySourceLabels(map)}.", "Keys imported: ${ApiKeysBackup.keySourceLabels(map)}.")
                     },
-                ) { Text("Применить") }
+                    shape = MaterialTheme.shapes.small,
+                ) { Text(tr("Применить", "Apply")) }
             },
             dismissButton = {
-                TextButton(onClick = { importPreview = null }) { Text("Отмена") }
+                TextButton(onClick = { importPreview = null }, shape = MaterialTheme.shapes.small) { Text(tr("Отмена", "Cancel")) }
             },
         )
     }

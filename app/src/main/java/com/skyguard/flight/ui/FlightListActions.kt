@@ -2,6 +2,7 @@ package com.skyguard.flight.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.skyguard.flight.*
 import com.skyguard.flight.R
+import com.skyguard.flight.ui.theme.SkyTheme
 
 internal fun List<TrackedFlight>.focusFlight(now: Long): TrackedFlight? {
     val pending = filter { it.status?.isFinal != true && !it.hasLandedAtDestination(now) }
@@ -53,10 +55,14 @@ internal fun PassengerShortcuts(flight: TrackedFlight, passes: List<BoardingPass
     val options = remember(flight, passes) { flight.passOptions(passes) }
     if (options.isEmpty()) return
     var choose by remember(flight.id) { mutableStateOf(false) }
-    Button(onClick = {
-        val only = options.singleOrNull()
-        if (only == null) choose = true else open(only.passId, only.segment)
-    }, modifier = Modifier.fillMaxWidth()) {
+    Button(
+        onClick = {
+            val only = options.singleOrNull()
+            if (only == null) choose = true else open(only.passId, only.segment)
+        },
+        shape = RoundedCornerShape(0.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Text(stringResource(if (options.size == 1) R.string.sg_show_pass else R.string.sg_pick_pass))
     }
     DropdownMenu(choose, onDismissRequest = { choose = false }) {
@@ -76,23 +82,27 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
     val now = sourceClock()
     val accents by AviationRegistry.airlineBrandAccents.collectAsState()
     val brand = remember(flight.flightNumber, flight.airlineName, accents) { flight.brandStyle(accents) }
-    val neutralLightBg = remember {
-        androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(Color(0xFFCDDBEB), Color(0xFFE7EFF7), Color(0xFFD5E2F0)),
-        )
-    }
-    val headerBg = brand?.background ?: Color(0xFFE7EFF7)
-    val headerFg = brand?.foreground ?: Color(0xFF0C2138)
+    val sky = SkyTheme.colors
+    val neutralBg = remember(sky) { androidx.compose.ui.graphics.Brush.linearGradient(sky.header) }
+    val headerBg = brand?.background ?: sky.header[1]
+    val headerFg = brand?.foreground ?: sky.onHeader
     val headerPrefix = remember(flight.flightNumber) { carrierPrefix(flight.flightNumber) }
     val context = LocalContext.current
     val number = displayFlightNumber(flight.flightNumber)
     val route = context.flightHeaderRoute(flight)
-    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    val headerBrush = remember(brand) { brand?.headerBrush() }
+    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen), shape = RoundedCornerShape(0.dp)) {
         Column {
             CompositionLocalProvider(LocalContentColor provides headerFg) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .then(if (brand != null) Modifier.background(headerBg) else Modifier.background(neutralLightBg))
+                        .then(
+                            when {
+                                headerBrush != null -> Modifier.background(headerBrush)
+                                brand != null -> Modifier.background(headerBg)
+                                else -> Modifier.background(neutralBg)
+                            }
+                        )
                         .drawBehind {
                             val stripe = brand?.accent
                             if (stripe != null && stripe != headerFg) {
@@ -100,7 +110,7 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
                             }
                             if (brand == null) {
                                 drawRect(
-                                    Color(0xFF52C4FF).copy(alpha = 0.35f),
+                                    sky.accent.copy(alpha = 0.35f),
                                     topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 1.dp.toPx()),
                                     size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()),
                                 )

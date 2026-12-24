@@ -79,14 +79,14 @@ internal fun estimateConnectionMct(arriving: TripLegView, next: TripLegView): Co
     val arrAirport = arriving.to?.trim()?.uppercase()?.takeIf(String::isNotBlank)
     val depAirport = next.from?.trim()?.uppercase()?.takeIf(String::isNotBlank)
     if (arrAirport == null || depAirport == null) return null
-    val heuristic = "Оценка SkyObs · эвристика"
+    val heuristic = tr("Оценка SkyObs · эвристика", "SkyObs estimate")
     if (arrAirport != depAirport) {
-        return ConnectionMct(150, "смена аэропорта $arrAirport → $depAirport", heuristic)
+        return ConnectionMct(150, tr("смена аэропорта $arrAirport → $depAirport", "airport change $arrAirport → $depAirport"), heuristic)
     }
     val arrTerm = arriving.flight?.arrival?.displayTerminal?.trim()?.uppercase()?.takeIf(String::isNotBlank)
     val depTerm = next.flight?.departure?.displayTerminal?.trim()?.uppercase()?.takeIf(String::isNotBlank)
     if (arrTerm != null && depTerm != null && arrTerm != depTerm) {
-        return ConnectionMct(75, "смена терминала $arrTerm → $depTerm", heuristic)
+        return ConnectionMct(75, tr("смена терминала $arrTerm → $depTerm", "terminal change $arrTerm → $depTerm"), heuristic)
     }
     val originCountry = arriving.from?.let { AviationRegistry.findAirport(it, null, null)?.country }
     val hubCountry = AviationRegistry.findAirport(arrAirport, null, null)?.country
@@ -95,9 +95,9 @@ internal fun estimateConnectionMct(arriving: TripLegView, next: TripLegView): Co
         (destCountry != null && hubCountry != null && destCountry != hubCountry) ||
         (originCountry != null && destCountry != null && originCountry != destCountry)
     return if (isInternational) {
-        ConnectionMct(60, "международная стыковка", heuristic)
+        ConnectionMct(60, tr("международная стыковка", "international connection"), heuristic)
     } else {
-        ConnectionMct(45, "внутренняя стыковка", heuristic)
+        ConnectionMct(45, tr("внутренняя стыковка", "domestic connection"), heuristic)
     }
 }
 

@@ -1,0 +1,297 @@
+package com.skyguard.flight
+
+import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+internal const val VARIFLIGHT_DEFAULT_MCP_URL = "https://ai.variflight.com/servers/aviation/mcp"
+
+internal data class VariFlightStream(val endpoint: String, val key: String)
+
+internal data class VariFlightDirectConfig(
+    val streams: List<VariFlightStream>,
+) {
+    companion object {
+        fun from(rawUrl: String, rawTokens: String): VariFlightDirectConfig? {
+            val keys = rawTokens
+                .split(',', ';', '\n', '\r')
+                .map { it.trim() }
+                .filter { it.length >= 16 && !it.any(Char::isWhitespace) }
+                .distinct()
+            if (keys.isEmpty()) return null
+            val rawUrls = rawUrl
+                .split(',', ';', '\n', '\r')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            val resolvedUrls = if (rawUrls.isEmpty()) {
+                listOf(VARIFLIGHT_DEFAULT_MCP_URL)
+            } else {
+                rawUrls.map { candidate ->
+                    val parsed = candidate.toHttpUrlOrNull() ?: return null
+                    if (!parsed.isHttps || parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
+                    val host = parsed.host.lowercase()
+                    if (host != "variflight.com" && !host.endsWith(".variflight.com")) return null
+                    parsed.toString()
+                }
+            }
+            val streams = keys.mapIndexed { idx, key ->
+                VariFlightStream(resolvedUrls.getOrElse(idx) { resolvedUrls.last() }, key)
+            }
+            return VariFlightDirectConfig(streams)
+        }
+    }
+}
+
+internal data class VariFlightDirectResult<T>(
+    val value: T?,
+    val statusCode: Int? = null,
+    val error: String? = null,
+)
+
+internal object VariFlightDirectClient {
+    private val gson = Gson()
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val gate = Mutex()
+    private val activeKeyIndex = AtomicInteger(0)
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(32, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .build()
+    }
+
+    suspend fun checkHealth(config: VariFlightDirectConfig): Int {
+        val res = callMcp(config, "tools/list", emptyMap())
+        val tools = res.value?.getAsJsonArray("tools")
+        val hasSearch = tools?.any { el ->
+            el.isJsonObject && el.asJsonObject.str("name") == "searchFlightsByNumber"
+        } == true
+        return when {
+            hasSearch -> R.string.api_variflight_ready
+            res.statusCode == 401 || res.statusCode == 403 -> R.string.api_variflight_rejected
+            res.statusCode == 429 -> R.string.api_variflight_rate_limited
+            res.statusCode == 503 -> R.string.api_variflight_not_configured
+            else -> R.string.api_variflight_unavailable
+        }
+    }
+
+    suspend fun lookupStatus(
+        config: VariFlightDirectConfig,
+        number: String,
+        date: String,
+        dep: String,
+        arr: String,
+    ): VariFlightDirectResult<VariFlightObservation> {
+        val args = mapOf("fnum" to number, "date" to date, "dep" to dep, "arr" to arr)
+        val res = callMcp(config, "tools/call", mapOf("name" to "searchFlightsByNumber", "arguments" to args))
+        val root = res.value ?: return VariFlightDirectResult(null, res.statusCode, res.error)
+        val rows = extractRows(root)
+        val matched = rows.firstOrNull { row ->
+            matchesFlight(row, number, date, dep, arr)
+        } ?: rows.singleOrNull() ?: return VariFlightDirectResult(null, 204, null)
+        val obs = VariFlightObservation(
+            observedAt = System.currentTimeMillis() / 1_000L,
+            scheduled = matched.str("FlightDeptimePlanDate"),
+            status = matched.str("FlightState"),
+            terminal = matched.str("FlightHTerminal"),
+            gate = matched.str("BoardGate"),
+            desk = matched.str("CheckInTable"),
+            arrivalTerminal = matched.str("FlightTerminal"),
+        )
+        return VariFlightDirectResult(obs, 200, null)
+    }
+
+    suspend fun searchFlights(
+        config: VariFlightDirectConfig,
+        number: String,
+        date: String,
+        dep: String? = null,
+        arr: String? = null,
+    ): VariFlightDirectResult<List<VariFlightSearchFlight>> {
+        val args = linkedMapOf("fnum" to number, "date" to date).apply {
+            if (!dep.isNullOrBlank() && !arr.isNullOrBlank()) {
+                put("dep", dep)
+                put("arr", arr)
+            }
+        }
+        val res = callMcp(config, "tools/call", mapOf("name" to "searchFlightsByNumber", "arguments" to args))
+        val root = res.value ?: return VariFlightDirectResult(null, res.statusCode, res.error)
+        val observed = System.currentTimeMillis() / 1_000L
+        val flights = extractRows(root).mapNotNull { row ->
+            val depCode = row.str("FlightDepcode") ?: return@mapNotNull null
+            val arrCode = row.str("FlightArrcode") ?: return@mapNotNull null
+            VariFlightSearchFlight(
+                flightNumber = row.str("FlightNo") ?: number,
+                departureIata = depCode,
+                arrivalIata = arrCode,
+                departureScheduled = row.str("FlightDeptimePlanDate"),
+                departureActual = row.str("FlightDeptimeDate"),
+                arrivalScheduled = row.str("FlightArrtimePlanDate"),
+                arrivalActual = row.str("FlightArrtimeDate"),
+                status = row.str("FlightState"),
+                departureTerminal = row.str("FlightHTerminal"),
+                departureGate = row.str("BoardGate"),
+                checkInDesk = row.str("CheckInTable"),
+                arrivalTerminal = row.str("FlightTerminal"),
+                aircraftReg = row.str("AircraftNumber") ?: row.str("Registration"),
+                aircraftModeS = row.str("Icao24") ?: row.str("ModeS"),
+                observedAt = observed,
+            )
+        }
+        return VariFlightDirectResult(flights, 200, null)
+    }
+
+    /** Strictly serialized (1 request at a time) + sequential failover from Key 1 to Key 2. */
+    private suspend fun callMcp(
+        config: VariFlightDirectConfig,
+        method: String,
+        params: Map<String, Any>,
+    ): VariFlightDirectResult<JsonObject> = withContext(Dispatchers.IO) {
+        gate.withLock {
+            val streams = config.streams
+            val start = activeKeyIndex.get().coerceIn(0, streams.lastIndex)
+            var lastError: VariFlightDirectResult<JsonObject> = VariFlightDirectResult(null, null, "VariFlight MCP failed")
+            for (offset in streams.indices) {
+                val idx = (start + offset) % streams.size
+                val stream = streams[idx]
+                val attempt = executeSingle(stream.endpoint, stream.key, method, params)
+                if (attempt.value != null) {
+                    if (offset > 0) activeKeyIndex.set(idx)
+                    return@withLock attempt
+                }
+                lastError = attempt
+            }
+            lastError
+        }
+    }
+
+    private fun executeSingle(
+        endpoint: String,
+        apiKey: String,
+        method: String,
+        params: Map<String, Any>,
+    ): VariFlightDirectResult<JsonObject> {
+        val payload = linkedMapOf<String, Any>(
+            "jsonrpc" to "2.0",
+            "id" to 1,
+            "method" to method,
+        )
+        if (params.isNotEmpty()) payload["params"] = params
+        val body = gson.toJson(payload).toRequestBody(jsonMediaType)
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("X-API-Key", apiKey)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .post(body)
+            .build()
+        return try {
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (resp.code != 200) {
+                    return VariFlightDirectResult(null, resp.code, "VariFlight HTTP ${resp.code}")
+                }
+                val envelope = parseMcpEnvelope(raw)
+                    ?: return VariFlightDirectResult(null, 502, "VariFlight MCP parse error")
+                if (envelope.has("error") && !envelope.get("error").isJsonNull) {
+                    val msg = envelope.getAsJsonObject("error")?.str("message") ?: "VariFlight MCP error"
+                    return VariFlightDirectResult(null, 502, msg)
+                }
+                val result = envelope.getAsJsonObject("result")
+                    ?: return VariFlightDirectResult(null, 502, "VariFlight MCP empty result")
+                if (result.has("isError") && result.get("isError").asBoolean) {
+                    return VariFlightDirectResult(null, 502, "VariFlight tool error")
+                }
+                VariFlightDirectResult(result, 200, null)
+            }
+        } catch (e: IOException) {
+            VariFlightDirectResult(null, null, e.message ?: "Network error")
+        }
+    }
+
+    private fun parseMcpEnvelope(body: String): JsonObject? {
+        val trimmed = body.trim()
+        if (trimmed.startsWith("{")) {
+            return runCatching { JsonParser.parseString(trimmed).asJsonObject }.getOrNull()
+        }
+        val dataBuf = StringBuilder()
+        val messages = mutableListOf<String>()
+        for (line in trimmed.lineSequence()) {
+            if (line.isBlank()) {
+                if (dataBuf.isNotEmpty()) {
+                    messages += dataBuf.toString()
+                    dataBuf.clear()
+                }
+            } else if (line.trimStart().startsWith("data:")) {
+                if (dataBuf.isNotEmpty()) dataBuf.append('\n')
+                dataBuf.append(line.trimStart().removePrefix("data:").trimStart())
+            }
+        }
+        if (dataBuf.isNotEmpty()) messages += dataBuf.toString()
+        for (msg in messages) {
+            val obj = runCatching { JsonParser.parseString(msg).asJsonObject }.getOrNull() ?: continue
+            if (obj.has("result") || obj.has("error")) return obj
+        }
+        return null
+    }
+
+    private fun extractRows(result: JsonObject): List<JsonObject> {
+        val out = mutableListOf<JsonObject>()
+        fun collect(el: JsonElement?) {
+            if (el == null || el.isJsonNull) return
+            when {
+                el.isJsonArray -> el.asJsonArray.forEach(::collect)
+                el.isJsonObject -> {
+                    val obj = el.asJsonObject
+                    if (obj.has("FlightNo") || obj.has("FlightDepcode")) {
+                        out += obj
+                    } else {
+                        for (k in listOf("data", "flights", "items", "result")) {
+                            if (obj.has(k)) collect(obj.get(k))
+                        }
+                    }
+                }
+            }
+        }
+        if (result.has("structuredContent")) collect(result.get("structuredContent"))
+        if (out.isEmpty() && result.has("content") && result.get("content").isJsonArray) {
+            for (block in result.getAsJsonArray("content")) {
+                val text = block.takeIf { it.isJsonObject }?.asJsonObject?.str("text") ?: continue
+                runCatching { JsonParser.parseString(text) }.getOrNull()?.let(::collect)
+            }
+        }
+        return out
+    }
+
+    private fun matchesFlight(row: JsonObject, number: String, date: String, dep: String, arr: String): Boolean {
+        val rowNum = FlightIdentity.normalize(row.str("FlightNo").orEmpty())
+        val expectedNum = FlightIdentity.normalize(number)
+        if (rowNum.isNotEmpty() && rowNum != expectedNum) return false
+        val rowDep = row.str("FlightDepcode")?.uppercase()
+        val rowArr = row.str("FlightArrcode")?.uppercase()
+        if (rowDep != null && rowDep != dep.uppercase()) return false
+        if (rowArr != null && rowArr != arr.uppercase()) return false
+        val rowDate = row.str("FlightDeptimePlanDate")?.take(10)
+        if (rowDate != null && rowDate != date) return false
+        return true
+    }
+
+    private fun JsonObject.str(name: String): String? =
+        get(name)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf(String::isNotEmpty)
+}

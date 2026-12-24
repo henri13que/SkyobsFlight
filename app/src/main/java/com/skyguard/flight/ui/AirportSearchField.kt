@@ -76,7 +76,7 @@ fun AirportSearchField(
         if (selectedAirport != null) {
             Text(
                 scheduleAirportLabel(selectedAirport, locale).orEmpty(),
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 2,
             )
@@ -84,7 +84,7 @@ fun AirportSearchField(
             if (suggestions.isNotEmpty()) {
                 Text(
                     stringResource(R.string.confirm_airport),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -95,7 +95,7 @@ fun AirportSearchField(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onSelect(airport.iata) },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(0.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             Text(

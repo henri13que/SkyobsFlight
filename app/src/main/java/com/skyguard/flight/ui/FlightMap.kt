@@ -2,32 +2,27 @@ package com.skyguard.flight.ui
 
 import com.skyguard.flight.routeObservation
 import com.skyguard.flight.mapAircraft
-import androidx.compose.foundation.background
 import com.skyguard.flight.observedSections
-import com.skyguard.flight.currentPosition
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clipToBounds
+import com.skyguard.flight.ui.theme.SkyTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.skyguard.flight.BuildConfig
 import com.skyguard.flight.R
@@ -71,24 +66,39 @@ fun FlightMap(flight: TrackedFlight, modifier: Modifier = Modifier, onVisibility
     }
 
     val uriHandler = LocalUriHandler.current
-    Box(modifier = modifier) {
+    val dark = SkyTheme.colors.dark
+    Column(modifier) {
+        // osmdroid рисует за границами своей области, поэтому карту нужно обрезать.
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
             factory = { mapView },
-            update = { map -> render(map, flight, viewport, tick, past) },
+            update = { map ->
+                map.applyTheme(dark)
+                render(map, flight, viewport, tick, past)
+            },
         )
-        TextButton(
-            modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
-            onClick = { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } },
-            colors = ButtonDefaults.textButtonColors(
-                containerColor = Color.Transparent,
-                contentColor = Color.Black.copy(alpha = 0.72f),
-            ),
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            Text(stringResource(R.string.osm_attribution), style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp))
-        }
+        Text(
+            stringResource(R.string.osm_attribution),
+            Modifier.clickable { runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") } }.padding(vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall, color = SkyTheme.colors.muted,
+        )
     }
+}
+
+/** Светлые тайлы OpenStreetMap в тёмной теме: яркость перевёрнута, оттенки воды и зелени сохранены. */
+private val nightTiles = android.graphics.ColorMatrixColorFilter(floatArrayOf(
+    0.574f, -1.430f, -0.144f, 0f, 255f,
+    -0.426f, -0.430f, -0.144f, 0f, 255f,
+    -0.426f, -1.430f, 0.856f, 0f, 255f,
+    0f, 0f, 0f, 1f, 0f,
+))
+
+private fun MapView.applyTheme(dark: Boolean) {
+    // Фильтр действует и на сетку загрузки, поэтому её цвета одни для обеих тем.
+    val tiles = overlayManager.tilesOverlay
+    tiles.setColorFilter(if (dark) nightTiles else null)
+    tiles.loadingBackgroundColor = 0xffe4ebf3.toInt()
+    tiles.loadingLineColor = 0xffd3deea.toInt()
 }
 
 private fun createMapView(context: Context): MapView {
@@ -215,7 +225,7 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
                 map.controller.setZoom(if (plane != null) 7.0 else 9.0)
                 map.controller.setCenter(points.first())
             }
-            points.size > 1 -> map.zoomToBoundingBox(BoundingBox.fromGeoPoints(points).increaseByScale(1.35f), false, 48)
+            points.size > 1 -> map.zoomToBoundingBox(BoundingBox.fromGeoPoints(points).increaseByScale(1.35f), false, (40 * ctx.resources.displayMetrics.density).toInt())
         }
     }
     val routeKey = listOf(

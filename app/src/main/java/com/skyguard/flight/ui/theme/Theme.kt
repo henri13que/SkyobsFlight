@@ -1,55 +1,67 @@
 package com.skyguard.flight.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.colorResource
-import com.skyguard.flight.R
+import androidx.compose.runtime.CompositionLocalProvider
 
-private val SkyGuardColors = darkColorScheme(
-    primary = Sky400,
-    onPrimary = Night950,
-    primaryContainer = Sky600,
-    onPrimaryContainer = Snow,
-    secondary = Violet400,
-    onSecondary = Night950,
-    tertiary = Amber400,
-    background = Night950,
-    onBackground = Snow,
-    surface = Night900,
-    onSurface = Snow,
-    surfaceVariant = Night700,
-    onSurfaceVariant = Mist400,
-    surfaceContainerLowest = Night950,
-    surfaceContainerLow = Night900,
-    surfaceContainer = Night800,
-    surfaceContainerHigh = Night700,
-    surfaceContainerHighest = Night600,
-    outline = Night600,
-    outlineVariant = Night700,
-    error = Red400,
-    onError = Night950,
+private fun SkyColors.scheme(): ColorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+    primary = accent,
+    onPrimary = onAccent,
+    primaryContainer = accentSoft,
+    onPrimaryContainer = heading,
+    inversePrimary = if (dark) LightSky.accent else DarkSky.accent,
+    secondary = violet,
+    onSecondary = onAccent,
+    secondaryContainer = accentSoft,
+    onSecondaryContainer = heading,
+    tertiary = warn,
+    onTertiary = onAccent,
+    tertiaryContainer = warnBg,
+    onTertiaryContainer = onWarnBg,
+    background = screen,
+    onBackground = heading,
+    surface = card,
+    onSurface = heading,
+    surfaceVariant = raised,
+    onSurfaceVariant = muted,
+    surfaceTint = accent,
+    inverseSurface = heading,
+    inverseOnSurface = card,
+    surfaceBright = card,
+    surfaceDim = screen,
+    surfaceContainerLowest = card,
+    surfaceContainerLow = card,
+    surfaceContainer = card,
+    surfaceContainerHigh = if (dark) raised else card,
+    surfaceContainerHighest = track,
+    outline = outline,
+    outlineVariant = line,
+    error = bad,
+    onError = onAccent,
+    errorContainer = badBg,
+    onErrorContainer = onBadBg,
 )
 
+private val LightScheme = LightSky.scheme()
+private val DarkScheme = DarkSky.scheme()
+private val Square = RoundedCornerShape(0)
+private val SkyShapes = Shapes(Square, Square, Square, Square, Square)
+
+/** Выбор темы из настроек приходит сюда через конфигурацию приложения, см. AppTheme. */
 @Composable
-fun SkyGuardFlightTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = SkyGuardColors.copy(
-            primary = colorResource(R.color.skyguard_accent_cyan),
-            background = colorResource(R.color.skyguard_bg_primary),
-            surface = colorResource(R.color.skyguard_bg_surface),
-            onBackground = colorResource(R.color.skyguard_text_primary),
-            onSurface = colorResource(R.color.skyguard_text_primary),
-            onSurfaceVariant = colorResource(R.color.skyguard_text_secondary),
-        ),
-        shapes = androidx.compose.material3.Shapes(
-            extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(0),
-            small = androidx.compose.foundation.shape.RoundedCornerShape(0),
-            medium = androidx.compose.foundation.shape.RoundedCornerShape(0),
-            large = androidx.compose.foundation.shape.RoundedCornerShape(0),
-            extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(0),
-        ),
-        typography = Typography,
-        content = content,
-    )
+fun SkyGuardFlightTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalSkyColors provides if (dark) DarkSky else LightSky) {
+        MaterialTheme(
+            colorScheme = if (dark) DarkScheme else LightScheme,
+            shapes = SkyShapes,
+            typography = SkyTypography,
+            content = content,
+        )
+    }
 }

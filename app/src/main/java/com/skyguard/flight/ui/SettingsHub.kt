@@ -1,0 +1,409 @@
+package com.skyguard.flight.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.skyguard.flight.ApiKeys
+import com.skyguard.flight.ApiKeysBackupPanel
+import com.skyguard.flight.AppModule
+import com.skyguard.flight.AppModules
+import com.skyguard.flight.AppTab
+import com.skyguard.flight.AppTheme
+import com.skyguard.flight.BuildConfigInfo
+import com.skyguard.flight.ClientLinksDialog
+import com.skyguard.flight.DocsProfileStore
+import com.skyguard.flight.FlightDashboardViewModel
+import com.skyguard.flight.JournalBackupPanel
+import com.skyguard.flight.ModulePreset
+import com.skyguard.flight.R
+import com.skyguard.flight.TesterKeysTabPanel
+import com.skyguard.flight.WalletBackupPanel
+import com.skyguard.flight.loadStoredJournal
+import com.skyguard.flight.saveStoredJournal
+import com.skyguard.flight.today
+import com.skyguard.flight.tr
+import com.skyguard.flight.ui.theme.SkyTheme
+
+private enum class HubSection {
+    MODULES, KEYS, AGENT, DATA, GUIDE;
+
+    val tab: String get() = when (this) {
+        MODULES -> tr("Модули", "Modules")
+        KEYS -> tr("API и ключи", "APIs & keys")
+        AGENT -> tr("Сервер Docker", "Docker server")
+        DATA -> tr("Данные и копии", "Data & backups")
+        GUIDE -> tr("Справочник", "Guide")
+    }
+    val title: String get() = when (this) {
+        MODULES -> tr("Мой SkyObs", "My SkyObs")
+        KEYS -> tr("Мои API", "My APIs")
+        AGENT -> tr("Сервер Docker", "Docker server")
+        DATA -> tr("Данные и копии", "Data & backups")
+        GUIDE -> tr("Справочник источников", "Source guide")
+    }
+}
+
+/** Настройки с теми же разделами и порядком действий, что на сайте: Модули, API и ключи, Данные и копии, Справочник, Ссылки. */
+@Composable
+internal fun SettingsHub(
+    startAtSources: Boolean,
+    viewModel: FlightDashboardViewModel,
+    keys: ApiKeys,
+    backupPreview: String?,
+    onSave: (ApiKeys) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var section by rememberSaveable { mutableStateOf(if (startAtSources) HubSection.KEYS else HubSection.MODULES) }
+    var draftKeys by remember(keys) { mutableStateOf(keys) }
+    val savedModules by AppModules.observe(context).collectAsState()
+    val docs by DocsProfileStore.observe(context).collectAsState()
+    var alerts by remember { mutableStateOf(viewModel.getNotifyAirports()) }
+    val current = savedModules + listOfNotNull(AppModule.VISA.takeIf { docs.enabled }, AppModule.ALERTS.takeIf { alerts })
+    var picks by rememberSaveable(current.map { it.name }.sorted().joinToString()) { mutableStateOf(ArrayList(current)) }
+    val agent by AppModules.agent.collectAsState()
+    var links by rememberSaveable { mutableStateOf(false) }
+
+    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let(viewModel::exportBackup)
+    }
+    if (backupPreview != null) {
+        RestoreDialog(backupPreview, { exportBackup.launch("SkyObs_Backup_${today()}.json") }, viewModel::confirmBackupImport, viewModel::dismissBackupImport)
+        return
+    }
+    if (links) {
+        ClientLinksDialog { links = false }
+        return
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = SkyTheme.colors.screen, contentColor = SkyTheme.colors.body) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    HubSection.entries.filter { it != HubSection.AGENT || agent }.forEach { item -> HubTab(item.tab, item == section) { section = item } }
+                    if (AppModule.GUEST in savedModules) HubTab(tr("Ссылки", "Links"), false) { links = true }
+                }
+                HorizontalDivider(color = SkyTheme.colors.line)
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = SkyTheme.colors.heading)
+                    if (section == HubSection.MODULES) Text(tr("${picks.size} из ${AppModule.entries.size}", "${picks.size} of ${AppModule.entries.size}"),
+                        style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, tr("Закрыть", "Close"), tint = SkyTheme.colors.accent) }
+                }
+                androidx.compose.runtime.key(section) {
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        when (section) {
+                            HubSection.MODULES -> ModulesSection(viewModel, picks.toSet(), docs.enabled, agent, { AppModules.saveAgent(context, it) }) { picks = ArrayList(it) }
+                            HubSection.KEYS -> KeysSection(viewModel, keys, draftKeys, savedModules) { draftKeys = it }
+                            HubSection.AGENT -> AgentServerSettings(draftKeys, { draftKeys = it }, viewModel::checkOpenSkyProxy, viewModel::checkVariFlightProxy)
+                            HubSection.DATA -> DataSection(viewModel, keys, { exportBackup.launch("SkyObs_Backup_${today()}.json") },
+                                { section = HubSection.KEYS }, { onDismiss(); viewModel.selectTab(AppTab.STATS) })
+                            HubSection.GUIDE -> SourceDirectory()
+                        }
+                        Text(stringResource(R.string.text_version, BuildConfigInfo.versionName), style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+                    }
+                }
+                if (section == HubSection.MODULES || section == HubSection.KEYS || section == HubSection.AGENT) {
+                    HorizontalDivider(color = SkyTheme.colors.line)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (section == HubSection.MODULES) {
+                            Button(onClick = {
+                                viewModel.saveModules(picks.toSet())
+                                alerts = AppModule.ALERTS in picks
+                                onDismiss()
+                            }, Modifier.weight(1f), shape = MaterialTheme.shapes.small) { Text(tr("Применить", "Apply")) }
+                            OutlinedButton(onClick = onDismiss, Modifier.weight(1f), shape = MaterialTheme.shapes.small) { Text(tr("Отмена", "Cancel")) }
+                        } else Button(onClick = { onSave(draftKeys) }, Modifier.weight(1f), shape = MaterialTheme.shapes.small) {
+                            Text(tr("Применить и закрыть", "Apply and close"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HubTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    val sky = SkyTheme.colors
+    Text(
+        label,
+        Modifier.background(if (selected) sky.accent else sky.card)
+            .border(1.dp, if (selected) sky.accent else sky.outline)
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+        color = if (selected) sky.onAccent else sky.body,
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+/** Ряд равных прямоугольных кнопок, из которых выбрана одна. */
+@Composable
+internal fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    val sky = SkyTheme.colors
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            Text(
+                label,
+                Modifier.weight(1f).fillMaxHeight().background(if (on) sky.accent else sky.card)
+                    .border(1.dp, if (on) sky.accent else sky.outline)
+                    .selectable(on, role = Role.RadioButton) { onSelect(value) }
+                    .heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = 12.dp),
+                color = if (on) sky.onAccent else sky.body,
+                style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+private data class ModuleText(val title: String, val about: String, val badge: String)
+
+private fun AppModule.text(): ModuleText {
+    val noKey = tr("Без ключа", "No key")
+    return when (this) {
+        AppModule.MAP -> ModuleText(tr("Схема пути", "Route map"), tr("Карта маршрута и расстояние на карточке. Это не трек самолёта.", "Route map and distance on the card. This is not the aircraft's track."), tr("Встроено", "Built in"))
+        AppModule.WEATHER -> ModuleText(tr("Погода", "Weather"), tr("Температура и ветер в обоих аэропортах рейса.", "Temperature and wind at both airports."), noKey)
+        AppModule.GUEST -> ModuleText(tr("Встреча", "Meeting"), tr("Ссылка на рейс для клиента или встречающего.", "A flight link for a client or the person meeting you."), noKey)
+        AppModule.LOGOS -> ModuleText(tr("Логотипы", "Logos"), tr("Эмблема авиакомпании рядом с номером рейса.", "The airline's emblem next to the flight number."), noKey)
+        AppModule.YANDEX -> ModuleText(tr("Табло аэропорта", "Airport board"), tr("Вылеты и прилёты на выбранный день по расписанию.", "Scheduled departures and arrivals for a chosen day."), tr("Яндекс · личный ключ", "Yandex · your own key"))
+        AppModule.SKY -> ModuleText(tr("Где самолёт", "Aircraft position"), tr("Последняя точка борта, если есть покрытие.", "The aircraft's last position, where coverage exists."), tr("ADSB.lol или OpenSky", "ADSB.lol or OpenSky"))
+        AppModule.OAG -> ModuleText(tr("Поиск и табло", "Flight search"), tr("Поиск рейса, статус и обновлённое время.", "Flight search, status and updated times."), "OAG, AeroDataBox, VariFlight")
+        AppModule.VISA -> ModuleText(tr("Визы и документы", "Visas & documents"), tr("Проверка виз, срока паспорта и MRZ без отправки данных.", "Checks visas, passport expiry and MRZ without sending data."), noKey)
+        AppModule.ALERTS -> ModuleText(tr("Уведомления", "Alerts"), tr("Ограничения и погода в аэропортах России.", "Restrictions and weather at Russian airports."), noKey)
+    }
+}
+
+@Composable
+private fun ModulesSection(viewModel: FlightDashboardViewModel, picks: Set<AppModule>, docsOn: Boolean, agent: Boolean, onAgent: (Boolean) -> Unit, onPicks: (Set<AppModule>) -> Unit) {
+    AppearanceBlock(viewModel)
+    Text(tr("Ручное добавление рейсов, местное время, пересадки и импорт CSV доступны всегда. Выберите, чем дополнить карточку.",
+        "Adding flights manually, local time, connections and CSV import are always available. Choose what to add to the card."),
+        style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
+    val preset = ModulePreset.entries.firstOrNull { it.modules == picks }
+    ChoiceRow(listOf(
+        ModulePreset.MINIMUM to tr("Минимум", "Minimum"),
+        ModulePreset.TRAVEL to tr("В дороге", "Traveling"),
+        ModulePreset.ALL to tr("Все модули", "All modules"),
+    ), preset) { choice -> choice?.let { onPicks(it.modules) } }
+    AppModule.entries.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pair.forEach { module ->
+                ModuleTile(module.text(), module in picks, Modifier.weight(1f).fillMaxHeight()) { on -> onPicks(if (on) picks + module else picks - module) }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+    if (docsOn && AppModule.VISA in picks) DocsProfileSection(showSwitch = false)
+    ModuleTile(ModuleText(
+        tr("Режим агента", "Agent mode"),
+        tr("Свой сервер Docker для VariFlight и OpenSky. Добавляет вкладку «Сервер Docker», пассажиру не нужен.",
+            "Your own Docker server for VariFlight and OpenSky. Adds the Docker server tab. Passengers don't need it."),
+        tr("Включается сразу", "Takes effect at once"),
+    ), agent, Modifier.fillMaxWidth(), onAgent)
+}
+
+@Composable
+private fun ModuleTile(text: ModuleText, on: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
+    val sky = SkyTheme.colors
+    Column(
+        modifier.background(if (on) sky.infoBg else sky.card)
+            .border(if (on) 1.5.dp else 1.dp, if (on) sky.accent else sky.line)
+            .toggleable(on, role = Role.Checkbox, onValueChange = onChange)
+            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text.title, Modifier.weight(1f), fontWeight = FontWeight.Bold, color = if (on) sky.onInfoBg else sky.heading)
+            Checkbox(checked = on, onCheckedChange = null, Modifier.padding(4.dp))
+        }
+        Text(text.about, style = MaterialTheme.typography.bodySmall, color = if (on) sky.onInfoBg else sky.body)
+        Spacer(Modifier.weight(1f))
+        Text(text.badge, style = MaterialTheme.typography.labelMedium, color = if (on) sky.onInfoBg else sky.warn)
+    }
+}
+
+@Composable
+private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
+    val context = LocalContext.current
+    val locales = context.getSystemService(android.app.LocaleManager::class.java)
+    val language = locales?.applicationLocales?.toLanguageTags()?.substringBefore(',')?.substringBefore('-').orEmpty()
+    var theme by remember { mutableStateOf(AppTheme.current(context)) }
+    HubCard {
+        Text(stringResource(R.string.language), style = MaterialTheme.typography.titleSmall)
+        ChoiceRow(listOf("" to stringResource(R.string.language_system), "ru" to stringResource(R.string.language_russian),
+            "en" to stringResource(R.string.language_english)), language) { tag ->
+            if (tag != language) locales?.applicationLocales = android.os.LocaleList.forLanguageTags(tag)
+        }
+        Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall)
+        ChoiceRow(listOf(AppTheme.SYSTEM to stringResource(R.string.theme_system), AppTheme.LIGHT to stringResource(R.string.theme_light),
+            AppTheme.DARK to stringResource(R.string.theme_dark)), theme) { choice ->
+            if (choice != theme) {
+                theme = choice
+                viewModel.selectTheme(choice)
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 37) {
+            var metrics by rememberSaveable { mutableStateOf(viewModel.getLiveMetricStyle()) }
+            Row(Modifier.fillMaxWidth().clickable { metrics = !metrics; viewModel.setLiveMetricStyle(metrics) }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = metrics, onCheckedChange = { metrics = it; viewModel.setLiveMetricStyle(it) })
+                Column {
+                    Text(stringResource(R.string.live_metric_style_setting), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.live_metric_style_hint), style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, draft: ApiKeys, modules: Set<AppModule>, onDraft: (ApiKeys) -> Unit) {
+    Text(tr("Состав списка меняется в «Модулях». Выберите источник, введите ключ и нажмите «Применить».",
+        "The list depends on Modules. Choose a source, enter its key and tap Apply."),
+        style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
+    ApiSourceSettings(
+        saved = saved, draft = draft, modules = modules, onChange = onDraft,
+        onApply = { viewModel.saveKeys(it, close = false) },
+        onCheckOpenSky = viewModel::checkOpenSkyProxy,
+        onCheckVariFlight = viewModel::checkVariFlightProxy,
+        onTrial = viewModel::trialSearch,
+    )
+    var transfer by rememberSaveable { mutableStateOf(false) }
+    MetroFold(tr("Загрузить ключи или выдать клиенту", "Load keys or give them to a client"), transfer, ".skyobs-keys") { transfer = !transfer }
+    if (transfer) TesterKeysTabPanel(currentKeys = draft, onApplyImportedKeys = { viewModel.saveKeys(it, close = false) })
+    var usage by rememberSaveable { mutableStateOf(false) }
+    MetroFold(stringResource(R.string.ui_request_stats), usage) { usage = !usage }
+    if (usage) {
+        val (total, manual) = remember(saved) { viewModel.variFlightUsage() }
+        if (total > 0) Text(stringResource(R.string.variflight_calls_badge, total, manual), style = MaterialTheme.typography.bodyMedium)
+        val stats by produceState(viewModel.requestStatistics(), viewModel) {
+            while (true) {
+                kotlinx.coroutines.delay(3_000L)
+                value = viewModel.requestStatistics()
+            }
+        }
+        Text(stats, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+    }
+}
+
+@Composable
+private fun DataSection(viewModel: FlightDashboardViewModel, keys: ApiKeys, onExport: () -> Unit, onOpenKeys: () -> Unit, onOpenStats: () -> Unit) {
+    val context = LocalContext.current
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::prepareBackupImport) }
+    val lounges = remember { viewModel.getProfileLoungeCodes() }
+    var journal by remember { mutableStateOf(loadStoredJournal(context)) }
+    var status by remember { mutableStateOf("") }
+    Text(tr("Все резервные копии в одном месте. Файлы .skyobs, .skyobs-wallet и .skyobs-keys зашифрованы и открываются на сайте.",
+        "All backups in one place. The .skyobs, .skyobs-wallet and .skyobs-keys files are encrypted and open on the website."),
+        style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
+    HubCard {
+        Text(stringResource(R.string.data_hub_journal_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.data_hub_journal_desc, journal.size), style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            JournalBackupPanel(rows = journal, blocked = false, report = { status = it }, restore = { restored ->
+                saveStoredJournal(context, restored)
+                journal = restored.sortedByDescending { it.day }
+                status = context.getString(R.string.data_hub_journal_restored, restored.size)
+            })
+            TextButton(onClick = onOpenStats, shape = MaterialTheme.shapes.small) { Text(tr("CSV и статистика", "CSV & stats")) }
+        }
+        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.accent)
+    }
+    HubCard { WalletBackupPanel(lounges) }
+    HubCard {
+        ApiKeysBackupPanel(keys)
+        TextButton(onClick = onOpenKeys, shape = MaterialTheme.shapes.small) { Text(tr("Открыть «Мои API»", "Open My APIs")) }
+    }
+    HubCard {
+        Text(stringResource(R.string.data_hub_json_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.data_hub_json_desc), style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onExport, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_export_backup)) }
+            OutlinedButton(onClick = { importBackup.launch(arrayOf("application/json", "*/*")) }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_import_backup)) }
+        }
+        Text(stringResource(R.string.backup_private_data_notice), style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+    }
+}
+
+@Composable
+private fun HubCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+@Composable
+private fun RestoreDialog(preview: String, onExport: () -> Unit, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ui_restore_data)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(preview)
+                Text(tr("Копия включает личные данные, посадочные и коды залов. JSON без шифрования.", "The backup includes personal data, boarding passes and lounge codes. The JSON is not encrypted."))
+                Text(stringResource(R.string.ui_restore_notice))
+                OutlinedButton(onClick = onExport, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_backup_current)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm() }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_restore)) } },
+        dismissButton = { TextButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_cancel)) } },
+    )
+}

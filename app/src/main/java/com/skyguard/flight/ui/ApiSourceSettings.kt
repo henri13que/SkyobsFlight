@@ -1,6 +1,25 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.tr
 import android.Manifest
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import com.skyguard.flight.AppModule
+import com.skyguard.flight.TrialSource
+import com.skyguard.flight.today
+import com.skyguard.flight.ui.theme.SkyTheme
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -9,7 +28,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +47,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,343 +62,332 @@ import com.skyguard.flight.requiresLocalNetworkPermission
 import com.skyguard.flight.R
 import kotlinx.coroutines.launch
 
+/** Источники раздела «API и ключи» в том же порядке, что на сайте. */
+internal enum class ApiSource(val module: AppModule, val trial: TrialSource?) {
+    OAG(AppModule.OAG, TrialSource.OAG),
+    RAPID(AppModule.OAG, TrialSource.RAPID),
+    YANDEX(AppModule.YANDEX, TrialSource.YANDEX),
+    VARIFLIGHT(AppModule.OAG, TrialSource.VARIFLIGHT),
+    ADSB(AppModule.SKY, TrialSource.ADSB),
+    OPENSKY(AppModule.SKY, null),
+    EXTRAS(AppModule.OAG, null);
+
+    val title: String get() = when (this) {
+        OAG -> "OAG Flight Info"
+        RAPID -> "AeroDataBox · RapidAPI"
+        YANDEX -> tr("Яндекс Расписания", "Yandex Schedules")
+        VARIFLIGHT -> "VariFlight"
+        ADSB -> tr("ADSB.lol · без ключа", "ADSB.lol · no key")
+        OPENSKY -> "OpenSky Network"
+        EXTRAS -> "OAG Connections · Master Data"
+    }
+
+    fun secret(keys: ApiKeys): String = when (this) {
+        OAG -> keys.oagKey
+        RAPID -> keys.rapidApi
+        YANDEX -> keys.yandex
+        VARIFLIGHT -> keys.variFlightKey
+        ADSB -> ""
+        OPENSKY -> keys.openSkyClientSecret
+        EXTRAS -> keys.oagConnectionsKey + keys.oagMasterDataKey
+    }
+
+    fun forget(keys: ApiKeys): ApiKeys = when (this) {
+        OAG -> keys.copy(oagKey = "")
+        RAPID -> keys.copy(rapidApi = "")
+        YANDEX -> keys.copy(yandex = "")
+        VARIFLIGHT -> keys.copy(variFlightKey = "")
+        ADSB -> keys
+        OPENSKY -> keys.copy(openSkyClientId = "", openSkyClientSecret = "")
+        EXTRAS -> keys.copy(oagConnectionsKey = "", oagMasterDataKey = "")
+    }
+}
+
+/** Раздел «Мои API»: выбор источника, состояние ключа, инструкция, поле ключа и пробный запрос. */
 @Composable
 internal fun ApiSourceSettings(
     saved: ApiKeys,
+    draft: ApiKeys,
+    modules: Set<AppModule>,
+    onChange: (ApiKeys) -> Unit,
+    onApply: (ApiKeys) -> Unit,
+    onCheckOpenSky: suspend (ApiKeys) -> Int,
+    onCheckVariFlight: suspend (ApiKeys) -> Int,
+    onTrial: suspend (TrialSource, ApiKeys, String, String) -> String,
+) {
+    val available = ApiSource.entries.filter { it.module in modules }
+    if (available.isEmpty()) {
+        Text(tr("Источники выключены. Включите «Поиск и табло», «Табло аэропорта» или «Где самолёт» в разделе «Модули».",
+            "All sources are off. Turn on Flight search, Airport board or Aircraft position in Modules."))
+        return
+    }
+    var chosen by rememberSaveable { mutableStateOf(available.first()) }
+    val source = chosen.takeIf { it in available } ?: available.first()
+    var menu by remember { mutableStateOf(false) }
+    var guide by rememberSaveable(source) { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(tr("Источник", "Source"), style = MaterialTheme.typography.labelLarge, color = SkyTheme.colors.muted)
+        Box {
+            OutlinedButton(onClick = { menu = true }, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+                Text(source.title, Modifier.weight(1f), color = SkyTheme.colors.heading)
+                Icon(Icons.Default.ExpandMore, null, tint = SkyTheme.colors.accent)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                available.forEach { item ->
+                    DropdownMenuItem(text = { Text(item.title) }, onClick = { chosen = item; menu = false })
+                }
+            }
+        }
+        SourceBadge(source, saved, draft)
+        MetroFold(tr("Как подключить и проверить", "How to connect and check"), guide) { guide = !guide }
+        if (guide) SourceGuideText(source)
+
+        when (source) {
+            ApiSource.OAG -> KeyField("OAG · Subscription Key", draft.oagKey) { onChange(draft.copy(oagKey = it)) }
+            ApiSource.RAPID -> KeyField("AeroDataBox · X-RapidAPI-Key", draft.rapidApi) { onChange(draft.copy(rapidApi = it)) }
+            ApiSource.YANDEX -> KeyField(tr("Яндекс Расписания · API-ключ", "Yandex Schedules · API key"), draft.yandex) { onChange(draft.copy(yandex = it)) }
+            ApiSource.EXTRAS -> {
+                KeyField("OAG Connections · Subscription Key", draft.oagConnectionsKey) { onChange(draft.copy(oagConnectionsKey = it)) }
+                KeyField("OAG Master Data · Subscription Key", draft.oagMasterDataKey) { onChange(draft.copy(oagMasterDataKey = it)) }
+            }
+            ApiSource.VARIFLIGHT -> VariFlightSourceSettings(draft, onChange, onCheckVariFlight)
+            ApiSource.OPENSKY -> OpenSkySourceSettings(draft, onChange, onCheckOpenSky)
+            ApiSource.ADSB -> Unit
+        }
+        if (source != ApiSource.ADSB) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onApply(draft) }, enabled = draft != saved, shape = MaterialTheme.shapes.small) { Text(tr("Применить", "Apply")) }
+            OutlinedButton(onClick = { onApply(source.forget(draft)) }, enabled = source.secret(saved).isNotBlank(), shape = MaterialTheme.shapes.small) {
+                Text(tr("Удалить ключ", "Delete key"))
+            }
+        }
+        source.trial?.let { trial -> TrialSearch(trial, source, draft, onTrial) }
+    }
+}
+
+@Composable
+private fun SourceBadge(source: ApiSource, saved: ApiKeys, draft: ApiKeys) {
+    val sky = SkyTheme.colors
+    val stored = source.secret(saved).isNotBlank()
+    val (title, detail) = when {
+        source == ApiSource.ADSB -> tr("Работает без ключа", "Works without a key") to tr("Запрос только по адресу ICAO24", "Requests by ICAO24 address only")
+        draft != saved -> tr("Изменения не применены", "Changes not applied") to tr("Нажмите «Применить»", "Tap Apply")
+        source == ApiSource.OPENSKY && !stored ->
+            tr("Без ключа", "No key") to tr("Доступны только текущие позиции самолётов", "Only current aircraft positions are available")
+        stored -> tr("Ключ сохранён на этом устройстве", "Key saved on this device") to tr("Проверьте его пробным запросом ниже", "Check it with a trial request below")
+        else -> tr("Ключ не введён", "No key entered") to tr("Ключ сохранится после «Применить»", "The key is saved after you tap Apply")
+    }
+    Column(
+        Modifier.fillMaxWidth().background(if (stored) sky.goodBg else sky.infoBg).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(title, fontWeight = FontWeight.SemiBold, color = if (stored) sky.onGoodBg else sky.onInfoBg)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = if (stored) sky.onGoodBg else sky.onInfoBg)
+    }
+}
+
+@Composable
+private fun TrialSearch(
+    trial: TrialSource,
+    source: ApiSource,
+    draft: ApiKeys,
+    onTrial: suspend (TrialSource, ApiKeys, String, String) -> String,
+) {
+    val scope = rememberCoroutineScope()
+    val hex = trial == TrialSource.ADSB
+    var input by rememberSaveable(source) { mutableStateOf("") }
+    var date by rememberSaveable { mutableStateOf(today()) }
+    var result by remember(source) { mutableStateOf("") }
+    var running by remember(source) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().border(1.dp, SkyTheme.colors.line).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(tr("Пробный поиск", "Trial search"), style = MaterialTheme.typography.titleSmall)
+        Text(
+            if (hex) tr("Поиск по адресу борта, а не по номеру рейса.", "Searches by aircraft address, not by flight number.")
+            else tr("Один запрос расходует квоту вашего тарифа. Рейс в список не добавляется.", "One request uses your plan's quota. The flight is not added to your list."),
+            style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
+        )
+        OutlinedTextField(
+            value = input, onValueChange = { input = it.take(10) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text(if (hex) "ICAO24 · 406531" else tr("Номер рейса · TK2", "Flight number · TK2")) },
+        )
+        if (!hex) OutlinedTextField(
+            value = date, onValueChange = { date = it.take(10) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text(tr("Дата вылета, ГГГГ-ММ-ДД", "Departure date, YYYY-MM-DD")) },
+        )
+        Button(
+            onClick = {
+                running = true
+                result = ""
+                scope.launch {
+                    try { result = onTrial(trial, draft, input, date) } finally { running = false }
+                }
+            },
+            enabled = !running && input.isNotBlank() && (hex || source.secret(draft).isNotBlank()),
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Text(when {
+                running -> tr("Проверяю…", "Checking…")
+                hex -> tr("Проверить борт", "Check aircraft")
+                else -> tr("Проверить и найти рейс", "Check and find flight")
+            })
+        }
+        if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading)
+    }
+}
+
+@Composable
+private fun KeyField(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun VariFlightSourceSettings(draft: ApiKeys, onChange: (ApiKeys) -> Unit, onCheck: suspend (ApiKeys) -> Int) {
+    KeyField(tr("VariFlight · API-ключ", "VariFlight · API key"), draft.variFlightKey) { onChange(draft.copy(variFlightKey = it)) }
+    val direct = draft.copy(variFlightUseProxy = false)
+    CheckConnection(draft.variFlightKey, enabled = direct.variFlightDirect != null) { onCheck(direct) }
+}
+
+@Composable
+private fun OpenSkySourceSettings(draft: ApiKeys, onChange: (ApiKeys) -> Unit, onCheck: suspend (ApiKeys) -> Int) {
+    OutlinedTextField(
+        value = draft.openSkyClientId, onValueChange = { onChange(draft.copy(openSkyClientId = it)) },
+        label = { Text("OpenSky · Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    KeyField("OpenSky · Client Secret", draft.openSkyClientSecret) { onChange(draft.copy(openSkyClientSecret = it)) }
+    OpenSkyLicense(draft, onChange)
+    val direct = draft.copy(openSkyUseProxy = false)
+    val valid = direct.skyChannel != SkyChannel.INVALID
+    if (!valid) Text(tr("Заполните оба поля или оставьте оба пустыми.", "Fill in both fields or leave both empty."),
+        style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.warn)
+    CheckConnection(direct, enabled = valid && draft.openSkyLicenseConfirmed) { onCheck(direct) }
+}
+
+@Composable
+private fun OpenSkyLicense(draft: ApiKeys, onChange: (ApiKeys) -> Unit) {
+    CheckLine(stringResource(R.string.api_opensky_license_confirm), draft.openSkyLicenseConfirmed) {
+        onChange(draft.copy(openSkyLicenseConfirmed = it))
+    }
+}
+
+@Composable
+private fun CheckLine(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox, onValueChange = onChange).padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = on, onCheckedChange = null)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun CheckConnection(input: Any, enabled: Boolean, check: suspend () -> Int) {
+    val scope = rememberCoroutineScope()
+    var result by remember(input) { mutableStateOf<Int?>(null) }
+    var running by remember(input) { mutableStateOf(false) }
+    OutlinedButton(
+        onClick = {
+            running = true
+            scope.launch { try { result = check() } finally { running = false } }
+        },
+        enabled = enabled && !running, shape = MaterialTheme.shapes.small,
+    ) { Text(if (running) tr("Проверяю…", "Checking…") else tr("Проверить подключение", "Check connection")) }
+    result?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading) }
+}
+
+/** Вкладка режима агента: всё, что относится к своему серверу Docker. */
+@Composable
+internal fun AgentServerSettings(
     draft: ApiKeys,
     onChange: (ApiKeys) -> Unit,
     onCheckOpenSky: suspend (ApiKeys) -> Int,
     onCheckVariFlight: suspend (ApiKeys) -> Int,
 ) {
-    var showSources by rememberSaveable { mutableStateOf(false) }
-    var showGuide by rememberSaveable {
-        mutableStateOf(saved.yandex.isBlank() && saved.rapidApi.isBlank() && saved.oagKey.isBlank())
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { showSources = !showSources }) {
-            Text(stringResource(if (showSources) R.string.api_sources_collapse else R.string.api_sources_expand))
-        }
-        if (showSources) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.api_sources_title), fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.api_sources_intro), style = MaterialTheme.typography.bodySmall)
-                var advanced by rememberSaveable { mutableStateOf(false) }
-                Text(stringResource(R.string.api_quick_start), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { showGuide = !showGuide }) {
-                    Text(stringResource(if (showGuide) R.string.api_guide_hide else R.string.api_guide_show))
-                }
-                ApiSourceField(
-                    R.string.api_yandex_name, saved.yandex, draft.yandex, { onChange(draft.copy(yandex = it)) },
-                    showGuide, R.string.api_yandex_steps, "https://yandex.ru/dev/rasp/doc/ru/concepts/access",
-                )
-                ApiSourceField(
-                    R.string.api_aerodatabox_name, saved.rapidApi, draft.rapidApi, { onChange(draft.copy(rapidApi = it)) },
-                    showGuide, R.string.api_aerodatabox_steps, "https://aerodatabox.com/api-spec",
-                )
-                ApiSourceField(
-                    R.string.api_oag_name, saved.oagKey, draft.oagKey, { onChange(draft.copy(oagKey = it)) },
-                    showGuide, R.string.api_oag_description, "https://developers.oag.com/",
-                )
-                TextButton(onClick = { advanced = !advanced }) {
-                    Text(stringResource(if (advanced) R.string.api_sources_collapse else R.string.api_extra_products))
-                }
-                if (advanced) {
-                    ApiSourceField(
-                        R.string.api_oag_connections_name, saved.oagConnectionsKey, draft.oagConnectionsKey, { onChange(draft.copy(oagConnectionsKey = it)) },
-                        showGuide, R.string.api_oag_connections_steps, "https://developers.oag.com/",
-                    )
-                    ApiSourceField(
-                        R.string.api_oag_master_name, saved.oagMasterDataKey, draft.oagMasterDataKey, { onChange(draft.copy(oagMasterDataKey = it)) },
-                        showGuide, R.string.api_oag_master_steps, "https://developers.oag.com/",
-                    )
-                }
-                Text(stringResource(R.string.api_local_section_title), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                Text(stringResource(R.string.api_local_section_subtitle), style = MaterialTheme.typography.bodySmall)
-                OpenSkySourceSettings(saved, draft, onChange, onCheckOpenSky, showGuide)
-                VariFlightSourceSettings(saved, draft, onChange, onCheckVariFlight, showGuide)
-                Text(stringResource(R.string.api_registry_data_credit), style = MaterialTheme.typography.bodySmall)
-                val registryUriHandler = LocalUriHandler.current
+    Text(tr("Нужно, только если у вас есть свой сервер Docker. Выключенный источник работает по ключу из раздела «API и ключи».",
+        "Only needed if you run your own Docker server. A source that is off here uses its key from APIs & keys."),
+        style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
+    val viaVariFlight = draft.copy(variFlightUseProxy = true)
+    ServerBlock(
+        title = "VariFlight", on = draft.variFlightUseProxy, onSwitch = { onChange(draft.copy(variFlightUseProxy = it)) },
+        url = draft.variFlightProxyUrl, onUrl = { onChange(draft.copy(variFlightProxyUrl = it)) },
+        token = draft.variFlightProxyToken, onToken = { onChange(draft.copy(variFlightProxyToken = it)) },
+        hint = tr("Токен VARIFLIGHT_PROXY_TOKEN с сервера, не ключ VariFlight.", "The VARIFLIGHT_PROXY_TOKEN from the server, not your VariFlight key."),
+        ready = viaVariFlight.variFlightProxy != null,
+    ) { onCheckVariFlight(viaVariFlight) }
+    val viaOpenSky = draft.copy(openSkyUseProxy = true)
+    ServerBlock(
+        title = "OpenSky", on = draft.openSkyUseProxy, onSwitch = { onChange(draft.copy(openSkyUseProxy = it)) },
+        url = draft.openSkyProxyUrl, onUrl = { onChange(draft.copy(openSkyProxyUrl = it)) },
+        token = draft.openSkyProxyToken, onToken = { onChange(draft.copy(openSkyProxyToken = it)) },
+        hint = tr("Источник включится после подтверждения лицензии OpenSky.", "The source turns on after you confirm the OpenSky license."),
+        ready = viaOpenSky.skyChannel == SkyChannel.PROXY && draft.openSkyLicenseConfirmed,
+        extra = {
+            OpenSkyLicense(draft, onChange)
+            if (BuildConfig.OPEN_SKY_LAN_TOKEN.isNotEmpty() &&
+                (draft.openSkyProxyUrl != OPEN_SKY_LAN_URL || draft.openSkyProxyToken != BuildConfig.OPEN_SKY_LAN_TOKEN)) {
                 TextButton(onClick = {
-                    runCatching { registryUriHandler.openUri("https://github.com/opentraveldata/opentraveldata") }
-                }) { Text(stringResource(R.string.api_registry_optd)) }
-                TextButton(onClick = {
-                    runCatching { registryUriHandler.openUri("https://creativecommons.org/licenses/by/4.0/") }
-                }) { Text(stringResource(R.string.api_registry_license)) }
-                TextButton(onClick = {
-                    runCatching { registryUriHandler.openUri("https://ourairports.com/data/") }
-                }) { Text(stringResource(R.string.api_registry_ourairports)) }
-                Text(stringResource(R.string.api_open_meteo_conditions), style = MaterialTheme.typography.bodySmall)
-                val termsUriHandler = LocalUriHandler.current
-                TextButton(onClick = { runCatching { termsUriHandler.openUri("https://open-meteo.com/en/terms") } }) {
-                    Text(stringResource(R.string.api_open_meteo_terms))
-                }
-                if (showGuide) {
-                    Text(stringResource(R.string.api_verify_steps), style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.api_limits_notice), style = MaterialTheme.typography.bodySmall)
-                }
+                    onChange(draft.copy(openSkyProxyUrl = OPEN_SKY_LAN_URL, openSkyProxyToken = BuildConfig.OPEN_SKY_LAN_TOKEN))
+                }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.api_opensky_lan_preset)) }
             }
-        }
-    }
+        },
+    ) { onCheckOpenSky(viaOpenSky) }
 }
 
 @Composable
-private fun OpenSkySourceSettings(
-    saved: ApiKeys,
-    draft: ApiKeys,
-    onChange: (ApiKeys) -> Unit,
-    onCheck: suspend (ApiKeys) -> Int,
-    showGuide: Boolean,
+private fun ServerBlock(
+    title: String,
+    on: Boolean,
+    onSwitch: (Boolean) -> Unit,
+    url: String,
+    onUrl: (String) -> Unit,
+    token: String,
+    onToken: (String) -> Unit,
+    hint: String,
+    ready: Boolean,
+    extra: @Composable () -> Unit = {},
+    check: suspend () -> Int,
 ) {
-    val scope = rememberCoroutineScope()
-    val handler = LocalUriHandler.current
-    val url = draft.openSkyProxyUrl
-    val token = draft.openSkyProxyToken
-    val docker = draft.openSkyUseProxy
-    val personal = draft.skyChannel == SkyChannel.PERSONAL
-    val valid = draft.skyChannel != SkyChannel.INVALID
-    var result by remember(docker, url, token, draft.openSkyClientId, draft.openSkyClientSecret, draft.openSkyLicenseConfirmed) { mutableStateOf<Int?>(null) }
-    var checking by remember(url, token) { mutableStateOf(false) }
-    var linkFailed by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    fun check() {
-        checking = true
-        scope.launch {
-            try {
-                result = onCheck(draft)
-            } finally {
-                checking = false
-            }
-        }
-    }
-    val lanPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) check() else result = R.string.api_opensky_lan_permission
-    }
-    val setupStatus = when {
-        !draft.openSkyLicenseConfirmed -> R.string.api_opensky_license_required
-        !valid -> R.string.os_invalid322
-        docker != saved.openSkyUseProxy -> R.string.api_key_unsaved
-        !docker && (draft.openSkyClientId != saved.openSkyClientId || draft.openSkyClientSecret != saved.openSkyClientSecret) ->
-            R.string.api_key_unsaved
-        personal -> R.string.api_opensky_personal_configured
-        !docker -> R.string.os_public322
-        url.trim() != saved.openSkyProxyUrl || token.trim() != saved.openSkyProxyToken -> R.string.api_key_unsaved
-        else -> R.string.api_opensky_configured
-    }
-
-    Column {
-        Text(stringResource(R.string.api_opensky_name), fontWeight = FontWeight.Medium)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(stringResource(R.string.os_docker322), Modifier.weight(1f))
-            androidx.compose.material3.Switch(
-                checked = docker, enabled = !checking,
-                onCheckedChange = { onChange(draft.copy(openSkyUseProxy = it)) },
-            )
-        }
-        Text(stringResource(if (docker) R.string.os_proxy_hint322 else R.string.os_direct_hint322),
-            style = MaterialTheme.typography.bodySmall)
-        if (!docker) {
-        OutlinedTextField(
-            value = draft.openSkyClientId,
-            onValueChange = { onChange(draft.copy(openSkyClientId = it)) },
-            label = { Text("OpenSky Client ID") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = draft.openSkyClientSecret,
-            onValueChange = { onChange(draft.copy(openSkyClientSecret = it)) },
-            label = { Text("OpenSky Client Secret") },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        } else {
-        OutlinedTextField(
-            value = url,
-            onValueChange = { onChange(draft.copy(openSkyProxyUrl = it)) },
-            label = { Text(stringResource(R.string.api_opensky_url)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = token,
-            onValueChange = { onChange(draft.copy(openSkyProxyToken = it)) },
-            label = { Text(stringResource(R.string.api_opensky_token)) },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().clickable {
-                onChange(draft.copy(openSkyLicenseConfirmed = !draft.openSkyLicenseConfirmed))
-            },
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                checked = draft.openSkyLicenseConfirmed,
-                onCheckedChange = { onChange(draft.copy(openSkyLicenseConfirmed = it)) },
-            )
-            Text(stringResource(R.string.api_opensky_license_confirm), style = MaterialTheme.typography.bodySmall)
-        }
-        if (docker && BuildConfig.OPEN_SKY_LAN_TOKEN.isNotEmpty() &&
-            (url != OPEN_SKY_LAN_URL || token != BuildConfig.OPEN_SKY_LAN_TOKEN)) {
-            TextButton(onClick = { onChange(draft.copy(openSkyProxyUrl = OPEN_SKY_LAN_URL, openSkyProxyToken = BuildConfig.OPEN_SKY_LAN_TOKEN)) }) {
-                Text(stringResource(R.string.api_opensky_lan_preset))
-            }
-        }
-        if (result == R.string.api_opensky_lan_permission) {
-            TextButton(onClick = {
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
-            }) { Text(stringResource(R.string.api_opensky_lan_settings)) }
-        }
-        Text(stringResource(result ?: setupStatus), style = MaterialTheme.typography.bodySmall)
-        TextButton(
-            onClick = {
-                val host = ProxyConfig.from(url, token)?.baseUrl?.host.orEmpty()
-                if (docker && Build.VERSION.SDK_INT >= 37 && requiresLocalNetworkPermission(host) &&
-                    context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
-                    lanPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-                } else check()
-            },
-            enabled = valid && draft.openSkyLicenseConfirmed && !checking,
-        ) {
-            Text(stringResource(if (checking) R.string.api_opensky_checking else R.string.api_opensky_check))
-        }
-        if (showGuide) {
-            Text(stringResource(R.string.os_guide322), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = {
-                linkFailed = runCatching { handler.openUri("https://openskynetwork.github.io/opensky-api/rest.html") }.isFailure
-            }) { Text(stringResource(R.string.api_opensky_docs)) }
-            TextButton(onClick = {
-                linkFailed = runCatching { handler.openUri("https://opensky-network.org/about/terms-of-use") }.isFailure
-            }) { Text(stringResource(R.string.api_opensky_terms)) }
-        }
-        TextButton(onClick = {
-            linkFailed = runCatching { handler.openUri("https://map.opensky-network.org/") }.isFailure
-        }) { Text(stringResource(R.string.api_opensky_map)) }
-        if (linkFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error)
-    }
-}
-
-@Composable
-private fun VariFlightSourceSettings(
-    saved: ApiKeys,
-    draft: ApiKeys,
-    onChange: (ApiKeys) -> Unit,
-    onCheck: suspend (ApiKeys) -> Int,
-    showGuide: Boolean,
-) {
     val scope = rememberCoroutineScope()
-    val handler = LocalUriHandler.current
-    val url = draft.variFlightProxyUrl
-    val token = draft.variFlightProxyToken
-    val valid = ProxyConfig.from(url, token) != null
     var result by remember(url, token) { mutableStateOf<Int?>(null) }
-    var checking by remember(url, token) { mutableStateOf(false) }
-    val context = LocalContext.current
-    fun check() {
-        checking = true
-        scope.launch {
-            try {
-                result = onCheck(draft)
-            } finally {
-                checking = false
-            }
-        }
+    var running by remember(url, token) { mutableStateOf(false) }
+    fun run() {
+        running = true
+        scope.launch { try { result = check() } finally { running = false } }
     }
+    // docker.lan и другие домашние адреса с Android 17 требуют отдельного разрешения.
     val lanPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) check() else result = R.string.api_opensky_lan_permission
+        if (granted) run() else result = R.string.api_opensky_lan_permission
     }
-    val setupStatus = when {
-        url.isBlank() && token.isBlank() -> R.string.api_variflight_disabled
-        !valid -> R.string.api_variflight_invalid
-        url.trim() != saved.variFlightProxyUrl || token.trim() != saved.variFlightProxyToken -> R.string.api_key_unsaved
-        else -> R.string.api_variflight_configured
-    }
-    Column {
-        androidx.compose.material3.FilterChip(
-            selected = draft.variFlightEnabled,
-            onClick = { onChange(draft.copy(variFlightEnabled = !draft.variFlightEnabled)) },
-            label = { Text("VariFlight") },
-        )
-        Text(stringResource(R.string.api_variflight_description), style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(
-            value = url,
-            onValueChange = { onChange(draft.copy(variFlightProxyUrl = it)) },
-            label = { Text(stringResource(R.string.api_variflight_url)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = token,
-            onValueChange = { onChange(draft.copy(variFlightProxyToken = it)) },
-            label = { Text(stringResource(R.string.api_variflight_token)) },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(stringResource(result ?: setupStatus), style = MaterialTheme.typography.bodySmall)
-        TextButton(
-            onClick = {
-                val host = ProxyConfig.from(url, token)?.baseUrl?.host.orEmpty()
-                if (Build.VERSION.SDK_INT >= 37 && requiresLocalNetworkPermission(host) &&
-                    context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
-                    lanPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-                } else check()
-            },
-            enabled = valid && !checking,
-        ) {
-            Text(stringResource(if (checking) R.string.api_variflight_checking else R.string.api_variflight_check))
-        }
-        if (showGuide) {
-            Text(stringResource(R.string.api_variflight_steps), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { runCatching { handler.openUri("https://ai.variflight.com/docs/aviation") } }) {
-                Text(stringResource(R.string.api_variflight_docs))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ApiSourceField(
-    name: Int,
-    saved: String,
-    value: String,
-    onChange: (String) -> Unit,
-    showGuide: Boolean,
-    instructions: Int,
-    officialUrl: String,
-) {
-    val uriHandler = LocalUriHandler.current
-    var linkFailed by rememberSaveable { mutableStateOf(false) }
-    val state = when {
-        value.trim() != saved -> R.string.api_key_unsaved
-        saved.isBlank() -> R.string.api_key_missing
-        else -> R.string.api_key_saved
-    }
-    Column {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onChange,
-            label = { Text(stringResource(name)) },
-            supportingText = { Text(stringResource(state)) },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (showGuide) {
-            Text(stringResource(instructions), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { linkFailed = runCatching { uriHandler.openUri(officialUrl) }.isFailure }) {
-                Text(stringResource(R.string.api_open_portal))
-            }
-            if (linkFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error)
+    Column(Modifier.fillMaxWidth().border(1.dp, SkyTheme.colors.line).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CheckLine(tr("$title через Docker", "$title via Docker"), on, onSwitch)
+        if (on) {
+            OutlinedTextField(
+                value = url, onValueChange = onUrl, label = { Text(tr("Адрес сервера, https://…", "Server address, https://…")) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
+            )
+            KeyField(tr("Токен доступа к серверу", "Server access token"), token, onToken)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+            extra()
+            OutlinedButton(
+                onClick = {
+                    val host = ProxyConfig.from(url, token)?.baseUrl?.host.orEmpty()
+                    if (Build.VERSION.SDK_INT >= 37 && requiresLocalNetworkPermission(host) &&
+                        context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
+                        lanPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                    } else run()
+                },
+                enabled = ready && !running, shape = MaterialTheme.shapes.small,
+            ) { Text(if (running) tr("Проверяю…", "Checking…") else tr("Проверить подключение", "Check connection")) }
+            result?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading) }
+            if (result == R.string.api_opensky_lan_permission) TextButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.api_opensky_lan_settings)) }
         }
     }
 }

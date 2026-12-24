@@ -46,8 +46,8 @@ internal class PendingRequests<T> {
 }
 
 internal fun AdbLocationDto.problem(now: Long): String? {
-    val at = sourceUtc(reportedAtUtc, now) ?: return "Нет достоверного времени измерения"
-    if (now - at > 120_000L) return "Измерение старше двух минут"
-    if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) return "Некорректные координаты"
+    val at = sourceUtc(reportedAtUtc, now) ?: return tr("Нет достоверного времени измерения", "No reliable measurement time")
+    if (now - at > 120_000L) return tr("Измерение старше двух минут", "The measurement is over two minutes old")
+    if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) return tr("Некорректные координаты", "Invalid coordinates")
     return null
 }

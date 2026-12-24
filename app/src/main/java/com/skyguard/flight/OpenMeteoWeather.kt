@@ -136,7 +136,7 @@ object WuWeatherUtils {
         return null
     }
 
-    fun calculateDaylightHours(sunriseIso: String?, sunsetIso: String?, isEn: Boolean = false): String? {
+    fun calculateDaylightHours(sunriseIso: String?, sunsetIso: String?, isEn: Boolean = englishUi()): String? {
         val srTime = parseClockTime(sunriseIso) ?: return null
         val ssTime = parseClockTime(sunsetIso) ?: return null
         val sr = runCatching { LocalTime.parse(srTime) }.getOrNull() ?: return null
@@ -161,7 +161,7 @@ object WuWeatherUtils {
         else -> "🌤️"
     }
 
-    fun weatherCodeLabel(code: Int?, isEn: Boolean = false): String = if (isEn) {
+    fun weatherCodeLabel(code: Int?, isEn: Boolean = englishUi()): String = if (isEn) {
         when (code) {
             0 -> "Clear"
             1 -> "Mainly clear"
@@ -209,7 +209,7 @@ object WuWeatherUtils {
         else -> "Переменная облачность"
     }
 
-    fun windCompassLabel(deg: Double?, isEn: Boolean = false): String? {
+    fun windCompassLabel(deg: Double?, isEn: Boolean = englishUi()): String? {
         val d = deg?.takeIf(Double::isFinite) ?: return null
         val dirs = if (isEn) {
             arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
@@ -225,7 +225,7 @@ object WuWeatherUtils {
     fun hpaToMmHg(hpa: Double?): Int? =
         hpa?.takeIf(Double::isFinite)?.let { (it * 0.75006).roundToInt() }
 
-    fun aqiLabel(aqi: Int?, isEn: Boolean = false): String? = if (isEn) {
+    fun aqiLabel(aqi: Int?, isEn: Boolean = englishUi()): String? = if (isEn) {
         when {
             aqi == null -> null
             aqi <= 20 -> "Good"

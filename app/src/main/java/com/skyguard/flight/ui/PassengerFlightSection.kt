@@ -109,6 +109,7 @@ internal fun ManualFlightDialog(
                         },
                         enabled = number.isNotBlank() && from.isNotBlank() && to.isNotBlank() && date.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small,
                     ) { Text(stringResource(R.string.ui_track)) }
                 }
             }
@@ -179,7 +180,7 @@ internal fun PassengerDeadlinesCard(
         SectionCard(title = stringResource(R.string.flight_deadline_title)) {
             PassengerDeadlineRows(flight)
             if (onSetDeadlines != null && zone != null) {
-                TextButton(onClick = { edit = true }) { Text(stringResource(R.string.flight_deadline_edit)) }
+                TextButton(onClick = { edit = true }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.flight_deadline_edit)) }
             }
         }
     }
@@ -232,9 +233,9 @@ private fun EditPassengerDeadlines(
                     onSave(PassengerDeadlineOverrides(airport, moments[0], moments[1], moments[2])
                         .takeIf { moments.any { it != null } })
                 }
-            }) { Text(stringResource(R.string.ui_save)) }
+            }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_cancel)) } },
     )
 }
 
@@ -273,7 +274,7 @@ internal fun OfficialFlightLinks(flight: TrackedFlight) {
     listOfNotNull(departure, arrival).distinct().forEach { airport ->
         val url = officialAirportBoardUrl(airport, departure = airport == departure)
         if (url != null) {
-            TextButton(onClick = { failed = runCatching { uri.openUri(url) }.isFailure }) {
+            TextButton(onClick = { failed = runCatching { uri.openUri(url) }.isFailure }, shape = MaterialTheme.shapes.small) {
                 Text(stringResource(R.string.flight_official_board, airport))
             }
         }
@@ -285,7 +286,7 @@ internal fun OfficialFlightLinks(flight: TrackedFlight) {
         else -> null
     }
     if (airline != null) {
-        TextButton(onClick = { failed = runCatching { uri.openUri(airline.second) }.isFailure }) {
+        TextButton(onClick = { failed = runCatching { uri.openUri(airline.second) }.isFailure }, shape = MaterialTheme.shapes.small) {
             Text(stringResource(R.string.flight_official_carrier, airline.first))
         }
     }

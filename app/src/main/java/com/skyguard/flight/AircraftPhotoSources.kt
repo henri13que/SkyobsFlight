@@ -117,10 +117,10 @@ internal class AircraftPhotoSources(
             wiki?.commonsPicture(key)?.let { choose(listOf(it)) }?.let { return@get it }
             if (refresh) choose(listOfNotNull(flight.matchedPicture, cached?.picture))?.let { return@get it }
             val message = when {
-                failed -> "Не удалось загрузить или декодировать миниатюру"
-                unavailable -> "Фотосервис недоступен"
-                mismatch -> "Регистрация в справочнике отличается"
-                else -> "Нет снимка для этой регистрации"
+                failed -> tr("Не удалось загрузить или декодировать миниатюру", "Couldn't load the photo preview")
+                unavailable -> tr("Фотосервис недоступен", "Photo service unavailable")
+                mismatch -> tr("Регистрация в справочнике отличается", "The registration in the photo database is different")
+                else -> tr("Нет снимка для этой регистрации", "No photo for this registration")
             }
             store(PhotoResult(null,message), if (failed || unavailable) 900000L else 86400000L)
         }

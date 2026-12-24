@@ -4,10 +4,13 @@ import kotlin.math.cos
 import kotlin.math.max
 
 internal val romanMonths = listOf("I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII")
-internal val calendarMonths = listOf("Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь")
-internal val atlasRegions = linkedMapOf(
-    "EU" to "Европа", "AS" to "Азия", "AF" to "Африка",
-    "NA" to "Северная Америка", "SA" to "Южная Америка", "OC" to "Океания", "AN" to "Антарктида"
+internal val calendarMonths: List<String> get() = (1..12).map {
+    java.time.Month.of(it).getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, uiTextLocale())
+        .replaceFirstChar(Char::titlecase)
+}
+internal val atlasRegions: Map<String, String> get() = linkedMapOf(
+    "EU" to tr("Европа", "Europe"), "AS" to tr("Азия", "Asia"), "AF" to tr("Африка", "Africa"),
+    "NA" to tr("Северная Америка", "North America"), "SA" to tr("Южная Америка", "South America"), "OC" to tr("Океания", "Oceania"), "AN" to tr("Антарктида", "Antarctica")
 )
 
 internal data class JournalMonths(

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.gson.Gson
+import com.skyguard.flight.ui.theme.SkyTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -19,7 +20,12 @@ import java.time.LocalDate
 private data class JournalSection(val title: String,val rows: List<JournalLeg>,val archive: Boolean = false)
 
 @Composable
-internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<JournalLeg>, List<JournalLeg>, List<JournalLeg>?) -> Unit, padding: PaddingValues) {
+internal fun PersonalArchive(
+    flights: List<TrackedFlight>,
+    sync: suspend (List<JournalLeg>, List<JournalLeg>, List<JournalLeg>?) -> Unit,
+    padding: PaddingValues,
+    onOpenAirport: ((String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("skyguard_prefs", 0).takeIf { it.contains("journal") }
         ?: context.getSharedPreferences("skyobs.personal", 0) }
@@ -60,9 +66,9 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
                 if (batch) toolsOpen = false
                 journal = next.sortedByDescending { it.day }
                 if (batch) year = null
-                message = "Сохранено · " + next.size
+                message = tr("Сохранено · ", "Saved · ") + next.size
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { message = "Журнал не сохранён. Проверьте свободное место и повторите." }
+            catch (_: Exception) { message = tr("Журнал не сохранён. Проверьте свободное место и повторите.", "The logbook was not saved. Check free space and try again.") }
             finally { busy = false }
         }
     }
@@ -72,10 +78,10 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
                 withContext(Dispatchers.IO) {
                     requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(exportJournal(journal)) }
                 }
-                "Журнал экспортирован"
-            } catch (_: java.io.IOException) { "Не удалось записать CSV" }
+                tr("Журнал экспортирован", "Logbook exported")
+            } catch (_: java.io.IOException) { tr("Не удалось записать CSV", "Couldn't write the CSV") }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { "Нет доступа к файлу" }
+            catch (_: Exception) { tr("Нет доступа к файлу", "Can't access the file") }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -98,7 +104,7 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
                     parseMyFr24(bytes.toString(Charsets.UTF_8), LocalDate.now(), journal)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { message = "Проверьте CSV myFlightradar24 · UTF-8, до 4 МБ и 10 000 строк." }
+            catch (_: Exception) { message = tr("Проверьте CSV myFlightradar24 · UTF-8, до 4 МБ и 10 000 строк.", "Check the myFlightradar24 CSV · UTF-8, up to 4 MB and 10,000 rows.") }
             finally { busy = false }
         }
     }
@@ -129,8 +135,8 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
     val candidates = remember(available,current,future) { if (future) emptyList() else available.filter { current == null || it.day.startsWith(current) } }
     val sections = remember(mine,candidates) {
         val (imported,marked) = mine.partition { it.imported }
-        listOf(JournalSection("Из файла",imported), JournalSection("Мои отметки и ручные записи",marked),
-            JournalSection("Добавить из архива",candidates,archive = true)).filter { it.rows.isNotEmpty() }
+        listOf(JournalSection(tr("Из файла", "From a file"),imported), JournalSection(tr("Мои отметки и ручные записи", "My marks and manual entries"),marked),
+            JournalSection(tr("Добавить из архива", "Add from the archive"),candidates,archive = true)).filter { it.rows.isNotEmpty() }
     }
     var opened by rememberSaveable(current,future) { mutableStateOf("") }
     var search by rememberSaveable(opened,current,future) { mutableStateOf("") }
@@ -143,53 +149,53 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
         item(key = "controls") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Моя статистика",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
-                    TextButton(onClick={toolsOpen=!toolsOpen}) { Text(if(toolsOpen) "Данные ▴" else "Данные ▾") }
+                    Text(tr("Моя статистика", "My statistics"),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                    TextButton(onClick={toolsOpen=!toolsOpen}, shape = MaterialTheme.shapes.small) { Text(if(toolsOpen) tr("Данные ▴", "Data ▴") else tr("Данные ▾", "Data ▾")) }
                 }
                 if (toolsOpen) StatPanel {
-                    Button(enabled = !busy && preview == null, onClick = { picker.launch(arrayOf("*/*")) }) {
-                        Text(if (busy) "Читаю CSV…" else "Импорт myFlightradar24")
+                    Button(enabled = !busy && preview == null, shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), onClick = { picker.launch(arrayOf("*/*")) }) {
+                        Text(if (busy) tr("Читаю CSV…", "Reading CSV…") else tr("Импорт myFlightradar24", "Import myFlightradar24"))
                     }
                     FlowRow {
-                        TextButton(enabled = !busy, onClick = { target = null; editing = true }) { Text("+ Вручную") }
-                        TextButton(enabled = !busy && journal.isNotEmpty(), onClick = { exporter.launch("SkyObs-flights.csv") }) { Text("Экспорт CSV") }
+                        TextButton(enabled = !busy, onClick = { target = null; editing = true }, shape = MaterialTheme.shapes.small) { Text(tr("+ Вручную", "+ Add manually")) }
+                        TextButton(enabled = !busy && journal.isNotEmpty(), onClick = { exporter.launch("SkyObs-flights.csv") }, shape = MaterialTheme.shapes.small) { Text(tr("Экспорт CSV", "Export CSV")) }
                     }
                     JournalBackupPanel(journal,busy,{message=it}) { commit(it,batch=true) }
-                    if (undo != null) TextButton(enabled = !busy,onClick = { confirmingUndo = true }) { Text("Отменить импорт") }
+                    if (undo != null) TextButton(enabled = !busy,onClick = { confirmingUndo = true }, shape = MaterialTheme.shapes.small) { Text(tr("Отменить импорт", "Undo import")) }
                 }
                 FlowRow(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    StatChip("Прошлые",!future) { if (future) { future = false; year = null } }
-                    StatChip("Будущие",future) { if (!future) { future = true; year = null } }
+                    StatChip(tr("Прошлые", "Past"),!future) { if (future) { future = false; year = null } }
+                    StatChip(tr("Будущие", "Upcoming"),future) { if (!future) { future = true; year = null } }
                     Box {
-                        TextButton(onClick = { showYears = true }) { Text((current ?: "Все годы") + " ▾") }
+                        TextButton(onClick = { showYears = true }, shape = MaterialTheme.shapes.small) { Text((current ?: tr("Все годы", "All years")) + " ▾") }
                         DropdownMenu(expanded = showYears, onDismissRequest = { showYears = false }) {
                             (listOf<String?>(null) + years).forEach { y ->
-                                DropdownMenuItem(text = { Text(y ?: "Все годы") }, onClick = { year = y; showYears = false })
+                                DropdownMenuItem(text = { Text(y ?: tr("Все годы", "All years")) }, onClick = { year = y; showYears = false })
                             }
                         }
                     }
                 }
                 OutlinedTextField(filter,{filter=it.take(96)},Modifier.fillMaxWidth(),singleLine=true,
-                    label={Text("Поиск в статистике")},placeholder={Text("Рейс, аэропорт, модель, борт")},
-                    trailingIcon={if(filter.isNotEmpty()) TextButton(onClick={filter=""}) {Text("×")} })
-                if (filter.isNotBlank()) Text("В выборке · " + mine.size,color=profileIce)
-                if (missing.isNotEmpty()) TextButton(onClick={repair=true}) {Text("Аэропорты без координат · " + missing.size)}
-                if (linked.isNotEmpty()) TextButton(onClick={repair=true}) {Text("Изменить привязки · " + linked.size)}
-                if (message.isNotEmpty()) Text(message, color = profileIce)
+                    label={Text(tr("Поиск в статистике", "Search statistics"))},placeholder={Text(tr("Рейс, аэропорт, модель, борт", "Flight, airport, model, aircraft"))},
+                    trailingIcon={if(filter.isNotEmpty()) TextButton(onClick={filter=""}, shape = MaterialTheme.shapes.small) {Text("×")} })
+                if (filter.isNotBlank()) Text(tr("В выборке · ", "Selected · ") + mine.size,color=SkyTheme.colors.accent)
+                if (missing.isNotEmpty()) TextButton(onClick={repair=true}, shape = MaterialTheme.shapes.small) {Text(tr("Аэропорты без координат · ", "Airports without coordinates · ") + missing.size)}
+                if (linked.isNotEmpty()) TextButton(onClick={repair=true}, shape = MaterialTheme.shapes.small) {Text(tr("Изменить привязки · ", "Edit links · ") + linked.size)}
+                if (message.isNotEmpty()) Text(message, color = SkyTheme.colors.accent)
             }
         }
         item(key = "totals") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (filter.isNotBlank() && mine.isEmpty()) Text("Совпадений нет. Измените запрос или год.")
-                else JournalTotals(mine, revision, future, pictures) { repair=true }
+                if (filter.isNotBlank() && mine.isEmpty()) Text(tr("Совпадений нет. Измените запрос или год.", "No matches. Change the search or the year."))
+                else JournalTotals(mine, revision, future, pictures, { repair=true }, onOpenAirport)
             }
         }
         if (sections.isNotEmpty()) item(key = "journal") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Записи журнала", style = MaterialTheme.typography.titleMedium)
-                Text("В итогах только ваши отметки и импорт. Поиск внутри списка не меняет итоги.",
-                    style = MaterialTheme.typography.bodySmall,color = profileMuted)
+                Text(tr("Записи журнала", "Logbook entries"), style = MaterialTheme.typography.titleMedium)
+                Text(tr("В итогах только ваши отметки и импорт. Поиск внутри списка не меняет итоги.", "Totals include only your marks and imports. Searching the list doesn't change them."),
+                    style = MaterialTheme.typography.bodySmall,color = SkyTheme.colors.muted)
             }
         }
         sections.forEach { (title,rows,archive) ->
@@ -200,8 +206,8 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
             if (active) {
                 item(key = "filter") {
                     OutlinedTextField(search, { search = it.take(96) },Modifier.fillMaxWidth(),singleLine = true,
-                        label = { Text("Номер, дата, аэропорт, борт") },
-                        supportingText = { Text("Найдено " + matching.size + " из " + rows.size) })
+                        label = { Text(tr("Номер, дата, аэропорт, борт", "Number, date, airport, aircraft")) },
+                        supportingText = { Text(tr("Найдено ", "Found ") + matching.size + tr(" из ", " of ") + rows.size) })
                 }
                 items(matching) { row ->
                     if (archive) JournalRow(row,false,!busy,null) { commit(journal + row) }
@@ -216,10 +222,10 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
     }
     removing?.let { row ->
         AlertDialog(onDismissRequest = { removing = null },
-            title = { Text("Убрать из статистики?") },
-            text = { Text(row.label() + if (row.planned == true) "\nСвязанная карточка из импорта также может быть снята с отслеживания." else "") },
-            confirmButton = { TextButton(enabled = !busy,onClick = { removing = null; commit(journal - row) }) { Text("Убрать") } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Отмена") } })
+            title = { Text(tr("Убрать из статистики?", "Remove from statistics?")) },
+            text = { Text(row.label() + if (row.planned == true) tr("\nСвязанная карточка из импорта также может быть снята с отслеживания.", "\nThe linked card from the import may also stop being tracked.") else "") },
+            confirmButton = { TextButton(enabled = !busy,onClick = { removing = null; commit(journal - row) }, shape = MaterialTheme.shapes.small) { Text(tr("Убрать", "Remove")) } },
+            dismissButton = { TextButton(onClick = { removing = null }, shape = MaterialTheme.shapes.small) { Text(tr("Отмена", "Cancel")) } })
     }
     preview?.let { plan ->
         ImportJournalDialog(plan,journal,{preview=null}) { next ->
@@ -233,24 +239,24 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
         commit(journal.filterNot { it == target } + row)
     }
     if (confirmingUndo) AlertDialog(onDismissRequest = {confirmingUndo=false},
-        title = { Text("Вернуть журнал до импорта?") },
+        title = { Text(tr("Вернуть журнал до импорта?", "Restore the logbook from before the import?")) },
         text = {
             Column {
-                Text("Выберите часть журнала. Восстановление планов затронет добавленные импортом карточки. Отмена доступна один раз.")
+                Text(tr("Выберите часть журнала. Восстановление планов затронет добавленные импортом карточки. Отмена доступна один раз.", "Choose a part of the logbook. Restoring plans affects cards added by the import. You can undo only once."))
                 undo?.let { before ->
                     listOf(false, true).forEach { plans ->
                         val restored = restorePeriod(journal, before, plans)
                         if (restored.toSet() != journal.toSet()) {
-                            TextButton(enabled = !busy, onClick = { confirmingUndo = false; commit(restored) }) {
-                                Text(if (plans) "Только планы" else "Только историю")
+                            TextButton(enabled = !busy, onClick = { confirmingUndo = false; commit(restored) }, shape = MaterialTheme.shapes.small) {
+                                Text(if (plans) tr("Только планы", "Plans only") else tr("Только историю", "History only"))
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { confirmingUndo=false; undo?.let { commit(it) } }) { Text("Вернуть всё") } },
-        dismissButton = { TextButton(onClick = {confirmingUndo=false}) { Text("Отмена") } })
+        confirmButton = { TextButton(onClick = { confirmingUndo=false; undo?.let { commit(it) } }, shape = MaterialTheme.shapes.small) { Text(tr("Вернуть всё", "Restore all")) } },
+        dismissButton = { TextButton(onClick = {confirmingUndo=false}, shape = MaterialTheme.shapes.small) { Text(tr("Отмена", "Cancel")) } })
 }
 
 internal fun JournalLeg.label() = listOfNotNull(day, clock, number.takeIf { it.isNotBlank() }, "$from → $to").joinToString(" · ")
@@ -262,25 +268,34 @@ private fun JournalRow(row: JournalLeg, selected: Boolean, enabled: Boolean, edi
         Column {
             Text(row.label())
             Text(when {
-                row.planned == true && row.timeWarning() -> "Длительность отличается · для отслеживания выбраны местные часы"
-                row.planned == true && row.trackingFlight() == null -> "Уточните номер, дату и время для отслеживания"
-                row.manual == true -> "Вручную"
+                row.planned == true && row.timeWarning() -> tr("Длительность отличается · для отслеживания выбраны местные часы", "The duration differs · local times are used for tracking")
+                row.planned == true && row.trackingFlight() == null -> tr("Уточните номер, дату и время для отслеживания", "Add the number, date and time to track this flight")
+                row.manual == true -> tr("Вручную", "Added manually")
                 row.imported -> "myFlightradar24"
-                else -> "Моя статистика"
+                else -> tr("Моя статистика", "My statistics")
             }, style = MaterialTheme.typography.bodySmall)
-            if (edit != null) TextButton(enabled = enabled,onClick = edit) { Text("Изменить") }
+            if (edit != null) TextButton(enabled = enabled,onClick = edit, shape = MaterialTheme.shapes.small) { Text(tr("Изменить", "Edit")) }
         }
     }
 }
 
 @Composable
-private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolean, pictures: Map<String, TrackedFlight>, repair: () -> Unit) {
+private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolean, pictures: Map<String, TrackedFlight>, repair: () -> Unit, onOpenAirport: ((String) -> Unit)? = null) {
     val codes = remember(mine) { mine.flatMap { listOf(it.from, it.to) }.distinct().sorted() }
+    val topAirports = remember(mine) {
+        mine.flatMap { listOf(it.from, it.to) }
+            .filter { it.length == 3 }
+            .groupingBy { it.uppercase() }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(8)
+    }
     val registry = remember(codes, revision) { codes.associateWith(::journalAirport) }
     val airports = registry.values.filterNotNull()
     val countries = airports.map { it.country }.filter { it.isNotBlank() }.distinct().sorted()
     if (mine.isEmpty()) {
-        Text(if(future) "Планы появятся после подтверждения будущих рейсов." else "Ваша карта начнётся с первого перелёта. Выберите рейс из архива или откройте «Данные» для импорта CSV.")
+        Text(if(future) tr("Планы появятся после подтверждения будущих рейсов.", "Plans appear once you confirm upcoming flights.") else tr("Ваша карта начнётся с первого перелёта. Выберите рейс из архива или откройте «Данные» для импорта CSV.", "Your map starts with your first flight. Choose a flight from the archive, or open Data to import a CSV."))
         return
     }
     val distances = remember(mine, registry) { mine.mapNotNull { row ->
@@ -289,11 +304,18 @@ private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolea
         row.km ?: if (a != null && b != null) haversineKm(a.lat,a.lon,b.lat,b.lon) else null
     } }
     ProfileHeader(mine,distances,countries.size,codes.size,future)
+    if (onOpenAirport != null && topAirports.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            topAirports.forEach { (code, count) ->
+                StatChip("$code · $count", false) { onOpenAirport(code) }
+            }
+        }
+    }
     ProfileMap(mine,registry,distances,repair)
     val comparison=remember(mine){mine.groupBy { it.day.take(4) }.toSortedMap(reverseOrder())}
     if(comparison.size>1) StatPanel {
         var expanded by rememberSaveable { mutableStateOf(false) }
-        JournalFold("Сравнение по годам",comparison.size.toString(),expanded){expanded=!expanded}
+        JournalFold(tr("Сравнение по годам", "Compare years"),comparison.size.toString(),expanded){expanded=!expanded}
         var selectedYears by remember(comparison){mutableStateOf(emptyList<String>())}
         if(expanded) FlowRow { comparison.keys.forEach { y ->
             StatChip(y,y in selectedYears){selectedYears=if(y in selectedYears)selectedYears-y else (selectedYears+y).takeLast(2)}
@@ -303,13 +325,13 @@ private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolea
         visible.entries.take(if(expanded)visible.size else 3).forEach { (year,rows) ->
             val minutes=rows.mapNotNull { it.minutes }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text(year,color=profileIce)
-                Text("Рейсов · "+rows.size)
+                Text(year,color=SkyTheme.colors.accent)
+                Text(tr("Рейсов · ", "Flights · ")+rows.size)
                 Text(if(minutes.isEmpty()) "—" else profileTime(minutes.sumOf { it.toLong() }))
             }
             LinearProgressIndicator(progress={rows.size.toFloat()/peak},modifier=Modifier.fillMaxWidth(),
-                color=if(rows.size==peak)profileGold else profileIce)
-            if(minutes.size!=rows.size)Text("Время известно · "+minutes.size+" из "+rows.size,style=MaterialTheme.typography.bodySmall)
+                color=if(rows.size==peak)SkyTheme.colors.warn else SkyTheme.colors.accent)
+            if(minutes.size!=rows.size)Text(tr("Время известно · ", "Time known · ")+minutes.size+tr(" из ", " of ")+rows.size,style=MaterialTheme.typography.bodySmall)
         }
     }
     JournalAnalytics(mine,registry,distances,future,pictures)

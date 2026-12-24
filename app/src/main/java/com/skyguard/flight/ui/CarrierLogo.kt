@@ -89,6 +89,7 @@ private fun isTintableLocalAsset(context: android.content.Context, iata: String)
 
 @Composable
 internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Color? = null, transparentLightStrip: Boolean = false) {
+    if (!com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.LOGOS)) return
     if (vector != null) {
         Icon(painterResource(vector), contentDescription = null, modifier = Modifier.size(28.dp), tint = tint)
         return
@@ -157,12 +158,12 @@ internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Colo
             title = { Text(stringResource(R.string.sg_get_logo, iata)) },
             text = { Text(stringResource(R.string.sg_logo_info, iata)) },
             confirmButton = {
-                TextButton(onClick = { prompt = false; missing = false; fetch = true }) {
+                TextButton(onClick = { prompt = false; missing = false; fetch = true }, shape = MaterialTheme.shapes.small) {
                     Text(stringResource(R.string.sg_download))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { prompt = false }) { Text(stringResource(android.R.string.cancel)) }
+                TextButton(onClick = { prompt = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(android.R.string.cancel)) }
             },
         )
     }

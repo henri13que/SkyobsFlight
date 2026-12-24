@@ -19,8 +19,4 @@
     <string name="airport_elevation_format">Elevation %1$d m</string>
     <string name="airport_runways_format">Runways: %1$d</string>
     <string name="airport_route_button">Get directions in Google Maps</string>
-    <string name="api_oag_name">OAG Flight Info key</string>
-    <string name="api_oag_description">Use your personal Flight Info Free key for flight search and status updates.</string>
-    <string name="api_opensky_personal_ready">OpenSky accepted the personal credentials.</string>
-    <string name="api_opensky_personal_configured">Personal OpenSky account configured</string>
 </resources>

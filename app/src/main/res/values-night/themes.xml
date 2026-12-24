@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.SkyGuardFlight" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/skyguard_bg_primary</item>
+        <item name="android:windowBackground">@color/skyguard_bg_primary</item>
+    </style>
+</resources>

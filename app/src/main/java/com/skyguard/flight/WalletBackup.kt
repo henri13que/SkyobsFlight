@@ -312,8 +312,8 @@ internal fun WalletBackupPanel(
         Text(stringResource(R.string.wb_title), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.wb_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled = !working, onClick = { writing = true }) { Text(stringResource(R.string.wb_export)) }
-            TextButton(enabled = !working, onClick = { writing = false }) { Text(stringResource(R.string.wb_import)) }
+            TextButton(enabled = !working, onClick = { writing = true }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.wb_export)) }
+            TextButton(enabled = !working, onClick = { writing = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.wb_import)) }
         }
         statusText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     }
@@ -349,9 +349,10 @@ internal fun WalletBackupPanel(
                     onClick = {
                         if (save) output.launch("skyobs-wallet.skyobs-wallet") else input.launch(arrayOf("*/*"))
                     },
+                    shape = MaterialTheme.shapes.small,
                 ) { Text(stringResource(R.string.wb_choose_file)) }
             },
-            dismissButton = { TextButton(onClick = { reset() }) { Text(stringResource(R.string.bag_cancel)) } },
+            dismissButton = { TextButton(onClick = { reset() }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.bag_cancel)) } },
         )
     }
 
@@ -374,9 +375,9 @@ internal fun WalletBackupPanel(
                     pending = null
                     WalletBackup.applyToDevice(context, bundle)
                     statusText = msgRestored
-                }) { Text(stringResource(R.string.wb_restore)) }
+                }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.wb_restore)) }
             },
-            dismissButton = { TextButton(onClick = { pending = null }) { Text(stringResource(R.string.bag_cancel)) } },
+            dismissButton = { TextButton(onClick = { pending = null }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.bag_cancel)) } },
         )
     }
 }
