@@ -1,7 +1,6 @@
 # SkyObs Android · архитектура и возможности
 
-**Текущая опубликованная сборка:** `4.0.5 (405)` · коммит `b96740b` · **Android 15+ (`com.skyguard.flight`)**  
-**Локальные правки поверх `4.0.5`:** переименование `Талоны` → **`Кошелёк` (`Wallet`)**, 6 категорий тревел-кошелька, фикс отображения OCR-деталей в `ImportedPassDetails`, языковая чистка RU/EN (`RU=997 EN=997`, `0` пропусков).
+**Версия в `main`:** `4.0.13 (413)` · **Опубликованный релиз:** `4.0.11` · **Android 15+ (`com.skyguard.flight`)**. Состояние и задачи: [NEXT_SESSION.md](NEXT_SESSION.md).
 
 [README](../README.md) · [Web и Telegram](WEB_PLAN.md) · [План и проверки](NEXT_SESSION.md) · [Профиль и CSV](PROFILE_GUIDE.md) · [Визы и документы](VISA_AND_DOCUMENTS.md)
 

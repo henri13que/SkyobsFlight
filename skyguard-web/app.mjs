@@ -2,15 +2,14 @@ import {airlineBrand,dashboard,agentDialog,syncPublication,forClient,showTrackin
 const canPublish=location.origin==='https://skyobs.pages.dev'
 const checksByFlight=new Map()
 import {chains,estimateMct} from './routes.mjs'
-import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs} from './live-extras.mjs'
+import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs,statusPauseMs} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
-import {renderWalletView,PASS_STORE} from './wallet.mjs'
+import {renderWalletView,loadPasses,savePasses,PASS_STORE} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
-import {qrSvgElement} from './qr.mjs'
-import {loadPdf417Tables,pdf417SvgElement} from './pdf417.mjs'
+import {codeFormat,codeSvg} from './pass-code.mjs'
 import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
 import {VISA_OPTIONS,visaOptionLabel,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
@@ -482,7 +481,7 @@ if(icsInput)icsInput.onchange=async()=>{
   if(!file)return
   if(file.size>2*1024*1024){notice(tr('Файл .ics слишком большой (до 2 МБ).','The .ics file is too large (2 MB maximum).'));return}
   try{
-    const {flights,skipped}=parseIcsFlights(await file.text())
+    const {flights,skipped}=parseIcsFlights(await file.text(),code=>port(code)?.[2])
     const fresh=flights.filter(f=>!rows.some(r=>r.number===f.number&&r.departure===f.departure))
     if(!fresh.length){notice(skipped?tr('В файле не найдены новые рейсы (пропущено: ','No new flights found in the file (skipped: ')+skipped+').':tr('Все рейсы из .ics уже добавлены.','All flights from the .ics file are already added.'));return}
     if(confirm(tr('Добавить рейсов из .ics: ','Add flights from the .ics file: ')+fresh.length+(skipped?tr(' (пропущено: ',' (skipped: ')+skipped+')':'')+'?')){
@@ -747,7 +746,7 @@ async function start(){
       document.addEventListener('visibilitychange',retry)
       retry()
     }
-    if(!viewKey&&enabled.has('oag')&&(client.has('oag')||client.has('rapid')))autoRefreshStatuses()
+    autoRefreshStatuses(true)
     if(!viewKey)loadFavtIfNeeded()
   }catch{notice(tr('Справочник недоступен. Время неизвестных аэропортов в UTC.','The directory is unavailable. Times at unknown airports are in UTC.'))}
   refresh()
@@ -1074,54 +1073,55 @@ $('#find').onsubmit=async e=>{
     if(finder.open&&selectProvider.value===k)showAccess(k)
   }
 }
-let autoRefreshRan=false
-async function autoRefreshStatuses(){
-  if(autoRefreshRan||viewKey)return
-  autoRefreshRan=true
+const statusTried=new Map(),statusBlocked=new Map()
+let statusRunning=false
+const statusBlock=k=>{const b=statusBlocked.get(k);return b&&b.key===client.forDevice(k)&&b.until>Date.now()}
+async function autoRefreshStatuses(returned=false){
+  if(statusRunning||viewKey||document.hidden||navigator.onLine===false||!enabled.has('oag')||!client.has('oag')&&!client.has('rapid'))return
   const now=Date.now()
   const due=rows.filter(r=>{
-    if(r.demo)return false
-    if(/отмен|прибыл|приземлился|cancel|arrived|landed/i.test(r.status||''))return false
-    const dep=r.dep?.time??r.departure,arr=r.arr?.time??r.arrival
-    if(!dep||!arr||dep-now>86400000||now-arr>10800000)return false
-    const minPause=(dep-now<=7200000||now>=dep)?600000:1800000
-    return !r.updated||now-r.updated>=minPause
-  }).slice(0,3)
-  for(const row of due){
-    const preferred=row.source==='AeroDataBox'?'rapid':'oag'
-    const other=preferred==='rapid'?'oag':'rapid'
-    const k=client.has(preferred)||!client.has(other)?preferred:other
-    if(!client.has(k))continue
-    try{
-      const data=await client.run(k,flightArgs(k,{number:row.number,from:row.from,to:row.to,date:wall(row.departure,tz(row.from)).slice(0,10)}))
+    const pause=statusPauseMs(r,now,returned)
+    return pause!==null&&now-Math.max(r.updated||0,statusTried.get(checkKey(r))||0)>=pause
+  }).sort((a,b)=>a.departure-b.departure)
+  if(!due.length)return
+  statusRunning=true
+  try{
+    for(const {number,from,to,departure,source} of due){
+      const key=checkKey({number,from,to,departure})
+      const preferred=source==='AeroDataBox'?'rapid':'oag'
+      const other=preferred==='rapid'?'oag':'rapid'
+      const k=client.has(preferred)||!client.has(other)?preferred:other
+      if(!client.has(k)||statusBlock(k))continue
+      const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(departure,tz(from)).slice(0,10)}))
+      // The client allows five requests a minute. The rest of the list waits for the next pass.
+      if(data.error==='local_limit')continue
+      const at=Date.now()
+      statusTried.set(key,at)
       if(data.error){
-        const mode=client.mode(k),at=Date.now()
-        checksByFlight.set(checkKey(row),()=>providerLabels[k]+tr(' · попытка ',' · attempt ')+format(at)+' · '+(data.status?'HTTP '+data.status:explain(k,data,mode)))
-        if(data.status===429||data.status===401||data.status===403)break
+        const mode=client.mode(k)
+        checksByFlight.set(key,()=>providerLabels[k]+tr(' · попытка ',' · attempt ')+format(at)+' · '+(data.status?'HTTP '+data.status:explain(k,data,mode)))
+        // A rejected key or a spent quota will not recover in a minute. A new key is tried at once.
+        if([401,403,429].includes(data.status))statusBlocked.set(k,{key:client.forDevice(k),until:at+(data.status===429&&data.retry?data.retry*1000:3600000)})
         continue
       }
-      const matches=data.data.rows.filter(r=>r.from===row.from&&r.to===row.to&&canonical(r.number)===canonical(row.number)&&r.departure===row.departure)
-      if(matches.length===1&&rows.includes(row)){
-        const merged=mergeFacts(row,{...matches[0],imported:false})
-        const changes=[]
-        const at=Date.now()
-        for(const [field,oldVal,newVal] of [
-          ['status',row.status,merged.status],
-          ['gate',row.gate,merged.gate],
-          ['departureTerminal',row.departureTerminal,merged.departureTerminal],
-          ['arrivalTerminal',row.terminal,merged.terminal],
-          ['depEstimate',row.dep?.time,merged.dep?.time],
-          ['arrEstimate',row.arr?.time,merged.arr?.time],
-        ]){if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})}
-        if(changes.length)merged.history=[...changes,...(Array.isArray(row.history)?row.history:[])].slice(0,20)
-        save(rows.map(r=>r===row?merged:r))
-      }
-    }catch{
-      const at=Date.now()
-      checksByFlight.set(checkKey(row),()=>providerLabels[k]+tr(' · попытка ',' · attempt ')+format(at)+tr(' · ошибка сети',' · network error'))
-      break
+      // The list may have changed during the request, for example by a new aircraft position.
+      const row=rows.find(r=>checkKey(r)===key)
+      const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&r.departure===departure)
+      if(!row||matches.length!==1)continue
+      const merged=mergeFacts(row,{...matches[0],imported:false})
+      const changes=[]
+      for(const [field,oldVal,newVal] of [
+        ['status',row.status,merged.status],
+        ['gate',row.gate,merged.gate],
+        ['departureTerminal',row.departureTerminal,merged.departureTerminal],
+        ['arrivalTerminal',row.terminal,merged.terminal],
+        ['depEstimate',row.dep?.time,merged.dep?.time],
+        ['arrEstimate',row.arr?.time,merged.arr?.time],
+      ]){if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})}
+      if(changes.length)merged.history=[...changes,...(Array.isArray(row.history)?row.history:[])].slice(0,20)
+      if(!save(rows.map(r=>r===row?merged:r)))break
     }
-  }
+  }finally{statusRunning=false}
   render()
 }
 async function update(row){
@@ -1246,28 +1246,26 @@ function openPassViewer(pass){
     const fmtBar=document.createElement('div')
     fmtBar.className='passSegBar'
     fmtBar.style.justifyContent='center'
-    let mode=/pdf417/i.test(pass.barcodeFormat||'')?'pdf417':'qr'
-    const qrBtn=document.createElement('button')
-    qrBtn.type='button';qrBtn.textContent='QR'
-    const pdfBtn=document.createElement('button')
-    pdfBtn.type='button';pdfBtn.textContent='PDF417'
-    const paintCode=async()=>{
-      qrBtn.className=mode==='qr'?'segChip active':'segChip'
-      pdfBtn.className=mode==='pdf417'?'segChip active':'segChip'
-      qrBox.replaceChildren()
-      if(mode==='pdf417'){
-        try{
-          const tables=await loadPdf417Tables()
-          const svg=pdf417SvgElement(pass.raw,280,tables)
-          if(svg){qrBox.append(svg);return}
-        }catch{}
+    let mode=codeFormat(pass.displayFormat||pass.barcodeFormat)
+    const chips=[['qr','QR'],['pdf417','PDF417'],['aztec','Aztec']].map(([id,text])=>{
+      const chip=document.createElement('button')
+      chip.type='button';chip.textContent=text
+      chip.onclick=()=>{
+        mode=id
+        paintCode()
+        // The chosen code is remembered for this pass, as in the Android app.
+        const list=loadPasses()
+        if(list.some(p=>p.id===pass.id)&&savePasses(list.map(p=>p.id===pass.id?{...p,displayFormat:id}:p))&&currentTab==='wallet')renderWallet()
       }
-      const fallback=qrSvgElement(pass.raw,250)
-      if(fallback)qrBox.append(fallback)
+      fmtBar.append(chip)
+      return [id,chip]
+    })
+    const paintCode=async()=>{
+      for(const [id,chip] of chips)chip.className=id===mode?'segChip active':'segChip'
+      const wanted=mode
+      const svg=await codeSvg(pass.raw,wanted,wanted==='pdf417'?280:250)
+      if(wanted===mode)qrBox.replaceChildren(...(svg?[svg]:[]))
     }
-    qrBtn.onclick=()=>{mode='qr';paintCode()}
-    pdfBtn.onclick=()=>{mode='pdf417';paintCode()}
-    fmtBar.append(qrBtn,pdfBtn)
     card.append(qrBox,fmtBar)
     paintCode()
   }
@@ -1959,5 +1957,5 @@ if($('#langToggleBtn'))$('#langToggleBtn').onclick=()=>{
 }
 if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just created
 start()
-setInterval(()=>{if(!document.hidden){refresh();loadFavtIfNeeded();pollApproachingFlights()}},30000)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
+setInterval(()=>{if(!document.hidden){refresh();loadFavtIfNeeded();pollApproachingFlights();autoRefreshStatuses()}},30000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();autoRefreshStatuses(true)}})

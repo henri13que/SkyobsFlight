@@ -56,7 +56,7 @@
 ## 3. Что честно осталось на будущее (не блокеры)
 
 1. **Web — чисто векторные QR в PDF** (без встроенного JPEG) и OCR текста вокруг кода на скриншотах (для этого потребуется локальный `pdf.js` / лёгкий OCR).
-2. **Web — генерация `PDF417 / Aztec`** (сейчас чистый SVG всегда рисуется как QR).
+2. ~~**Web — генерация `PDF417 / Aztec`**~~ (сделано 24.12.2026).
 3. **Web — полное покрытие `i18n.mjs` (EN)** по вкладкам `Рейсы`, `Аэропорты`, `Поиск`, `Итоги`.
 4. **Android — `Icons.AutoMirrored.Outlined.OpenInNew`** в `BaggageSection.kt:138` (мелкий deprecated warning).
 5. **Android — дальнейшая разгрузка `SkyGuardRepository.kt`** (вынести `BackupRepository` и `BoardingPassRepository` в отдельные классы).

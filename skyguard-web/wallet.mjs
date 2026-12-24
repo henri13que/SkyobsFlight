@@ -23,7 +23,7 @@ import {
 import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
 import { computeBoardingDeadlines, extractEmbeddedJpegsFromPdf, groupPassesByFlight, haversineKm } from './boarding-rules.mjs'
 import { formatBaggageI18n, getWebLang, tr } from './i18n.mjs'
-import { qrSvgElement } from './qr.mjs'
+import { placeCode } from './pass-code.mjs'
 import { readStored } from './model.mjs'
 import { decodeBarcodeFromFile } from './barcode-scan.mjs'
 import {
@@ -432,6 +432,7 @@ export function normalizePass(input) {
     segments,
     source: String(input.source || '').trim().slice(0, 16),
     barcodeFormat: String(input.barcodeFormat || '').trim().slice(0, 24),
+    displayFormat: ['qr', 'pdf417', 'aztec'].includes(input.displayFormat) ? input.displayFormat : undefined,
     raw: String(input.raw || '').trim().slice(0, 520),
     fastTrackCode: String(input.fastTrackCode || '').trim().slice(0, 240),
     loungeAccessCode: String(input.loungeAccessCode || '').trim().slice(0, 240),
@@ -950,8 +951,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         if (activeCode) {
           const isRevealed = Boolean(revKey)
           const wrap = el(card, 'div', '', 'accessQrBlur' + (isRevealed ? ' revealed' : ''))
-          const svg = qrSvgElement(activeCode, 118)
-          if (svg) wrap.append(svg)
+          placeCode(wrap, activeCode, 'qr', 118)
           el(wrap, 'small', isRevealed ? 'Нажмите, чтобы скрыть' : 'Коснитесь кода, чтобы открыть')
           wrap.onclick = () => {
             revealedAccessByPass.set(pass.id, isRevealed ? '' : (pass.fastTrackCode ? 'ft' : 'lg'))
@@ -1105,11 +1105,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (pass.raw) {
         const qrWrap = el(card, 'div', '', 'passQrFrame')
         qrWrap.title = 'Нажмите, чтобы открыть талон для сканера на весь экран'
-        const svg = qrSvgElement(pass.raw, 132)
-        if (svg) {
-          qrWrap.append(svg)
-          qrWrap.onclick = () => onOpenPassViewer?.(view)
-        }
+        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 132)) qrWrap.onclick = () => onOpenPassViewer?.(view)
+        else qrWrap.remove()
       }
 
       el(card, 'div', '', 'passPerf')
@@ -1198,8 +1195,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       for (const cardItem of loungeCards) {
         const lc = el(lgList, 'article', '', 'passCard')
         el(lc, 'strong', cardItem.service)
-        const svg = qrSvgElement(cardItem.payload || cardItem.rawValue || '', 112)
-        if (svg) el(lc, 'div', '', 'passQrFrame').append(svg)
+        const lounge = cardItem.payload || cardItem.rawValue
+        if (lounge) placeCode(el(lc, 'div', '', 'passQrFrame'), lounge, cardItem.format, 112)
         const rm = el(lc, 'button', 'Удалить', 'quiet danger'); rm.type = 'button'
         rm.onclick = () => { if (saveLounges(loadLounges().filter(x => x.id !== cardItem.id))) paint() }
       }
@@ -1319,8 +1316,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           tel.href = 'tel:' + item.phone.replace(/[^\d+]/g, '')
         }
         if (item.qrPayload) {
-          const svg = qrSvgElement(item.qrPayload, 112)
-          if (svg) el(card, 'div', '', 'passQrFrame').append(svg)
+          placeCode(el(card, 'div', '', 'passQrFrame'), item.qrPayload, 'qr', 112)
         }
         const acts = el(card, 'div', '', 'actions')
         const ed = el(acts, 'button', 'Изменить', 'quiet'); ed.type = 'button'

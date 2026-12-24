@@ -50,6 +50,19 @@ class BackupRoundTripTest {
     }
 
     @Test
+    fun sanitizePassesKeepsEveryPassWithContent() {
+        val passes = listOf(
+            BoardingPass(id = "seat", rawValue = "", seat = "12A"),
+            BoardingPass(id = "pnr", rawValue = "", pnr = "ABC123"),
+            BoardingPass(id = "ticket", rawValue = "", pkPassTitle = "Aeroexpress"),
+        )
+        assertEquals(listOf("seat", "pnr", "ticket"), BackupSanitizer.sanitizePasses(passes)!!.map { it.id })
+
+        val withoutCode = gson.fromJson("{\"id\":\"old\",\"flightNumber\":\"TK1\"}", BoardingPass::class.java)
+        assertEquals("", BackupSanitizer.sanitizePasses(listOf(withoutCode))!!.single().rawValue)
+    }
+
+    @Test
     fun sanitizePassesRejectsAllInvalidNonEmptyList() {
         val broken = BoardingPass(id = "", rawValue = "", flightNumber = null)
         assertNull(BackupSanitizer.sanitizePasses(listOf(broken)))

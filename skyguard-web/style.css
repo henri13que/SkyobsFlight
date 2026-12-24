@@ -644,7 +644,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .scannerCard{background:#fff;color:#0b1624;border-radius:14px;padding:16px;text-align:center}
 .scannerRoute{display:flex;justify-content:center;align-items:center;gap:14px;font-size:28px;font-weight:800;letter-spacing:.03em;margin-bottom:10px}
 .scannerRoute span{font-size:20px;color:#0e6ba8}
-.scannerGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:left;background:#f0f5fa;border-radius:10px;padding:10px;margin:8px 0}
+.scannerGrid{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:8px;text-align:left;background:#f0f5fa;border-radius:10px;padding:10px;margin:8px 0}
 .scannerGrid small{display:block;font-size:10.5px;color:#516579;text-transform:uppercase;letter-spacing:.04em}
 .scannerGrid strong{display:block;font-size:15px;color:#0b1624;font-variant-numeric:tabular-nums}
 .scannerPax{margin:8px 0 4px;font-weight:700;font-size:14px;color:#12253a}

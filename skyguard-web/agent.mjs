@@ -7,6 +7,8 @@ const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
 const label=t=>new Date(t).toLocaleString(getWebLang()==='en'?'en-GB':'ru')
+const codeProof=async code=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code.trim()))),v=>v.toString(16).padStart(2,'0')).join('')
+export const linkToken=text=>/(?:^|#)([a-f0-9]{64})$/.exec(String(text||'').trim())?.[1]||null
 export async function exchange(body){
   const r=await fetch(root,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(12000)})
   if(!r.ok)throw Object.assign(Error(({403:tr('Проверьте код агента','Check the agent code'),410:tr('Ссылка отозвана или истекла','The link was revoked or has expired'),409:tr('Карточка уже изменилась. Проверьте публикацию.','The card has already changed. Check what is published.'),400:tr('Проверьте номер и время рейса.','Check the flight number and times.')})[r.status]||tr('Сервис ссылок временно недоступен','The link service is temporarily unavailable')),{status:r.status,revision:(await r.json().catch(()=>({}))).revision})
@@ -427,9 +429,7 @@ export function agentDialog(row,catalog,rows=[]){
         if(following.some((v,i)=>i&&v.departure<following[i-1].arrival))throw Error(tr('Проверьте порядок рейсов','Check the order of the flights'))
         if(following.length)card.legs=following.map(r=>forClient(r,catalog));else delete card.legs
         const owner=secret(),token=secret(),signature=name.value.trim()
-        const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code.value.trim()))
-        const proof=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
-        const data=await exchange({op:'create',code:proof,owner,token,signature,card})
+        const data=await exchange({op:'create',code:await codeProof(code.value),owner,token,signature,card})
         code.value=''
         persist({...data,owner,following:following.map(storeKey),links:[token],signature,previous:JSON.stringify(card)})
       }),'agentPrimaryBtn')
@@ -560,6 +560,32 @@ export function dashboard(rows,catalog){
       }
     }
     if(!count)element(dialog,'p',tr('Здесь появятся ссылки, созданные в этом браузере. Откройте рейс и выберите «Отслеживание для клиента».','Links created in this browser will appear here. Open a flight and choose “Client tracking”.'))
+    const lost=element(dialog,'details','','agentFold')
+    element(lost,'summary',tr('Отозвать старую ссылку','Revoke an old link'))
+    const lostBox=element(lost,'section','','agentControls')
+    element(lostBox,'small',tr('Для ссылок, созданных на другом устройстве или до переустановки. Вставьте ссылку из переписки с клиентом.','For links created on another device or before a reinstall. Paste the link from your chat with the client.'))
+    const address=element(lostBox,'input');address.placeholder=location.origin+'/track#…';address.autocomplete='off'
+    address.setAttribute('aria-label',tr('Ссылка клиента','Client link'))
+    const code=element(lostBox,'input');code.type='password';code.autocomplete='off';code.placeholder=tr('Личный код агента (скрытый ввод)','Personal agent code (hidden input)')
+    const result=element(lostBox,'p','','agentFeedback')
+    result.setAttribute('role','status')
+    const act=button(lostBox,tr('Отозвать','Revoke'),async()=>{
+      const token=linkToken(address.value)
+      const say=(text,kind)=>{result.textContent=text;result.className='agentFeedback '+kind}
+      if(!token)return say(tr('Вставьте ссылку целиком, вместе с частью после #.','Paste the whole link, including the part after #.'),'error')
+      if(!code.value.trim())return say(tr('Введите код агента.','Enter the agent code.'),'error')
+      act.disabled=true
+      try{
+        await exchange({op:'revoke',token,code:await codeProof(code.value)})
+        code.value='';address.value=''
+        for(const {key,saved} of cards.filter(c=>c.saved.links.includes(token))){
+          const links=saved.links.filter(t=>t!==token)
+          if(links.length)localStorage.setItem(key,JSON.stringify({...saved,links}));else localStorage.removeItem(key)
+        }
+        say(tr('Доступ по ссылке закрыт.','The link no longer works.'),'ok')
+      }catch(e){say(e.message,'error')}
+      finally{act.disabled=false}
+    },'quiet danger miniBtn')
   }
   render();dialog.showModal()
 }

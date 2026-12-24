@@ -157,3 +157,21 @@ test('locateAircraft reports empty when adsb.lol returns 200 empty and adsb.fi r
   assert.equal(res.error, 'empty')
   assert.equal(calls.filter(u => u.includes('adsb.fi')).length, 1)
 })
+
+test('an open page asks for flight status rarely until the flight is close',async()=>{
+  const {statusPauseMs}=await import('./live-extras.mjs')
+  const now=Date.UTC(2027,0,10,12),min=60000,h=60*min
+  const row=(dep,arr,more={})=>({status:'По расписанию',departure:now+dep,arrival:now+arr,...more})
+  assert.equal(statusPauseMs(row(30*h,34*h),now),null)
+  assert.equal(statusPauseMs(row(10*h,14*h),now),4*h)
+  assert.equal(statusPauseMs(row(2*h,6*h),now),30*min)
+  assert.equal(statusPauseMs(row(40*min,5*h),now),15*min)
+  const flying={dep:{time:now-h,actual:true}}
+  assert.equal(statusPauseMs(row(-h,3*h,flying),now),90*min)
+  assert.equal(statusPauseMs(row(-3*h,20*min,flying),now),15*min)
+  assert.equal(statusPauseMs(row(10*h,14*h),now,true),30*min)
+  assert.equal(statusPauseMs(row(h,5*h),now,true),10*min)
+  for(const status of ['Отменён','Прибыл','У гейта'])assert.equal(statusPauseMs(row(h,5*h,{status}),now),null)
+  assert.equal(statusPauseMs(row(-9*h,-4*h),now),null)
+  assert.equal(statusPauseMs(row(h,5*h,{demo:true}),now),null)
+})

@@ -84,11 +84,13 @@ internal fun TripImportButton(
                     close()
                 } else present(lines(flights))
             } else {
-                present(withContext(Dispatchers.IO) {
+                val parsed = withContext(Dispatchers.IO) {
                     val bytes = requireNotNull(resolver.openInputStream(uri)).use { it.readNBytes(TRIP_LIMIT + 1) }
                     require(bytes.size <= TRIP_LIMIT)
                     parseTrip(bytes.decodeToString(throwOnInvalidSequence = true))
-                })
+                }
+                failure = if (parsed.isEmpty()) R.string.add_empty else R.string.imp_error
+                present(parsed)
             }
         }
     }
@@ -118,7 +120,7 @@ internal fun TripImportButton(
             TextButton(enabled = !busy, onClick = { template.launch("SkyObs.csv") }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.imp_template)) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (error && rows.isEmpty()) Text(stringResource(R.string.imp_error))
+        if (error && rows.isEmpty()) Text(stringResource(failure))
     }
     if (rows.isEmpty()) {
         if (source != null && (busy || error)) AlertDialog(
