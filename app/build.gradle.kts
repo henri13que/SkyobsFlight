@@ -34,9 +34,9 @@ android {
         targetSdk = 37
         buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"\"")
         buildConfigField("boolean", "PLAY", "false")
-        versionCode = 417
+        versionCode = 418
         if (armOnly) ndk { abiFilters.add("arm64-v8a") }
-        versionName = "4.0.17"
+        versionName = "4.0.18"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -63,6 +63,8 @@ android {
             buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"$token\"")
         }
         release {
+            // Без этой строки R8 не видит proguard-rules.pro, и правила из него не действуют.
+            proguardFiles("proguard-rules.pro")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")

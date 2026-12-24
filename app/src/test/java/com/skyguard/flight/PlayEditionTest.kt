@@ -145,4 +145,11 @@ class PlayEditionTest {
         println(com.skyguard.flight.ui.freeCoverage())
         assertFalse("80" in com.skyguard.flight.ui.freeCoverage())
     }
+
+    /** Без этого правила R8 удаляет конструктор базы WorkManager, и сжатая сборка падает при запуске. */
+    @Test fun `shrinking keeps the constructor of Room databases`() {
+        val rules = java.io.File("proguard-rules.pro").readText()
+        assertTrue(Regex("""(?m)^-keep class \* extends androidx\.room\.RoomDatabase \{ <init>\(\); }""").containsMatchIn(rules))
+        assertTrue("proguardFiles(\"proguard-rules.pro\")" in java.io.File("build.gradle.kts").readText())
+    }
 }
