@@ -499,6 +499,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     /** Пример рейса для знакомства с приложением без ключей. */
     fun addDemoFlight() {
         viewModelScope.launch {
+            // Без справочника у аэропортов нет города, пояса и координат.
+            if (!AviationRegistry.hasImportedAirports) repo.loadCachedAirportRegistry()
             saveTrackedFlight(withContext(Dispatchers.Default) { demoFlight(System.currentTimeMillis()) })
         }
     }
