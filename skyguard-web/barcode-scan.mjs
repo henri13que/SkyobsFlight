@@ -7,7 +7,7 @@
 
 const scriptPromises = new Map()
 
-function loadScriptOnce(src) {
+export function loadScriptOnce(src) {
   if (scriptPromises.has(src)) return scriptPromises.get(src)
   const p = new Promise((resolve, reject) => {
     const s = document.createElement('script')

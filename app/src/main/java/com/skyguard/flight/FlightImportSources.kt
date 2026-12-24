@@ -10,8 +10,8 @@ import java.time.ZoneId
 
 import java.time.temporal.ChronoUnit
 
-internal fun eventFlight(title: String, begin: Long, end: Long): TrackedFlight? {
-    val (number, from, to) = eventRoute(title) ?: return null
+internal fun eventFlight(title: String, begin: Long, end: Long, details: String = ""): TrackedFlight? {
+    val (number, from, to) = eventRoute(title, details) ?: return null
     fun local(at: Long, code: String) = AviationRegistry.findAirport(code)?.timeZoneId?.let { Instant.ofEpochMilli(at).atZone(ZoneId.of(it)) }
     val dep = local(begin, from) ?: return null
     val arr = local(end, to) ?: return null
@@ -26,14 +26,14 @@ internal fun ContentResolver.calendarFlights(): List<TrackedFlight> {
     val builder = Instances.CONTENT_URI.buildUpon()
     ContentUris.appendId(builder, start.toEpochMilli())
     ContentUris.appendId(builder, start.plus(365, ChronoUnit.DAYS).toEpochMilli())
-    val fields = arrayOf(Instances.TITLE, Instances.EVENT_LOCATION, Instances.BEGIN, Instances.END)
+    val fields = arrayOf(Instances.TITLE, Instances.EVENT_LOCATION, Instances.BEGIN, Instances.END, Instances.DESCRIPTION)
     val result = mutableListOf<TrackedFlight>()
     requireNotNull(query(builder.build(), fields,
         "visible=1 AND allDay=0 AND (eventStatus IS NULL OR eventStatus!=2) AND rrule IS NULL",
         null, "begin ASC")).use { cursor ->
         while (result.size < 200 && cursor.moveToNext()) {
             val text = cursor.getString(0).orEmpty() + " " + cursor.getString(1).orEmpty()
-            eventFlight(text, cursor.getLong(2), cursor.getLong(3))?.let(result::add)
+            eventFlight(text, cursor.getLong(2), cursor.getLong(3), cursor.getString(4).orEmpty().take(4000))?.let(result::add)
         }
     }
     return result

@@ -276,6 +276,24 @@ export function landingSkyIntervalMs(arrivalMs, now = Date.now()) {
   return 180000
 }
 
+const MIN = 60000
+const FLIGHT_OVER = /отмен|прибыл|приземлился|у гейта|cancel|arrived|landed/i
+/**
+ * Pause between automatic status requests for one flight, or null when it needs none.
+ * Every request spends the owner's key, so an open page asks rarely until the flight is close.
+ * `returned`: the person has just opened the page or come back to it, so fresher data is worth a request.
+ */
+export function statusPauseMs(row, now = Date.now(), returned = false) {
+  if (!row || row.demo || FLIGHT_OVER.test(row.status || '') || row.arr?.actual) return null
+  const dep = row.dep?.time ?? row.departure
+  const arr = row.arr?.time ?? row.arrival
+  if (!dep || !arr || dep - now > 1440 * MIN || now - arr > 180 * MIN) return null
+  if (returned) return dep - now <= 120 * MIN ? 10 * MIN : 30 * MIN
+  if (row.dep?.actual) return arr - now > 30 * MIN ? 90 * MIN : 15 * MIN
+  if (dep - now > 180 * MIN) return 240 * MIN
+  return dep - now > 60 * MIN ? 30 * MIN : 15 * MIN
+}
+
 export function detectLandingTrigger(flight, arrivalPort, now = Date.now()) {
   if (!flight || flight.arrActual || flight.approx || /район приёмника/i.test(flight.source || '') || !arrivalPort) return false
   if (!Number.isFinite(flight.lat) || !Number.isFinite(flight.lon)) return false

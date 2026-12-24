@@ -3,9 +3,10 @@ package com.skyguard.flight
 /**
  * Pure Kotlin sanitizer for JSON backup restoration edge cases:
  * - Deduplicates flights sharing an id or legKey (keeps the most recently updated entry).
- * - Preserves manual boarding passes even if rawValue (QR) is blank when flight/route identity exists.
+ * - Keeps every boarding pass that says anything about the trip, with or without a barcode.
  * - Drops malformed or duplicate lounge entries without aborting the entire restore.
  */
+@Suppress("SENSELESS_COMPARISON")
 internal object BackupSanitizer {
     fun sanitizeFlights(items: List<TrackedFlight?>): List<TrackedFlight>? {
         if (items.any { it == null || it.id.isNullOrBlank() || it.flightNumber.isNullOrBlank() }) return null
@@ -29,11 +30,11 @@ internal object BackupSanitizer {
         val seenIds = hashSetOf<String>()
         val clean = rawPasses.filterNotNull().filter { p ->
             if (p.id.isNullOrBlank()) return@filter false
-            val hasIdentity = !p.rawValue.isNullOrBlank() ||
-                !p.flightNumber.isNullOrBlank() ||
-                (!p.fromIata.isNullOrBlank() && !p.toIata.isNullOrBlank())
-            hasIdentity && seenIds.add(p.id)
-        }
+            val hasContent = listOf(p.rawValue, p.flightNumber, p.fromIata, p.toIata, p.pnr, p.passengerName,
+                p.seat, p.pkPassTitle).any { !it.isNullOrBlank() } || !p.segments.isNullOrEmpty()
+            hasContent && seenIds.add(p.id)
+            // A file without this field gives null here in spite of the declared type.
+        }.map { p -> if (p.rawValue == null) p.copy(rawValue = "") else p }
         return if (rawPasses.isNotEmpty() && clean.isEmpty()) null else clean
     }
 

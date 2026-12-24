@@ -56,6 +56,32 @@ class ClientLinksTest {
     }
 
     @Test
+    fun savedLinksComeBackOnlyWhenCompleteAndStillActive() {
+        val key = "a".repeat(64)
+        val link = "b".repeat(64)
+        fun row(owner: String = key, links: String = "\"$link\"", expires: Long = now + 1000) =
+            "{\"owner\":\"$owner\",\"identity\":\"TK1\",\"signature\":\"\",\"links\":[$links],\"revision\":3," +
+                "\"expires\":$expires,\"published\":1,\"previous\":\"{}\"}"
+        val kept = validClientLinks(mapOf(
+            "good" to row(), "old" to row(expires = now), "owner" to row(owner = "x"), "links" to row(links = ""),
+            "null" to row(links = "null"), "empty" to "{}", "broken" to "{", "none" to null,
+        ), now)
+        assertEquals(setOf("good"), kept.keys)
+        assertEquals(key, kept.getValue("good").owner)
+        assertEquals(3, kept.getValue("good").revision)
+        assertEquals(emptyMap<String, Any>(), validClientLinks(null, now))
+    }
+
+    @Test
+    fun linkTokenIsFoundInPastedText() {
+        val token = "0123456789abcdef".repeat(4)
+        assertEquals(token, linkToken(" https://skyobs.pages.dev/track#$token\n"))
+        assertEquals(token, linkToken(token))
+        assertNull(linkToken("https://skyobs.pages.dev/track"))
+        assertNull(linkToken("https://skyobs.pages.dev/track#airport=IST"))
+    }
+
+    @Test
     fun clientFieldsOmitsPhotoWhenRegistrationDoesNotMatch() {
         val mismatched = AircraftPicture(
             registration = "FHTYZ",

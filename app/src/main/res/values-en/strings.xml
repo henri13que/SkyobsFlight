@@ -4,7 +4,7 @@
     <string name="flight_archive">Flight archive</string>
     <string name="flight_archive_empty">Completed flights will appear here.</string>
     <string name="close_dialog">Close</string>
-    <string name="backup_private_data_notice">The file can contain boarding passes, access codes and personal trip notes. Keep it in a safe place.</string>
+    <string name="backup_private_data_notice">The file can contain boarding passes, access codes, client links and personal trip notes. Keep it in a safe place.</string>
     <string name="shortcut_add_flight">Track a flight</string>
     <string name="shortcut_add_flight_long">Add a flight to track</string>
 

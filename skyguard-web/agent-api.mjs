@@ -158,10 +158,20 @@ export async function agentGateway(request,env,now=Date.now()){
       if(x.revision===row.revision&&(x.edited||0)===row.edited)return reply(200,{same:true,expires:row.expires})
       return reply(200,{...row,telegram:botReady(env),card:JSON.parse(row.card)})
     }
-    if(!valid(x.owner))return reply(403)
-    const owner=await agentDigest(x.owner)
+    const agentCode=async()=>typeof x.code==='string'&&Boolean(env.AGENT_HASH)&&await agentDigest(x.code)===env.AGENT_HASH
+    let owner
+    if(x.op==='revoke'&&x.owner==null){
+      // The owner key is lost with the phone or the browser. The link itself and the agent code are enough to close it.
+      if(!await agentCode())return reply(403)
+      await viewerSchema(db)
+      owner=(await sql('SELECT stream FROM viewers WHERE id=?',token).first())?.stream
+      if(!owner)return reply(410)
+    }else{
+      if(!valid(x.owner))return reply(403)
+      owner=await agentDigest(x.owner)
+    }
     if(x.op==='create'){
-      if(typeof x.code!=='string'||!env.AGENT_HASH||await agentDigest(x.code)!==env.AGENT_HASH)return reply(403)
+      if(!await agentCode())return reply(403)
       await viewerSchema(db)
     }
     const current=await sql('SELECT * FROM streams WHERE id=?',owner).first()

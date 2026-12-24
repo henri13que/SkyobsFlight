@@ -62,11 +62,46 @@ class TripImportTest {
             BEGIN:VEVENT
             SUMMARY:No flight
             END:VEVENT
+            BEGIN:VEVENT
+            SUMMARY:TK 1086 TGD → IST
+            END:VEVENT
             END:VCALENDAR
         """.trimIndent())
         assertEquals("2026-12-07T23:30", rows[0].flight!!.departure?.scheduled)
         assertEquals("2026-12-08T03:00", rows[0].flight!!.arrival?.scheduled)
+        assertEquals(2, rows.size)
         assertNull(rows[1].flight)
+        assertTrue(parseTrip("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Lunch\nEND:VEVENT\nEND:VCALENDAR").isEmpty())
+    }
+
+    @Test fun wholeCalendarWithFlightInTheDescription() {
+        val meetings = (1..400).joinToString("\n") { "BEGIN:VEVENT\nSUMMARY:Meeting $it\nDESCRIPTION:Welcome to the office\nEND:VEVENT" }
+        val rows = parseTrip("BEGIN:VCALENDAR\n$meetings\n" + """
+            BEGIN:VEVENT
+            SUMMARY:Перелёт
+            DESCRIPTION:Turkish Airlines TK 1086\\, TGD-IST\\nWe look forward to
+              seeing you
+            DTSTART;TZID=Central Europe:20261207T233000
+            DTEND:20261208T030000
+            BEGIN:VALARM
+            DESCRIPTION:Reminder
+            END:VALARM
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent())
+        val flight = rows.single().flight!!
+        assertEquals("TK1086", flight.flightNumber)
+        assertEquals("2026-12-07T23:30", flight.departure?.scheduled)
+        assertEquals("2026-12-08T03:00", flight.arrival?.scheduled)
+    }
+
+    @Test fun phoneCalendarReadsTheDescriptionButTheTitleDecides() {
+        val start = java.time.Instant.parse("2027-02-10T22:30:00Z").toEpochMilli()
+        val end = start + 5400000L
+        assertEquals("TK1086", eventFlight("Flight to Istanbul", start, end, "Flight TK1086, TGD → IST")?.flightNumber)
+        assertEquals("IST", eventFlight("TK1086 TGD → IST", start, end, "Return TK1087 IST → TGD")?.arrival?.iata)
+        assertNull(eventFlight("Trip", start, end, "TK1086 TGD → IST, TK1087 IST → TGD"))
+        assertNull(eventFlight("Party", start, end, "Come one to all, bus B2 15"))
     }
 
     @Test fun invalidTimeAndQuotes() {

@@ -121,3 +121,18 @@ test('skyobs-keys WebCrypto export/import round-trips multiple times and isolate
   await assert.rejects(() => decodeSkyobs(blob, pass), /format/)
   await assert.rejects(() => decodeApiKeys(blob, 'ДругойПароль2026!'))
 })
+
+test('calendar times without Z are local at the airport or in the named zone', () => {
+  const zones = { VKO: 'Europe/Moscow', IST: 'Europe/Istanbul', JFK: 'America/New_York' }
+  const event = (start, end) => ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'SUMMARY:Перелёт', 'LOCATION:VKO → JFK',
+    'DESCRIPTION:Flight SU 100\\, terminal A', start, end, 'BEGIN:VALARM', 'DESCRIPTION:Reminder', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+  const read = (start, end) => parseIcsFlights(event(start, end), code => zones[code]).flights[0]
+  const floating = read('DTSTART:20270210T100000', 'DTEND:20270210T130000')
+  assert.equal(floating.number, 'SU100')
+  assert.equal(floating.departure, Date.UTC(2027, 1, 10, 7))
+  assert.equal(floating.arrival, Date.UTC(2027, 1, 10, 18))
+  const named = read('DTSTART;TZID=Europe/Istanbul:20270210T100000', 'DTEND;TZID="America/New_York":20270210T130000')
+  assert.equal(named.departure, Date.UTC(2027, 1, 10, 7))
+  assert.equal(named.arrival, Date.UTC(2027, 1, 10, 18))
+  assert.equal(read('DTSTART;TZID=Moscow Time:20270210T100000', 'DTEND:20270210T180000Z').departure, Date.UTC(2027, 1, 10, 7))
+})

@@ -1,7 +1,7 @@
 <resources>
-    <string name="imp_open">Import CSV / ICS</string>
+    <string name="imp_open">Calendar file (.ics) or CSV</string>
     <string name="imp_template">CSV template</string>
-    <string name="imp_error">Check UTF-8 file (512 KB max), access and trip limit.</string>
+    <string name="imp_error">Check UTF-8 file (2 MB max), access and trip limit.</string>
     <string name="imp_preview">Add to trip</string>
     <string name="imp_hint">Choose up to 64 flights. Times are local. Connections appear automatically.</string>
     <string name="imp_duplicate">Row %1$d · duplicate</string>

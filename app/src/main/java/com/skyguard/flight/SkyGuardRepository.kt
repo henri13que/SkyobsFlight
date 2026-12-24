@@ -2674,6 +2674,8 @@ class SkyGuardRepository(context: Context) {
         val trips: List<PassengerTrip?>? = null,
         val favoriteAirports: List<String?>? = null,
         val reminders: List<TripReminder?>? = null,
+        /** Client links with their owner keys. Without them a link cannot be changed after a reinstall. */
+        val clientLinks: Map<String, String?>? = null,
         /** Records the app could not read, as raw text. Import ignores them. */
         val damaged: Map<String, List<String>>? = null,
         val schemaVersion: Int? = 6,
@@ -2694,6 +2696,7 @@ class SkyGuardRepository(context: Context) {
             trips = journeys,
             reminders = getTripReminders().filter { reminder -> journeys.any { it.id == reminder.tripId } },
             favoriteAirports = getFavoriteAirports().toList(),
+            clientLinks = exportClientLinks(appContext).takeIf { it.isNotEmpty() },
             damaged = DamagedRecords.all(appContext).takeIf { it.isNotEmpty() },
         )
     )
@@ -2743,6 +2746,7 @@ class SkyGuardRepository(context: Context) {
             backup.baggageItems?.let { appContext.getString(R.string.backup_baggage_items, it.size) },
             backup.reminders?.let { tr("Напоминания · ", "Reminders · ") + it.size },
             backup.trips?.let { appContext.getString(R.string.backup_trip_items, it.size) },
+            validClientLinks(backup.clientLinks).size.takeIf { it > 0 }?.let { tr("Ссылки клиентов · ", "Client links · ") + it },
         ).joinToString(" · ")
     }
 
@@ -2780,6 +2784,9 @@ class SkyGuardRepository(context: Context) {
                 backup.reminders?.let { putString(KEY_TRIP_REMINDERS, gson.toJson(it)) }
             }
         }
+        runCatching { restoreClientLinks(appContext, backup.clientLinks) }
+            .onFailure { Log.w("SkyObs", "Client links were not restored", it) }
+        runCatching { scheduleClientLinks(appContext) }
         runCatching { updateSkyWidgets(appContext) }
         true
     }
@@ -3075,8 +3082,8 @@ class SkyGuardRepository(context: Context) {
     fun getSavedBoardingPasses(): List<BoardingPass> =
         readStored(KEY_BOARDING_PASSES, BoardingPass::class.java) { stored ->
             // A pass typed by hand has no barcode text and must survive a restore too.
-            if (BackupSanitizer.sanitizePasses(listOf(stored)).isNullOrEmpty()) return@readStored null
-            val pass = if (stored.rawValue.isBlank()) stored else stored.reparseLegacy()
+            val kept = BackupSanitizer.sanitizePasses(listOf(stored))?.firstOrNull() ?: return@readStored null
+            val pass = if (kept.rawValue.isBlank()) kept else kept.reparseLegacy()
             pass.copy(
                 originalFormat = pass.safeOriginalFormat,
                 displayFormat = pass.safeDisplayFormat,

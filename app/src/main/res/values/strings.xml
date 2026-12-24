@@ -3,7 +3,7 @@
     <string name="flight_archive">Архив рейсов</string>
     <string name="flight_archive_empty">Здесь появятся завершённые рейсы.</string>
     <string name="close_dialog">Закрыть</string>
-    <string name="backup_private_data_notice">Файл может содержать посадочные талоны, коды доступа и личные заметки о поездках. Храните его в надёжном месте.</string>
+    <string name="backup_private_data_notice">Файл может содержать посадочные талоны, коды доступа, ссылки клиентов и личные заметки о поездках. Храните его в надёжном месте.</string>
     <string name="shortcut_add_flight">Добавить рейс</string>
     <string name="shortcut_add_flight_long">Добавить новый рейс для отслеживания</string>
 

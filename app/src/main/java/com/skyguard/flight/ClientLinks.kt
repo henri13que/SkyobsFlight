@@ -76,8 +76,29 @@ internal fun TrackedFlight.clientFields(now:Long):Map<String,Any?> {
 }
 
 private const val base="https://skyobs.pages.dev"
-private data class Stream(val owner:String,val identity:String,val signature:String,val links:List<String>,
+internal data class Stream(val owner:String,val identity:String,val signature:String,val links:List<String>,
     val revision:Int,val expires:Long,val published:Long,val previous:String,val following:List<String>?=null)
+private val streamGson=Gson()
+private val secretPattern=Regex("[a-f0-9]{64}")
+/** Finds the access key in a pasted client link. */
+internal fun linkToken(text:String):String?=text.trim().substringAfterLast('#').takeIf(secretPattern::matches)
+/** Gson can leave a required field empty, so every field is checked before the record is used. */
+@Suppress("SENSELESS_COMPARISON","USELESS_ELVIS")
+internal fun validClientLinks(saved:Map<String,String?>?,now:Long=System.currentTimeMillis()):Map<String,Stream> =
+    saved.orEmpty().mapNotNull { (id,raw) ->
+        val s=runCatching { streamGson.fromJson(raw,Stream::class.java) }.getOrNull() ?: return@mapNotNull null
+        val sound=s.owner!=null && secretPattern.matches(s.owner) && s.identity!=null && s.signature!=null && s.previous!=null &&
+            !s.links.isNullOrEmpty() && s.links.all { (it as String?)!=null && secretPattern.matches(it) } && s.expires>now
+        if(sound && id.isNotBlank()) id to s else null
+    }.toMap()
+internal fun exportClientLinks(c:Context):Map<String,String> =
+    validClientLinks(ClientStreams.prefs(c).all.mapValues { it.value as? String }).mapValues { streamGson.toJson(it.value) }
+/** Links already on this phone are newer than the ones in the file and stay as they are. */
+internal suspend fun restoreClientLinks(c:Context,saved:Map<String,String?>?)=ClientStreams.lock.withLock {
+    val present=validClientLinks(ClientStreams.prefs(c).all.mapValues { it.value as? String })
+    val owners=present.values.map { it.owner }.toSet()
+    validClientLinks(saved).filter { (id,s) -> id !in present && s.owner !in owners }.forEach { (id,s) -> ClientStreams.save(c,id,s) }
+}
 private fun token()=ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 private fun identity(f:TrackedFlight)=listOf(f.flightNumber,f.departure?.iata,f.arrival?.iata,f.departure?.scheduledInstant).joinToString("/")
 private object ClientStreams {
@@ -96,7 +117,7 @@ private object ClientStreams {
     fun save(c:Context,id:String,s:Stream?) {
         check(prefs(c).edit().putString(id,s?.let { gson.toJson(it) }).commit())
     }
-    fun send(op:String,owner:String,link:String?=null,card:Map<String,Any?>?=null,revision:Int?=null,signature:String?=null,code:String?=null,message:String?=null,contact:String?=null):JSONObject {
+    fun send(op:String,owner:String?,link:String?=null,card:Map<String,Any?>?=null,revision:Int?=null,signature:String?=null,code:String?=null,message:String?=null,contact:String?=null):JSONObject {
         val data=mapOf("message" to message,"contact" to contact,"op" to op,"owner" to owner,"token" to link,"card" to card,"revision" to revision,"signature" to signature,"code" to code?.let { raw -> java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } })
         val req=Request.Builder().url("$base/api/v1/agent").post(gson.toJson(data).toRequestBody("application/json".toMediaType())).build()
         return http.newCall(req).execute().use {
@@ -759,6 +780,59 @@ private fun LinkControls(s:Stream,key:String,onOpensLoaded:(String)->Unit={}) {
     }
 }
 
+/** Closes a link whose owner key was lost with the old phone or a reinstall. */
+@Composable
+private fun RevokeByLink(onRevoked:(String)->Unit) {
+    val c=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var open by remember {mutableStateOf(false)}
+    var address by remember {mutableStateOf("")}
+    var code by remember {mutableStateOf("")}
+    var busy by remember {mutableStateOf(false)}
+    var message by remember {mutableStateOf("")}
+    AgentFoldCard(
+        title=tr("Отозвать старую ссылку", "Revoke an old link"),
+        subtitle=tr("Создана на другом телефоне или до переустановки", "Created on another phone or before a reinstall"),
+        expanded=open,
+        onToggle={open=!open},
+    ){
+        OutlinedTextField(address,{address=it.take(300)},label={Text(tr("Ссылка из переписки с клиентом", "Link from your chat with the client"))},
+            singleLine=true,modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(code,{code=it.take(80)},label={Text(stringResource(R.string.agent_code_label))},
+            visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
+        Button(enabled=!busy&&address.isNotBlank()&&code.isNotBlank(),shape=MaterialTheme.shapes.small,onClick={
+            val token=linkToken(address)
+            if(token==null)message=tr("Вставьте ссылку целиком, вместе с частью после #.", "Paste the whole link, including the part after #.")
+            else {
+                busy=true
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO){ClientStreams.lock.withLock{
+                            ClientStreams.send("revoke",null,token,code=code.trim())
+                            ClientStreams.prefs(c).all.keys.toList().forEach { id ->
+                                val s=ClientStreams.get(c,id)
+                                if(s!=null&&token in s.links)ClientStreams.save(c,id,s.copy(links=s.links-token).takeIf{it.links.isNotEmpty()})
+                            }
+                        }}
+                        onRevoked(token)
+                        address=""
+                        code=""
+                        message=tr("Доступ по ссылке закрыт", "The link no longer works")
+                    }catch(e:CancellationException){throw e}
+                    catch(e:Exception){message=when(e.message){
+                        "403"->tr("Проверьте код агента", "Check the agent code")
+                        "410"->tr("Ссылка уже не действует", "The link is already inactive")
+                        else->tr("Не удалось подтвердить отзыв", "Couldn't confirm the revocation")
+                    }}
+                    finally{busy=false}
+                }
+            }
+        }){Text(stringResource(R.string.agent_revoke))}
+        if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodySmall,color=SkyTheme.colors.body)
+    }
+}
+
 @Composable
 internal fun AgentDashboard(){
     var open by remember {mutableStateOf(false)}
@@ -798,6 +872,9 @@ internal fun ClientLinksDialog(onDismiss:()->Unit){
                 }
                 if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if(list.isEmpty())Text(tr("Откройте рейс → Отслеживание для клиента", "Open a flight → Client tracking"),color=SkyTheme.colors.muted)
+                RevokeByLink { token -> list=list.mapNotNull { (id,s) ->
+                    s.copy(links=s.links-token).takeIf { it.links.isNotEmpty() }?.let { id to it }
+                }.toMap() }
                 if(warning.isNotBlank())Text(warning,color=SkyTheme.colors.bad,fontSize=13.sp)
                 list.entries.sortedByDescending { it.value.published }.forEach { (id,s) ->
                     val card=remember(s.previous) { runCatching { JSONObject(s.previous) }.getOrNull() }
