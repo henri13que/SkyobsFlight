@@ -187,10 +187,9 @@ fun FlightsTab(
     passes: List<BoardingPass>,
     onPass: (String, Int) -> Unit,
     onAirport: (FlightEndpoint) -> Unit,
-    airports: List<AirportMonitorState> = emptyList(),
+    airspace: Map<String, AirspaceStatus?> = emptyMap(),
     contentPadding: PaddingValues,
 ) {
-    val airportsByCode = remember(airports) { airports.associateBy { it.iata.uppercase() } }
     val now = sourceClock()
     val focus = flights.focusFlight(now)
     var finishedOpen by rememberSaveable { mutableStateOf(false) }
@@ -236,7 +235,7 @@ fun FlightsTab(
                         item(key = flight.id) {
                         FlightCard(
                             flight = flight,
-                            departureFavt = flight.departure?.iata?.uppercase()?.let(airportsByCode::get),
+                            airspace = airspace,
                             onClick = { onOpen(flight) },
                             onOpenAirportInfo = onAirport,
                             detailed = true,
@@ -266,7 +265,7 @@ fun FlightsTab(
                     group.forEach { f ->
                         pairs[f.id]?.let { pair -> item { AutoTransferCard(pair,now) } }
                         item(key = f.id) {
-                            CompactFlight(f, onOpen = { onOpen(f) }, onDelete = { onDelete(f) })
+                            CompactFlight(f, airspace, onOpen = { onOpen(f) }, onDelete = { onDelete(f) })
                         }
                     }
                 }
@@ -286,13 +285,13 @@ fun FlightCard(
     showRoutePreview: Boolean = false,
     showArrivalDetails: Boolean = true,
     detailed: Boolean = false,
-    departureFavt: AirportMonitorState? = null,
+    airspace: Map<String, AirspaceStatus?> = emptyMap(),
 ) {
     // Часовые пояса и города догружаются из справочника уже после первого показа карточки.
     val registryRevision by AviationRegistry.airportRevision.collectAsState()
     androidx.compose.runtime.key(registryRevision) {
         FlightCardContent(flight, onClick, trailing, bottom, shortcut,
-            onOpenAirportInfo, showRoutePreview, showArrivalDetails, detailed, departureFavt)
+            onOpenAirportInfo, showRoutePreview, showArrivalDetails, detailed, airspace)
     }
 }
 
@@ -307,7 +306,7 @@ private fun FlightCardContent(
     showRoutePreview: Boolean,
     showArrivalDetails: Boolean,
     detailed: Boolean,
-    departureFavt: AirportMonitorState?,
+    airspace: Map<String, AirspaceStatus?>,
 ) {
     val brandAccents by AviationRegistry.airlineBrandAccents.collectAsState()
     val brand = remember(flight.flightNumber, flight.airlineName, brandAccents) { flight.brandStyle(brandAccents) }
@@ -514,38 +513,7 @@ private fun FlightCardContent(
 
             RouteRow(flight, onOpenAirportInfo, now)
 
-            if (!departed && !landed && departureFavt != null && departureFavt.isRussianAirport) {
-                val depCode = flight.departure?.iata?.uppercase().orEmpty()
-                val restricted = departureFavt.airspaceStatus == AirspaceStatus.CLOSED ||
-                    departureFavt.airspaceStatus == AirspaceStatus.RESTRICTED
-                val reopened = departureFavt.airspaceStatus == AirspaceStatus.OPEN && departureFavt.hasAirspaceReopeningNotice
-                if (restricted || reopened) {
-                    val accent = if (restricted) SkyTheme.colors.bad else SkyTheme.colors.good
-                    val notice = if (restricted) SkyTheme.colors.badBg else SkyTheme.colors.goodBg
-                    val onNotice = if (restricted) SkyTheme.colors.onBadBg else SkyTheme.colors.onGoodBg
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(0.dp),
-                        color = notice,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-                    ) {
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(
-                                    if (restricted) R.string.fl_favt_restricted else R.string.fl_favt_cleared,
-                                    depCode,
-                                ),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = onNotice,
-                            )
-                            departureFavt.koverDetails?.takeIf(String::isNotBlank)?.let {
-                                Text(it.take(180), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
+            AirspaceBriefRow(flight, airspace, now)
 
             if (!landed) {
                 val depPort = remember(flight.departure?.iata) { com.skyguard.flight.AviationRegistry.findAirport(flight.departure?.iata) }
@@ -1225,6 +1193,7 @@ private fun TelemetryLine(live: LiveTelemetry) {
 @Composable
 fun FlightDetailsDialog(
     flight: TrackedFlight,
+    airspace: Map<String, AirspaceStatus?> = emptyMap(),
     skyKeys: com.skyguard.flight.ApiKeys? = null,
     onCheckAircraft: () -> Unit = {},
     onSetManualTracking: ((String?, String?) -> Unit)? = null,
@@ -1363,6 +1332,7 @@ fun FlightDetailsDialog(
                     item {
                         FlightCard(
                             flight,
+                            airspace = if (archived) emptyMap() else airspace,
                             onOpenAirportInfo = onOpenAirportInfo,
                             detailed = true,
                             showArrivalDetails = !flight.hasLandedAtDestination(now),

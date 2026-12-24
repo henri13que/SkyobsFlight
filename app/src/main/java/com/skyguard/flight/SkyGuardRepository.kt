@@ -3431,10 +3431,7 @@ class SkyGuardRepository(context: Context) {
         val airportsToFetch = airportIatas.mapNotNull { iata ->
             val explicit = registryAirport?.takeIf { it.lookupCode == iata }
             explicit?.let { ap -> AirportRef(ap.lookupCode, ap.icao, ap.cityRu, ap.nameRu, listOf(ap.nameRu, ap.cityRu), ap.country) }
-                ?: DEFAULT_AIRPORTS.firstOrNull { it.iata == iata }
-                ?: AviationRegistry.findAirport(iata)?.let { ap ->
-                    AirportRef(ap.lookupCode, ap.icao, ap.cityRu, ap.nameRu, listOf(ap.nameRu, ap.cityRu), ap.country)
-                }
+                ?: airportRef(iata)
         }.filter { !subscribedRussianOnly || it.isRussian }
         if (airportsToFetch.isEmpty()) return@withContext emptyList()
 
@@ -3449,19 +3446,10 @@ class SkyGuardRepository(context: Context) {
             val forecast = registryEntry?.let { openMeteoFor(it) }
             val openMeteo = forecast?.value
 
-            val post = if (ap.isRussian) {
-                posts?.firstOrNull { p -> ap.russianNames.any { name -> name.isNotBlank() && p.contains(name, ignoreCase = true) } }
-            } else null
-            val reopening = post?.contains("СНЯТЫ", ignoreCase = true) == true &&
-                !post.contains(Regex("""(?iu)не\s+сняты"""))
-            val airspace = when {
-                !ap.isRussian || posts == null -> null
-                reopening -> AirspaceStatus.OPEN
-                post == null -> null
-                post.contains("по согласованию", ignoreCase = true) -> AirspaceStatus.RESTRICTED
-                post.contains("ВВЕДЕНЫ", ignoreCase = true) || post.contains("Ковёр", ignoreCase = true) -> AirspaceStatus.CLOSED
-                else -> null
-            }
+            val notice = if (ap.isRussian && posts != null) FavtNotices.latest(posts, ap.russianNames) else null
+            val post = notice?.first?.text
+            val airspace = notice?.second
+            val reopening = airspace == AirspaceStatus.OPEN
             val windMs = metar?.wspd?.let { (it * 0.5144).roundToInt() } ?: openMeteo?.current?.windSpeed?.roundToInt()
             val gustMs = metar?.wgst?.let { (it * 0.5144).roundToInt() }
             val visibility = metar?.let { parseVisibilityMeters(it.visib, it.rawOb.orEmpty()) }
@@ -3528,27 +3516,59 @@ class SkyGuardRepository(context: Context) {
         }
     }
 
-    private suspend fun fetchFavtPosts(): List<String>? = favtPostsMutex.withLock {
+    private fun airportRef(iata: String): AirportRef? = DEFAULT_AIRPORTS.firstOrNull { it.iata == iata }
+        ?: AviationRegistry.findAirport(iata)?.let { ap ->
+            AirportRef(ap.lookupCode, ap.icao, ap.cityRu, ap.nameRu, listOf(ap.nameRu, ap.cityRu), ap.country)
+        }
+
+    /**
+     * Краткие статусы российских аэропортов для карточек рейсов, без запроса погоды.
+     * Значение null — данных канала нет; отсутствие сообщений об аэропорте за сутки — ограничений нет.
+     */
+    suspend fun fetchAirspaceBriefs(codes: Collection<String>): Map<String, AirspaceStatus?> = withContext(Dispatchers.IO) {
+        val airports = codes.map { it.trim().uppercase() }.distinct().mapNotNull(::airportRef).filter { it.isRussian }
+        if (airports.isEmpty()) return@withContext emptyMap()
+        val posts = fetchFavtPosts()
+        airports.associate { ap ->
+            ap.iata to posts?.takeIf { ap.russianNames.any(FavtNotices::isRussianName) }
+                ?.let { FavtNotices.latest(it, ap.russianNames)?.second ?: AirspaceStatus.OPEN }
+        }
+    }
+
+    /** Страницы канала до суток назад: за одну ночь сообщений бывает больше, чем помещается на первой. */
+    private fun loadFavtPages(now: Long): List<FavtPost> {
+        val result = mutableListOf<FavtPost>()
+        var before: Long? = null
+        for (page in 0 until 5) {
+            val doc = runCatching {
+                requestBudget.recordExternalRequest("t.me")
+                Jsoup.connect("https://t.me/s/favt_info" + (before?.let { "?before=$it" } ?: ""))
+                    .userAgent("Mozilla/5.0 (Linux; Android 15)")
+                    .timeout(10_000)
+                    .get()
+            }.getOrElse { if (page == 0) throw it else return result }
+            result += FavtNotices.parse(doc)
+            val oldestId = doc.select("div.tgme_widget_message[data-post]")
+                .mapNotNull { it.attr("data-post").substringAfterLast('/').toLongOrNull() }.minOrNull() ?: break
+            val oldestAt = result.lastOrNull { it.at != null }?.at ?: break
+            if (now - oldestAt >= TimeUnit.HOURS.toMillis(24) || oldestId <= 1 || oldestId == before) break
+            before = oldestId
+        }
+        return result
+    }
+
+    private suspend fun fetchFavtPosts(): List<FavtPost>? = favtPostsMutex.withLock {
         val now = System.currentTimeMillis()
         val cacheAge = now - favtPostsFetchedAt
         val cached = favtPostsCache
-        val fallback = cached?.takeIf { cacheAge in 0..TimeUnit.HOURS.toMillis(1) }
+        val fallback = cached?.takeIf { cacheAge in 0..TimeUnit.MINUTES.toMillis(30) }
         val attemptAge = now - favtPostsAttemptedAt
         if (favtPostsAttemptedAt > 0 && attemptAge in 0..TimeUnit.MINUTES.toMillis(10)) return@withLock fallback
         favtPostsAttemptedAt = now
 
         val fresh = withContext(Dispatchers.IO) {
             runCatching {
-                requestBudget.recordExternalRequest("t.me")
-                Jsoup.connect("https://t.me/s/favt_info")
-                    .userAgent("Mozilla/5.0 (Linux; Android 15)")
-                    .timeout(10_000)
-                    .get()
-                    .select("div.tgme_widget_message_text")
-                    .takeLast(30)
-                    .map { it.text() }
-                    .reversed()
-                    .takeIf { it.isNotEmpty() }
+                loadFavtPages(now).takeIf { it.isNotEmpty() }
             }.onFailure { Log.w(TAG_NET, "favt_info unavailable", it) }.getOrNull()
         }
         if (fresh != null) {
@@ -3583,7 +3603,7 @@ class SkyGuardRepository(context: Context) {
         private val WEATHER_CACHE_MUTEX = Mutex()
         private val AIRPORT_REGISTRY_MUTEX = Mutex()
         private val favtPostsMutex = Mutex()
-        private var favtPostsCache: List<String>? = null
+        private var favtPostsCache: List<FavtPost>? = null
         private var favtPostsFetchedAt = 0L
         private var favtPostsAttemptedAt = 0L
         private val refreshMutex = Mutex()

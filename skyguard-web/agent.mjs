@@ -1,7 +1,7 @@
 import {wall,duration,draw,km,friendlyTimeZone} from './routes.mjs'
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
-import {openRichAirportDialog} from './airport-card.mjs'
+import {openRichAirportDialog,renderFavtBrief} from './airport-card.mjs'
 import {ageLabel,getWebLang,statusLabel,tr,weatherLabel} from './i18n.mjs'
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
@@ -165,14 +165,6 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     }
   }
   if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')
-  const depFavt=!departed&&!landed&&isRuAirportCode(r.from)?opts.favtByAirport?.[String(r.from||'').toUpperCase()]:null
-  if(depFavt&&(depFavt.state==='restricted'||depFavt.state==='lifted')){
-    const fBox=element(card,'div','','apFavtBox '+depFavt.state)
-    element(fBox,'strong',depFavt.state==='restricted'
-      ?t('⚠️ Росавиация · '+r.from+': действуют ограничения','⚠️ Rosaviatsia · '+r.from+': restrictions active')
-      :t('✅ Росавиация · '+r.from+': ограничения сняты','✅ Rosaviatsia · '+r.from+': restrictions lifted'))
-    if(depFavt.text)element(fBox,'small',String(depFavt.text).slice(0,180))
-  }
   const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000,Boolean(r.approx)]:null
   if(a&&b&&!preview&&opts.map!==false){
     const map=element(card,'canvas');map.width=660;map.height=206
@@ -266,6 +258,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       else element(route,'span','','wxEmpty')
     }
   }
+  if(!/отмен|cancel/i.test(statusStr))renderFavtBrief(card,{favt:opts.favt,from:r.from,to:r.to,catalog,en:Boolean(en),departed,landed})
   const factDefs=departed
     ?[['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]
     :[['departureTerminal',t('Терминал вылета','Departure terminal')],['checkIn',t('Стойки регистрации','Check-in')],['gate',t('Выход на посадку','Gate')],['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]
@@ -570,18 +563,23 @@ export function dashboard(rows,catalog){
   }
   render();dialog.showModal()
 }
-let clientFavtCache=null,clientFavtFetchedAt=0,clientFavtPending=null
+let clientFavt={loaded:false,fetchedAt:0,byAirport:{}},clientFavtCache=null,clientFavtFetchedAt=0,clientFavtPending=null
 function loadClientFavt(){
   if(clientFavtCache&&Date.now()-clientFavtFetchedAt<300000)return Promise.resolve(clientFavtCache)
   if(clientFavtPending)return clientFavtPending
   clientFavtPending=fetch('/api/v1/favt',{cache:'no-store',signal:AbortSignal.timeout(8000)})
     .then(r=>r.ok?r.json():null)
     .then(d=>{
-      clientFavtCache=d?.ok?(d.byAirport||{}):{}
       clientFavtFetchedAt=Date.now()
-      return clientFavtCache
+      if(d?.ok)clientFavt={loaded:true,fetchedAt:d.fetchedAt||clientFavtFetchedAt,byAirport:d.byAirport||{}}
+      else clientFavt={...clientFavt,loaded:true}
+      return clientFavtCache=clientFavt.byAirport
     })
-    .catch(()=>({}))
+    .catch(()=>{
+      clientFavtFetchedAt=Date.now()
+      clientFavt={...clientFavt,loaded:true}
+      return clientFavtCache=clientFavt.byAirport
+    })
     .finally(()=>{clientFavtPending=null})
   return clientFavtPending
 }
@@ -659,12 +657,10 @@ export function startViewer(target){
         const gap=(delta<0?'−':'')+(en?[d?d+'d':'',hr?hr+'h':'',mn||(!d&&!hr)?mn+'m':''].filter(Boolean):[d?d+' д':'',hr?hr+' ч':'',mn||(!d&&!hr)?mn+' мин':''].filter(Boolean)).join(' ')
         element(target,'div',title+' · '+prev.to+(cross?' → '+leg.from:'')+(cancelled?'':' · '+gap),cross||delta<=0||cancelled?'gateNotice':'clientNote')
       }
-      showTracking(target,leg,data,last.signature,false,{en,zone,history:(last.card.history||[]).filter(e=>e.i===i),favtByAirport,onAirport:code=>openClientAirportInfo(code,data,en,favtByAirport)})
+      showTracking(target,leg,data,last.signature,false,{en,zone,history:(last.card.history||[]).filter(e=>e.i===i),favt:clientFavt,onAirport:code=>openClientAirportInfo(code,data,en,favtByAirport)})
     })
-    if(!clientFavtCache&&legs.some(l=>isRuAirportCode(l.from))){
-      loadClientFavt().then(map=>{
-        if(map&&Object.keys(map).length){favtByAirport=map;if(last)render()}
-      })
+    if(Date.now()-clientFavtFetchedAt>=300000&&legs.some(l=>isRuAirportCode(l.from)||isRuAirportCode(l.to))){
+      loadClientFavt().then(map=>{favtByAirport=map||{};if(last)render()})
     }
     if(last.telegram){
       const subWrap=element(target,'div','','tgSubscribe')

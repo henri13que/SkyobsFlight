@@ -345,8 +345,6 @@
     <string name="dc_dialog_title">Verify details</string>
     <string name="dc_in_passes">On boarding passes — %1$s</string>
     <string name="dc_disclaimer">Double-check name spelling and destination entry rules. Results are not saved.</string>
-    <string name="fl_favt_restricted">⚠️ Rosaviatsiya · %1$s: restrictions active</string>
-    <string name="fl_favt_cleared">✅ Rosaviatsiya · %1$s: restrictions lifted</string>
     <string name="fl_on_ground_badge">AIRCRAFT ON GROUND</string>
     <string name="fl_awaiting_arrival">Awaiting arrival confirmation</string>
     <string name="fl_awaiting_dep_badge">PREPARING FOR DEPARTURE</string>

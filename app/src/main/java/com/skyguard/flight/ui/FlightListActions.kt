@@ -78,7 +78,7 @@ internal fun PassengerShortcuts(flight: TrackedFlight, passes: List<BoardingPass
 }
 
 @Composable
-internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: (() -> Unit)? = null) {
+internal fun CompactFlight(flight: TrackedFlight, airspace: Map<String, AirspaceStatus?>, onOpen: () -> Unit, onDelete: (() -> Unit)? = null) {
     val now = sourceClock()
     val accents by AviationRegistry.airlineBrandAccents.collectAsState()
     val brand = remember(flight.flightNumber, flight.airlineName, accents) { flight.brandStyle(accents) }
@@ -157,6 +157,7 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
                         ?: stringResource(R.string.plan321),
                     stringResource(R.string.source_saved).takeIf { flight.isSavedStatus(now) }
                 ).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                AirspaceBriefRow(flight, airspace, now)
                 if (flight.hasLandedAtDestination(now)) {
                     val arrived = flight.arrival?.actualInstant?.toEpochMilli() ?: flight.statusUpdatedAt ?: flight.lastUpdated
                     if (arrived != null) Text(stringResource(R.string.archive321,

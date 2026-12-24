@@ -280,19 +280,6 @@ function show(row){
     bb.textContent=tr('Регистрация до ≈ ','Check-in until ≈ ')+fmtClock(regBefore)+tr(' · Посадка до ≈ ',' · Boarding until ≈ ')+fmtClock(boardBefore)
     card.querySelector('progress')?.before(bb)
   }
-  const depFavt=!viewKey&&!depDone&&isRuAirportCode(row.from)?favtState.byAirport?.[row.from]:null
-  if(depFavt&&(depFavt.state==='restricted'||depFavt.state==='lifted')){
-    const fBox=document.createElement('div')
-    fBox.className='apFavtBox '+depFavt.state
-    fBox.style.margin='8px 0'
-    const st=document.createElement('strong')
-    st.textContent=depFavt.state==='restricted'
-      ?tr('⚠️ Росавиация · ','⚠️ Rosaviatsia · ')+row.from+tr(': действуют ограничения',': restrictions active')
-      :tr('✅ Росавиация · ','✅ Rosaviatsia · ')+row.from+tr(': ограничения сняты',': restrictions lifted')
-    fBox.append(st)
-    if(depFavt.text){const sm=document.createElement('small');sm.textContent=String(depFavt.text).slice(0,180);fBox.append(sm)}
-    card.querySelector('progress')?.before(fBox)
-  }
   const destIso=b?.[6]||''
   const srcIso=a?.[6]||''
   if(active('visa')&&!viewKey&&destIso&&destIso!==srcIso&&!(isRuAirportCode(row.from)&&isRuAirportCode(row.to))){
@@ -412,7 +399,7 @@ function show(row){
     const host=showTarget||$('#cards')
     host.append(card)
     const data=forClient(clientRow(row),catalog)
-    showTracking(card,data,catalog,'',false,{en:en(),map:enabled.has('map'),logos:enabled.has('logos'),zone:'local',history:Array.isArray(row.history)?row.history:[],onAirport:openAirportInfo})
+    showTracking(card,data,catalog,'',false,{en:en(),map:enabled.has('map'),logos:enabled.has('logos'),zone:'local',history:Array.isArray(row.history)?row.history:[],favt:favtState,onAirport:openAirportInfo})
     if(active('weather'))queueWeather(row)
     queueAircraftPhoto(row)
     card.append(detail,actions,meta)
@@ -1348,7 +1335,8 @@ async function loadFavtIfNeeded(force=false){
     const res=await fetch('/api/v1/favt',{cache:'no-store',signal:AbortSignal.timeout(10000)})
     if(res.ok){
       const data=await res.json()
-      favtState={ok:Boolean(data.ok),fetchedAt:data.fetchedAt||Date.now(),posts:Array.isArray(data.posts)?data.posts:[],byAirport:data.byAirport||{},loaded:true}
+      if(!data.ok)favtState={...favtState,ok:false,loaded:true}
+      else favtState={ok:Boolean(data.ok),fetchedAt:data.fetchedAt||Date.now(),posts:Array.isArray(data.posts)?data.posts:[],byAirport:data.byAirport||{},loaded:true}
     }else favtState={...favtState,ok:false,loaded:true}
   }catch{favtState={...favtState,ok:false,loaded:true}}
   finally{favtLoading=false;if(currentTab==='boards')renderBoards();else if(!viewKey)refresh()}
@@ -1358,7 +1346,7 @@ function renderBoards(){
   const grid=$('#boardsGrid'),favtCard=$('#favtFeedCard'),favtList=$('#favtList'),favtSum=$('#favtSummary')
   if(!grid||!favtCard||!favtList||!favtSum)return
   const posts=favtState.posts||[]
-  const restrictedCount=Object.values(favtState.byAirport||{}).filter(x=>x.state==='restricted').length
+  const restrictedCount=Object.values(favtState.byAirport||{}).filter(x=>x.state==='restricted'||x.state==='approval').length
   favtCard.classList.toggle('hasRestricted',restrictedCount>0)
   if(!favtState.loaded)favtSum.textContent=tr('Росавиация (@favt_info) · загрузка…','Rosaviatsia (@favt_info) · loading…')
   else if(!favtState.ok)favtSum.textContent=tr('Росавиация (@favt_info) · сводка временно недоступна','Rosaviatsia (@favt_info) · the summary is temporarily unavailable')
@@ -1373,7 +1361,7 @@ function renderBoards(){
   if(favtState.ok&&posts.length){
     for(const p of posts.slice(0,8)){
       const div=document.createElement('div')
-      div.className='favtItem'+(p.state==='restricted'?' restricted':p.state==='lifted'?' lifted':'')
+      div.className='favtItem'+(p.state==='restricted'?' restricted':p.state==='approval'?' approval':p.state==='lifted'?' lifted':'')
       div.textContent=p.text
       const sm=document.createElement('small')
       sm.textContent=[p.at?format(p.at):'',p.airports?.length?p.airports.join(', '):''].filter(Boolean).join(' · ')
@@ -1413,7 +1401,7 @@ function renderBoards(){
     if(!(wx?.until>Date.now())&&!wxPending.has(code))wxToFetch.push(code)
     const card=document.createElement('article')
     const isSevere=wx?.text&&/гроз|метел|шторм|ливень|туман/i.test(wx.text)
-    card.className='boardCard'+(favt?.state==='restricted'?' restricted':favt?.state==='lifted'?' lifted':'')+(isSevere?' wxSevere':'')
+    card.className='boardCard'+(favt?.state==='restricted'?' restricted':favt?.state==='approval'?' approval':favt?.state==='lifted'?' lifted':'')+(isSevere?' wxSevere':'')
     const head=document.createElement('div');head.className='boardCardHead'
     const left=document.createElement('div')
     const title=document.createElement('div');title.className='boardCardCode';title.textContent=code
@@ -1433,7 +1421,7 @@ function renderBoards(){
     if(wx?.text){const wxBadge=document.createElement('span');wxBadge.className='boardBadge';wxBadge.textContent=weatherLabel(wx.text.slice(code.length+1));meta.append(wxBadge)}
     if(favt){
       const b=document.createElement('span');b.className='boardBadge '+favt.state
-      b.textContent=favt.state==='restricted'?tr('Ограничения','Restrictions'):favt.state==='lifted'?tr('Сняты','Lifted'):'@favt_info'
+      b.textContent=favt.state==='restricted'?tr('Ограничения','Restrictions'):favt.state==='approval'?tr('По согласованию','By approval'):favt.state==='lifted'?tr('Сняты','Lifted'):'@favt_info'
       meta.append(b)
     }
 
@@ -1951,5 +1939,5 @@ if($('#langToggleBtn'))$('#langToggleBtn').onclick=()=>{
 }
 if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just created
 start()
-setInterval(()=>{if(!document.hidden){refresh();pollApproachingFlights()}},30000)
+setInterval(()=>{if(!document.hidden){refresh();loadFavtIfNeeded();pollApproachingFlights()}},30000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})

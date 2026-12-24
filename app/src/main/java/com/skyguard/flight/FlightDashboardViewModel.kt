@@ -100,6 +100,8 @@ data class DashboardUiState(
     val lastRefresh: Long? = null,
     val airports: List<AirportMonitorState> = emptyList(),
     val airportsLoading: Boolean = false,
+    /** Статусы Росавиации по кодам российских аэропортов из рейсов; null в значении — данных нет. */
+    val airspace: Map<String, AirspaceStatus?> = emptyMap(),
     val subscribedAirports: Set<String> = emptySet(),
     val favoriteAirports: Set<String> = emptySet(),
     val airportSearchQuery: String = "",
@@ -193,6 +195,9 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             }
         }
         startRadarLoop()
+        viewModelScope.launch {
+            _ui.map { state -> airspaceCodes(state.flights) }.distinctUntilChanged().collect { refreshAirspace() }
+        }
         viewModelScope.launch {
             _ui.map { state -> state.flights.map { SkyGuardNotifications.aircraftAssignment(it) } }
                 .distinctUntilChanged().collect { repo.notifyKnownAircraft() }
@@ -452,6 +457,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             monitorJob = viewModelScope.launch {
                 while (isActive && foreground) {
                     refreshVisibleAirports()
+                    launch { refreshAirspace() }
                     delay(if (_ui.value.flights.any { it.transitionWindow(System.currentTimeMillis()) }) 30_000L else 60_000L)
                     FlightLiveNotifications.sync(app, repo)
                     refresh(force = false)
@@ -598,6 +604,17 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     private var airportRefreshJob: Job? = null
     private var repeatAirportRefresh = false
     private var lastAirportCheck = 0L
+
+    private fun airspaceCodes(flights: List<TrackedFlight>): Set<String> =
+        flights.filterNot { it.hasLandedAtDestination() }
+            .flatMap { listOfNotNull(it.departure?.iata, it.arrival?.iata) }
+            .mapTo(mutableSetOf()) { it.trim().uppercase() }
+
+    /** Канал запрашивается не чаще раза в 10 минут, между запросами ответ берётся из памяти. */
+    private suspend fun refreshAirspace() {
+        val airspace = repo.fetchAirspaceBriefs(airspaceCodes(_ui.value.flights))
+        _ui.update { it.copy(airspace = airspace) }
+    }
 
     private fun refreshVisibleAirports() {
         val state = _ui.value

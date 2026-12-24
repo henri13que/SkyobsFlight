@@ -345,8 +345,6 @@
     <string name="dc_dialog_title">Сверьте данные</string>
     <string name="dc_in_passes">В талонах — %1$s</string>
     <string name="dc_disclaimer">Проверьте написание имени и требования страны въезда. Результат не сохраняется.</string>
-    <string name="fl_favt_restricted">⚠️ Росавиация · %1$s: действуют ограничения</string>
-    <string name="fl_favt_cleared">✅ Росавиация · %1$s: ограничения сняты</string>
     <string name="fl_on_ground_badge">БОРТ НА ЗЕМЛЕ</string>
     <string name="fl_awaiting_arrival">Ждём подтверждения прилёта</string>
     <string name="fl_awaiting_dep_badge">ГОТОВИТСЯ К ВЫЛЕТУ</string>

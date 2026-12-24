@@ -19,7 +19,7 @@ class UiTextTest {
 
     /** Файлы, где русские строки: ключи, разбор документов и поиск, справочники или готовая пара ru/en. */
     private val reviewed = setOf(
-        "ApiKeysBackup.kt", "AviationRegistry.kt", "BoardingPassModels.kt", "ClientLinks.kt",
+        "ApiKeysBackup.kt", "AviationRegistry.kt", "BoardingPassModels.kt", "ClientLinks.kt", "FavtNotices.kt",
         "FlightDashboardViewModel.kt", "FlightMergePolicy.kt", "FlightModels.kt", "FlightPolling.kt",
         "FlightPresentation.kt", "JournalAircraft.kt", "JournalAnalytics.kt", "JournalEnrichment.kt",
         "OpenMeteoWeather.kt", "OpenSkyProxy.kt", "PassEnrichment.kt", "SearchText.kt", "SkyGuardRepository.kt",
