@@ -62,6 +62,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FlightLand
+import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -133,11 +143,11 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        val depCity = flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()
-        val arrCity = flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()
-        Text(tr("🛫 ОТПРАВЛЕНИЕ: $depCity", "🛫 DEPARTURE: $depCity"), Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        Text(tr("🛬 ПРИБЫТИЕ: $arrCity", "🛬 ARRIVAL: $arrCity"), Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RouteCity(Icons.Filled.FlightTakeoff, tr("Вылет", "Departure"), flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty(),
+            sky.routeFrom, Modifier.weight(1f), iconFirst = true)
+        RouteCity(Icons.Filled.FlightLand, tr("Прилёт", "Arrival"), flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty(),
+            sky.routeTo, Modifier.weight(1f), iconFirst = false)
     }
     val fresh = flight.mapAircraft(now)
     Canvas(panel.semantics { contentDescription = previewDescription }) {
@@ -187,7 +197,7 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
             if (from != null && to != null && (from - to).getDistance() > 1.dp.toPx()) {
                 val dashPhase = animProgress * 30.dp.toPx()
                 drawLine(
-                    color = colors.primary,
+                    brush = Brush.linearGradient(listOf(sky.routeFrom, sky.routeTo), from, to),
                     start = from,
                     end = to,
                     strokeWidth = 2.5.dp.toPx(),
@@ -202,8 +212,9 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                 val movingY = from.y + (to.y - from.y) * animProgress
                 val movingPos = Offset(movingX, movingY)
 
-                drawCircle(colors.primary.copy(alpha = 0.85f), 4.5.dp.toPx(), movingPos)
-                drawCircle(colors.primary.copy(alpha = 0.35f), 9.dp.toPx(), movingPos)
+                val movingColor = lerp(sky.routeFrom, sky.routeTo, animProgress)
+                drawCircle(movingColor.copy(alpha = 0.85f), 4.5.dp.toPx(), movingPos)
+                drawCircle(movingColor.copy(alpha = 0.35f), 9.dp.toPx(), movingPos)
 
                 val angle = kotlin.math.atan2((to.y - from.y).toDouble(), (to.x - from.x).toDouble()).toFloat()
                 val arrowSize = 10.dp.toPx()
@@ -219,7 +230,7 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                     )
                     close()
                 }
-                drawPath(arrowPath, color = colors.tertiary)
+                drawPath(arrowPath, color = sky.routeTo)
             }
             position?.let {
                 val point = project(PreviewPoint(it.lat.toFloat(), it.lon.toFloat()))
@@ -244,8 +255,8 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                     drawCircle(colors.primary, 5.dp.toPx(), point)
                 }
             }
-            from?.let { drawAirportPin(it, colors.primary, colors.onPrimary) }
-            to?.takeIf { it != from }?.let { drawAirportPin(it, colors.tertiary, colors.onTertiary) }
+            from?.let { drawAirportPin(it, sky.routeFrom, sky.map) }
+            to?.takeIf { it != from }?.let { drawAirportPin(it, sky.routeTo, sky.map) }
             fresh?.let {
                 val p = project(PreviewPoint(it.lat.toFloat(), it.lon.toFloat()))
                 val heading = (it.headingDeg ?: 0.0).toFloat()
@@ -269,6 +280,22 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
         remaining?.km?.let { stringResource(if (remaining.estimated) R.string.approx322 else R.string.to_airport322, it) }
     )
     if (info.isNotEmpty()) Text(info.joinToString("  ·  "), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Город над схемой: одноцветный значок и название цветом своей точки на карте. */
+@Composable
+private fun RouteCity(icon: ImageVector, label: String, city: String, color: Color, modifier: Modifier, iconFirst: Boolean) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, if (iconFirst) Alignment.Start else Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val mark = @Composable { Icon(icon, label, Modifier.size(18.dp), tint = SkyTheme.colors.muted) }
+        if (iconFirst) mark()
+        Text(city, Modifier.weight(1f, fill = false), color = color, style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!iconFirst) mark()
     }
 }
 
