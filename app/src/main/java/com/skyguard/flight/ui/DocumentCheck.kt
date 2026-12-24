@@ -29,7 +29,7 @@ internal fun DocumentCheck(leg: TripLegView, returnDate: String?) = key(leg.refe
     val names = leg.passes.mapNotNull { it.passenger }.distinct()
     var passenger by remember(names) { mutableStateOf(names.firstOrNull()) }
     if (names.size > 1) names.forEach { name ->
-        FilterChip(selected = name == passenger, onClick = { passenger = name }, label = { Text(name) })
+        FilterChip(selected = name == passenger, onClick = { passenger = name }, shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), label = { Text(name) })
     }
     val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<String?>(null) }

@@ -238,6 +238,11 @@ private fun OpenSkySourceSettings(
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
             }) { Text(stringResource(R.string.api_opensky_lan_settings)) }
         }
+        Text(
+            "Прямое подключение к OpenSky Network (без Docker). Укажите Client ID и Secret для личного API, либо оставьте поля пустыми для публичных бесплатных запросов.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(stringResource(result ?: setupStatus), style = MaterialTheme.typography.bodySmall)
         TextButton(
             onClick = {
@@ -279,7 +284,7 @@ private fun VariFlightSourceSettings(
     val handler = LocalUriHandler.current
     val url = draft.variFlightProxyUrl
     val token = draft.variFlightProxyToken
-    val valid = ProxyConfig.from(url, token) != null
+    val valid = com.skyguard.flight.VariFlightDirectConfig.from(url, token) != null || ProxyConfig.from(url, token) != null
     var result by remember(url, token) { mutableStateOf<Int?>(null) }
     var checking by remember(url, token) { mutableStateOf(false) }
     val context = LocalContext.current
@@ -299,13 +304,15 @@ private fun VariFlightSourceSettings(
     val setupStatus = when {
         url.isBlank() && token.isBlank() -> R.string.api_variflight_disabled
         !valid -> R.string.api_variflight_invalid
-        url.trim() != saved.variFlightProxyUrl || token.trim() != saved.variFlightProxyToken -> R.string.api_key_unsaved
+        url.trim() != saved.variFlightProxyUrl || token.trim() != saved.variFlightProxyToken || draft.variFlightEnabled != saved.variFlightEnabled -> R.string.api_key_unsaved
+        !draft.variFlightEnabled -> R.string.api_variflight_disabled
         else -> R.string.api_variflight_configured
     }
     Column {
         androidx.compose.material3.FilterChip(
             selected = draft.variFlightEnabled,
             onClick = { onChange(draft.copy(variFlightEnabled = !draft.variFlightEnabled)) },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
             label = { Text("VariFlight") },
         )
         Text(stringResource(R.string.api_variflight_description), style = MaterialTheme.typography.bodySmall)
@@ -325,6 +332,11 @@ private fun VariFlightSourceSettings(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Экстренный режим (без Docker): Укажите ключи прямо в поле «Токен» (через запятую, если несколько), а в поле URL укажите https://ai.variflight.com/servers/aviation/mcp или оставьте пустым. Кнопка «Проверить подключение» вызывает tools/list для проверки ключа. VariFlight используется при поиске рейсов («Поиск → Найти рейс») и по красной кнопке «Усилить данные» в карточке рейса.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(stringResource(result ?: setupStatus), style = MaterialTheme.typography.bodySmall)
         TextButton(

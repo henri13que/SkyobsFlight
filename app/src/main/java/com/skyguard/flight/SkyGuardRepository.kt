@@ -235,6 +235,9 @@ class SkyGuardRepository(context: Context) {
     }
 
     internal suspend fun checkVariFlightProxy(settings: ApiKeys): Int {
+        VariFlightDirectConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)?.let { direct ->
+            return VariFlightDirectClient.checkHealth(direct)
+        }
         val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
             ?: return R.string.api_variflight_invalid
         val response = call("VariFlight") { openSkyApi(config).variFlightHealth(config.authorization) }
@@ -372,13 +375,6 @@ class SkyGuardRepository(context: Context) {
             }
             if (providers.rapidApi.isNotBlank()) add {
                 findAeroFlights(number, date) { it.matchesSearchRoute(route) }
-            }
-            if (providers.variFlightEnabled) {
-                val config = ProxyConfig.from(providers.variFlightProxyUrl, providers.variFlightProxyToken)
-                add {
-                    if (config == null) Fetch(null, appContext.getString(R.string.api_variflight_invalid))
-                    else findVariFlightFlights(config, number, rawNumber, date, route)
-                }
             }
             if (providers.yandex.isNotBlank()) add {
                 findYandexFlights(number, date, route)
@@ -1207,9 +1203,9 @@ class SkyGuardRepository(context: Context) {
                     touchdownUtc = flight.touchdownUtc ?: fetched.touchdownUtc,
                     live = null
                 ) else fetched
-                val (candidate, pollState) = if (force && statusDue && !refreshed.hasLandedAtDestination(now)) {
-                    supplementVariFlight(refreshed, now, stateAfterDue)
-                } else refreshed to stateAfterDue
+                // VariFlight работает строго по красной кнопке «Усилить данные» в админ-режиме (не тратится на pull-to-refresh).
+                val candidate = refreshed
+                val pollState = stateAfterDue
                 // The same response can establish both departure and the aircraft assignment.
                 val checkAt = System.currentTimeMillis()
                 val ready = openSkyEnabled() && candidate.canLocate()
@@ -1256,20 +1252,32 @@ class SkyGuardRepository(context: Context) {
         val arr = variFlightIata(flight.arrival) ?: return flight to pollState
         val number = variFlightQueryNumber(flight)?.let(::variFlightProviderNumber) ?: return flight to pollState
         val date = flight.date ?: flight.departure?.scheduledDate ?: return flight to pollState
-        val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken) ?: return flight to pollState
-        val result = call("VariFlight") {
-            openSkyApi(config).variFlight(config.authorization, number, date, dep, arr, scheduled, phase.wireValue)
+        val directConfig = VariFlightDirectConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
+        val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
+        if (directConfig == null && config == null) return flight to pollState
+        val observation: VariFlightObservation?
+        val statusCode: Int?
+        if (directConfig != null) {
+            val directRes = VariFlightDirectClient.lookupStatus(directConfig, number, date, dep, arr)
+            recordVariFlightUsage(manual = false)
+            observation = directRes.value
+            statusCode = directRes.statusCode
+        } else {
+            val result = call("VariFlight") {
+                openSkyApi(config!!).variFlight(config.authorization, number, date, dep, arr, scheduled, phase.wireValue)
+            }
+            recordVariFlightUsage(manual = false)
+            observation = result.value
+            statusCode = result.statusCode
         }
-        recordVariFlightUsage(manual = false)
-        val observation = result.value
         val nextAttemptAt = now + VARIFLIGHT_FOLLOW_UP_INTERVAL_MS
         if (observation == null) {
-            return flight.checked("VariFlight", result, result.providerDiagnostic?.parsedRows, false) to pollState.copy(
+            return flight to pollState.copy(
                 variFlightAttemptedAt = now,
                 variFlightNextAttemptAt = if (pollState.variFlightFollowUp) nextAttemptAt else pollState.variFlightNextAttemptAt,
             )
         }
-        val updated = observation.applyTo(flight).checked("VariFlight", result, result.providerDiagnostic?.parsedRows, true)
+        val updated = observation.applyTo(flight)
         val hasDeparted = updated.hasDeparted(now) || updated.status?.isFinal == true
         val followUp = !hasDeparted && (pollState.variFlightFollowUp ||
             (phase == VariFlightPhase.CONTROL && observation.hasMaterialChanges(flight)))
@@ -1335,17 +1343,33 @@ class SkyGuardRepository(context: Context) {
                 val arr = variFlightIata(current.arrival)
                 val number = variFlightQueryNumber(current)?.let(::variFlightProviderNumber)
                 val date = current.date ?: current.departure?.scheduledDate
+                val directConfig = VariFlightDirectConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
                 val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
-                if (scheduled != null && dep != null && arr != null && number != null && date != null && config != null) {
-                    val result = call("VariFlight") {
-                        openSkyApi(config).variFlight(
-                            config.authorization, number, date, dep, arr, scheduled, VariFlightPhase.CONTROL.wireValue,
-                        )
-                    }
-                    recordVariFlightUsage(manual = true)
-                    sourcesUsed += "VariFlight"
-                    result.value?.let { obs ->
-                        current = obs.applyTo(current).checked("VariFlight", result, result.providerDiagnostic?.parsedRows, true)
+                if (scheduled != null && dep != null && arr != null && number != null && date != null && (directConfig != null || config != null)) {
+                    if (directConfig != null) {
+                        val directRes = VariFlightDirectClient.lookupStatus(directConfig, number, date, dep, arr)
+                        recordVariFlightUsage(manual = true)
+                        if (directRes.value != null) {
+                            sourcesUsed += "VariFlight"
+                            current = directRes.value.applyTo(current)
+                        } else {
+                            val err = directRes.statusCode?.let { "HTTP $it" } ?: "ошибка сети"
+                            sourcesUsed += "VariFlight ($err)"
+                        }
+                    } else {
+                        val result = call("VariFlight") {
+                            openSkyApi(config!!).variFlight(
+                                config.authorization, number, date, dep, arr, scheduled, VariFlightPhase.CONTROL.wireValue,
+                            )
+                        }
+                        recordVariFlightUsage(manual = true)
+                        if (result.value != null) {
+                            sourcesUsed += "VariFlight"
+                            current = result.value.applyTo(current).checked("VariFlight", result, result.providerDiagnostic?.parsedRows, true)
+                        } else {
+                            val err = result.statusCode?.let { "HTTP $it" } ?: "ошибка сети"
+                            sourcesUsed += "VariFlight ($err)"
+                        }
                     }
                 }
             }

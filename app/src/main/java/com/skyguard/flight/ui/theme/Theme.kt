@@ -1,34 +1,38 @@
 package com.skyguard.flight.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
 import com.skyguard.flight.R
 
-private val SkyGuardColors = darkColorScheme(
+private val SkyGuardColors = lightColorScheme(
     primary = Sky400,
-    onPrimary = Night950,
+    onPrimary = Color.White,
     primaryContainer = Sky600,
     onPrimaryContainer = Snow,
     secondary = Violet400,
-    onSecondary = Night950,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE5ECF6),
+    onSecondaryContainer = Snow,
     tertiary = Amber400,
+    onTertiary = Color.White,
     background = Night950,
     onBackground = Snow,
     surface = Night900,
     onSurface = Snow,
-    surfaceVariant = Night700,
+    surfaceVariant = Color(0xFFF6F8FC),
     onSurfaceVariant = Mist400,
-    surfaceContainerLowest = Night950,
-    surfaceContainerLow = Night900,
-    surfaceContainer = Night800,
-    surfaceContainerHigh = Night700,
-    surfaceContainerHighest = Night600,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = Color(0xFFE6ECF4),
     outline = Night600,
-    outlineVariant = Night700,
+    outlineVariant = Color(0xFFD8E1EE),
     error = Red400,
-    onError = Night950,
+    onError = Color.White,
 )
 
 @Composable

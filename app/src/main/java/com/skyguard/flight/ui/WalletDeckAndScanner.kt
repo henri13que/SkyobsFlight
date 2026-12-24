@@ -307,7 +307,7 @@ internal fun WalletCollapsedPeeks(
     val shown = rearGroups.reversed()
     val peekOverlap = 28.dp
     val totalHeight = peekStep * shown.size + peekOverlap
-    val peekShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+    val peekShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
     Box(
         modifier = modifier.fillMaxWidth().height(totalHeight).clickable { onExpand() },
         contentAlignment = Alignment.TopCenter,
@@ -315,16 +315,18 @@ internal fun WalletCollapsedPeeks(
         shown.forEachIndexed { idx, group ->
             val pass = group.first().ticket
             val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
-            val (bg, fg, _) = resolvePassBrandColors(pass, matched)
+            val (bg, fg, brandCode) = resolvePassBrandColors(pass, matched)
+            val brush = remember(brandCode, matched?.airlineName) { carrierPalette(brandCode, matched?.airlineName)?.headerBrush() }
             val topOffset = peekStep * idx
             Surface(
                 shape = peekShape,
-                color = bg,
+                color = if (brush != null) Color.Transparent else bg,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = topOffset)
                     .zIndex(idx.toFloat())
                     .shadow(elevation = 4.dp, shape = peekShape)
+                    .then(if (brush != null) Modifier.background(brush) else Modifier)
                     .border(
                         width = 0.75.dp,
                         color = fg.copy(alpha = 0.16f),
@@ -384,20 +386,23 @@ internal fun WalletExpandedFan(
             val groupId = pass.id
             val matched = trackedFlights.singleOrNull { it.matchesBoardingPass(pass) }
             val (bg, fg, brandCode) = resolvePassBrandColors(pass, matched)
+            val brush = remember(brandCode, matched?.airlineName) { carrierPalette(brandCode, matched?.airlineName)?.headerBrush() }
             val isSelected = groupId == activeGroupId
+            val cardShape = RoundedCornerShape(18.dp)
             Surface(
                 onClick = { onSelectGroup(groupId) },
-                shape = RoundedCornerShape(22.dp),
-                color = bg,
+                shape = cardShape,
+                color = if (brush != null) Color.Transparent else bg,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = step * idx)
                     .height(cardHeight)
                     .zIndex(idx.toFloat())
-                    .shadow(elevation = if (isSelected) 10.dp else 5.dp, shape = RoundedCornerShape(22.dp))
+                    .shadow(elevation = if (isSelected) 10.dp else 5.dp, shape = cardShape)
+                    .then(if (brush != null) Modifier.background(brush) else Modifier)
                     .then(
-                        if (isSelected) Modifier.border(1.5.dp, fg.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
-                        else Modifier.border(0.75.dp, fg.copy(alpha = 0.16f), RoundedCornerShape(22.dp)),
+                        if (isSelected) Modifier.border(1.5.dp, fg.copy(alpha = 0.65f), cardShape)
+                        else Modifier.border(0.75.dp, fg.copy(alpha = 0.16f), cardShape),
                     ),
             ) {
                 Row(
@@ -429,7 +434,7 @@ internal fun WalletExpandedFan(
                     if (group.size > 1) {
                         Surface(
                             color = fg.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(0.dp),
                         ) {
                             Text(
                                 "×${group.size}",

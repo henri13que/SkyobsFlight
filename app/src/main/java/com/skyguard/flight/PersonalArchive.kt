@@ -19,7 +19,12 @@ import java.time.LocalDate
 private data class JournalSection(val title: String,val rows: List<JournalLeg>,val archive: Boolean = false)
 
 @Composable
-internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<JournalLeg>, List<JournalLeg>, List<JournalLeg>?) -> Unit, padding: PaddingValues) {
+internal fun PersonalArchive(
+    flights: List<TrackedFlight>,
+    sync: suspend (List<JournalLeg>, List<JournalLeg>, List<JournalLeg>?) -> Unit,
+    padding: PaddingValues,
+    onOpenAirport: ((String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("skyguard_prefs", 0).takeIf { it.contains("journal") }
         ?: context.getSharedPreferences("skyobs.personal", 0) }
@@ -147,7 +152,7 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
                     TextButton(onClick={toolsOpen=!toolsOpen}) { Text(if(toolsOpen) "Данные ▴" else "Данные ▾") }
                 }
                 if (toolsOpen) StatPanel {
-                    Button(enabled = !busy && preview == null, onClick = { picker.launch(arrayOf("*/*")) }) {
+                    Button(enabled = !busy && preview == null, shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp), onClick = { picker.launch(arrayOf("*/*")) }) {
                         Text(if (busy) "Читаю CSV…" else "Импорт myFlightradar24")
                     }
                     FlowRow {
@@ -182,7 +187,7 @@ internal fun PersonalArchive(flights: List<TrackedFlight>, sync: suspend (List<J
         item(key = "totals") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (filter.isNotBlank() && mine.isEmpty()) Text("Совпадений нет. Измените запрос или год.")
-                else JournalTotals(mine, revision, future, pictures) { repair=true }
+                else JournalTotals(mine, revision, future, pictures, { repair=true }, onOpenAirport)
             }
         }
         if (sections.isNotEmpty()) item(key = "journal") {
@@ -274,8 +279,17 @@ private fun JournalRow(row: JournalLeg, selected: Boolean, enabled: Boolean, edi
 }
 
 @Composable
-private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolean, pictures: Map<String, TrackedFlight>, repair: () -> Unit) {
+private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolean, pictures: Map<String, TrackedFlight>, repair: () -> Unit, onOpenAirport: ((String) -> Unit)? = null) {
     val codes = remember(mine) { mine.flatMap { listOf(it.from, it.to) }.distinct().sorted() }
+    val topAirports = remember(mine) {
+        mine.flatMap { listOf(it.from, it.to) }
+            .filter { it.length == 3 }
+            .groupingBy { it.uppercase() }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(8)
+    }
     val registry = remember(codes, revision) { codes.associateWith(::journalAirport) }
     val airports = registry.values.filterNotNull()
     val countries = airports.map { it.country }.filter { it.isNotBlank() }.distinct().sorted()
@@ -289,6 +303,13 @@ private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolea
         row.km ?: if (a != null && b != null) haversineKm(a.lat,a.lon,b.lat,b.lon) else null
     } }
     ProfileHeader(mine,distances,countries.size,codes.size,future)
+    if (onOpenAirport != null && topAirports.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            topAirports.forEach { (code, count) ->
+                StatChip("$code · $count", false) { onOpenAirport(code) }
+            }
+        }
+    }
     ProfileMap(mine,registry,distances,repair)
     val comparison=remember(mine){mine.groupBy { it.day.take(4) }.toSortedMap(reverseOrder())}
     if(comparison.size>1) StatPanel {

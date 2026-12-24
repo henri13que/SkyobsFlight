@@ -323,7 +323,7 @@ private fun BaggageItemCard(
             ) {
                 Surface(
                     onClick = onCycleStatus,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(0.dp),
                     color = statusColor.copy(alpha = 0.16f),
                     border = BorderStroke(0.75.dp, statusColor.copy(alpha = 0.55f)),
                 ) {

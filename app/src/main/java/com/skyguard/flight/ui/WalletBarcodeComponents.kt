@@ -471,7 +471,7 @@ internal fun SmallAccessCodeBox(
             }
             if (!revealed) {
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(0.dp),
                     color = Color(0xD90B1220),
                 ) {
                     Row(

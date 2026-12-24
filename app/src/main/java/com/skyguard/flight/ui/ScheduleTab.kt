@@ -77,6 +77,8 @@ fun ScheduleTab(
     state: ScheduleState,
     busyKeys: Set<String>,
     trackedIds: Set<String>,
+    trackedFlights: List<TrackedFlight> = emptyList(),
+    onOpenTracked: ((TrackedFlight) -> Unit)? = null,
     onManual: () -> Unit,
     onBoards: () -> Unit,
     onSelectFrom: (String) -> Unit,
@@ -168,6 +170,7 @@ fun ScheduleTab(
                                 if (fromAirport == null) onSelectFrom(code)
                                 else onSelectTo(code)
                             },
+                            shape = RoundedCornerShape(0.dp),
                             label = { Text("$code ($name)") },
                         )
                     }
@@ -189,6 +192,7 @@ fun ScheduleTab(
                 onClick = onSearch,
                 enabled = !state.isLoading &&
                     (if (state.mode == ScheduleSearchMode.ROUTE) routeCanRun else state.flightNumber.isNotBlank()),
+                shape = RoundedCornerShape(0.dp),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 if (state.isLoading) {
@@ -210,7 +214,7 @@ fun ScheduleTab(
 
         if (state.mode == ScheduleSearchMode.FLIGHT_NUMBER) {
             state.flightSearch?.let { result ->
-                flightSearchResults(result, trackedIds, onTrackFlight)
+                flightSearchResults(result, trackedIds, onTrackFlight, trackedFlights, onOpenTracked)
                 if (result.flights.isEmpty()) {
                     item {
                         TextButton(onClick = { onMode(ScheduleSearchMode.ROUTE) }) {

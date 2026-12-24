@@ -276,7 +276,7 @@ internal fun DocsProfileSection() {
                             color = if (saved.enabled) Color(0xFFDFFFF1) else MaterialTheme.colorScheme.onSurface,
                         )
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(0.dp),
                             color = if (saved.enabled) visaAccent else Color(0xFF234154),
                         ) {
                             Text(

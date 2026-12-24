@@ -2,6 +2,7 @@ package com.skyguard.flight.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
@@ -53,10 +54,14 @@ internal fun PassengerShortcuts(flight: TrackedFlight, passes: List<BoardingPass
     val options = remember(flight, passes) { flight.passOptions(passes) }
     if (options.isEmpty()) return
     var choose by remember(flight.id) { mutableStateOf(false) }
-    Button(onClick = {
-        val only = options.singleOrNull()
-        if (only == null) choose = true else open(only.passId, only.segment)
-    }, modifier = Modifier.fillMaxWidth()) {
+    Button(
+        onClick = {
+            val only = options.singleOrNull()
+            if (only == null) choose = true else open(only.passId, only.segment)
+        },
+        shape = RoundedCornerShape(0.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Text(stringResource(if (options.size == 1) R.string.sg_show_pass else R.string.sg_pick_pass))
     }
     DropdownMenu(choose, onDismissRequest = { choose = false }) {
@@ -87,12 +92,19 @@ internal fun CompactFlight(flight: TrackedFlight, onOpen: () -> Unit, onDelete: 
     val context = LocalContext.current
     val number = displayFlightNumber(flight.flightNumber)
     val route = context.flightHeaderRoute(flight)
-    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+    val headerBrush = remember(brand) { brand?.headerBrush() }
+    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen), shape = RoundedCornerShape(0.dp)) {
         Column {
             CompositionLocalProvider(LocalContentColor provides headerFg) {
                 Row(
                     Modifier.fillMaxWidth()
-                        .then(if (brand != null) Modifier.background(headerBg) else Modifier.background(neutralLightBg))
+                        .then(
+                            when {
+                                headerBrush != null -> Modifier.background(headerBrush)
+                                brand != null -> Modifier.background(headerBg)
+                                else -> Modifier.background(neutralLightBg)
+                            }
+                        )
                         .drawBehind {
                             val stripe = brand?.accent
                             if (stripe != null && stripe != headerFg) {

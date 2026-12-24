@@ -168,9 +168,9 @@ private fun AgentFoldCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF0E1B2E),
-        border = BorderStroke(1.dp, Color(0xFF284261)),
+        shape = RoundedCornerShape(0.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFD3DCE8)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -183,9 +183,9 @@ private fun AgentFoldCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Color(0xFFEAF4FF))
+                    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Color(0xFF0C1829))
                     if (!subtitle.isNullOrBlank()) {
-                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EBBD6))
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF52657F))
                     }
                 }
                 Icon(
@@ -196,7 +196,7 @@ private fun AgentFoldCard(
                 )
             }
             if (expanded) {
-                HorizontalDivider(color = Color(0xFF223852))
+                HorizontalDivider(color = Color(0xFFD3DCE8))
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -210,12 +210,12 @@ private fun AgentFoldCard(
 @Composable
 private fun AgentPill(
     text: String,
-    bg: Color = Color(0xFF152D46),
+    bg: Color = Color(0xFFE8F1FC),
     fg: Color = profileIce,
-    border: Color = Color(0xFF2A5278),
+    border: Color = Color(0xFFB6D2F2),
 ) {
     Surface(
-        shape = RoundedCornerShape(999.dp),
+        shape = RoundedCornerShape(0.dp),
         color = bg,
         border = BorderStroke(1.dp, border),
     ) {
@@ -244,9 +244,9 @@ private fun AgentUrlCard(
     val c = LocalContext.current
     var opensText by remember(tokenKey) { mutableStateOf("…") }
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF0F1D32),
-        border = BorderStroke(1.dp, Color(0xFF2A4668)),
+        shape = RoundedCornerShape(0.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFD3DCE8)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -259,14 +259,14 @@ private fun AgentUrlCard(
                     "Ссылка № ${index + 1} · …${tokenKey.takeLast(5)}",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
-                    color = Color(0xFFEAF4FF),
+                    color = Color(0xFF0C1829),
                 )
                 AgentPill(text = opensText)
             }
             Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF081220),
-                border = BorderStroke(1.dp, Color(0xFF24405E)),
+                shape = RoundedCornerShape(0.dp),
+                color = Color(0xFFF2F5FA),
+                border = BorderStroke(1.dp, Color(0xFFD3DCE8)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
@@ -330,7 +330,10 @@ private fun AgentUrlCard(
 }
 
 @Composable
-internal fun ClientLinks(f:TrackedFlight) {
+internal fun ClientLinks(
+    f: TrackedFlight,
+    onBoostFlight: (suspend (String) -> String)? = null,
+) {
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
     var open by remember(f.id){mutableStateOf(false)}
@@ -413,20 +416,46 @@ internal fun ClientLinks(f:TrackedFlight) {
             finally{busy=false}
         }
     }
+    fun runBoost() {
+        busy = true
+        msg = ""
+        scope.launch {
+            try {
+                msg = onBoostFlight?.invoke(f.id) ?: withContext(Dispatchers.IO) { SkyGuardRepository(c).boostFlightData(f.id) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                msg = "Не удалось усилить данные"
+            } finally {
+                busy = false
+            }
+        }
+    }
     Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
         FlowRow(
             horizontalArrangement=Arrangement.spacedBy(8.dp),
             verticalArrangement=Arrangement.spacedBy(4.dp),
             itemVerticalAlignment=Alignment.CenterVertically,
         ){
-            TextButton(onClick={open=true}){Text("Отслеживание для клиента")}
+            TextButton(onClick={open=true},shape=RoundedCornerShape(0.dp)){Text("Отслеживание для клиента")}
             val active=stream?.takeIf { it.expires>System.currentTimeMillis() }
             if(active!=null && matchesStream){
                 FilledTonalButton(
                     enabled=!busy,
+                    shape=RoundedCornerShape(0.dp),
                     contentPadding=PaddingValues(horizontal=14.dp,vertical=6.dp),
                     onClick={act(update=true)},
                 ){Text(if(busy)"Передача…" else "Передать изменения")}
+                Button(
+                    enabled=!busy,
+                    shape=RoundedCornerShape(0.dp),
+                    colors=ButtonDefaults.buttonColors(
+                        containerColor=Color(0xFFD32F2F),
+                        contentColor=Color.White,
+                    ),
+                    contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp),
+                    onClick={runBoost()},
+                ){Text(stringResource(R.string.agent_boost_data),fontWeight=FontWeight.SemiBold)}
             }
         }
         if(!open && msg.isNotBlank()){
@@ -552,7 +581,18 @@ internal fun ClientLinks(f:TrackedFlight) {
                             Text(stringResource(R.string.agent_consent),fontSize=12.sp)
                         }
                         Button(
+                            enabled=!busy,
+                            shape=RoundedCornerShape(0.dp),
+                            colors=ButtonDefaults.buttonColors(
+                                containerColor=Color(0xFFD32F2F),
+                                contentColor=Color.White,
+                            ),
+                            onClick={runBoost()},
+                            modifier=Modifier.fillMaxWidth(),
+                        ){Text(stringResource(R.string.agent_boost_data),fontWeight=FontWeight.SemiBold)}
+                        Button(
                             enabled=!busy&&consent&&code.isNotBlank(),
+                            shape=RoundedCornerShape(0.dp),
                             onClick={act()},
                             modifier=Modifier.fillMaxWidth(),
                         ){Text(stringResource(if(busy)R.string.agent_creating else R.string.agent_create_link))}
@@ -591,31 +631,23 @@ internal fun ClientLinks(f:TrackedFlight) {
                         ){
                             Button(
                                 enabled=!busy,
+                                shape=RoundedCornerShape(0.dp),
                                 onClick={act(update=true)},
                                 contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
                             ){Text(stringResource(R.string.agent_push_changes),fontSize=13.sp)}
-                            FilledTonalButton(
+                            Button(
                                 enabled=!busy,
+                                shape=RoundedCornerShape(0.dp),
+                                colors=ButtonDefaults.buttonColors(
+                                    containerColor=Color(0xFFD32F2F),
+                                    contentColor=Color.White,
+                                ),
                                 contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),
-                                onClick={
-                                    busy=true
-                                    msg=""
-                                    scope.launch {
-                                        try {
-                                            val summary=withContext(Dispatchers.IO){SkyGuardRepository(c).boostFlightData(f.id)}
-                                            msg=summary
-                                        } catch (e: kotlinx.coroutines.CancellationException) {
-                                            throw e
-                                        } catch (_: Exception) {
-                                            msg="Не удалось усилить данные"
-                                        } finally {
-                                            busy=false
-                                        }
-                                    }
-                                },
-                            ){Text(stringResource(R.string.agent_boost_data),fontSize=13.sp)}
+                                onClick={runBoost()},
+                            ){Text(stringResource(R.string.agent_boost_data),fontSize=13.sp,fontWeight=FontWeight.SemiBold)}
                             OutlinedButton(
                                 enabled=!busy,
+                                shape=RoundedCornerShape(0.dp),
                                 onClick={act()},
                                 contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),
                             ){Text(stringResource(R.string.agent_add_link),fontSize=13.sp)}
@@ -623,9 +655,9 @@ internal fun ClientLinks(f:TrackedFlight) {
                         if(vfUsage.first>0){
                             AgentPill(
                                 text=stringResource(R.string.variflight_calls_badge,vfUsage.first,vfUsage.second),
-                                bg=Color(0xFF142938),
-                                fg=Color(0xFF9CDDF7),
-                                border=Color(0xFF28506D),
+                                bg=Color(0xFFE8F1FC),
+                                fg=Color(0xFF0062CC),
+                                border=Color(0xFFB6D2F2),
                             )
                         }
                     }

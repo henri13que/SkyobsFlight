@@ -486,6 +486,12 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     fun getProfileLoungeCodes(): List<ProfileLoungeCode> = repo.getProfileLoungeCodes()
     fun variFlightUsage(): Pair<Int, Int> = repo.variFlightUsage()
 
+    suspend fun boostFlightData(flightId: String): String {
+        val summary = repo.boostFlightData(flightId)
+        _ui.update { it.copy(flights = sort(repo.getSavedFlights())) }
+        return summary
+    }
+
     fun deleteFlight(id: String) = viewModelScope.launch {
         val deleted = _ui.value.flights.firstOrNull { it.id == id } ?: return@launch
         val flights = repo.deleteFlight(id)

@@ -29,9 +29,9 @@ import com.skyguard.flight.ui.VisitedAirports
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal val profileIce = Color(0xFF79DCFF)
-internal val profileGold = Color(0xFFFFC269)
-internal val profileMuted = Color(0xFFB5CBE1)
+internal val profileIce = Color(0xFF0062CC)
+internal val profileGold = Color(0xFFB45309)
+internal val profileMuted = Color(0xFF52657F)
 
 internal fun profileTime(minutes: Long) = (minutes / 60).toString() + " ч " + minutes % 60 + " мин"
 
@@ -67,7 +67,7 @@ internal fun StatPanel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun RowScope.StatValue(value: String, caption: String, color: Color = Color.White, large: Boolean = false) {
+internal fun RowScope.StatValue(value: String, caption: String, color: Color = MaterialTheme.colorScheme.onSurface, large: Boolean = false) {
     Column(Modifier.weight(1f)) {
         Text(value, color = color, style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
             fontWeight = if (large) FontWeight.Normal else FontWeight.Medium)
@@ -80,7 +80,7 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
     val timed = remember(rows) { rows.mapNotNull { it.minutes?.takeIf { n -> n > 0 }?.toLong() } }
     val years = rows.map { it.day.take(4) }
     val range = listOf(years.min(),years.max()).distinct().joinToString(" – ")
-    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF103A55),Color(0xFF192044))))
+    Column(Modifier.fillMaxWidth().background(Color.White)
         .padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text((if (future) "ПЛАНЫ" else "МОИ ПОЛЁТЫ") + "   /   " + range,

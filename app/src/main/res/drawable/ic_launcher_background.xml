@@ -6,5 +6,5 @@
         android:centerY="0.5"
         android:gradientRadius="56dp"
         android:startColor="#203A55"
-        android:endColor="@color/skyguard_bg_primary" />
+        android:endColor="#0B101C" />
 </shape>

@@ -56,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,9 +79,9 @@ private data class TabSpec(val tab: AppTab, val label: Int, val icon: ImageVecto
 
 private val TABS = listOf(
     TabSpec(AppTab.FLIGHTS, R.string.tab_flights, Icons.Outlined.Flight),
-    TabSpec(AppTab.AIRPORTS, R.string.tab_airports, Icons.Outlined.Domain),
-    TabSpec(AppTab.WALLET, R.string.tab_wallet, Icons.Outlined.QrCode2),
     TabSpec(AppTab.SCHEDULE, R.string.tab_schedule, Icons.Outlined.CalendarMonth),
+    TabSpec(AppTab.WALLET, R.string.tab_wallet, Icons.Outlined.QrCode2),
+    TabSpec(AppTab.AIRPORTS, R.string.tab_airports, Icons.Outlined.Domain),
     TabSpec(AppTab.STATS, R.string.tab_stats, Icons.Outlined.BarChart),
 )
 
@@ -136,13 +137,8 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 actions = {
                     if (state.tab == AppTab.FLIGHTS) {
                         AgentDashboard()
-                        IconButton(onClick = { viewModel.openArchive() }) {
-                            Icon(Icons.Outlined.Archive, stringResource(R.string.flight_archive))
-                        }
                         if (state.isRefreshing) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        } else {
-                            IconButton(onClick = { viewModel.refresh(force = true) }) { Icon(Icons.Default.Refresh, stringResource(R.string.ui_refresh)) }
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     }
                     IconButton(onClick = { openSources = false; viewModel.openSettings(true) }) { Icon(Icons.Outlined.Settings, stringResource(R.string.ui_settings)) }
@@ -164,14 +160,24 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                         icon = {
                             if (spec.tab == AppTab.WALLET) {
                                 val active = state.tab == spec.tab
+                                val accent = if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
                                 androidx.compose.material3.Surface(
-                                    color = if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                                    shadowElevation = if (active) 6.dp else 3.dp,
+                                    color = accent.copy(alpha = 0.16f),
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
                                 ) {
-                                    androidx.compose.foundation.layout.Box(Modifier.size(62.dp, 42.dp),
-                                        contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                        Icon(spec.icon, null, Modifier.size(30.dp), tint = if(active) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary)
+                                    androidx.compose.foundation.layout.Box(
+                                        Modifier
+                                            .size(56.dp, 36.dp)
+                                            .drawBehind {
+                                                drawRect(
+                                                    color = accent,
+                                                    size = androidx.compose.ui.geometry.Size(size.width, 2.5.dp.toPx()),
+                                                )
+                                            },
+                                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                                    ) {
+                                        Icon(spec.icon, null, Modifier.size(24.dp), tint = accent)
                                     }
                                 }
                             } else Icon(spec.icon, null)
@@ -191,7 +197,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
         floatingActionButton = {
             if (state.tab == AppTab.FLIGHTS && state.flights.isNotEmpty()) {
                 ExtendedFloatingActionButton(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
                     onClick = { adding = true },
                     icon = { Icon(Icons.Default.Add, null) },
                     text = { Text(stringResource(R.string.add_short)) },
@@ -216,7 +222,12 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 airports = state.airports,
                 contentPadding = padding,
             )
-            AppTab.STATS -> PersonalArchive(state.tripArchiveFlights + state.flights,viewModel::syncJournal,padding)
+            AppTab.STATS -> PersonalArchive(
+                flights = state.tripArchiveFlights + state.flights,
+                sync = viewModel::syncJournal,
+                padding = padding,
+                onOpenAirport = viewModel::openAirportByIata,
+            )
             AppTab.AIRPORTS -> AirportsTab(
                 airports = state.airports,
                 isLoading = state.airportsLoading,
@@ -236,6 +247,8 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 state = state.schedule,
                 busyKeys = state.busyAdding,
                 trackedIds = state.flights.map { it.legKey }.toSet(),
+                trackedFlights = state.flights,
+                onOpenTracked = { viewModel.selectFlight(it.id) },
                 onManual = { showManualFlight = true },
                 onBoards = { viewModel.selectTab(AppTab.AIRPORTS) },
                 onSelectFrom = { viewModel.updateSchedule(from = it, accept = true) },
@@ -274,6 +287,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onChooseFormat = { id, fmt -> viewModel.setBoardingPassFormat(id, fmt) },
                 onDoubleTapFormat = { pass -> viewModel.cycleBoardingPassFormat(pass.id) },
                 onTrackFlight = viewModel::trackFromBoardingPass,
+                onOpenFlight = { viewModel.selectFlight(it.id) },
                 onDelete = { pass -> viewModel.deleteBoardingPass(pass.id) },
                 onAttachFastTrack = { id -> viewModel.openScannerForPass(id, ScanKind.FAST_TRACK) },
                 onAttachLounge = { id -> viewModel.openScannerForPass(id, ScanKind.LOUNGE) },
@@ -355,6 +369,12 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             onPastTrack = viewModel::archivedPath,
             onRefreshPhoto = { viewModel.loadPhoto(flight.id) },
             onOpenAirportInfo = viewModel::openAirportFromFlight,
+            onBoostFlight = viewModel::boostFlightData,
+            passes = state.boardingPasses,
+            onPass = { id, seg ->
+                viewModel.selectFlight(null)
+                viewModel.selectBoardingPass(id, seg)
+            },
             onMapVisibilityChanged = { visible -> viewModel.setLiveMapFlight(if (visible) flight.id else null) },
             isMapActive = state.archivedSelection == null && state.routeRepair == null &&
                 state.selectedAirportForDetails == null && state.fids.airport == null &&
@@ -364,24 +384,37 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     }
 
     state.routeRepair?.let { repair ->
-        AlertDialog(
+        androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = viewModel::dismissFlightRouteRepair,
-            title = { Text(stringResource(R.string.ui_repair_route)) },
-            text = {
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(stringResource(R.string.ui_repair_route), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 when {
-                    repair.isLoading -> Text(stringResource(R.string.ui_checking_route))
-                    repair.candidates.isEmpty() -> Text(stringResource(R.string.ui_route_unconfirmed))
-                    else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    repair.isLoading -> Text(stringResource(R.string.ui_checking_route), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    repair.candidates.isEmpty() -> Text(stringResource(R.string.ui_route_unconfirmed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(repair.candidates) { candidate ->
-                            TextButton(onClick = { viewModel.confirmFlightRoute(candidate) }) {
-                                Text("${candidate.departure.airportKey()} → ${candidate.arrival.airportKey()} · ${currentContext.dateText(candidate.date)}")
+                            TextButton(
+                                onClick = { viewModel.confirmFlightRoute(candidate) },
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    "${candidate.departure.airportKey()} → ${candidate.arrival.airportKey()} · ${currentContext.dateText(candidate.date)}",
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         }
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = viewModel::dismissFlightRouteRepair) { Text(stringResource(R.string.ui_close)) } },
-        )
+                Spacer(Modifier.size(8.dp))
+            }
+        }
     }
 
     state.selectedAirportForDetails?.let { ap ->
@@ -394,6 +427,11 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             onToggleLink = { viewModel.toggleAirportLink(ap.iata, it) },
             onSaveNote = { viewModel.saveAirportNote(ap.iata, it) },
             onOpenFids = viewModel::openFidsFromDetails,
+            onSearchFromAirport = { code ->
+                viewModel.closeAirportDetails()
+                viewModel.updateSchedule(from = code, accept = true, mode = ScheduleSearchMode.ROUTE)
+                viewModel.selectTab(AppTab.SCHEDULE)
+            },
             onDismiss = viewModel::closeAirportDetails,
         )
     }
@@ -409,6 +447,10 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             onDate = viewModel::changeAirportBoardDate,
             onRetry = viewModel::loadAirportBoard,
             onTrack = viewModel::trackFromFids,
+            onOpenTracked = { flight ->
+                viewModel.openAirport(null)
+                viewModel.selectFlight(flight.id)
+            },
             onDismiss = { viewModel.openAirport(null) },
         )
     }
@@ -510,7 +552,7 @@ private fun SettingsDialog(
                     Text(backupPreview)
                     Text("Копия включает личные данные, посадочные и коды залов. JSON без шифрования.")
                     Text(stringResource(R.string.ui_restore_notice))
-                    OutlinedButton(onClick = { exportLauncher.launch("SkyObs_Backup_${today()}.json") }) {
+                    OutlinedButton(onClick = { exportLauncher.launch("SkyObs_Backup_${today()}.json") }, shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)) {
                         Text(stringResource(R.string.ui_backup_current))
                     }
                 }
@@ -613,8 +655,8 @@ private fun SettingsDialog(
                     if (vfUsage.first > 0) {
                         androidx.compose.material3.Surface(
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                            color = androidx.compose.ui.graphics.Color(0xFF142938),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFF28506D)),
+                            color = androidx.compose.ui.graphics.Color(0xFFE8F1FC),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFB6D2F2)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(

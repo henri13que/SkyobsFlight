@@ -91,7 +91,7 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier, on
     val c = onColor ?: tone.color()
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(if (onColor != null) 4.dp else 0.dp))
+            .clip(RoundedCornerShape(0.dp))
             .then(if (onColor != null) Modifier.background(onColor.copy(alpha = 0.16f)) else Modifier)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -112,13 +112,14 @@ data class InfoTileData(
 /** Маленькая плашка «подпись / значение». Показывается только если значение пришло из API. */
 @Composable
 fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent: Color = MaterialTheme.colorScheme.onSurface, note: String? = null) {
+    val lineColor = MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(top = 6.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        androidx.compose.material3.HorizontalDivider(color = lineColor, thickness = 1.dp)
+        Spacer(Modifier.size(4.dp))
         Text(
             label.uppercase(),
             fontSize = 10.sp,
@@ -186,6 +187,7 @@ fun SectionCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(0),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -264,11 +266,12 @@ fun DateSelector(date: String, onDate: (String) -> Unit, modifier: Modifier = Mo
 
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         presets.forEach { (label, d) ->
-            FilterChip(selected = date == d.toString(), onClick = { onDate(d.toString()) }, label = { Text(label) })
+            FilterChip(selected = date == d.toString(), onClick = { onDate(d.toString()) }, shape = RoundedCornerShape(0.dp), label = { Text(label) })
         }
         val custom = presets.none { it.second.toString() == date }
         AssistChip(
             onClick = { showPicker = true },
+            shape = RoundedCornerShape(0.dp),
             label = { Text(if (custom) uiDate(date, withWeekday = true) ?: date else stringResource(R.string.text_custom_date)) },
             leadingIcon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp)) },
         )

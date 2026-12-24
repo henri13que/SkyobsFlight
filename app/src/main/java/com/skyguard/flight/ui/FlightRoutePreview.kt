@@ -10,6 +10,11 @@ import com.skyguard.flight.uiLocale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 
@@ -81,7 +86,7 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     val arrival = flight.arrival?.previewPoint()
     val colors = MaterialTheme.colorScheme
     val panel = modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(0))
-        .background(Color(0xFF0B2239))
+        .background(Color(0xFFDCE8F5))
 
     val first = departure ?: arrival
     if (first == null) {
@@ -110,10 +115,24 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     val now = sourceClock()
     val remaining = flight.journeyRemaining(now)
     val position = flight.routeObservation(now)
+
+    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "routeAnim")
+    val animProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(2200, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+        ),
+        label = "animProgress",
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-        Text(stringResource(R.string.rp_dep_label, flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()), Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium)
-        Text(stringResource(R.string.rp_arr_label, flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()), Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        val depCity = flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()
+        val arrCity = flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()
+        Text("🛫 СТАРТ: $depCity", Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text("🛬 ФИНИШ: $arrCity", Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
     val fresh = flight.mapAircraft(now)
     Canvas(panel.semantics { contentDescription = previewDescription }) {
@@ -153,22 +172,49 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                 }
                 drawPath(
                     path = path,
-                    color = Color(0xFF6EB0CB).copy(alpha = if (outline.border) 0.42f else 0.74f),
-                    style = Stroke(width = if (outline.border) 0.8.dp.toPx() else 1.dp.toPx()),
+                    color = Color(0xFF6E8CAE).copy(alpha = if (outline.border) 0.48f else 0.85f),
+                    style = Stroke(width = if (outline.border) 0.8.dp.toPx() else 1.1.dp.toPx()),
                 )
             }
 
             val from = departure?.let(::project)
             val to = arrival?.let(::project)
-            if (position == null && from != null && to != null && (from - to).getDistance() > 1.dp.toPx()) {
+            if (from != null && to != null && (from - to).getDistance() > 1.dp.toPx()) {
+                val dashPhase = animProgress * 30.dp.toPx()
                 drawLine(
                     color = colors.primary,
                     start = from,
                     end = to,
-                    strokeWidth = 2.dp.toPx(),
+                    strokeWidth = 2.5.dp.toPx(),
                     cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(8.dp.toPx(), 6.dp.toPx()),
+                        phase = -dashPhase,
+                    ),
                 )
+
+                val movingX = from.x + (to.x - from.x) * animProgress
+                val movingY = from.y + (to.y - from.y) * animProgress
+                val movingPos = Offset(movingX, movingY)
+
+                drawCircle(colors.primary.copy(alpha = 0.85f), 4.5.dp.toPx(), movingPos)
+                drawCircle(colors.primary.copy(alpha = 0.35f), 9.dp.toPx(), movingPos)
+
+                val angle = kotlin.math.atan2((to.y - from.y).toDouble(), (to.x - from.x).toDouble()).toFloat()
+                val arrowSize = 10.dp.toPx()
+                val arrowPath = Path().apply {
+                    moveTo(to.x, to.y)
+                    lineTo(
+                        to.x - arrowSize * kotlin.math.cos(angle - 0.45f).toFloat(),
+                        to.y - arrowSize * kotlin.math.sin(angle - 0.45f).toFloat(),
+                    )
+                    lineTo(
+                        to.x - arrowSize * kotlin.math.cos(angle + 0.45f).toFloat(),
+                        to.y - arrowSize * kotlin.math.sin(angle + 0.45f).toFloat(),
+                    )
+                    close()
+                }
+                drawPath(arrowPath, color = colors.tertiary)
             }
             position?.let {
                 val point = project(PreviewPoint(it.lat.toFloat(), it.lon.toFloat()))
@@ -188,9 +234,9 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                             ),
                         )
                     } else {
-                        drawCircle(Color.White.copy(alpha = 0.2f), 11.dp.toPx(), point)
+                        drawCircle(colors.primary.copy(alpha = 0.22f), 11.dp.toPx(), point)
                     }
-                    drawCircle(Color.White, 5.dp.toPx(), point)
+                    drawCircle(colors.primary, 5.dp.toPx(), point)
                 }
             }
             from?.let { drawAirportPin(it, colors.primary, colors.onPrimary) }
@@ -223,13 +269,13 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
 
 private fun drawTu204Canvas(canvas: android.graphics.Canvas) {
     val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.WHITE
+        color = 0xFF0C1829.toInt()
         style = android.graphics.Paint.Style.FILL
     }
     val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF0A1729.toInt()
+        color = android.graphics.Color.WHITE
         style = android.graphics.Paint.Style.STROKE
-        strokeWidth = 3.0f
+        strokeWidth = 4.0f
         strokeJoin = android.graphics.Paint.Join.ROUND
         strokeCap = android.graphics.Paint.Cap.ROUND
     }

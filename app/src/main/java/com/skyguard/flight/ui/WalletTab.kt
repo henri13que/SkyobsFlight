@@ -224,6 +224,7 @@ fun WalletTab(
     onDoubleTapFormat: (BoardingPass) -> Unit,
     onChooseFormat: (String, BarcodeDisplayFormat) -> Unit,
     onTrackFlight: (BoardingPass) -> Unit,
+    onOpenFlight: ((TrackedFlight) -> Unit)? = null,
     onDelete: (BoardingPass) -> Unit,
     onAttachFastTrack: (String) -> Unit,
     onAttachLounge: (String) -> Unit,
@@ -396,14 +397,14 @@ fun WalletTab(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("LoungeKey", "Visa Airport Companion", "Priority Pass").forEach { service ->
-                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, label = { Text(service, maxLines = 1) })
+                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, shape = RoundedCornerShape(0.dp), label = { Text(service, maxLines = 1) })
                     }
                 }
                 Button(onClick = {
                     showLoungeSheet = false
                     inlineCodePassId = null
                     showProfileScanner = true
-                }, modifier = Modifier.fillMaxWidth()) {
+                }, shape = RoundedCornerShape(0.dp), modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.QrCodeScanner, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.ui_add_lounge))
@@ -424,35 +425,36 @@ fun WalletTab(
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding),
     ) {
-        // Панель действий: сначала полный файл (.pkpass / PDF), сканер кода — второй вариант
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Button(
-                onClick = { inlineCodePassId = null; showImportSources = true },
-                enabled = !isImporting,
-                modifier = Modifier.weight(1.25f).semantics(mergeDescendants = true) {},
-            ) {
-                if (isImporting) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                } else {
-                    Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.wallet_file_pdf_screenshot), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            FilledTonalButton(
-                onClick = onOpenScanner,
-                modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
-            ) {
-                Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.ui_scan), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-
         if (passes.isEmpty()) {
+            // Панель действий: сначала полный файл (.pkpass / PDF), сканер кода — второй вариант
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = { inlineCodePassId = null; showImportSources = true },
+                    enabled = !isImporting,
+                    shape = RoundedCornerShape(0.dp),
+                    modifier = Modifier.weight(1.25f).semantics(mergeDescendants = true) {},
+                ) {
+                    if (isImporting) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    } else {
+                        Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.wallet_file_pdf_screenshot), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                FilledTonalButton(
+                    onClick = onOpenScanner,
+                    shape = RoundedCornerShape(0.dp),
+                    modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                ) {
+                    Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.ui_scan), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             // Compact lounge shortcut when no boarding passes yet
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 LoungeQuickTile(
@@ -470,12 +472,12 @@ fun WalletTab(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(onClick = { showImportSources = true }) {
+                        Button(onClick = { showImportSources = true }, shape = RoundedCornerShape(0.dp)) {
                             Icon(Icons.Outlined.UploadFile, null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.wallet_file_pdf_screenshot))
                         }
-                        OutlinedButton(onClick = onOpenScanner) {
+                        OutlinedButton(onClick = onOpenScanner, shape = RoundedCornerShape(0.dp)) {
                             Icon(Icons.Outlined.QrCodeScanner, null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.wallet_import_camera))
@@ -607,6 +609,7 @@ fun WalletTab(
                                                             onDoubleTapFormat = { onDoubleTapFormat(pass) },
                                                             onChooseFormat = { onChooseFormat(pass.id, it) },
                                                             onTrackFlight = { onTrackFlight(shown) },
+                                                            onOpenFlight = onOpenFlight,
                                                             onDelete = { onDelete(pass) },
                                                             onAttachFastTrack = { onAttachFastTrack(pass.id) },
                                                             profileLoungeCodes = profileLoungeCodes,
@@ -653,6 +656,7 @@ fun WalletTab(
                                                         onDoubleTapFormat = { onDoubleTapFormat(pass) },
                                                         onChooseFormat = { onChooseFormat(pass.id, it) },
                                                         onTrackFlight = { onTrackFlight(shown) },
+                                                        onOpenFlight = onOpenFlight,
                                                         onDelete = { onDelete(pass) },
                                                         onAttachFastTrack = { onAttachFastTrack(pass.id) },
                                                         profileLoungeCodes = profileLoungeCodes,
@@ -688,7 +692,7 @@ fun WalletTab(
                                         } else {
                                             Surface(
                                                 onClick = { showImportSources = true },
-                                                shape = RoundedCornerShape(18.dp),
+                                                shape = RoundedCornerShape(0.dp),
                                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 modifier = Modifier.weight(1f).heightIn(min = 78.dp),
                                             ) {
@@ -706,6 +710,36 @@ fun WalletTab(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                item(key = "wallet_import_actions") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = { inlineCodePassId = null; showImportSources = true },
+                            enabled = !isImporting,
+                            shape = RoundedCornerShape(0.dp),
+                            modifier = Modifier.weight(1.25f).semantics(mergeDescendants = true) {},
+                        ) {
+                            if (isImporting) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            } else {
+                                Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.wallet_file_pdf_screenshot), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenScanner,
+                            shape = RoundedCornerShape(0.dp),
+                            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                        ) {
+                            Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.ui_scan), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1016,6 +1050,7 @@ private fun BoardingPassCard(
     onDoubleTapFormat: () -> Unit,
     onChooseFormat: (BarcodeDisplayFormat) -> Unit,
     onTrackFlight: () -> Unit,
+    onOpenFlight: ((TrackedFlight) -> Unit)? = null,
     onDelete: () -> Unit,
     onAttachFastTrack: () -> Unit,
     profileLoungeCodes: List<ProfileLoungeCode>,
@@ -1047,14 +1082,14 @@ private fun BoardingPassCard(
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 segmentsHeader?.invoke()
                 PassControls(pass, trackedFlight)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton(onClick = onOpenFullScreen, modifier = Modifier.weight(1f)) {
+                FilledTonalButton(onClick = onOpenFullScreen, shape = RoundedCornerShape(0.dp), modifier = Modifier.weight(1f)) {
                     Icon(Icons.Outlined.Fullscreen, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.wallet_open_full_pass))
@@ -1100,6 +1135,7 @@ private fun BoardingPassCard(
                         FilterChip(
                             selected = pass.loungeProvider == profileCode.service && pass.loungeAccessCode == profileCode.rawValue,
                             onClick = { onAttachLoungeFromProfile(profileCode) },
+                            shape = RoundedCornerShape(0.dp),
                             label = { Text(profileCode.service, maxLines = 1) },
                         )
                     }
@@ -1152,8 +1188,12 @@ private fun BoardingPassCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!pass.flightNumber.isNullOrBlank()) {
                     FilledTonalButton(
-                        onClick = onTrackFlight,
-                        enabled = !isTrackingBusy && !trackingActive,
+                        onClick = {
+                            if (trackingActive && trackedFlight != null && onOpenFlight != null) onOpenFlight(trackedFlight)
+                            else onTrackFlight()
+                        },
+                        enabled = !isTrackingBusy && (!trackingActive || (trackedFlight != null && onOpenFlight != null)),
+                        shape = RoundedCornerShape(0.dp),
                         modifier = Modifier.weight(1f),
                         colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
                             containerColor = if (trackingActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
@@ -1182,6 +1222,7 @@ internal fun BoardingSegments(pass: BoardingPass, selected: Int, onSelect: (Int)
                 FilterChip(
                     selected = index == selected,
                     onClick = { onSelect(index) },
+                    shape = RoundedCornerShape(0.dp),
                     label = { Text(listOfNotNull(leg.flightNumber, leg.fromIata, leg.toIata).joinToString(" · ")) },
                 )
             }
@@ -1262,15 +1303,19 @@ internal fun BoardingPassFace(
         issued?.boardingGroup?.let { R.string.wallet_boarding_group to it },
         pass.seat?.let { R.string.ui_seat to it },
     )
+    val headerBrush = remember(colors) { colors?.headerBrush() }
+    val passShape = RoundedCornerShape(18.dp)
     CompositionLocalProvider(LocalContentColor provides foreground) {
         Column(
             Modifier.fillMaxWidth()
-                .shadow(elevation = 10.dp, shape = RoundedCornerShape(22.dp))
-                .clip(RoundedCornerShape(22.dp))
-                .border(0.75.dp, foreground.copy(alpha = 0.14f), RoundedCornerShape(22.dp)),
+                .shadow(elevation = 10.dp, shape = passShape)
+                .clip(passShape)
+                .border(0.75.dp, foreground.copy(alpha = 0.14f), passShape),
         ) {
             Column(
-                Modifier.fillMaxWidth().background(background).drawBehind {
+                Modifier.fillMaxWidth()
+                    .then(if (headerBrush != null) Modifier.background(headerBrush) else Modifier.background(background))
+                    .drawBehind {
                     if (numberBackground == null && accent != null && accent != heading) {
                         drawRect(accent, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
                     }

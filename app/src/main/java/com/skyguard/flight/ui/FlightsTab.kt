@@ -210,7 +210,7 @@ fun FlightsTab(
                 subtitle = stringResource(R.string.ui_no_tracked_hint),
                 action = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Button(onClick = onAdd, shape = RoundedCornerShape(50)) { Text(stringResource(R.string.add_title)) }
+                        Button(onClick = onAdd, shape = RoundedCornerShape(0.dp)) { Text(stringResource(R.string.add_title)) }
 
                     }
                 },
@@ -305,20 +305,27 @@ fun FlightCard(
     val statusBorder = if (isDisrupted) {
         androidx.compose.foundation.BorderStroke(1.5.dp, Red400.copy(alpha = 0.72f))
     } else {
-        null
+        androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     }
     Card(
         modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(0.dp),
         border = statusBorder,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column {
             // Узкая фирменная шапка в цветах авиакомпании (или светлая посадочная плашка, как в карточке клиента).
+            val headerBrush = remember(brand) { brand?.headerBrush() }
             CompositionLocalProvider(LocalContentColor provides headerFg) {
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .then(if (brand != null) Modifier.background(headerBg) else Modifier.background(neutralLightBg))
+                        .then(
+                            when {
+                                headerBrush != null -> Modifier.background(headerBrush)
+                                brand != null -> Modifier.background(headerBg)
+                                else -> Modifier.background(neutralLightBg)
+                            }
+                        )
                         .drawBehind {
                             val stripe = brand?.accent
                             if (stripe != null && stripe != headerFg) {
@@ -387,7 +394,6 @@ fun FlightCard(
                 )
             }
 
-            if (showRoutePreview) FlightRoutePreview(flight)
             val landed = flight.hasLandedAtDestination(now)
             val departed = flight.hasDeparted(now)
             val depBestMs = flight.departure?.expectedInstant?.toEpochMilli()
@@ -404,81 +410,9 @@ fun FlightCard(
             val atAirport = !departed && !landed && (flight.departure?.expectedInstant?.toEpochMilli()?.let { it - now in -1_800_000L..10_800_000L } == true ||
                 flight.status == FlightStatus.BOARDING || flight.status == FlightStatus.CHECK_IN || flight.status == FlightStatus.GATE_CLOSED)
             val context = LocalContext.current
-            RouteRow(flight, onOpenAirportInfo, now)
 
-            if (!departed && !landed && departureFavt != null && departureFavt.isRussianAirport) {
-                val depCode = flight.departure?.iata?.uppercase().orEmpty()
-                val restricted = departureFavt.airspaceStatus == AirspaceStatus.CLOSED ||
-                    departureFavt.airspaceStatus == AirspaceStatus.RESTRICTED
-                val reopened = departureFavt.airspaceStatus == AirspaceStatus.OPEN && departureFavt.hasAirspaceReopeningNotice
-                if (restricted || reopened) {
-                    val accent = if (restricted) Red400 else Green400
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = accent.copy(alpha = 0.14f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-                    ) {
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(
-                                    if (restricted) R.string.fl_favt_restricted else R.string.fl_favt_cleared,
-                                    depCode,
-                                ),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accent,
-                            )
-                            departureFavt.koverDetails?.takeIf(String::isNotBlank)?.let {
-                                Text(it.take(180), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!landed) {
-                val depPort = remember(flight.departure?.iata) { com.skyguard.flight.AviationRegistry.findAirport(flight.departure?.iata) }
-                val arrPort = remember(flight.arrival?.iata) { com.skyguard.flight.AviationRegistry.findAirport(flight.arrival?.iata) }
-                if (depPort != null && arrPort != null && !depPort.country.equals(arrPort.country, true)) {
-                    val docsProfile by com.skyguard.flight.DocsProfileStore.observe(context).collectAsState()
-                    if (docsProfile.enabled) {
-                        val visaCatalog = remember { com.skyguard.flight.VisaRules.load(context) }
-                        val visaEval = remember(docsProfile, arrPort.country, flight.date, visaCatalog) {
-                            com.skyguard.flight.VisaRules.evaluateDestination(docsProfile, arrPort.country, flight.date, visaCatalog)
-                        }
-                        if (visaEval != null) {
-                            val bg = when (visaEval.level) {
-                                com.skyguard.flight.VisaCheckLevel.OK -> Color(0xFF143025)
-                                com.skyguard.flight.VisaCheckLevel.WARN -> Color(0xFF302612)
-                                com.skyguard.flight.VisaCheckLevel.ERROR -> Color(0xFF38191E)
-                            }
-                            val fg = when (visaEval.level) {
-                                com.skyguard.flight.VisaCheckLevel.OK -> Color(0xFF8EE5BE)
-                                com.skyguard.flight.VisaCheckLevel.WARN -> Color(0xFFFFD580)
-                                com.skyguard.flight.VisaCheckLevel.ERROR -> Color(0xFFFFABA1)
-                            }
-                            Surface(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(visaEval.iataUrl)))
-                                    }
-                                },
-                                shape = RoundedCornerShape(999.dp),
-                                color = bg,
-                            ) {
-                                Text(
-                                    text = "${visaEval.badge} (${arrPort.country}) ↗",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = fg,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            // В полёте — карта маршрута сверху; до вылета карта уходит ниже ключевых фактов (Delta-приоритет).
+            if (showRoutePreview && departed && !landed) FlightRoutePreview(flight)
 
             // Единая сетка ключевых фактов (контекстно меняется по фазе рейса).
             val factItems = buildList {
@@ -497,6 +431,7 @@ fun FlightCard(
                         add(InfoTileData(
                             stringResource(R.string.ui_boarding_gate),
                             flight.departure?.displayGate ?: "—",
+                            accent = if (atAirport && flight.departure?.displayGate != null) MaterialTheme.colorScheme.primary else null,
                             note = flight.departure?.displayGate?.let {
                                 context.airportAssignmentQualifier(flight.departure?.gateEvidence, now)
                             },
@@ -552,10 +487,92 @@ fun FlightCard(
                     }
                 }
             }
+
+            // В аэропорту и после посадки: Гейт/Терминал/Багаж и Посадочный сразу под шапкой авиакомпании.
             if (atAirport || landed) {
                 renderFactsGrid(factItems)
+                shortcut?.invoke()
             }
-            shortcut?.invoke()
+
+            RouteRow(flight, onOpenAirportInfo, now)
+
+            if (!departed && !landed && departureFavt != null && departureFavt.isRussianAirport) {
+                val depCode = flight.departure?.iata?.uppercase().orEmpty()
+                val restricted = departureFavt.airspaceStatus == AirspaceStatus.CLOSED ||
+                    departureFavt.airspaceStatus == AirspaceStatus.RESTRICTED
+                val reopened = departureFavt.airspaceStatus == AirspaceStatus.OPEN && departureFavt.hasAirspaceReopeningNotice
+                if (restricted || reopened) {
+                    val accent = if (restricted) Red400 else Green400
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(0.dp),
+                        color = accent.copy(alpha = 0.14f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(
+                                    if (restricted) R.string.fl_favt_restricted else R.string.fl_favt_cleared,
+                                    depCode,
+                                ),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                            )
+                            departureFavt.koverDetails?.takeIf(String::isNotBlank)?.let {
+                                Text(it.take(180), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!landed) {
+                val depPort = remember(flight.departure?.iata) { com.skyguard.flight.AviationRegistry.findAirport(flight.departure?.iata) }
+                val arrPort = remember(flight.arrival?.iata) { com.skyguard.flight.AviationRegistry.findAirport(flight.arrival?.iata) }
+                if (depPort != null && arrPort != null && !depPort.country.equals(arrPort.country, true)) {
+                    val docsProfile by com.skyguard.flight.DocsProfileStore.observe(context).collectAsState()
+                    if (docsProfile.enabled) {
+                        val visaCatalog = remember { com.skyguard.flight.VisaRules.load(context) }
+                        val visaEval = remember(docsProfile, arrPort.country, flight.date, visaCatalog) {
+                            com.skyguard.flight.VisaRules.evaluateDestination(docsProfile, arrPort.country, flight.date, visaCatalog)
+                        }
+                        if (visaEval != null) {
+                            val bg = when (visaEval.level) {
+                                com.skyguard.flight.VisaCheckLevel.OK -> Color(0xFFE8F7EE)
+                                com.skyguard.flight.VisaCheckLevel.WARN -> Color(0xFFFEF3C7)
+                                com.skyguard.flight.VisaCheckLevel.ERROR -> Color(0xFFFDECEC)
+                            }
+                            val fg = when (visaEval.level) {
+                                com.skyguard.flight.VisaCheckLevel.OK -> Color(0xFF14532D)
+                                com.skyguard.flight.VisaCheckLevel.WARN -> Color(0xFF92400E)
+                                com.skyguard.flight.VisaCheckLevel.ERROR -> Color(0xFF991B1B)
+                            }
+                            Surface(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(visaEval.iataUrl)))
+                                    }
+                                },
+                                shape = RoundedCornerShape(0.dp),
+                                color = bg,
+                            ) {
+                                Text(
+                                    text = "${visaEval.badge} (${arrPort.country}) ↗",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fg,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!atAirport && !landed) {
+                shortcut?.invoke()
+            }
             if (countdownEnabled) {
                 val delta = requireNotNull(countdownAnchor) - now
                 val minutes = (if (delta > 0) (delta + 59_999L) / 60_000L else -delta / 60_000L)
@@ -572,6 +589,9 @@ fun FlightCard(
             if (!atAirport && !landed) {
                 renderFactsGrid(factItems)
             }
+            if (showRoutePreview && !departed && !landed) {
+                FlightRoutePreview(flight)
+            }
 
             if (flight.archivedByEstimate != true) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val flightProgress = com.skyguard.flight.flightProgress(flight, now)
@@ -584,78 +604,57 @@ fun FlightCard(
                 } else null
                 val touchdownPending = departed && !landed && livePos?.onGround == true && remKm != null && remKm <= 25
                 if (touchdownPending) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = Amber400.copy(alpha = 0.14f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Amber400.copy(alpha = 0.45f)),
-                    ) {
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text(stringResource(R.string.fl_on_ground_badge), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
-                            Text(stringResource(R.string.fl_awaiting_arrival), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
-                        }
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        Text(stringResource(R.string.fl_on_ground_badge), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
+                        Text(stringResource(R.string.fl_awaiting_arrival), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
                     }
                 } else if (awaitingDeparture) {
                     val elapsedMin = ((now - requireNotNull(depBestMs)) / 60_000L).toInt().coerceAtLeast(0)
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = Amber400.copy(alpha = 0.14f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Amber400.copy(alpha = 0.45f)),
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.fl_awaiting_dep_badge), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
-                                Text(stringResource(R.string.fl_awaiting_dep), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
-                            }
-                            if (elapsedMin >= 1) {
-                                Text(
-                                    "+${LocalContext.current.countdownDuration(elapsedMin)}",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                )
-                            }
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.fl_awaiting_dep_badge), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = Amber400)
+                            Text(stringResource(R.string.fl_awaiting_dep), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Amber400)
+                        }
+                        if (elapsedMin >= 1) {
+                            Text(
+                                "+${LocalContext.current.countdownDuration(elapsedMin)}",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            )
                         }
                     }
                 } else if (departed && !landed && arrBestMs != null && arrBestMs > now) {
                     val remMin = ((arrBestMs - now + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
                     val arrCode = arrPort?.iata ?: arrPort?.icao ?: ""
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column {
-                                Text(stringResource(R.string.fl_until_arrival_upper), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
-                                Text(
-                                    LocalContext.current.countdownDuration(remMin),
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                                )
-                            }
-                            if (remKm != null && arrCode.isNotBlank()) {
-                                Text(
-                                    stringResource(R.string.fl_rem_km_to, remKm, arrCode),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                )
-                            }
+                        Column {
+                            Text(stringResource(R.string.fl_until_arrival_upper), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                LocalContext.current.countdownDuration(remMin),
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                        if (remKm != null && arrCode.isNotBlank()) {
+                            Text(
+                                stringResource(R.string.fl_rem_km_to, remKm, arrCode),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            )
                         }
                     }
                 }
@@ -683,40 +682,35 @@ fun FlightCard(
             ).joinToString(" · ")
             val ageText = LocalContext.current.localizedAircraftAge(flight)
             if (aircraftHeader.isNotBlank() || ageText != null) {
-                Surface(
-                    shape = RoundedCornerShape(0),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Flight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (aircraftHeader.isNotBlank()) {
-                                Text(
-                                    text = aircraftHeader,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (ageText != null) {
-                                Text(
-                                    text = stringResource(R.string.text_aircraft_age, ageText),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                    Icon(
+                        imageVector = Icons.Default.Flight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (aircraftHeader.isNotBlank()) {
+                            Text(
+                                text = aircraftHeader,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (ageText != null) {
+                            Text(
+                                text = stringResource(R.string.text_aircraft_age, ageText),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
                     }
                 }
@@ -1228,6 +1222,9 @@ fun FlightDetailsDialog(
     onRefreshPhoto: () -> Unit = {},
     onPastTrack: (suspend (ObservedLeg) -> Fetch<List<List<PastPoint>>>)? = null,
     onOpenAirportInfo: (FlightEndpoint) -> Unit,
+    onBoostFlight: (suspend (String) -> String)? = null,
+    passes: List<BoardingPass> = emptyList(),
+    onPass: ((String, Int) -> Unit)? = null,
     onMapVisibilityChanged: (Boolean) -> Unit = {},
     isMapActive: Boolean = true,
     isAircraftLoading: Boolean = false,
@@ -1267,7 +1264,12 @@ fun FlightDetailsDialog(
                 Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                     TopAppBar(
                         title = {
-                            SkyGuardBrandMark(screenTitle = displayFlightNumber(flight.flightNumber))
+                            Text(
+                                text = displayFlightNumber(flight.flightNumber),
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                         },
                         navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) } },
                         actions = {
@@ -1349,12 +1351,13 @@ fun FlightDetailsDialog(
                             detailed = true,
                             showArrivalDetails = !flight.hasLandedAtDestination(now),
                             shortcut = {
+                                if (onPass != null) PassengerShortcuts(flight, passes, onPass)
                                 if (flight.statusUpdatedAt != null || flight.statusIssue != null)
                                     Text(context.statusSourceDetails(flight, now).orEmpty(), style = MaterialTheme.typography.bodySmall)
                             },
                         )
                     }
-                    if (flight.hasCompleteLeg) item { com.skyguard.flight.ClientLinks(flight) }
+                    if (flight.hasCompleteLeg) item { com.skyguard.flight.ClientLinks(flight, onBoostFlight = onBoostFlight) }
                     if (!flight.hasCompleteLeg && !archived) {
                         item { FilledTonalButton(onClick = onRepairRoute) { Text(stringResource(R.string.ui_repair_route)) } }
                     }
@@ -1497,11 +1500,12 @@ fun FlightDetailsDialog(
                                         FilledTonalButton(
                                             onClick = onCheckAircraft,
                                             enabled = (attempt == null || now - attempt.time !in 0 until 15_000L || flight.manualModeS != null || flight.manualCallsign != null),
+                                            shape = RoundedCornerShape(0.dp),
                                         ) {
                                             Text(stringResource(R.string.fl_find_in_sky))
                                         }
                                         if (onSetManualTracking != null) {
-                                            OutlinedButton(onClick = { editTracker = true }) {
+                                            OutlinedButton(onClick = { editTracker = true }, shape = RoundedCornerShape(0.dp)) {
                                                 Text(stringResource(R.string.fl_icao_callsign_btn))
                                             }
                                         }
@@ -1568,6 +1572,7 @@ fun FlightDetailsDialog(
                                     confirmButton = {
                                         Button(
                                             enabled = hexValid && csValid,
+                                            shape = RoundedCornerShape(0.dp),
                                             onClick = {
                                                 editTracker = false
                                                 onSetManualTracking(cleanHex.ifBlank { null }, cleanCs.ifBlank { null })
@@ -1850,7 +1855,7 @@ private fun HistorySection(flight: TrackedFlight, history: FlightHistory?, state
             Text(stringResource(R.string.ui_history_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
         state?.error?.let { MessageList(listOf(it)) }
-        FilledTonalButton(onClick = onLoad, enabled = state?.isLoading != true, modifier = Modifier.fillMaxWidth()) {
+        FilledTonalButton(onClick = onLoad, enabled = state?.isLoading != true, shape = RoundedCornerShape(0.dp), modifier = Modifier.fillMaxWidth()) {
             if (state?.isLoading == true) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
@@ -1870,6 +1875,8 @@ internal fun LazyListScope.flightSearchResults(
     outcome: SearchOutcome,
     trackedIds: Set<String>,
     onTrack: (TrackedFlight) -> Unit,
+    trackedFlights: List<TrackedFlight> = emptyList(),
+    onOpenTracked: ((TrackedFlight) -> Unit)? = null,
 ) {
     if (outcome.flights.isEmpty()) {
         item {
@@ -1879,10 +1886,19 @@ internal fun LazyListScope.flightSearchResults(
     if (outcome.messages.isNotEmpty()) item { MessageList(outcome.messages) }
     outcome.flights.forEach { flight ->
         val tracked = flight.legKey in trackedIds
+        val matchedTracked = if (tracked) trackedFlights.firstOrNull { it.legKey == flight.legKey } else null
         val (leg, departureAt, arrivalAt) = flight.movementKey()
         item(key = "$leg|$departureAt|$arrivalAt") {
             FlightCard(flight, bottom = {
-                Button(onClick = { onTrack(flight) }, enabled = !tracked, modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        if (tracked && matchedTracked != null && onOpenTracked != null) onOpenTracked(matchedTracked)
+                        else onTrack(flight)
+                    },
+                    enabled = !tracked || (matchedTracked != null && onOpenTracked != null),
+                    shape = RoundedCornerShape(0.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Icon(if (tracked) Icons.Default.Check else Icons.Default.Add, null)
                     Spacer(Modifier.width(8.dp))
                     Text(if (tracked) stringResource(R.string.ui_already_tracking) else stringResource(R.string.ui_track))
@@ -1892,6 +1908,7 @@ internal fun LazyListScope.flightSearchResults(
                 ) {
                     OutlinedButton(
                         onClick = { onTrack(flight.copy(preferYandexSchedule = true)) },
+                        shape = RoundedCornerShape(0.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.ui_track_yandex))
