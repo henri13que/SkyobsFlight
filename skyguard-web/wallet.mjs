@@ -24,6 +24,7 @@ import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
 import { computeBoardingDeadlines, extractEmbeddedJpegsFromPdf, groupPassesByFlight, haversineKm } from './boarding-rules.mjs'
 import { formatBaggageI18n, getWebLang, setWebLang, tr, applyWebLang } from './i18n.mjs'
 import { qrSvgElement } from './qr.mjs'
+import { readStored } from './model.mjs'
 import { decodeBarcodeFromFile } from './barcode-scan.mjs'
 import {
   BAGGAGE_KINDS,
@@ -38,7 +39,7 @@ import {
 } from './baggage.mjs'
 export { formatBaggageRu }
 
-const PASS_STORE = 'skyobs_passes_v1'
+export const PASS_STORE = 'skyobs_passes_v1'
 const MAX_LOGO_BYTES = 140 * 1024
 const MAX_PKPASS_BYTES = 8 * 1024 * 1024
 const MAX_PASS_JSON_BYTES = 256 * 1024
@@ -441,12 +442,7 @@ export function normalizePass(input) {
 }
 
 export function loadPasses() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PASS_STORE) || '[]')
-    return Array.isArray(raw) ? raw.map(normalizePass).filter(Boolean) : []
-  } catch {
-    return []
-  }
+  return readStored(PASS_STORE, normalizePass).rows
 }
 
 export function savePasses(list) {

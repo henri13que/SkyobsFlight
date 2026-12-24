@@ -68,6 +68,7 @@ internal data class FlightPollState(
     val variFlightNextAttemptAt: Long = 0,
     val scheduleAttemptedAt: Long = 0,
     val openSkyAttemptedAt: Long = 0,
+    val oagAttemptedAt: Long = 0,
 )
 
 internal fun TrackedFlight.hasLandedAtDestination(now: Long = System.currentTimeMillis()): Boolean {
@@ -148,14 +149,29 @@ internal object FlightPolling {
         return isDue(last, interval, now)
     }
 
+    /**
+     * OAG normally starts 2 hours before departure. During the last day it is also asked now and then,
+     * so an early cancellation or delay is seen: about 8 requests per flight from a limited key.
+     */
+    fun oagEarlyDue(flight: TrackedFlight, state: FlightPollState, now: Long): Boolean {
+        if (flight.status?.isFinal == true || flight.hasDeparted(now)) return false
+        val departure = flight.departure?.expectedInstant?.toEpochMilli() ?: return false
+        val left = departure - now
+        if (left !in 0L..TimeUnit.HOURS.toMillis(24)) return false
+        return isDue(state.oagAttemptedAt, TimeUnit.HOURS.toMillis(if (left > TimeUnit.HOURS.toMillis(6)) 4 else 2), now)
+    }
+
     const val OPEN_SKY_INTERVAL = 180_000L
     const val APPROACH_SKY_INTERVAL = 90_000L
     const val FINAL_SKY_INTERVAL = 45_000L
+    const val OVERDUE_SKY_INTERVAL = 600_000L
 
     fun openSkyIntervalMillis(flight: TrackedFlight, now: Long): Long {
         val arrival = flight.arrival?.expectedInstant?.toEpochMilli() ?: return OPEN_SKY_INTERVAL
         val remaining = arrival - now
         return when {
+            // Long past the expected arrival with no landing seen: keep looking, but spare the battery.
+            remaining < -TimeUnit.MINUTES.toMillis(45) -> OVERDUE_SKY_INTERVAL
             remaining <= TimeUnit.MINUTES.toMillis(15) -> FINAL_SKY_INTERVAL
             remaining <= TimeUnit.HOURS.toMillis(1) -> APPROACH_SKY_INTERVAL
             else -> OPEN_SKY_INTERVAL

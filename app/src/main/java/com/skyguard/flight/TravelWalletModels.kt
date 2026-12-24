@@ -5,7 +5,6 @@ import androidx.annotation.Keep
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import java.util.UUID
 
 @Keep
@@ -42,17 +41,15 @@ object TravelWalletStore {
     private const val PREFS_NAME = "skyobs_travel_wallet_v1"
     private const val KEY_ITEMS = "items_json"
     private val gson = Gson()
-    private val listType = object : TypeToken<List<TravelWalletItem>>() {}.type
 
     fun load(context: Context): List<TravelWalletItem> {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_ITEMS, null) ?: return emptyList()
-        return runCatching {
-            gson.fromJson<List<TravelWalletItem>>(raw, listType)
-                .orEmpty()
-                .filter { it.id.isNotBlank() && it.title.isNotBlank() }
-                .sortedByDescending { it.addedAt }
-        }.getOrDefault(emptyList())
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_ITEMS, null) ?: return emptyList()
+        val stored = decodeStored(raw, TravelWalletItem::class.java, gson) { item ->
+            item.takeIf { it.id.isNotBlank() && it.title.isNotBlank() }
+        }
+        DamagedRecords.keep(prefs, "travel_wallet", stored.damaged)
+        return stored.rows.sortedByDescending { it.addedAt }
     }
 
     fun save(context: Context, item: TravelWalletItem): List<TravelWalletItem> {

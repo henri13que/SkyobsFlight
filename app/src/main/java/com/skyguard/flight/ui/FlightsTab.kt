@@ -175,7 +175,7 @@ import com.skyguard.flight.timeOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FlightsTab(
+internal fun FlightsTab(
     archive: List<TrackedFlight>,
     flights: List<TrackedFlight>,
     isRefreshing: Boolean,
@@ -188,6 +188,9 @@ fun FlightsTab(
     onPass: (String, Int) -> Unit,
     onAirport: (FlightEndpoint) -> Unit,
     airspace: Map<String, AirspaceStatus?> = emptyMap(),
+    missingBackups: List<com.skyguard.flight.BackupKind> = emptyList(),
+    onBackup: () -> Unit = {},
+    onBackupLater: () -> Unit = {},
     contentPadding: PaddingValues,
 ) {
     val now = sourceClock()
@@ -203,17 +206,22 @@ fun FlightsTab(
         modifier = Modifier.fillMaxSize().padding(contentPadding),
     ) {
         if (flights.isEmpty()) {
-            EmptyState(
-                icon = Icons.Outlined.FlightTakeoff,
-                title = stringResource(R.string.ui_no_tracked),
-                subtitle = stringResource(R.string.ui_no_tracked_hint),
-                action = {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Button(onClick = onAdd, shape = RoundedCornerShape(0.dp)) { Text(stringResource(R.string.add_title)) }
+            Column(Modifier.fillMaxSize()) {
+                if (missingBackups.isNotEmpty()) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    BackupReminderCard(missingBackups, onBackup, onBackupLater)
+                }
+                EmptyState(
+                    icon = Icons.Outlined.FlightTakeoff,
+                    title = stringResource(R.string.ui_no_tracked),
+                    subtitle = stringResource(R.string.ui_no_tracked_hint),
+                    action = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Button(onClick = onAdd, shape = RoundedCornerShape(0.dp)) { Text(stringResource(R.string.add_title)) }
 
-                    }
-                },
-            )
+                        }
+                    },
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -228,6 +236,9 @@ fun FlightsTab(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+                if (missingBackups.isNotEmpty()) item(key = "backup_reminder") {
+                    BackupReminderCard(missingBackups, onBackup, onBackupLater)
                 }
                 val activeFlights = listOfNotNull(focus)
                 activeFlights.forEach { flight ->

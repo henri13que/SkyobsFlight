@@ -989,12 +989,15 @@ class SkyGuardRepository(context: Context) {
         return settings.openSkyLicenseConfirmed && settings.skyChannel != SkyChannel.INVALID
     }
 
+    /** adsb.lol and adsb.fi need no key and no OpenSky licence, only the sky module. */
+    private fun skyTrackingEnabled(): Boolean = AppModule.SKY in AppModules.current(appContext)
+
     private fun TrackedFlight.canLocate() = effectiveModeS != null ||
         aircraftReg?.let(::normalizeRegKey)?.matches(Regex("[A-Z0-9]{3,10}")) == true ||
         candidateSkyCallsigns().isNotEmpty()
 
     private fun scheduleAirborne(flights: List<TrackedFlight>) {
-        if (!openSkyEnabled()) return
+        if (!skyTrackingEnabled()) return
         val now = System.currentTimeMillis()
         val next = flights.filter { it.canLocate() }.mapNotNull {
             FlightPolling.nextOpenSky(it, readFlightPollState(it), now)
@@ -1003,14 +1006,14 @@ class SkyGuardRepository(context: Context) {
     }
 
     internal suspend fun pollAirborne() = refreshMutex.withLock {
-        if (!openSkyEnabled()) return@withLock
+        if (!skyTrackingEnabled()) return@withLock
         val snapshot = getSavedFlights()
         val updated = snapshot.map { flight ->
             val now = System.currentTimeMillis()
             val state = readFlightPollState(flight)
             if (!flight.canLocate() || !FlightPolling.openSkyDue(flight, state, now, false)) return@map flight
             saveFlightPollState(flight, state.copy(openSkyAttemptedAt = now))
-            locateAirborne(flight)
+            locateAirborne(flight, paidLookup = openSkyEnabled())
         }
         val saved = if (updated == snapshot) snapshot else mergeIntoSaved(snapshot, updated, detectChanges = false).first
         scheduleAirborne(saved)
@@ -1132,10 +1135,14 @@ class SkyGuardRepository(context: Context) {
         )
     }
 
-    private suspend fun locateAirborne(flight: TrackedFlight, aircraftLookup: Boolean = false): TrackedFlight {
+    private suspend fun locateAirborne(
+        flight: TrackedFlight,
+        aircraftLookup: Boolean = false,
+        paidLookup: Boolean = true,
+    ): TrackedFlight {
         if (AppModule.SKY !in AppModules.current(appContext)) return flight.copy(live = freshLive(flight))
         val time = System.currentTimeMillis()
-        val hex = flight.effectiveModeS ?: lookupTrackingHex(flight)
+        val hex = flight.effectiveModeS ?: lookupTrackingHex(flight, paidLookup)
         var openSkyReason: String? = null
         var openSkyPoint: LiveTelemetry? = null
         if (openSkyEnabled() && hex != null) {
@@ -1207,7 +1214,7 @@ class SkyGuardRepository(context: Context) {
                 (flight.skyAttempt?.let { now - it.time in 0 until 15_000L } == true && flight.manualModeS == null && flight.manualCallsign == null))
                 return@withLock snapshot
             val airborne = flight.hasDeparted(now)
-            if (airborne && openSkyEnabled()) {
+            if (airborne) {
                 val poll = readFlightPollState(flight)
                 saveFlightPollState(flight, poll.copy(openSkyAttemptedAt = now))
             }
@@ -1216,11 +1223,12 @@ class SkyGuardRepository(context: Context) {
         }
     }
 
-    private suspend fun lookupTrackingHex(flight: TrackedFlight): String? {
+    /** Background polling without OpenSky skips the paid lookup: adsb.lol also searches by registration. */
+    private suspend fun lookupTrackingHex(flight: TrackedFlight, paid: Boolean): String? {
         flight.effectiveModeS?.let { return it }
 
         val reg = flight.aircraftReg?.let(::normalizeRegKey)?.takeIf { it.matches(Regex("[A-Z0-9]{3,10}")) }
-        if (reg != null && keys.rapidApi.isNotBlank() && allocationCandidate(flight.aircraftReg) == null) {
+        if (paid && reg != null && keys.rapidApi.isNotBlank() && allocationCandidate(flight.aircraftReg) == null) {
             val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, System.currentTimeMillis())
             if (quota != ProviderQuota.LOW && quota != ProviderQuota.EXHAUSTED) {
                 val aircraft = runCatching {
@@ -1278,7 +1286,10 @@ class SkyGuardRepository(context: Context) {
                 val pollingQuota = if (keys.oagKey.isNotBlank()) ProviderQuota.UNKNOWN else quota
                 val statusDue = FlightPolling.due(flight, state, now, force, pollingQuota)
                 val scheduleDue = FlightPolling.scheduleDue(flight, state, now, force)
+                val oagEarly = statusDue && !force && (keys.oagKey.isNotBlank() || keys.oagEnabled) &&
+                    !isLiveWindow(flight) && FlightPolling.oagEarlyDue(flight, state, now)
                 val stateAfterDue = state.copy(
+                    oagAttemptedAt = if (oagEarly) now else state.oagAttemptedAt,
                     attemptedAt = if (statusDue) now else state.attemptedAt,
                     scheduleAttemptedAt = if (scheduleDue) now else state.scheduleAttemptedAt,
                 )
@@ -1287,7 +1298,7 @@ class SkyGuardRepository(context: Context) {
                     saveFlightPollState(flight, stateAfterDue)
                 }
                 val fetched = if (statusDue || scheduleDue) refreshSchedule(
-                    flight, trackedRefresh = true, manual = force, refreshStatus = true,
+                    flight, trackedRefresh = true, manual = force, refreshStatus = true, oagEarly = oagEarly,
                 ) else flight.copy(live = freshLive(flight))
                 val refreshed = if (flight.hasLandedAtDestination(now)) fetched.copy(
                     status = flight.status, statusRaw = flight.statusRaw, statusUpdatedAt = flight.statusUpdatedAt,
@@ -1301,14 +1312,14 @@ class SkyGuardRepository(context: Context) {
                 val pollState = stateAfterDue
                 // The same response can establish both departure and the aircraft assignment.
                 val checkAt = System.currentTimeMillis()
-                val ready = openSkyEnabled() && candidate.canLocate()
+                val ready = skyTrackingEnabled() && candidate.canLocate()
                 val skyState = pollState.forSkyTransition(flight, candidate, checkAt)
                 val openSkyDue = ready && FlightPolling.openSkyDue(candidate, skyState, checkAt, force)
                 val nextState = if (openSkyDue) skyState.copy(openSkyAttemptedAt = checkAt) else skyState
                 if (nextState != stateAfterDue) saveFlightPollState(flight, nextState)
                 val updated = if (openSkyDue) {
                     queried = true
-                    locateAirborne(candidate)
+                    locateAirborne(candidate, paidLookup = force || openSkyEnabled())
                 } else candidate
                 if (!statusDue && !scheduleDue && !openSkyDue) return@map updated
                 if (updated.hasLandedAtDestination(now)) return@map updated.copy(live = null)
@@ -1635,6 +1646,7 @@ class SkyGuardRepository(context: Context) {
         trackedRefresh: Boolean = false,
         manual: Boolean = false,
         refreshStatus: Boolean = true,
+        oagEarly: Boolean = false,
     ): TrackedFlight {
         if ((flight.hasLandedAtDestination() && !flight.needsArrivalDetails(System.currentTimeMillis())) || flight.status == FlightStatus.CANCELED) return flight
         val now = System.currentTimeMillis()
@@ -1662,7 +1674,7 @@ class SkyGuardRepository(context: Context) {
                 if (published != null) original = mergeFresh(original, published.copy(preferYandexSchedule = true))
             }
         }
-        val oagEligible = refreshStatus && (keys.oagKey.isNotBlank() || keys.oagEnabled) && (manual || original.needsArrivalDetails(now) || isLiveWindow(original))
+        val oagEligible = refreshStatus && (keys.oagKey.isNotBlank() || keys.oagEnabled) && (manual || oagEarly || original.needsArrivalDetails(now) || isLiveWindow(original))
         val oagResponse = if (oagEligible) findOagStatus(original, keys) else null
         val oagData = oagResponse?.value
         val designator = OagDesignator.from(number)
@@ -1690,7 +1702,10 @@ class SkyGuardRepository(context: Context) {
             sameAircraftIdentity(requireNotNull(oag), requireNotNull(aero))) aero
         else aero?.copy(aircraftReg = null, aircraftModeS = null, aircraftPhotoUrl = null, aircraftModel = null,
             live = null, aircraftPicture = null, operationalCallsign = null, callsign = null)
-        val issue = if (!refreshStatus) original.statusIssue else if (oag != null || status?.hasRecognizedStatus == true) null else statusSourceIssue(
+        // Between two early OAG checks nothing was asked, so the last answer still stands.
+        val waitingForOag = !oagEligible && aeroResult == null && original.statusAttemptedAt != null &&
+            (keys.oagKey.isNotBlank() || keys.oagEnabled)
+        val issue = if (!refreshStatus || waitingForOag) original.statusIssue else if (oag != null || status?.hasRecognizedStatus == true) null else statusSourceIssue(
             configured = oagEligible && oagResponse != null || keys.rapidApi.isNotBlank(),
             results = listOfNotNull(oagResponse, aeroResult),
         )
@@ -1761,6 +1776,7 @@ class SkyGuardRepository(context: Context) {
             if (!isLiveWindow(flight)) return flight.copy(live = freshLive(flight))
             val last = flight.skyAttempt?.time ?: 0L
             if (now - last in 0 until 60_000L) return flight.copy(live = freshLive(flight))
+            if (flight.hasDeparted(now)) saveFlightPollState(flight, readFlightPollState(flight).copy(openSkyAttemptedAt = now))
             return locateAirborne(flight, aircraftLookup = !flight.hasDeparted(now))
         }
         val poll = readFlightPollState(flight)
@@ -2604,37 +2620,41 @@ class SkyGuardRepository(context: Context) {
 
     // ---------------- Хранение ----------------
 
-    fun getSavedFlights(): List<TrackedFlight> {
-        val json = prefs.getString(KEY_FLIGHTS, null) ?: return emptyList()
-        val list = runCatching {
-            gson.fromJson<List<TrackedFlight>>(json, object : TypeToken<List<TrackedFlight>>() {}.type)
-        }.getOrNull().orEmpty().filter { it.id.isNotBlank() && it.flightNumber.isNotBlank() }
-
-        val allowOpenSkyData = prefs.getBoolean(KEY_OPENSKY_LICENSE, false)
-        return list.map(TrackedFlight::withNormalizedFlightIdentity)
-            .map(TrackedFlight::withNormalizedAviationStackTimes)
-            .map { if (it.preferYandexSchedule == true && it.status == FlightStatus.EXPECTED &&
-                it.statusSource == null && it.statusUpdatedAt == null) it.copy(status = null) else it }
-            .map(AircraftFleetRegistry::withoutUnverifiedAge)
-            .map { flight ->
-                if (!allowOpenSkyData) flight.copy(live = flight.live?.takeUnless { it.source == OPEN_SKY_SOURCE }, lastOpenSky = null, skyAttempt = null, skyPath = null) else flight
-            }
-            .sortedBy { f -> f.departure?.scheduledInstant?.toEpochMilli() ?: 0L }
+    /** A record that cannot be read is skipped and kept as text, so the next save does not erase it. */
+    private fun <T : Any> readStored(key: String, type: Class<T>, accept: (T) -> T?): List<T> {
+        val json = prefs.getString(key, null) ?: return emptyList()
+        val stored = decodeStored(json, type, gson, accept)
+        DamagedRecords.keep(prefs, key, stored.damaged)
+        return stored.rows
     }
 
-    fun getArchivedFlights(): List<TrackedFlight> {
-        val json = prefs.getString(KEY_ARCHIVED_FLIGHTS, null) ?: return emptyList()
+    private fun readFlights(key: String): List<TrackedFlight> {
         val allowOpenSkyData = prefs.getBoolean(KEY_OPENSKY_LICENSE, false)
-        return runCatching {
-            gson.fromJson<List<TrackedFlight>>(json, object : TypeToken<List<TrackedFlight>>() {}.type)
-        }.getOrNull().orEmpty().map(TrackedFlight::withNormalizedFlightIdentity)
-            .map(TrackedFlight::withNormalizedAviationStackTimes)
-            .map { if (it.preferYandexSchedule == true && it.status == FlightStatus.EXPECTED &&
-                it.statusSource == null && it.statusUpdatedAt == null) it.copy(status = null) else it }
-            .map(AircraftFleetRegistry::withoutUnverifiedAge)
-            .map { flight ->
-                if (!allowOpenSkyData) flight.copy(live = flight.live?.takeUnless { it.source == OPEN_SKY_SOURCE }, lastOpenSky = null, skyAttempt = null, skyPath = null) else flight
+        return readStored(key, TrackedFlight::class.java) { stored ->
+            if (stored.id.isBlank() || stored.flightNumber.isBlank()) return@readStored null
+            val flight = stored.withNormalizedFlightIdentity().withNormalizedAviationStackTimes().let {
+                if (it.preferYandexSchedule == true && it.status == FlightStatus.EXPECTED &&
+                    it.statusSource == null && it.statusUpdatedAt == null) it.copy(status = null) else it
+            }.let(AircraftFleetRegistry::withoutUnverifiedAge)
+            if (allowOpenSkyData) flight else flight.withoutOpenSky()
+        }
+    }
+
+    fun getSavedFlights(): List<TrackedFlight> =
+        readFlights(KEY_FLIGHTS).sortedBy { f -> f.departure?.scheduledInstant?.toEpochMilli() ?: 0L }
+
+    fun getArchivedFlights(): List<TrackedFlight> = readFlights(KEY_ARCHIVED_FLIGHTS)
+
+    /** Saved tracks do not name their source, so withdrawing the OpenSky licence clears them once. */
+    suspend fun forgetOpenSkyTracks() = withContext(Dispatchers.IO) {
+        storeMutex.withLock {
+            val active = getSavedFlights().map { it.copy(skyPath = null, skyAttempt = null) }
+            val archived = getArchivedFlights().map { it.copy(skyPath = null, skyAttempt = null) }
+            prefs.edit {
+                putString(KEY_FLIGHTS, gson.toJson(active))
+                putString(KEY_ARCHIVED_FLIGHTS, gson.toJson(archived))
             }
+        }
     }
 
     fun getNotifyAirports(): Boolean = prefs.getBoolean(KEY_NOTIFY_AIRPORTS, true)
@@ -2654,6 +2674,8 @@ class SkyGuardRepository(context: Context) {
         val trips: List<PassengerTrip?>? = null,
         val favoriteAirports: List<String?>? = null,
         val reminders: List<TripReminder?>? = null,
+        /** Records the app could not read, as raw text. Import ignores them. */
+        val damaged: Map<String, List<String>>? = null,
         val schemaVersion: Int? = 6,
         val timestamp: Long = System.currentTimeMillis(),
     )
@@ -2672,6 +2694,7 @@ class SkyGuardRepository(context: Context) {
             trips = journeys,
             reminders = getTripReminders().filter { reminder -> journeys.any { it.id == reminder.tripId } },
             favoriteAirports = getFavoriteAirports().toList(),
+            damaged = DamagedRecords.all(appContext).takeIf { it.isNotEmpty() },
         )
     )
     }
@@ -2725,8 +2748,13 @@ class SkyGuardRepository(context: Context) {
 
     suspend fun importBackupJson(json: String): Boolean = withContext(Dispatchers.IO) {
         val backup = parseBackup(json) ?: return@withContext false
-        val flights = backup.flights.orEmpty()
-        val archived = backup.archivedFlights.orEmpty()
+        // A track in the file may come from OpenSky, so it needs the licence confirmed on this phone.
+        val keepTracks = prefs.getBoolean(KEY_OPENSKY_LICENSE, false)
+        fun imported(list: List<TrackedFlight?>?) = list.orEmpty().filterNotNull().map {
+            if (keepTracks) it else it.withoutOpenSky().copy(skyPath = null, skyAttempt = null)
+        }
+        val flights = imported(backup.flights)
+        val archived = imported(backup.archivedFlights)
         val passes = backup.boardingPasses.orEmpty()
         val subscriptions = backup.subscribedAirports.orEmpty()
         val loungeCodes = backup.profileLoungeCodes
@@ -2771,13 +2799,9 @@ class SkyGuardRepository(context: Context) {
             }
         }
 
-    fun getTripReminders(): List<TripReminder> {
-        val json = prefs.getString(KEY_TRIP_REMINDERS, null) ?: return emptyList()
-        return runCatching {
-            @Suppress("SENSELESS_COMPARISON")
-            gson.fromJson<List<TripReminder>>(json, object : TypeToken<List<TripReminder>>() {}.type)
-                .filter { it.id.isNotBlank() && it.tripId.isNotBlank() && it.kind != null && it.basis != null }
-        }.getOrDefault(emptyList())
+    @Suppress("SENSELESS_COMPARISON")
+    fun getTripReminders(): List<TripReminder> = readStored(KEY_TRIP_REMINDERS, TripReminder::class.java) { row ->
+        row.takeIf { it.id.isNotBlank() && it.tripId.isNotBlank() && it.kind != null && it.basis != null }
     }
 
     suspend fun updateTripReminders(transform: (List<TripReminder>) -> List<TripReminder>): List<TripReminder> =
@@ -2793,13 +2817,8 @@ class SkyGuardRepository(context: Context) {
 
     suspend fun syncTripReminders() = TripReminderScheduler.sync(appContext)
 
-    fun getTrips(): List<PassengerTrip> {
-        val json = prefs.getString(KEY_TRIPS, null) ?: return emptyList()
-        return runCatching {
-            gson.fromJson<List<PassengerTrip>>(json, object : TypeToken<List<PassengerTrip>>() {}.type)
-                .filter { runCatching { it.isValidTrip() }.getOrDefault(false) }
-        }.getOrDefault(emptyList())
-    }
+    fun getTrips(): List<PassengerTrip> =
+        readStored(KEY_TRIPS, PassengerTrip::class.java) { trip -> trip.takeIf { it.isValidTrip() } }
 
     suspend fun updateTrips(transform: (List<PassengerTrip>) -> List<PassengerTrip>): List<PassengerTrip> =
         withContext(Dispatchers.IO) {
@@ -3034,12 +3053,10 @@ class SkyGuardRepository(context: Context) {
 
     // ---------------- Постоянные lounge-коды профиля ----------------
 
-    fun getProfileLoungeCodes(): List<ProfileLoungeCode> {
-        val json = prefs.getString(KEY_PROFILE_LOUNGE_CODES, null) ?: return emptyList()
-        return runCatching {
-            gson.fromJson<List<ProfileLoungeCode>>(json, object : TypeToken<List<ProfileLoungeCode>>() {}.type).orEmpty()
-        }.getOrDefault(emptyList())
-    }
+    fun getProfileLoungeCodes(): List<ProfileLoungeCode> =
+        readStored(KEY_PROFILE_LOUNGE_CODES, ProfileLoungeCode::class.java) { code ->
+            code.takeIf { it.id.isNotBlank() && it.rawValue.isNotBlank() && it.service.isNotBlank() }
+        }
 
     suspend fun saveProfileLoungeCode(code: ProfileLoungeCode): List<ProfileLoungeCode> = storeMutex.withLock {
         val updated = (getProfileLoungeCodes().filterNot { it.id == code.id } + code).sortedByDescending { it.addedAt }
@@ -3055,23 +3072,20 @@ class SkyGuardRepository(context: Context) {
 
     // ---------------- Посадочные талоны (Wallet) ----------------
 
-    fun getSavedBoardingPasses(): List<BoardingPass> {
-        val json = prefs.getString(KEY_BOARDING_PASSES, null) ?: return emptyList()
-        return runCatching {
-            val list = gson.fromJson<List<BoardingPass>>(json, object : TypeToken<List<BoardingPass>>() {}.type)
-            list.map { stored ->
-                val pass = stored.reparseLegacy()
-                pass.copy(
-                    originalFormat = pass.safeOriginalFormat,
-                    displayFormat = pass.safeDisplayFormat,
-                    fastTrackFormat = pass.safeFastTrackFormat,
-                    loungeFormat = pass.safeLoungeFormat,
-                    source = pass.safeSource,
-                    passengerName = if (pass.isIataBcbp) normalizedBcbpPassengerName(pass.passengerName) else pass.passengerName,
-                )
-            }
-        }.getOrNull().orEmpty().filter { it.id.isNotBlank() && it.rawValue.isNotBlank() }
-    }
+    fun getSavedBoardingPasses(): List<BoardingPass> =
+        readStored(KEY_BOARDING_PASSES, BoardingPass::class.java) { stored ->
+            // A pass typed by hand has no barcode text and must survive a restore too.
+            if (BackupSanitizer.sanitizePasses(listOf(stored)).isNullOrEmpty()) return@readStored null
+            val pass = if (stored.rawValue.isBlank()) stored else stored.reparseLegacy()
+            pass.copy(
+                originalFormat = pass.safeOriginalFormat,
+                displayFormat = pass.safeDisplayFormat,
+                fastTrackFormat = pass.safeFastTrackFormat,
+                loungeFormat = pass.safeLoungeFormat,
+                source = pass.safeSource,
+                passengerName = if (pass.isIataBcbp) normalizedBcbpPassengerName(pass.passengerName) else pass.passengerName,
+            )
+        }
 
     suspend fun saveBoardingPass(pass: BoardingPass): List<BoardingPass> =
         saveBoardingPasses(listOf(pass))

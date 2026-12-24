@@ -192,6 +192,7 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
                     val data = ApiKeysBackup.encode(keys, secret)
                     requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
                 }
+                BackupReminder.markSaved(context, BackupKind.KEYS)
                 status = tr("Файл .skyobs-keys сохранён (ключей: ${exportable.size}). Загружайте в браузер и Telegram.", ".skyobs-keys file saved (keys: ${exportable.size}). You can load it in the browser and Telegram.")
             } catch (e: CancellationException) {
                 throw e

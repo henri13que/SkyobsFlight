@@ -2,6 +2,13 @@ package com.skyguard.flight
 
 data class SkySample(val address: String, val time: Long, val lat: Double, val lon: Double)
 
+/** Without a confirmed OpenSky licence its data is not shown. Positions from adsb.lol and adsb.fi stay. */
+internal fun TrackedFlight.withoutOpenSky(): TrackedFlight = copy(
+    live = live?.takeUnless { it.source == OPEN_SKY_SOURCE },
+    lastOpenSky = null,
+    skyAttempt = skyAttempt?.takeUnless { it.aircraftOnly?.source == OPEN_SKY_SOURCE },
+)
+
 internal fun combineSamples(old: List<SkySample>?, fresh: List<SkySample>?, hex: String?): List<SkySample>? {
     if (hex == null || old.isNullOrEmpty() && fresh.isNullOrEmpty()) return null
     return (old.orEmpty() + fresh.orEmpty()).filterNotNull().filter {

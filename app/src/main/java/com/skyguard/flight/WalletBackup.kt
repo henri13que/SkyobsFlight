@@ -294,7 +294,10 @@ internal fun WalletBackupPanel(
                         WalletBackup.decode(data, secret)
                     }
                 }
-                if (save) statusText = msgSaved
+                if (save) {
+                    BackupReminder.markSaved(context, BackupKind.WALLET)
+                    statusText = msgSaved
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

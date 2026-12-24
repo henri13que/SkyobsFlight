@@ -31,9 +31,7 @@ internal fun PersonalArchive(
         ?: context.getSharedPreferences("skyobs.personal", 0) }
     val gson = remember { Gson() }
     var journal by remember {
-        mutableStateOf(prefs.getStringSet("journal", emptySet()).orEmpty().mapNotNull { json ->
-            runCatching { gson.fromJson(json, JournalLeg::class.java) }.getOrNull()
-        }.sortedByDescending { it.day })
+        mutableStateOf(loadStoredJournal(context))
     }
     var year by rememberSaveable { mutableStateOf<String?>(null) }
     var showYears by remember { mutableStateOf(false) }
@@ -43,7 +41,7 @@ internal fun PersonalArchive(
     var message by remember { mutableStateOf("") }
     val revision by AviationRegistry.airportRevision.collectAsState()
     val scope = rememberCoroutineScope()
-    var undo by remember { mutableStateOf(prefs.getStringSet("beforeImport",null)?.map { gson.fromJson(it,JournalLeg::class.java) }) }
+    var undo by remember { mutableStateOf(prefs.getStringSet("beforeImport",null)?.mapNotNull { readJournalLeg(it,gson) }) }
     var future by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<JournalLeg?>(null) }

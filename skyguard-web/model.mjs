@@ -42,3 +42,34 @@ export function shareText(row, zone, english=false) {
     'SkyObs · '+(row.demo?t('демонстрационные данные','demo data'):row.updated?(row.source||'OAG')+t(' · снимок на ',' · snapshot of ')+fmt.format(row.updated):t('время введено вручную','times entered manually'))
   ].filter(Boolean).join('\n')
 }
+
+// Saved lists are read one record at a time: a bad record is skipped, and its text is kept
+// under "<key>-damaged" so the next save does not erase it.
+export function salvage(text,accept){
+  const rows=[],damaged=[]
+  if(text==null||text==='')return {rows,damaged}
+  let list
+  try{list=JSON.parse(text)}catch{return {rows,damaged:[text]}}
+  if(!Array.isArray(list))return {rows,damaged:list===null?[]:[text]}
+  for(const item of list){
+    let row=null
+    try{row=accept(item)}catch{}
+    if(row)rows.push(row)
+    else damaged.push(JSON.stringify(item))
+  }
+  return {rows,damaged}
+}
+const damagedKey=key=>key+'-damaged'
+export function damagedRecords(key,storage=globalThis.localStorage){
+  try{const list=JSON.parse(storage.getItem(damagedKey(key))||'[]');return Array.isArray(list)?list:[]}catch{return []}
+}
+export function readStored(key,accept,storage=globalThis.localStorage){
+  let text
+  try{text=storage.getItem(key)}catch{return {rows:[],damaged:[],kept:false}}
+  const result=salvage(text,accept)
+  if(!result.damaged.length)return {...result,kept:true}
+  const before=damagedRecords(key,storage)
+  const next=[...before,...result.damaged.filter((x,i,all)=>!before.includes(x)&&all.indexOf(x)===i)].slice(0,50)
+  try{storage.setItem(damagedKey(key),JSON.stringify(next));return {...result,kept:true}}
+  catch{return {...result,kept:false}}
+}

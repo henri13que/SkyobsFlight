@@ -55,13 +55,22 @@ internal object JournalBackup {
     }
 }
 
+/** Gson can leave required fields empty, and such a row would break the whole logbook screen. */
+@Suppress("SENSELESS_COMPARISON")
+internal fun readJournalLeg(json: String, gson: Gson): JournalLeg? =
+    runCatching { gson.fromJson(json, JournalLeg::class.java) }.getOrNull()
+        ?.takeIf { it.day != null && it.from != null && it.to != null }
+
 internal fun loadStoredJournal(context: android.content.Context): List<JournalLeg> {
     val prefs = context.getSharedPreferences("skyguard_prefs", 0).takeIf { it.contains("journal") }
         ?: context.getSharedPreferences("skyobs.personal", 0)
     val gson = Gson()
-    return prefs.getStringSet("journal", emptySet()).orEmpty().mapNotNull { json ->
-        runCatching { gson.fromJson(json, JournalLeg::class.java) }.getOrNull()
-    }.sortedByDescending { it.day }
+    val damaged = mutableListOf<String>()
+    val rows = prefs.getStringSet("journal", emptySet()).orEmpty().mapNotNull { json ->
+        readJournalLeg(json, gson).also { if (it == null) damaged += json }
+    }
+    DamagedRecords.keep(prefs, "journal", damaged)
+    return rows.sortedByDescending { it.day }
 }
 
 internal fun saveStoredJournal(context: android.content.Context, rows: List<JournalLeg>) {
@@ -75,7 +84,8 @@ internal fun saveStoredJournal(context: android.content.Context, rows: List<Jour
 
 @Composable
 internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(String)->Unit,restore:(List<JournalLeg>)->Unit) {
-    val resolver=LocalContext.current.contentResolver
+    val context=LocalContext.current
+    val resolver=context.contentResolver
     val scope=rememberCoroutineScope()
     var writing by remember { mutableStateOf<Boolean?>(null) }
     var password by remember { mutableStateOf("") }
@@ -101,6 +111,7 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
                         JournalBackup.decode(data,secret)
                     }
                 }
+                if(save) BackupReminder.markSaved(context, BackupKind.JOURNAL)
                 if(save) report(tr("Зашифрованная копия сохранена", "Encrypted backup saved"))
             } catch(e:CancellationException){throw e}
             catch(_:Exception){ report(if(save) tr("Не удалось записать копию", "Couldn't save the backup") else tr("Проверьте пароль и файл копии", "Check the password and the backup file")) }

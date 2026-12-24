@@ -5,7 +5,6 @@ import androidx.annotation.Keep
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import java.util.UUID
 
 @Keep
@@ -98,17 +97,15 @@ object BaggageStore {
     private const val PREFS_NAME = "skyobs_baggage_v1"
     private const val KEY_ITEMS = "items_json"
     private val gson = Gson()
-    private val listType = object : TypeToken<List<BaggageItem>>() {}.type
 
     fun loadAll(context: Context): List<BaggageItem> {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_ITEMS, null) ?: return emptyList()
-        return runCatching {
-            val items: List<BaggageItem>? = gson.fromJson(raw, listType)
-            items.orEmpty()
-                .filter { it.id.isNotBlank() && it.passId.isNotBlank() }
-                .map(BaggageItem::normalized)
-        }.getOrDefault(emptyList())
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_ITEMS, null) ?: return emptyList()
+        val stored = decodeStored(raw, BaggageItem::class.java, gson) { item ->
+            item.takeIf { it.id.isNotBlank() && it.passId.isNotBlank() }?.normalized()
+        }
+        DamagedRecords.keep(prefs, "baggage", stored.damaged)
+        return stored.rows
     }
 
     fun loadForPass(context: Context, passId: String): List<BaggageItem> =

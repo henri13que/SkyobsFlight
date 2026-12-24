@@ -1287,6 +1287,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch(Dispatchers.IO) {
             val disablingOpenSky = _ui.value.keys.openSkyLicenseConfirmed && !keys.openSkyLicenseConfirmed
             repo.storedKeys = keys
+            if (disablingOpenSky) repo.forgetOpenSkyTracks()
             val flights = if (disablingOpenSky) repo.getSavedFlights() else null
             val archived = if (disablingOpenSky) repo.getArchivedFlights() else null
             _ui.update {
@@ -1324,9 +1325,12 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                     checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(json) }
                 }.isSuccess
             }
+            if (success) BackupReminder.markSaved(app, BackupKind.FLIGHTS)
             _ui.update { it.copy(snackbar = if (success) app.getString(R.string.backup_saved) else app.getString(R.string.backup_write_failure)) }
         }
     }
+
+    internal suspend fun missingBackups(): List<BackupKind> = withContext(Dispatchers.IO) { BackupReminder.missing(app, repo) }
 
     fun prepareBackupImport(uri: Uri) {
         backupJob?.cancel()
