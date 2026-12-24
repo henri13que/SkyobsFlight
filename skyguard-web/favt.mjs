@@ -1,7 +1,7 @@
 // Pure Rosaviatsia (@favt_info) public channel parser and cache.
 // Never returns raw HTML to the browser — strictly sanitized plain text.
 
-const RU_AIRPORT_PATTERNS = [
+const AIRPORT_NAMES = [
   ['SVO', /шереметьев|\bsvo\b|\buuee\b/i],
   ['DME', /домодедов|\bdme\b|\buudd\b/i],
   ['VKO', /внуков|\bvko\b|\buuww\b/i],
@@ -29,7 +29,7 @@ const RU_AIRPORT_PATTERNS = [
   ['CEK', /челябинск|баландин|\bcek\b|\buscc\b/i],
   ['PEE', /больш[а-яё]*\s+савин|перм|\bpee\b|\buspp\b/i],
   ['TJM', /рощин|тюмен|\btjm\b|\bustr\b/i],
-  ['OMS', /\bомск|\boms\b|\bunoo\b/i],
+  ['OMS', /омск|\boms\b|\bunoo\b/i],
   ['KJA', /красноярск|\bkja\b|\bunkl\b/i],
   ['IKT', /иркутск|\bikt\b|\buiii\b/i],
   ['KHV', /хабаровск|\bkhv\b|\buhhh\b/i],
@@ -51,7 +51,7 @@ const RU_AIRPORT_PATTERNS = [
   ['PES', /петрозаводск|\bpes\b|\bulpb\b/i],
   ['SGC', /сургут|\bsgc\b|\bussr\b/i],
   ['NJC', /нижневартовск|\bnjc\b|\bussn\b/i],
-  ['NUX', /новый\s+уренгой|\bnux\b|\bussm\b/i],
+  ['NUX', /нов[а-яё]+\s+уренго|\bnux\b|\bussm\b/i],
   ['TOF', /томск|богаш[её]в|\btof\b|\buntt\b/i],
   ['KEJ', /кемеров|\bkej\b|\bunee\b/i],
   ['BAX', /барнаул|\bbax\b|\bunbb\b/i],
@@ -62,10 +62,29 @@ const RU_AIRPORT_PATTERNS = [
   ['AAQ', /анап|витязев|\baaq\b|\burka\b/i],
   ['TBW', /тамбов|\btbw\b|\buuot\b/i],
   ['PEZ', /пенз|\bpez\b|\buwpp\b/i],
+  ['HTA', /чит[аеуы](?![а-яё])|кадал|\bhta\b|\buiaa\b/i],
+  ['TOX', /тобольск|\btox\b|\busto\b/i],
+  ['KRO', /курган(?:а|е|у|ом)?(?![а-яё])|\bkro\b|\busuu\b/i],
+  ['OVS', /советск(?:ий|ого|ом)(?![а-яё])|\bovs\b|\bushs\b/i],
+  ['URJ', /ура[йяею](?![а-яё])|\burj\b|\bushu\b/i],
+  ['KVX', /киров(?:а|е|у|ом)?(?![а-яё])|победилов|\bkvx\b|\buskk\b/i],
+  ['MQF', /магнитогорск|\bmqf\b|\buscm\b/i],
+  ['UUD', /улан-удэ|\buud\b|\buiuu\b/i],
+  ['BQS', /благовещенск|\bbqs\b|\buhbb\b/i],
+  ['GDX', /магадан|\bgdx\b|\buhmm\b/i],
+  ['UUS', /южно-сахалинск|\buus\b|\buhss\b/i],
+  ['HMA', /ханты-мансийск|\bhma\b|\bushh\b/i],
+  ['NSK', /норильск|\bnsk\b|\buooo\b/i],
+  ['CEE', /черепов[а-яё]*|\bcee\b|\bulwc\b/i],
 ]
+// A name must start a word, otherwise "указано" is read as Kazan and "Магнитогорск" as Orsk.
+// JS \b ignores Cyrillic letters, so the check is added to every Russian alternative here.
+const RU_AIRPORT_PATTERNS = AIRPORT_NAMES.map(([code, re]) =>
+  [code, new RegExp(re.source.replace(/(^|\|)(?=[а-яё])/g, '$1(?<![а-яё])'), 'i')])
 
-const RESTRICTED_RE = /временн[а-яё]*\s+ограничен[а-яё]*\s+на\s+при[её]м|ограничен[а-яё]*\s+введен|закрыт\s+на\s+при[её]м|приостановлен[а-яё]*\s+при[её]м|не\s+принимает\s+и\s+не\s+отправляет/i
-const LIFTED_RE = /ограничен[а-яё]*\s+снят|снят[а-яё]*\s+(?:временн[а-яё]*\s+)?ограничен|возобновил[а-яё]*\s+при[её]м|работает\s+в\s+штатном|штатном\s+режиме/i
+const APPROVAL_RE = /по\s+согласованию/i
+const RESTRICTED_RE = /ков[её]р|введен[ыо](?![а-яё])|временн[а-яё]*\s+ограничен[а-яё]*\s+на\s+при[её]м|ограничен[а-яё]*\s+введен|закрыт\s+на\s+при[её]м|приостановлен[а-яё]*\s+при[её]м|не\s+принимает\s+и\s+не\s+отправляет/i
+const LIFTED_RE = /(?<!не\s)(?<!будут\s)снят[ыо]?(?![а-яё])|ограничен[а-яё]*\s+снят|возобновил[а-яё]*\s+при[её]м|работает\s+в\s+штатном|штатном\s+режиме/i
 
 function decodeEntities(raw) {
   return String(raw || '')
@@ -92,6 +111,7 @@ function decodeEntities(raw) {
 
 export function classifyFavtText(text) {
   if (LIFTED_RE.test(text)) return 'lifted'
+  if (APPROVAL_RE.test(text)) return 'approval'
   if (RESTRICTED_RE.test(text)) return 'restricted'
   return 'info'
 }
@@ -109,7 +129,7 @@ export function matchFavtAirports(text) {
   return found
 }
 
-export function parseFavtHtml(html) {
+export function parseFavtHtml(html, limit = 25) {
   const src = String(html || '')
   if (!src) return []
   const blocks = src.split(/<div class="tgme_widget_message_wrap/i).slice(1)
@@ -130,14 +150,15 @@ export function parseFavtHtml(html) {
       airports,
     })
   }
-  return items.slice(-25).reverse()
+  return items.slice(-limit).reverse()
 }
 
 export function summarizeFavtByAirport(posts) {
   const byAirport = {}
   for (const post of posts || []) {
     for (const code of post.airports || []) {
-      if (!byAirport[code]) {
+      // Newest first. A general notice must not hide an earlier restriction or its lifting.
+      if (!byAirport[code] || (byAirport[code].state === 'info' && post.state && post.state !== 'info')) {
         byAirport[code] = {
           state: post.state || 'info',
           text: String(post.text || '').slice(0, 280),
@@ -147,6 +168,17 @@ export function summarizeFavtByAirport(posts) {
     }
   }
   return byAirport
+}
+
+// One page of the channel holds about 20 posts, which a busy night fills in a few hours.
+// Older pages are read until the posts cover this period, so that a restriction still in force is not missed.
+const COVER_MS = 24 * 3600000
+const MAX_PAGES = 5
+
+/** Id of the oldest post on the page, for the ?before= link to the previous page. */
+export function oldestFavtPostId(html) {
+  const ids = [...String(html || '').matchAll(/data-post="favt_info\/(\d+)"/gi)].map(m => Number(m[1]))
+  return ids.length ? Math.min(...ids) : null
 }
 
 let favtCache = null
@@ -159,7 +191,7 @@ export async function fetchFavtFeed(fetcher = fetch, now = Date.now()) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 8000)
   try {
-    const res = await fetcher('https://t.me/s/favt_info', {
+    const page = before => fetcher('https://t.me/s/favt_info' + (before ? '?before=' + before : ''), {
       method: 'GET',
       headers: { Accept: 'text/html', 'User-Agent': 'SkyObs/0.10' },
       cache: 'no-store',
@@ -168,16 +200,32 @@ export async function fetchFavtFeed(fetcher = fetch, now = Date.now()) {
       referrerPolicy: 'no-referrer',
       signal: controller.signal,
     })
+    const res = await page()
     if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || !res.ok) {
       return favtCache || { ok: false, fetchedAt: now, posts: [], byAirport: {} }
     }
     const html = (await res.text()).slice(0, 450000)
-    const posts = parseFavtHtml(html)
+    const all = parseFavtHtml(html, 200)
+    let before = oldestFavtPostId(html)
+    for (let n = 1; n < MAX_PAGES && before > 1 && all.length; n++) {
+      const oldest = all.findLast(p => p.at != null)?.at
+      if (oldest == null || now - oldest >= COVER_MS) break
+      try {
+        const older = await page(before)
+        if (!older.ok) break
+        const olderHtml = (await older.text()).slice(0, 450000)
+        const next = oldestFavtPostId(olderHtml)
+        if (!next || next >= before) break
+        all.push(...parseFavtHtml(olderHtml, 200))
+        before = next
+      } catch { break }
+    }
+    const posts = all.slice(0, 25)
     const data = {
       ok: posts.length > 0,
       fetchedAt: now,
       posts,
-      byAirport: summarizeFavtByAirport(posts),
+      byAirport: summarizeFavtByAirport(all),
     }
     if (data.ok) {
       favtCache = data

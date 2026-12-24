@@ -169,12 +169,14 @@ body[data-tab="stats"] #journal{display:block!important}
 .favtFeed.hasRestricted{border-left-color:var(--err-line);background:var(--err-bg)}
 .favtFeed summary{padding:12px 0;font-weight:600;color:var(--text);font-size:14px}
 .favtItem{padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.45;color:var(--text-soft)}
+.favtItem.approval{color:var(--warn)}
 .favtItem.restricted{color:var(--err)}
 .favtItem.lifted{color:var(--ok)}
 .favtItem small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
 .boardsGrid{display:grid;grid-template-columns:1fr;gap:10px;margin-top:12px}
 @media(min-width:560px){.boardsGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .boardCard{padding:14px;background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--line);border-radius:12px;display:grid;gap:8px}
+.boardCard.approval{border-top-color:var(--warn-line)}
 .boardCard.restricted{border-top-color:var(--err-line);background:linear-gradient(155deg,var(--err-bg),var(--surface) 60%)}
 .boardCard.lifted{border-top-color:var(--ok-line)}
 .boardCard.wxSevere{border-color:var(--err-line)}
@@ -185,6 +187,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .boardStar[aria-pressed=true]{color:var(--warn)}
 .boardMeta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
 .boardBadge{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--tint);color:var(--accent)}
+.boardBadge.approval{background:var(--warn-bg);color:var(--warn)}
 .boardBadge.restricted{background:var(--err-bg);color:var(--err)}
 .boardBadge.lifted{background:var(--ok-bg);color:var(--ok)}
 .boardCard .actions{gap:6px;margin-top:2px}
@@ -302,6 +305,16 @@ body[data-tab="stats"] #journal{display:block!important}
 .apSunNow::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;background:var(--accent-fill);transform:translate(-50%,-50%)}
 .apSunFoot .sunTime{color:var(--warn);font-weight:600}
 .apFavtBox{padding:10px 12px;border-radius:10px;background:var(--tint);border-left:4px solid var(--accent);display:grid;gap:4px;font-size:12px}
+.favtBrief{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;margin:8px 0 12px}
+.favtState{display:inline-flex;align-items:center;gap:7px;font-size:13px;line-height:1.35;color:var(--muted)}
+.favtState.to{margin-left:auto}
+.favtDot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.favtState.open .favtDot{background:var(--ok-line);animation:favtBlink 1.6s ease-in-out infinite}
+.favtState.approval .favtDot{background:var(--warn-line);animation:favtBlink 1.6s ease-in-out infinite}
+.favtState.closed .favtDot{background:var(--err-line);animation:favtBlink 1.6s ease-in-out infinite}
+@keyframes favtBlink{50%{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.favtState .favtDot{animation:none}}
+.apFavtBox.approval{background:var(--warn-bg);border-left-color:var(--warn-line);color:var(--warn)}
 .apFavtBox.restricted{background:var(--err-bg);border-left-color:var(--err-line);color:var(--err)}
 .apFavtBox.lifted{background:var(--ok-bg);border-left-color:var(--ok-line);color:var(--ok)}
 .apPillLink{display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;background:var(--quiet);border:1px solid var(--line-strong);color:var(--text-soft);text-decoration:none;font-size:13px;font-weight:500}
@@ -668,7 +681,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .accessQrBlur small{color:#1e293b;font-size:11px;font-weight:600}
 
 /* Прямоугольная форма всех элементов. Здесь только геометрия, цвета берутся из темы. */
-*:not(.pin):not(.apPin){border-radius:0!important}
+*:not(.pin):not(.apPin):not(.favtDot){border-radius:0!important}
 .passCard,.walletSpine,.scannerCard{border-radius:16px!important;box-shadow:var(--card-shadow)}
 .passCard .passTop{border-top-left-radius:16px!important;border-top-right-radius:16px!important}
 .passQrFrame,.passViewerBright,.accessQrBlur{border-radius:12px!important}

@@ -352,6 +352,8 @@ export function formatFavtDepartureAlert(flightNumber,airport,notice){
   const excerpt=String(notice?.text||'').trim().slice(0,220)
   const head=notice?.state==='lifted'
     ?'✅ Росавиация · '+code+': ограничения сняты, аэропорт возобновляет работу'
+    :notice?.state==='approval'
+    ?'⚠️ Росавиация · '+code+': аэропорт принимает и выпускает рейсы по согласованию'
     :'⚠️ Росавиация · '+code+': введены ограничения на приём и выпуск ВС'
   return [head,'Рейс вылета: '+num,excerpt].filter(Boolean).join('\n')
 }
@@ -372,7 +374,7 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
       if(!from||!isRuAirportCode(from))continue
       if(!isInPreDepartureWindow(leg,now))continue
       const notice=favtData.byAirport[from]
-      if(!notice||(notice.state!=='restricted'&&notice.state!=='lifted'))continue
+      if(!notice||!['restricted','approval','lifted'].includes(notice.state))continue
       const fp=notice.state+'|'+String(notice.text||'').slice(0,80)
       const dup=await db.prepare('SELECT 1 ok FROM favt_sent WHERE stream=? AND airport=? AND fingerprint=?').bind(s.id,from,fp).first()
       if(dup)continue

@@ -915,8 +915,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
         if (!depDone && isRuAirportCode(matched.from)) {
           const favt = favtState?.byAirport?.[matched.from]
-          if (favt?.state === 'restricted') {
-            el(card, 'small', `⚠️ Росавиация · ${matched.from}: действуют ограничения${favt.text ? ' — ' + String(favt.text).slice(0, 120) : ''}`, 'docLine error')
+          if (favt?.state === 'restricted' || favt?.state === 'approval') {
+            el(card, 'small', `⚠️ Росавиация · ${matched.from}: ${favt.state === 'approval' ? 'рейсы по согласованию' : 'действуют ограничения'}${favt.text ? ' — ' + String(favt.text).slice(0, 120) : ''}`, 'docLine error')
           }
         }
         const wt = getWeatherText?.(matched)

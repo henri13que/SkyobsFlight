@@ -60,6 +60,8 @@ const AIRPORT_TO_COUNTRY = {
   IJK: 'RU', NBC: 'RU', ULV: 'RU', CSY: 'RU', SKX: 'RU', KLF: 'RU', IAR: 'RU', VOZ: 'RU', EGO: 'RU',
   PKV: 'RU', PES: 'RU', SGC: 'RU', NJC: 'RU', NUX: 'RU', TOF: 'RU', KEJ: 'RU', BAX: 'RU', REN: 'RU',
   OSW: 'RU', ESL: 'RU', GDZ: 'RU', AAQ: 'RU', TBW: 'RU', PEZ: 'RU',
+  HTA: 'RU', TOX: 'RU', KRO: 'RU', OVS: 'RU', URJ: 'RU', KVX: 'RU', MQF: 'RU', UUD: 'RU', BQS: 'RU',
+  GDX: 'RU', UUS: 'RU', HMA: 'RU', NSK: 'RU', CEE: 'RU',
   // Turkey, UAE, Qatar
   IST: 'TR', SAW: 'TR', AYT: 'TR', DLM: 'TR', BJV: 'TR', ADB: 'TR', ESB: 'TR',
   DXB: 'AE', DWC: 'AE', AUH: 'AE', SHJ: 'AE', DOH: 'QA',

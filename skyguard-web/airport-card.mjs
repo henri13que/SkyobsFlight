@@ -4,7 +4,7 @@
 // clickable 5-day forecast, Rosaviatsia status badge (RU), and official board links.
 
 import { wall, friendlyTimeZone } from './routes.mjs'
-import { countryForAirport, formatCountryTip } from './country-info.mjs'
+import { countryForAirport, formatCountryTip, isRuAirportCode } from './country-info.mjs'
 import { fetchAirportForecast, fetchAirportAirQuality, fetchAuroraChance } from './live-extras.mjs'
 
 export const OFFICIAL_BOARD_URLS = {
@@ -196,6 +196,41 @@ function buildDaylightArc(container, sunriseIso, sunsetIso, zone, en) {
 const airportWxCache = new Map()
 let activeClockTimer = null
 
+const FAVT_FRESH_MS = 30 * 60000
+
+/** Short Rosaviatsia state of an airport: open, approval, closed, unknown, or null when there is nothing to show. */
+export function favtBriefState(favt, code, catalog, now = Date.now()) {
+  const c = String(code || '').trim().toUpperCase()
+  const covered = isRuAirportCode(c)
+  if (!favt?.loaded || (!covered && catalog?.airports?.[c]?.[6] !== 'RU')) return null
+  // Old data or an airport that the channel parser does not know must never look like "no restrictions".
+  if (!covered || !favt.fetchedAt || now - favt.fetchedAt > FAVT_FRESH_MS) return 'unknown'
+  const state = favt.byAirport?.[c]?.state
+  return state === 'restricted' ? 'closed' : state === 'approval' ? 'approval' : 'open'
+}
+
+/** One line under the route: a blinking dot and a short text for each Russian end of the flight. */
+export function renderFavtBrief(parent, { favt, from, to, catalog, en = false, departed = false, landed = false }) {
+  const label = {
+    open: en ? 'No restrictions' : 'Без ограничений',
+    approval: en ? 'By approval' : 'По согласованию',
+    closed: en ? 'Restrictions' : 'Ограничения',
+    unknown: en ? 'No data' : 'Нет данных',
+  }
+  const ends = [[from, 'from', departed || landed], [to, 'to', landed]]
+    .map(([code, side, done]) => [code, side, done ? null : favtBriefState(favt, code, catalog)])
+    .filter(([, , state]) => state)
+  if (!ends.length) return null
+  const row = el(parent, 'div', '', 'favtBrief')
+  for (const [code, side, state] of ends) {
+    const item = el(row, 'span', '', 'favtState ' + state + ' ' + side)
+    item.title = (en ? 'Rosaviatsia (@favt_info) · ' : 'Росавиация (@favt_info) · ') + code
+    el(item, 'i', '', 'favtDot').ariaHidden = 'true'
+    el(item, 'span', code + ' · ' + label[state])
+  }
+  return row
+}
+
 export function openRichAirportDialog({ code, catalog, en = false, favtNotice = null, onOpenBoard = null }) {
   const p = catalog?.airports?.[code]
   const dlg = document.getElementById('airportInfo')
@@ -273,7 +308,9 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
   const sunSlot = el(bodyOverview, 'div', '')
   if (favtNotice) {
     const fBox = el(bodyOverview, 'div', '', 'apFavtBox ' + (favtNotice.state || 'info'))
-    const head = favtNotice.state === 'restricted'
+    const head = favtNotice.state === 'approval'
+      ? (en ? '⚠️ Rosaviatsia: flights by approval' : '⚠️ Росавиация: рейсы по согласованию')
+      : favtNotice.state === 'restricted'
       ? (en ? '⚠️ Rosaviatsia: restrictions active' : '⚠️ Росавиация: действуют ограничения')
       : favtNotice.state === 'lifted'
         ? (en ? '✅ Rosaviatsia: restrictions lifted' : '✅ Росавиация: ограничения сняты')

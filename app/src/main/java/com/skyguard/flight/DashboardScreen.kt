@@ -210,7 +210,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 passes = state.boardingPasses,
                 onPass = { id, segment -> viewModel.selectBoardingPass(id, segment) },
                 onAirport = viewModel::openAirportFromFlight,
-                airports = state.airports,
+                airspace = state.airspace,
                 contentPadding = padding,
             )
             AppTab.STATS -> PersonalArchive(
@@ -342,6 +342,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
         LaunchedEffect(flight.id, flight.inboundQuery()?.key) { viewModel.loadInboundAircraft(flight) }
         FlightDetailsDialog(
             flight = flight,
+            airspace = state.airspace,
             skyKeys = state.keys,
             onCheckAircraft = { viewModel.checkAssignedAircraft(flight.id) },
             onSetManualTracking = { hex, cs -> viewModel.setManualTracking(flight.id, hex, cs) },
