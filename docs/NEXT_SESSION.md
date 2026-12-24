@@ -1,6 +1,6 @@
 # SkyObs · состояние и список задач
 
-Обновлено 24.12.2026. Android `4.0.16 (416)`, сайт `TEST 1.0.2`. Последний опубликованный релиз Android: [`4.0.11`](https://github.com/henri13que/SkyobsFlight/releases/tag/v4.0.11).
+Обновлено 24.12.2026. Android `4.0.17 (417)`, сайт `TEST 1.0.2`. Последний опубликованный релиз Android: [`4.0.11`](https://github.com/henri13que/SkyobsFlight/releases/tag/v4.0.11).
 
 ## Что сделано 24.12.2026
 
