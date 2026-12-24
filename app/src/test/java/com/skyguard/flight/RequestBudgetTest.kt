@@ -196,7 +196,7 @@ class RequestBudgetTest {
         }
     }
 
-    private class MemoryPreferences : SharedPreferences {
+    internal class MemoryPreferences : SharedPreferences {
         private val values = java.util.Collections.synchronizedMap(mutableMapOf<String, Any>())
         override fun getAll(): MutableMap<String, *> = synchronized(values) { values.toMutableMap() }
         override fun getString(key: String?, defValue: String?): String? = values[key] as? String ?: defValue
