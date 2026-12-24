@@ -60,7 +60,7 @@ const check=async response=>{
   assert.equal(body.version,'1.0.2')
   assert.equal(body.protocol,'0.7.5')
   assert.equal(body.personal,true)
-  assert.deepEqual(body.providers,['oag','rapid','yandex','sky','adsb'])
+  assert.deepEqual(body.providers,['oag','rapid','yandex','sky','adsb','variflight'])
 }
 await check(await app.fetch(new Request(host+'/api/v1/health'),{}))
 const options={method:'POST',headers:{Origin:host,'Content-Type':'application/json'},body:'{"date":"2026-12-21","number":"TK2"}'}

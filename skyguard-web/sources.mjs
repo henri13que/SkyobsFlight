@@ -1,6 +1,6 @@
 import {encodeApiKeys,decodeApiKeys} from './skyobs-backup.mjs'
 const LOCAL_KEYS_STORE='skyobs_keys_v1'
-const PERSIST_SOURCES=['oag','rapid','yandex','sky']
+const PERSIST_SOURCES=['oag','rapid','yandex','sky','variflight']
 export function readLocalKeys(storage=globalThis.localStorage){
   try{
     const raw=JSON.parse(storage?.getItem(LOCAL_KEYS_STORE)||'{}')
@@ -36,7 +36,7 @@ export function removeLocalKey(source,storage=globalThis.localStorage){
 export function deviceStore(tg){
   if(!tg?.initData||!tg.isVersionAtLeast?.('9.0')||!tg.SecureStorage)return null
   return (method,source,value)=>new Promise((resolve,reject)=>{
-    if(!['oag','rapid','yandex','sky'].includes(source))return reject(Error('source'))
+    if(!['oag','rapid','yandex','sky','variflight'].includes(source))return reject(Error('source'))
     const id='skyobs_v1_'+source
     const timer=setTimeout(()=>reject(Error('timeout')),8000)
     const done=(error,result)=>{
@@ -51,6 +51,7 @@ export function deviceStore(tg){
   })
 }
 import {validKey} from './personal-api.mjs'
+import {tr} from './i18n.mjs'
 import {positionText,explain,providerLabels} from './api-client.mjs'
 export function transportHelp(k,direct,hostname){
   const local=hostname==='127.0.0.1'||hostname==='localhost'
@@ -66,8 +67,8 @@ export function transportHelp(k,direct,hostname){
 }
 export function boardText(data,station){
   const visible=data.list.slice(0,30)
-  return 'Яндекс Расписания · '+station.toUpperCase()+' · '+data.total+
-    (data.total>visible.length?' · показано '+visible.length:'')+'\n'+
+  return tr('Яндекс Расписания','Yandex Schedules')+' · '+station.toUpperCase()+' · '+data.total+
+    (data.total>visible.length?tr(' · показано ',' · shown ')+visible.length:'')+'\n'+
     visible.map(x=>[x.time.slice(11,16),x.number,x.title].filter(Boolean).join(' · ')).join('\n')
 }
 export function attribution(element,data){
@@ -75,13 +76,13 @@ export function attribution(element,data){
   element.hidden=!data
   if(!data)return
   const link=document.createElement('a')
-  link.textContent='Данные предоставлены сервисом Яндекс.Расписания'
+  link.textContent=tr('Данные предоставлены сервисом Яндекс.Расписания','Data provided by Yandex Schedules')
   link.href='https://rasp.yandex.ru/';link.rel='noreferrer';link.target='_blank'
   element.append(link)
   if(data.banner&&/^https:\/\/(yandex\.st|yastatic\.net|rasp\.yandex\.ru)\/[a-zA-Z0-9_./-]+\.html$/.test(data.banner)){
     const banner=document.createElement('iframe')
     banner.referrerPolicy='no-referrer';banner.setAttribute('sandbox','allow-popups')
-    banner.title='Яндекс Расписания';banner.src=data.banner;banner.width='240';banner.height='64'
+    banner.title=tr('Яндекс Расписания','Yandex Schedules');banner.src=data.banner;banner.width='240';banner.height='64'
     element.append(banner)
   }
 }
@@ -105,7 +106,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   let generation=0
   let pending=false
   const show=msg=>{state.textContent=msg}
-  const isFlight=k=>k==='oag'||k==='rapid'
+  const isFlight=k=>k==='oag'||k==='rapid'||k==='variflight'
   function badge(){
     const k=picker.value,has=client.has(k),secure=k==='adsb'?null:store(),rev=generation
     const label=k==='sky'?'Токен':'Ключ'
@@ -145,13 +146,13 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     $('#probeDate').value=today()
     $('#checkSource').textContent=isFlight(k)?'Проверить и найти рейс':position?'Проверить HEX':'Проверить вылеты'
     $('#cost').textContent=isFlight(k)?'Один поиск расходует квоту вашего тарифа.':k==='yandex'?'При наличии рейсов также запрашивается баннер Яндекса.':'Поиск по бортовому адресу, а не по номеру рейса.'
-    const guide=$('#guide-'+k).cloneNode(true)
+    const guide=$('#guide-'+(k==='variflight'?'var':k)).cloneNode(true)
     guide.removeAttribute('id')
     guide.querySelector('summary').textContent='Как подключить и проверить'
     $('#selectedGuide').replaceChildren(guide)
     $('#credentialFields').hidden=k==='adsb'
     $('#device').hidden=!store()||k==='adsb'
-    $('#credential').textContent=({oag:'OAG · Subscription Key',rapid:'AeroDataBox · X-RapidAPI-Key',sky:'OpenSky · временный access_token',yandex:'Яндекс Расписания · API-ключ'})[k]||''
+    $('#credential').textContent=({oag:'OAG · Subscription Key',rapid:'AeroDataBox · X-RapidAPI-Key',variflight:'VariFlight MCP · 1 или 2 ключа через запятую',sky:'OpenSky · временный access_token',yandex:'Яндекс Расписания · API-ключ'})[k]||''
     $('#skyTerms').hidden=k!=='sky';$('#skyRights').checked=false
     $('#adsbCredit').hidden=k!=='adsb'
     attribution($('#probeCredit'),null)

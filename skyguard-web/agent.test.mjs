@@ -271,9 +271,20 @@ test('client preview uses departure zone across midnight and shows local arrival
 
 test('airlineBrand resolves boarding-pass colors, contrast and skips ambiguous 4O',async()=>{
  const {airlineBrand}=await import('./agent.mjs')
- const catalog={brands:{W9:['#C6007E','#312782','wizzair'],U2:['#FF6600','#FFFFFF','easyjet'],LH:['#05164D','#FFAD00','lufthansa']}}
+ const catalog={brands:{W9:['#C6007E','#312782','wizzair'],U2:['#FF6600','#FFFFFF','easyjet'],LH:['#05164D','#FFAD00','lufthansa'],TK:['#C70A0C','#FFFFFF','turkishairlines']}}
  const w9=airlineBrand('W95800','Wizz Air UK',catalog)
- assert.deepEqual(w9,{primary:'#C6007E',accent:'#312782',mark:'wizzair',foreground:'#ffffff',light:false})
+ assert.deepEqual(w9,{
+   primary:'#C6007E',
+   gradient:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+   background:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+   accent:'#312782',
+   mark:'wizzair',
+   foreground:'#ffffff',
+   light:false
+ })
+ const tk=airlineBrand('TK415','Turkish Airlines',catalog)
+ assert.equal(tk.gradient,null)
+ assert.equal(tk.background,'#C70A0C')
  const u2=airlineBrand('U28501','easyJet',catalog)
  assert.equal(u2.light,true)
  assert.equal(u2.foreground,'#0c1b2c')

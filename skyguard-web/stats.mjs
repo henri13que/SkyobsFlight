@@ -1,7 +1,14 @@
 // Offline profile. The aircraft rules and the continent index come from the Android assets.
+import {mapColors} from './routes.mjs'
+import {getWebLang,tr} from './i18n.mjs'
 export const romanMonths='I II III IV V VI VII VIII IX X XI XII'.split(' ')
-const calendarMonths='Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ')
+const monthsRu='Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ')
+const monthsEn='January February March April May June July August September October November December'.split(' ')
+export const monthNames=()=>tr(monthsRu,monthsEn)
+const calendarMonth=i=>monthNames()[i]
 const regions={EU:'Европа',AS:'Азия',AF:'Африка',NA:'Северная Америка',SA:'Южная Америка',OC:'Океания',AN:'Антарктида'}
+const regionsEn={EU:'Europe',AS:'Asia',AF:'Africa',NA:'North America',SA:'South America',OC:'Oceania',AN:'Antarctica'}
+const regionName=code=>tr(regions,regionsEn)[code]
 const manufacturer=/^(?:AIRBUSINDUSTRIE|AIRBUS|BOEING|EMBRAER|BOMBARDIER|MCDONNELLDOUGLAS|DEHAVILLANDCANADA|DEHAVILLAND|SUKHOI|TUPOLEV|ILYUSHIN|YAKOVLEV|ANTONOV|БОИНГ|АЭРОБУС|ЭЙРБАС)/
 const normalize=value=>value.toUpperCase().replace(/[^A-ZА-Я0-9]/g,'')
 const missing=new Set(['','0','UNKNOWN','NONE','NULL','TBD','UNK','NIL','NA'])
@@ -94,10 +101,13 @@ export function world(canvas,rows,catalog,selection=null){
   const data=atlas(rows,catalog.airports,selection),viewport=frame(data.airports,!!data.region)
   const ctx=canvas.getContext('2d'),{width,height,lon,lat}=viewport
   canvas.width=1200;canvas.height=data.region?800:600
+  const colors=mapColors()
+  canvas.skyobsRedraw=()=>world(canvas,rows,catalog,selection)
+  ctx.fillStyle=colors.bg;ctx.fillRect(0,0,canvas.width,canvas.height)
   const xScale=(canvas.width-36)/width
   const projectX=x=>canvas.width/2+wrap(x-lon)*xScale
   const projectY=y=>canvas.height/2+(lat-y)*(canvas.height-36)/height
-  ctx.lineWidth=2.2;ctx.strokeStyle='#497991'
+  ctx.lineWidth=2.2;ctx.strokeStyle=colors.land
   ctx.beginPath()
   for(const line of catalog.lines){
     let last
@@ -116,15 +126,15 @@ export function world(canvas,rows,catalog,selection=null){
       ctx.moveTo(x+shift*xScale,projectY(a[3]));ctx.lineTo(x+shift*xScale+diff,projectY(b[3]))
     }
   }
-  ctx.strokeStyle='#52c4ff99';ctx.lineWidth=2.8;ctx.stroke()
-  ctx.fillStyle='#ffbd58';ctx.strokeStyle='#071529';ctx.lineWidth=3.5
+  ctx.globalAlpha=.6;ctx.strokeStyle=colors.route;ctx.lineWidth=2.8;ctx.stroke();ctx.globalAlpha=1
+  ctx.fillStyle=colors.to;ctx.strokeStyle=colors.halo;ctx.lineWidth=3.5
   const hitPoints=[]
   for(let i=0;i<data.airports.length;i++){
     const port=data.airports[i],x=projectX(port[4]),y=projectY(port[3])
     hitPoints.push({code:data.airportCodes[i],x,y})
     ctx.beginPath();ctx.arc(x,y,data.airports.length>50?7:10,0,Math.PI*2);ctx.fill();ctx.stroke()
   }
-  canvas.setAttribute('aria-label',(regions[data.region]||'Мир')+' · аэропорты '+data.airports.length+' · направления '+data.routes.length)
+  canvas.setAttribute('aria-label',(regionName(data.region)||tr('Мир','World'))+tr(' · аэропорты ',' · airports ')+data.airports.length+tr(' · направления ',' · routes ')+data.routes.length)
   return {...data,hitPoints}
 }
 
@@ -148,21 +158,22 @@ function panel(parent,title){
   el(section,'h3',title)
   return section
 }
-const format=n=>n.toLocaleString('ru')
-const time=m=>Math.floor(m/60)+' ч '+m%60+' мин'
+const format=n=>n.toLocaleString(getWebLang()==='en'?'en-GB':'ru')
+const time=m=>Math.floor(m/60)+tr(' ч ','h ')+m%60+tr(' мин','m')
 function value(parent,main,caption,className=''){
   const metric=el(parent,'div','',className)
   el(metric,'b',main);el(metric,'span',caption)
 }
+// Items are [id, count, label]. The label is optional and defaults to the id.
 function rankBars(parent,items,pick){
   let first=0
   const draw=()=>{
     parent.replaceChildren()
-    for(const [i,[name,n]] of items.slice(first,first+5).entries()){
+    for(const [i,[name,n,label=name]] of items.slice(first,first+5).entries()){
       const row=pick?action(parent,'',()=>pick(name),'rankLine linked'):el(parent,'div','','rankLine')
       const head=el(row,'span','','rankTitle')
       if(!pick)el(head,'small',String(first+i+1).padStart(2,'0'))
-      el(head,'span',name);el(head,'b',n)
+      el(head,'span',label);el(head,'b',n)
       if(pick)el(head,'span','›','rankArrow').setAttribute('aria-hidden','true')
       const track=el(row,'span','','rankBar')
       el(track,'i').style.width=(100*n/items[0][1])+'%'
@@ -171,9 +182,9 @@ function rankBars(parent,items,pick){
     if(items.length<=5)return
     const buttons=el(parent,'div','','rankPages')
     const change=(step,side)=>{first+=step;draw();const targets=parent.querySelectorAll('.rankPages button');(targets[side].disabled?targets[1-side]:targets[side]).focus({preventScroll:true})}
-    action(buttons,'Назад',()=>change(-5,0)).disabled=!first
-    el(buttons,'small',(first+1)+'–'+Math.min(first+5,items.length)+' из '+items.length)
-    action(buttons,'Далее',()=>change(5,1)).disabled=first+5>=items.length
+    action(buttons,tr('Назад','Back'),()=>change(-5,0)).disabled=!first
+    el(buttons,'small',(first+1)+'–'+Math.min(first+5,items.length)+tr(' из ',' of ')+items.length)
+    action(buttons,tr('Далее','Next'),()=>change(5,1)).disabled=first+5>=items.length
   }
   draw()
 }
@@ -181,25 +192,26 @@ function showDrilldown(details,title,list){
   details.hidden=false;details.replaceChildren();details.className='statDrill'
   const header=el(details,'div','','bar')
   el(header,'b',title+' · '+list.length)
-  action(header,'Закрыть',()=>{details.hidden=true},'quiet')
+  action(header,tr('Закрыть','Close'),()=>{details.hidden=true},'quiet')
   for(const r of [...list].sort((a,b)=>(a.day||'').localeCompare(b.day||''))){
     el(details,'p',[r.day,r.clock,r.number,r.from+' → '+r.to,r.model,r.registration].filter(Boolean).join(' · '))
   }
   details.scrollIntoView?.({block:'nearest'})
 }
+const typeName=name=>tr(name,name.replace(/серия не указана$/,'series not specified'))
 function showEquipment(parent,rows,rules){
-  const card=panel(parent,'Воздушные суда')
+  const card=panel(parent,tr('Воздушные суда','Aircraft'))
   const classify=classifier(rules)
   const data=equipment(rows,rules)
   if(!data.recognized){
-    el(card,'p','Модели не указаны. Их можно добавить в записях журнала.')
+    el(card,'p',tr('Модели не указаны. Их можно добавить в записях журнала.','No aircraft models yet. You can add them in the logbook entries.'))
     return
   }
   const switcher=el(card,'div','','statsSwitch')
-  const families=data.families.length&&action(switcher,'Семейства · '+data.families.length,()=>show(true))
-  const types=action(switcher,'Типы · '+data.types.length,()=>show(false))
+  const families=data.families.length&&action(switcher,tr('Семейства · ','Families · ')+data.families.length,()=>show(true))
+  const types=action(switcher,tr('Типы · ','Types · ')+data.types.length,()=>show(false))
   const configs=count(rows.map(r=>r.model?.trim()).filter(v=>v&&v!=='()'))
-  const detail=action(switcher,'Конфигурации · '+configs.length,()=>show(false,'',true))
+  const detail=action(switcher,tr('Конфигурации · ','Configurations · ')+configs.length,()=>show(false,'',true))
   const body=el(card,'div')
   const drill=el(card,'div')
   drill.hidden=true
@@ -210,33 +222,33 @@ function showEquipment(parent,rows,rules){
     const entries=full?configs:familyMode?data.families:filter?data.byFamily(filter):data.types
     if(filter){
       const title=el(body,'div','','bar activeFamily')
-      el(title,'b',filter)
-      action(title,'Все типы',()=>show(false),'quiet')
+      el(title,'b',typeName(filter))
+      action(title,tr('Все типы','All types'),()=>show(false),'quiet')
       title.tabIndex=-1;title.focus({preventScroll:true})
     }
-    const qty=filter?'Перелёты · '+entries.reduce((s,e)=>s+e[1],0):'Модель указана · '+data.recognized+' из '+rows.length
-    el(body,'p',qty+(familyMode&&data.unmapped?' · без семейства '+data.unmapped+', см. типы':'')+
-      (familyMode?'\nНажмите на семейство, чтобы увидеть типы':'\nНажмите на строку, чтобы увидеть рейсы и даты'))
-    rankBars(el(body,'div'),entries,familyMode?name=>show(false,name):name=>{
+    const qty=filter?tr('Перелёты · ','Flights · ')+entries.reduce((s,e)=>s+e[1],0):tr('Модель указана · ','Model known · ')+data.recognized+tr(' из ',' of ')+rows.length
+    el(body,'p',qty+(familyMode&&data.unmapped?tr(' · без семейства ',' · without a family ')+data.unmapped+tr(', см. типы',', see types'):'')+
+      (familyMode?tr('\nНажмите на семейство, чтобы увидеть типы','\nTap a family to see its types'):tr('\nНажмите на строку, чтобы увидеть рейсы и даты','\nTap a row to see flights and dates')))
+    rankBars(el(body,'div'),entries.map(([name,n])=>[name,n,typeName(name)]),familyMode?name=>show(false,name):name=>{
       const list=full?rows.filter(r=>r.model?.trim()===name):rows.filter(r=>classify(r.model)?.type===name)
-      showDrilldown(drill,name,list)
+      showDrilldown(drill,typeName(name),list)
     })
   }
   show(!!families)
 }
 function showGeography(parent,rows,catalog,totals,directions){
   const {airports}=catalog
-  const geo=panel(parent,'География')
+  const geo=panel(parent,tr('География','Geography'))
   const cities=new Set(totals.codes.filter(code=>airports[code]?.[0]).map(code=>airports[code][0]+'|'+airports[code][6]))
   const top=el(geo,'div','','statGrid three')
   const data=atlas(rows,airports)
-  value(top,cities.size,'Города')
-  value(top,data.counts.size,'Континенты','sky')
-  value(top,directions,'Направления')
+  value(top,cities.size,tr('Города','Cities'))
+  value(top,data.counts.size,tr('Континенты','Continents'),'sky')
+  value(top,directions,tr('Направления','Routes'))
   if(data.airports.length){
     const bar=el(geo,'div','','statsSwitch places')
     const frame=el(geo,'div','','mapWindow')
-    const map=el(frame,'canvas','Схема маршрутов')
+    const map=el(frame,'canvas',tr('Схема маршрутов','Route map'))
     const zoomBar=el(geo,'div','','statsSwitch')
     let scale=1,initial=1,span=0
     const distance=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)
@@ -248,10 +260,10 @@ function showGeography(parent,rows,catalog,totals,directions){
       map.style.width=scale*100+'%'
       frame.scrollLeft=x*ratio-frame.clientWidth/2
       frame.scrollTop=y*ratio-frame.clientHeight/2
-      reset.textContent=Math.round(scale*100)+'% · Сброс'
+      reset.textContent=Math.round(scale*100)+tr('% · Сброс','% · Reset')
     }
     action(zoomBar,'−',()=>zoom(scale/1.5))
-    const reset=action(zoomBar,'Сброс',()=>zoom(1))
+    const reset=action(zoomBar,tr('Сброс','Reset'),()=>zoom(1))
     action(zoomBar,'+',()=>zoom(scale*1.5))
     map.addEventListener('touchstart',e=>{if(e.touches.length===2){span=distance(e);initial=scale}},{passive:true})
     map.addEventListener('touchmove',e=>{
@@ -269,12 +281,12 @@ function showGeography(parent,rows,catalog,totals,directions){
       const cy=(e.clientY-rect.top)*map.height/rect.height
       const hit=lastPoints.map(p=>({...p,d:Math.hypot(p.x-cx,p.y-cy)})).sort((a,b)=>a.d-b.d)[0]
       if(hit&&hit.d<=28){
-        const city=catalog.ru?.[hit.code]?.[0]||airports[hit.code]?.[0]||''
+        const city=tr(catalog.ru?.[hit.code]?.[0],'')||airports[hit.code]?.[0]||''
         showDrilldown(portDrill,[hit.code,city].filter(Boolean).join(' · '),rows.filter(r=>r.from===hit.code||r.to===hit.code))
       }
     }
     const buttons=new Map()
-    for(const [code,name] of Object.entries({all:'Мир',...regions})){
+    for(const [code,name] of Object.entries({all:tr('Мир','World'),...tr(regions,regionsEn)})){
       if(code!=='all'&&!data.counts.has(code))continue
       buttons.set(code,action(bar,name+(code==='all'?'':' · '+data.counts.get(code)),()=>draw(code)))
     }
@@ -284,20 +296,20 @@ function showGeography(parent,rows,catalog,totals,directions){
       portDrill.hidden=true
       zoom(1)
       for(const [key,button] of buttons)toggle(button,key===code)
-      note.textContent=(selected.region?regions[code]+' · направления внутри региона '+selected.routes.length:
-        'На карте · '+selected.airports.length+' из '+totals.codes.length+' аэропортов')+' · нажмите на точку для списка рейсов'
+      note.textContent=(selected.region?regionName(code)+tr(' · направления внутри региона ',' · routes within the region ')+selected.routes.length:
+        tr('На карте · ','On the map · ')+selected.airports.length+tr(' из ',' of ')+totals.codes.length+tr(' аэропортов',' airports'))+tr(' · нажмите на точку для списка рейсов',' · tap a point to list its flights')
     }
     draw('all')
   }
-  if(totals.km)value(geo,'≈ '+(totals.km/40075).toFixed(2).replace('.',',')+' ×','Вокруг Земли по экватору','equator')
+  if(totals.km)value(geo,'≈ '+(totals.km/40075).toFixed(2).replace('.',tr(',','.'))+' ×',tr('Вокруг Земли по экватору','Around the Earth at the equator'),'equator')
   if(data.missing.length){
     const details=el(geo,'details')
-    el(details,'summary','Без координат · '+data.missing.length)
-    el(details,'p',data.missing.join(' · ')+'. Рейсы учтены. Без обеих точек линия и расстояние недоступны. Проверьте коды в записях журнала.')
+    el(details,'summary',tr('Без координат · ','Without coordinates · ')+data.missing.length)
+    el(details,'p',data.missing.join(' · ')+tr('. Рейсы учтены. Без обеих точек линия и расстояние недоступны. Проверьте коды в записях журнала.','. These flights are counted. Without both points there is no line or distance. Check the codes in the logbook entries.'))
   }
 }
 function monthChart(parent,rows,months,future){
-  const section=panel(parent,'Перелёты по месяцам')
+  const section=panel(parent,tr('Перелёты по месяцам','Flights by month'))
   const peak=Math.max(...months,1)
   const scroll=el(section,'div','','seasonScroll')
   const chart=el(scroll,'div','','monthChart')
@@ -305,7 +317,7 @@ function monthChart(parent,rows,months,future){
   chart.style.setProperty('--bar-width',Math.max(1.3,String(peak).length*.55)+'rem')
   months.forEach((n,i)=>{
     const col=el(chart,'div','',n===peak?'peak':'')
-    col.title=calendarMonths[i]+' · '+n
+    col.title=calendarMonth(i)+' · '+n
     col.setAttribute('role','listitem')
     col.setAttribute('aria-label',col.title)
     el(col,'small',n||'')
@@ -316,16 +328,16 @@ function monthChart(parent,rows,months,future){
   const [[month,n]]=count(rows.map(r=>r.day.slice(0,7)))
   const detail=el(section,'div','','statGrid')
   const multiple=rows.some(r=>r.day.slice(0,4)!==month.slice(0,4))
-  if(multiple)value(detail,calendarMonths[months.indexOf(peak)]+' · '+peak,'Сумма за все годы','gold')
-  value(detail,calendarMonths[Number(month.slice(5))-1]+' '+month.slice(0,4)+' · '+n,
-    future?'Самый загруженный месяц':'Рекорд за один месяц',multiple?'':'gold')
+  if(multiple)value(detail,calendarMonth(months.indexOf(peak))+' · '+peak,tr('Сумма за все годы','Total for all years'),'gold')
+  value(detail,calendarMonth(Number(month.slice(5))-1)+' '+month.slice(0,4)+' · '+n,
+    future?tr('Самый загруженный месяц','Busiest month'):tr('Рекорд за один месяц','Record for a single month'),multiple?'':'gold')
 }
 function showYearComparison(parent,rows){
   const list=compareYears(rows)
   if(list.length<2)return
-  const section=panel(parent,'Сравнение по годам')
+  const section=panel(parent,tr('Сравнение по годам','Year comparison'))
   const details=el(section,'details')
-  const summary=el(details,'summary','Выбрать 2 года · '+list.length)
+  const summary=el(details,'summary',tr('Выбрать 2 года · ','Choose 2 years · ')+list.length)
   const chips=el(details,'div','','statsSwitch')
   const body=el(section,'div')
   let selected=[]
@@ -339,18 +351,18 @@ function showYearComparison(parent,rows){
   }
   function paint(){
     for(const [yr,btn] of buttons)toggle(btn,selected.includes(yr))
-    summary.textContent=selected.length?'Выбрано: '+selected.join(' vs '):'Выбрать 2 года · '+list.length
+    summary.textContent=selected.length?tr('Выбрано: ','Selected: ')+selected.join(' vs '):tr('Выбрать 2 года · ','Choose 2 years · ')+list.length
     body.replaceChildren()
     const visible=selected.length?list.filter(y=>selected.includes(y.year)):list.slice(0,3)
     const peak=Math.max(...visible.map(y=>y.count),1)
     for(const y of visible){
       const row=el(body,'div','','bar')
       el(row,'b',y.year)
-      el(row,'span','Рейсов · '+y.count)
+      el(row,'span',tr('Рейсов · ','Flights · ')+y.count)
       el(row,'span',y.timed?time(y.minutes):'—')
       const track=el(body,'span','','rankBar')
       el(track,'i').style.width=(100*y.count/peak)+'%'
-      if(y.timed!==y.count)el(body,'small','Время известно · '+y.timed+' из '+y.count)
+      if(y.timed!==y.count)el(body,'small',tr('Время известно · ','Time known · ')+y.timed+tr(' из ',' of ')+y.count)
     }
   }
   paint()
@@ -358,11 +370,11 @@ function showYearComparison(parent,rows){
 function showTimes(parent,data,analytics,rows,future){
   const split=timeBreakdown(rows)
   if(!split.blockCount&&!split.airCount)return
-  const section=panel(parent,future?'Длительность по плану':'Время в пути')
+  const section=panel(parent,future?tr('Длительность по плану','Scheduled duration'):tr('Время в пути','Travel time'))
   if(split.blockCount){
     const avg=el(section,'div','','bar average')
-    value(avg,time(Math.floor(split.blockMinutes/split.blockCount)),'В среднем (блок)','sky')
-    el(avg,'small','От стоянки до стоянки · '+split.blockCount+' из '+split.total)
+    value(avg,time(Math.floor(split.blockMinutes/split.blockCount)),tr('В среднем (блок)','Average (block)'),'sky')
+    el(avg,'small',tr('От стоянки до стоянки · ','Gate to gate · ')+split.blockCount+tr(' из ',' of ')+split.total)
     const grid=el(section,'div','','statGrid records')
     function record(title,row,style){
       const box=el(grid,'div')
@@ -371,13 +383,13 @@ function showTimes(parent,data,analytics,rows,future){
       el(box,'strong',time(row.minutes),style)
       el(box,'span',[row.day,row.clock,row.number].filter(Boolean).join(' · '))
     }
-    record(split.blockCount===1?'Перелёт':'Самый долгий',analytics.longest,'gold')
-    if(split.blockCount>1)record('Самый короткий',analytics.shortest,'sky')
+    record(split.blockCount===1?tr('Перелёт','Flight'):tr('Самый долгий','Longest'),analytics.longest,'gold')
+    if(split.blockCount>1)record(tr('Самый короткий','Shortest'),analytics.shortest,'sky')
   }
   if(!future&&split.airCount){
     const airRow=el(section,'div','','statGrid')
-    value(airRow,time(split.airMinutes),'В воздухе · '+split.airCount+' из '+split.total,'sky')
-    value(airRow,time(Math.floor(split.airMinutes/split.airCount)),'Среднее в воздухе')
+    value(airRow,time(split.airMinutes),tr('В воздухе · ','In the air · ')+split.airCount+tr(' из ',' of ')+split.total,'sky')
+    value(airRow,time(Math.floor(split.airMinutes/split.airCount)),tr('Среднее в воздухе','Average in the air'))
   }
 }
 const carrierGroups=new Map()
@@ -393,10 +405,13 @@ export function carrierName(row,airlines={},group=false){
   const id=name.toLowerCase().replace(/[^a-zа-яё0-9]/g,'')
   return (group&&carrierGroups.get(id))||({__proto__:null,aeroflotrussianairlines:'Aeroflot',аэрофлот:'Aeroflot',россия:'Rossiya',wizzairhungary:'Wizz Air',rossiyaairlines:'Rossiya',ryanairdac:'Ryanair',swissinternationalairlines:'SWISS'})[id]||name
 }
+// Ranking ids come from report() and stay Russian. Only their labels are translated.
+const rankingsEn={'Аэропорты':'Airports','Маршруты':'Routes','Авиакомпании':'Airlines','Страны · вылеты и прилёты':'Countries · departures and arrivals',
+  'Регистрации':'Registrations','Повторные борта':'Repeat aircraft','По годам':'By year','По месяцам':'By month','Классы · код CSV':'Cabins · CSV code','Места · код CSV':'Seats · CSV code'}
 function showRankings(parent,rows,analytics,catalog){
-  const section=panel(parent,'Рейтинг')
+  const section=panel(parent,tr('Рейтинг','Rankings'))
   const selector=el(section,'select')
-  selector.setAttribute('aria-label','Выбрать рейтинг')
+  selector.setAttribute('aria-label',tr('Выбрать рейтинг','Choose a ranking'))
   const ranks=new Map(analytics.rankings.filter(([name,items])=>items.size&&name!=='Модели самолётов'))
   const start=['Аэропорты','Маршруты','Авиакомпании']
   const categories=new Map([...start.filter(name=>ranks.has(name)).map(name=>[name,ranks.get(name)]),...ranks])
@@ -407,12 +422,12 @@ function showRankings(parent,rows,analytics,catalog){
     const valuesByName=new Map(count(values))
     if(valuesByName.size)categories.set(title,valuesByName)
   }
-  for(const [name,items] of categories)selector.append(new Option(name+' · '+items.size,name))
-  const countryNames=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames('ru',{type:'region'}):null
+  for(const [name,items] of categories)selector.append(new Option(tr(name,rankingsEn[name]||name)+' · '+items.size,name))
+  const countryNames=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(getWebLang()==='en'?'en':'ru',{type:'region'}):null
   const modes=el(section,'div','','statsSwitch')
   let grouping=false
-  const carriers=action(modes,'Перевозчики',()=>{grouping=false;draw()})
-  const groups=action(modes,'Группы',()=>{grouping=true;draw()})
+  const carriers=action(modes,tr('Перевозчики','Carriers'),()=>{grouping=false;draw()})
+  const groups=action(modes,tr('Группы','Groups'),()=>{grouping=true;draw()})
   const label=el(section,'small')
   const bars=el(section,'div')
   const details=el(section,'div')
@@ -420,21 +435,22 @@ function showRankings(parent,rows,analytics,catalog){
     details.replaceChildren()
     const title=selector.value
     label.hidden=!(title==='Аэропорты'||title.startsWith('Страны'))
-    label.textContent='Вылеты и прилёты'
+    label.textContent=tr('Вылеты и прилёты','Departures and arrivals')
     modes.hidden=title!=='Авиакомпании'
     toggle(carriers,!grouping);toggle(groups,grouping)
     const breakdown=title==='Авиакомпании'?count(rows.map(r=>carrierName(r,catalog.airlines,grouping))):descending(categories.get(title))
     const keyMap=new Map()
     const entries=breakdown.map(([raw,n])=>{
       let name=raw
-      if(title==='Аэропорты'&&(catalog.ru?.[raw]?.[0]||catalog.airports[raw]?.[0]))name+=' · '+(catalog.ru?.[raw]?.[0]||catalog.airports[raw][0])
+      const city=title==='Аэропорты'&&(tr(catalog.ru?.[raw]?.[0],'')||catalog.airports[raw]?.[0])
+      if(city)name+=' · '+city
       if(title.startsWith('Страны')&&countryNames&&/^[A-Z]{2}$/.test(raw))name=countryNames.of(raw)
       keyMap.set(name,raw)
       return [name,n]
     })
     details.hidden=true
     label.hidden=false
-    label.textContent=(title==='Аэропорты'||title.startsWith('Страны')?'Вылеты и прилёты · ':'')+'нажмите на строку, чтобы увидеть рейсы и даты'
+    label.textContent=(title==='Аэропорты'||title.startsWith('Страны')?tr('Вылеты и прилёты · ','Departures and arrivals · '):'')+tr('нажмите на строку, чтобы увидеть рейсы и даты','tap a row to see flights and dates')
     rankBars(bars,entries,labelName=>{
       const raw=keyMap.get(labelName)??labelName
       const filtered=rows.filter(r=>{
@@ -453,23 +469,23 @@ function showRankings(parent,rows,analytics,catalog){
   selector.onchange=draw;draw()
   if(ranks.has('Регистрации')){
     const regs=el(section,'div','','statGrid')
-    value(regs,ranks.get('Регистрации').size,'Разных бортов')
-    value(regs,ranks.get('Повторные борта')?.size||0,'Повторных бортов','sky')
+    value(regs,ranks.get('Регистрации').size,tr('Разных бортов','Different aircraft'))
+    value(regs,ranks.get('Повторные борта')?.size||0,tr('Повторных бортов','Repeat aircraft'),'sky')
   }
 }
 export function drawProfile(parent,{rows,future,catalog,totals,analytics,months}){
   const profile=el(parent,'section','','profile')
   const years=[...new Set(rows.map(r=>r.day.slice(0,4)))].sort()
   const range=[years[0],years.at(-1)].filter((v,i,all)=>!i||v!==all[0]).join(' – ')
-  el(profile,'small',(future?'ПЛАНЫ':'МОИ ПОЛЁТЫ')+'   /   '+range,'profileStamp')
+  el(profile,'small',(future?tr('ПЛАНЫ','PLANS'):tr('МОИ ПОЛЁТЫ','MY FLIGHTS'))+'   /   '+range,'profileStamp')
   const first=el(profile,'div','','statGrid three heroStats')
-  value(first,rows.length,'Перелёты')
-  value(first,totals.codes.length,'Аэропорты','sky')
-  value(first,totals.countries.length,'Страны¹','gold')
+  value(first,rows.length,tr('Перелёты','Flights'))
+  value(first,totals.codes.length,tr('Аэропорты','Airports'),'sky')
+  value(first,totals.countries.length,tr('Страны¹','Countries¹'),'gold')
   const more=el(profile,'div','','statGrid profileTotals')
-  value(more,totals.routes?'≈ '+format(totals.km)+' км':'—','По дуге · '+totals.routes+'/'+rows.length,'sky')
-  value(more,totals.timed?time(totals.minutes):'—','В пути · '+totals.timed+'/'+rows.length)
-  el(profile,'small','¹ Включая пересадки')
+  value(more,totals.routes?'≈ '+format(totals.km)+tr(' км',' km'):'—',tr('По дуге · ','Great circle · ')+totals.routes+'/'+rows.length,'sky')
+  value(more,totals.timed?time(totals.minutes):'—',tr('В пути · ','Travel time · ')+totals.timed+'/'+rows.length)
+  el(profile,'small',tr('¹ Включая пересадки','¹ Including connections'))
   monthChart(parent,rows,months,future)
   showGeography(parent,rows,catalog,totals,analytics.rankings[0][1].size)
   showYearComparison(parent,rows)

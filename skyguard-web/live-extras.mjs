@@ -234,6 +234,37 @@ export async function fetchAircraftPhoto({ registration, hex }, fetcher = fetch)
       }
     } catch {}
   }
+  if (modeS) {
+    try {
+      const res = await fetcher(`https://airport-data.com/api/ac_thumb.json?m=${encodeURIComponent(modeS)}&n=1`, { signal: AbortSignal.timeout(8000) })
+      if (res.ok) {
+        const data = await res.json().catch(() => null)
+        const item = data?.data?.[0]
+        if (item?.image?.startsWith('https://airport-data.com/images/aircraft/thumbnails/') &&
+            item?.link?.startsWith('https://airport-data.com/aircraft/photo/')) {
+          return {
+            photo: item.image,
+            photoPage: item.link,
+            credit: item.photographer ? String(item.photographer).trim() : 'Airport-Data',
+            license: 'Airport-Data',
+          }
+        }
+      }
+    } catch {}
+  }
+  return null
+}
+
+export async function fetchMetar(icao, fetcher = fetch) {
+  const code = String(icao || '').trim().toUpperCase()
+  if (!/^[A-Z0-9]{4}$/.test(code)) return null
+  try {
+    const r = await fetcher(`/api/v1/metar?icao=${code}`, { signal: AbortSignal.timeout(8000), cache: 'no-store' })
+    if (r.ok) {
+      const data = await r.json().catch(() => null)
+      if (data?.metar?.rawOb) return data.metar
+    }
+  } catch {}
   return null
 }
 

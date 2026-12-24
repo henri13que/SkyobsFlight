@@ -21,8 +21,9 @@ export function km(a,b){
   const h=Math.sin((a[3]-b[3])*r/2)**2+Math.cos(a[3]*r)*Math.cos(b[3]*r)*Math.sin((a[4]-b[4])*r/2)**2
   return Math.round(12742*Math.asin(Math.sqrt(Math.min(1,h))))
 }
-export function duration(ms){
+export function duration(ms,english=false){
   const m=Math.ceil(Math.abs(ms)/60000)
+  if(english)return [m>=1440?Math.floor(m/1440)+'d':'',m>=60?Math.floor(m/60)%24+'h':'',m%60||!m?m%60+'m':''].filter(Boolean).join(' ')
   return [m>=1440?Math.floor(m/1440)+' д':'',m>=60?Math.floor(m/60)%24+' ч':'',m%60||!m?m%60+' мин':''].filter(Boolean).join(' ')
 }
 const tzNamesRu={
@@ -75,26 +76,28 @@ export function friendlyTimeZone(zoneId,at=Date.now(),english=false){
   if(!label)label=clean.split('/').pop().replaceAll('_',' ')
   return offset?label+' · '+offset:label
 }
-export function estimateMct(a,b,airports={}){
+export function estimateMct(a,b,airports={},english=false){
   if(!a||!b)return null
-  const source='Оценка SkyObs · эвристика'
-  if(a.to!==b.from)return{minutes:150,reason:'смена аэропорта '+a.to+' → '+b.from,source}
+  const t=(ru,en)=>english?en:ru
+  const source=t('Оценка SkyObs · эвристика','SkyObs estimate · heuristic')
+  if(a.to!==b.from)return{minutes:150,reason:t('смена аэропорта ','airport change ')+a.to+' → '+b.from,source}
   const t1=a.arrivalTerminal?.trim()?.toUpperCase(),t2=b.departureTerminal?.trim()?.toUpperCase()
-  if(t1&&t2&&t1!==t2)return{minutes:75,reason:'смена терминала '+t1+' → '+t2,source}
+  if(t1&&t2&&t1!==t2)return{minutes:75,reason:t('смена терминала ','terminal change ')+t1+' → '+t2,source}
   const cOrigin=airports[a.from]?.[6],cHub=airports[a.to]?.[6],cDest=airports[b.to]?.[6]
   const intl=(cOrigin&&cHub&&cOrigin!==cHub)||(cDest&&cHub&&cDest!==cHub)||(cOrigin&&cDest&&cOrigin!==cDest)
-  return intl?{minutes:60,reason:'международная стыковка',source}:{minutes:45,reason:'внутренняя стыковка',source}
+  return intl?{minutes:60,reason:t('международная стыковка','international connection'),source}:{minutes:45,reason:t('внутренняя стыковка','domestic connection'),source}
 }
-export function connection(a,b,airports={}){
+export function connection(a,b,airports={},english=false){
   if(!a||!b||a.demo||b.demo||[a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return ''
+  const t=(ru,en)=>english?en:ru
   const planned=b.departure-a.arrival
   const delta=(b.dep?.time??b.departure)-(a.arr?.time??a.arrival)
   if(!Number.isFinite(delta)||delta>=86400000)return ''
-  if(delta<0)return planned>=0&&planned<86400000?'Риск пропустить пересадку · −'+duration(delta):''
+  if(delta<0)return planned>=0&&planned<86400000?t('Риск пропустить пересадку','Risk of missing the connection')+' · −'+duration(delta,english):''
   const mins=Math.floor(delta/60000)
   const mct=estimateMct(a,b,airports)
-  if(mct&&mins<mct.minutes)return 'Ниже MCT · '+duration(mins*60000)+' (MCT ≈ '+mct.minutes+' мин)'
-  return (a.to!==b.from?'Смена аэропорта · '+a.to+' → '+b.from:'Пересадка · '+a.to)+' · '+duration(mins*60000)
+  if(mct&&mins<mct.minutes)return t('Ниже MCT','Below MCT')+' · '+duration(mins*60000,english)+' (MCT ≈ '+mct.minutes+t(' мин',' min')+')'
+  return (a.to!==b.from?t('Смена аэропорта','Airport change')+' · '+a.to+' → '+b.from:t('Пересадка','Connection')+' · '+a.to)+' · '+duration(mins*60000,english)
 }
 export function chains(rows,now){
   const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
@@ -106,9 +109,18 @@ export function chains(rows,now){
   const ended=g=>g.every(r=>(r.arr?.time??r.arrival)<=now)
   return groups.sort((a,b)=>Number(ended(a))-Number(ended(b)))
 }
-function drawTu204(ctx,color,stale=false){
-  const outline='#0a1729'
-  const fill=stale?'#ffbd58':color
+// Цвета схем берутся из текущей темы (переменные --map-* в style.css). Запасные значения нужны только без CSS.
+export function mapColors(){
+  const css=typeof document!=='undefined'&&typeof getComputedStyle==='function'?getComputedStyle(document.documentElement):null
+  const pick=(name,fallback)=>css?.getPropertyValue('--map-'+name)?.trim()||fallback
+  return {
+    bg:pick('bg','#DCE8F5'),land:pick('land','#6E8CAE'),route:pick('route','#0062CC'),from:pick('from','#0062CC'),to:pick('to','#B45309'),
+    plane:pick('plane','#0C1829'),stale:pick('stale','#B45309'),halo:pick('halo','#FFFFFF'),label:pick('label','rgba(255,255,255,.94)'),near:pick('near','rgba(180,83,9,.14)')
+  }
+}
+function drawTu204(ctx,colors,stale=false){
+  const outline=colors.halo
+  const fill=stale?colors.stale:colors.plane
   const wings=[
     [1.8,-6.2],[20.2,3.6],[21.2,5.8],[19.6,6.2],[10.6,2.7],[5.2,2.5],[1.8,3.9],
     [-1.8,3.9],[-5.2,2.5],[-10.6,2.7],[-19.6,6.2],[-21.2,5.8],[-20.2,3.6],[-1.8,-6.2]
@@ -132,8 +144,8 @@ function drawTu204(ctx,color,stale=false){
     ctx.closePath?.()
   }
   ctx.lineJoin='round';ctx.lineCap='round'
-  // Pass 1: thin outer halo only (keeps wide crisp gap between fuselage and engines)
-  ctx.strokeStyle=outline;ctx.lineWidth=3.0
+  // Pass 1: crisp outer halo that separates the plane from the map
+  ctx.strokeStyle=outline;ctx.lineWidth=4.2
   for(const pts of parts){trace(pts);ctx.stroke()}
   // Pass 2: clean unified white fill on top (no inner borders fusing parts)
   ctx.fillStyle=fill
@@ -143,8 +155,10 @@ function drawTu204(ctx,color,stale=false){
   ctx.strokeStyle=outline;ctx.lineWidth=0.9;ctx.stroke()
 }
 export function draw(canvas,a,b,lines,point=null,english=false){
-  const ctx=canvas.getContext('2d')
+  const ctx=canvas.getContext('2d'),colors=mapColors()
+  canvas.skyobsRedraw=()=>draw(canvas,a,b,lines,point,english)
   ctx.clearRect(0,0,canvas.width,canvas.height)
+  ctx.fillStyle=colors.bg;ctx.fillRect(0,0,canvas.width,canvas.height)
   ctx.setLineDash([])
   const wrap=x=>((x+540)%360)-180
   const mid=a[4]+wrap(b[4]-a[4])/2
@@ -152,7 +166,7 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   const ratio=Math.max(.23,Math.cos(lat*Math.PI/180))
   const scale=Math.min(25,545/Math.max(.1,point?2*Math.abs(wrap(point[4]-mid))*ratio:0,Math.abs(wrap(a[4]-b[4]))*ratio),119/Math.max(.1,point?2*Math.abs(point[3]-lat):0,Math.abs(a[3]-b[3])))
   const xy=([x,y])=>[330+wrap(x-mid)*scale*ratio,103+(lat-y)*scale]
-  ctx.strokeStyle='#376583';ctx.lineWidth=1.7
+  ctx.strokeStyle=colors.land;ctx.lineWidth=1.7
   ctx.beginPath()
   for(const line of lines){
     let prev
@@ -167,10 +181,10 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   const start=xy([a[4],a[3]]),end=xy([b[4],b[3]])
   if(!point){
     ctx.beginPath();ctx.moveTo(...start);ctx.lineTo(...end);ctx.lineWidth=4
-    ctx.setLineDash([12,8]);ctx.strokeStyle='#56c5ff';ctx.stroke()
+    ctx.setLineDash([12,8]);ctx.strokeStyle=colors.route;ctx.stroke();ctx.setLineDash([])
   }
   for(const pt of [start,end]){
-    ctx.beginPath();ctx.arc(...pt,10,0,2*Math.PI);ctx.fillStyle=pt===start?'#56c5ff':'#ffbd58';ctx.fill()
+    ctx.beginPath();ctx.arc(...pt,10,0,2*Math.PI);ctx.fillStyle=pt===start?colors.from:colors.to;ctx.fill()
     const first=pt===start
     ctx.font='bold 20px "Segoe UI", Arial, sans-serif'
     ctx.textAlign='left'
@@ -180,9 +194,9 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     const w=Math.min(290,(measured>0?measured:text.length*11)+20)
     const left=Math.max(4,Math.min(656-w,pt[0]-w/2))
     const y=Math.max(4,Math.min(169,pt[1]+(first?-45:14)))
-    ctx.fillStyle='rgba(8,20,37,0.92)';ctx.fillRect(left,y,w,32)
-    ctx.strokeStyle=first?'rgba(101,214,255,0.45)':'rgba(255,195,96,0.45)';ctx.lineWidth=1.5;ctx.strokeRect(left,y,w,32)
-    ctx.fillStyle=first?'#65d6ff':'#ffc360'
+    ctx.fillStyle=colors.label;ctx.fillRect(left,y,w,32)
+    ctx.strokeStyle=first?colors.from:colors.to;ctx.lineWidth=1.5;ctx.strokeRect(left,y,w,32)
+    ctx.fillStyle=first?colors.from:colors.to
     if(measured>270)ctx.fillText(text,left+10,y+23,w-20)
     else ctx.fillText(text,left+10,y+23)
   }
@@ -192,12 +206,12 @@ export function draw(canvas,a,b,lines,point=null,english=false){
       const rPx=Math.max(24,Math.min(54,scale*1.35))
       ctx.save()
       ctx.beginPath();ctx.arc(x,y,rPx,0,2*Math.PI)
-      ctx.fillStyle='rgba(255,189,88,0.14)';ctx.fill()
-      ctx.setLineDash([6,5]);ctx.strokeStyle='rgba(255,189,88,0.75)';ctx.lineWidth=2;ctx.stroke()
+      ctx.fillStyle=colors.near;ctx.fill()
+      ctx.setLineDash([6,5]);ctx.strokeStyle=colors.to;ctx.lineWidth=2;ctx.stroke()
       ctx.restore()
     }
     ctx.save();ctx.translate(x,y);ctx.rotate((point[5]??90)*Math.PI/180)
-    drawTu204(ctx,'#ffffff',Boolean(point[6]))
+    drawTu204(ctx,colors,Boolean(point[6]))
     ctx.restore()
   }
 }
