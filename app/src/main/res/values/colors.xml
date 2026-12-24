@@ -10,5 +10,6 @@
     <color name="widget_text">#0C1829</color>
     <color name="widget_on_tone">#FFFFFF</color>
     <color name="brand_line">#0062CC</color>
+    <color name="brand_name">#0062CC</color>
     <color name="brand_detail">#0C1829</color>
 </resources>
