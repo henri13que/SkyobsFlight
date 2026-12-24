@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SkyObs Pro</string>
+    <string name="flight_widget_name">SkyObs Pro · Flight</string>
+    <string name="transfer_widget_name">SkyObs Pro · Connection</string>
+    <string name="cover_widget_name">SkyObs Pro · Cover screen</string>
+    <string name="wallet_share_help">Open the attachment or screenshot in the other app. Tap Share or Open with and choose SkyObs Pro. Review the detected boarding pass before saving.</string>
+    <string name="wallet_import_email_hint">Open the .pkpass or PDF attachment and share it with SkyObs Pro</string>
+</resources>

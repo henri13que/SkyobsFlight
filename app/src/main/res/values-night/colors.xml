@@ -9,5 +9,6 @@
     <color name="widget_text">#EAF4FF</color>
     <color name="widget_on_tone">#070B14</color>
     <color name="brand_line">#7ED6FF</color>
+    <color name="brand_name">#4CC3FF</color>
     <color name="brand_detail">#EAF4FF</color>
 </resources>
