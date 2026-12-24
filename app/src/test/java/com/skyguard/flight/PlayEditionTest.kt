@@ -136,4 +136,13 @@ class PlayEditionTest {
         assertEquals(emptySet<String>(), PlayConfig.switchedOff("<html>"))
         assertEquals(emptySet<String>(), PlayConfig.switchedOff(null))
     }
+
+    @Test fun `help lists a limit and a page for every source`() {
+        val limits = com.skyguard.flight.ui.freeLimits()
+        assertTrue(limits.all { it.limit.isNotBlank() && it.page.startsWith("https://") })
+        val names = limits.map { it.name }
+        com.skyguard.flight.ui.keyedSources.forEach { source -> assertTrue("$source", com.skyguard.flight.ui.sourceRules(source)!!.name in names) }
+        println(com.skyguard.flight.ui.freeCoverage())
+        assertFalse("80" in com.skyguard.flight.ui.freeCoverage())
+    }
 }

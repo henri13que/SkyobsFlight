@@ -127,6 +127,7 @@ internal fun SourceDirectory() {
         value = filter, onValueChange = { filter = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
         label = { Text(tr("Например, погода или OAG", "For example, weather or OAG")) },
     )
+    if (Edition.play && query.isEmpty()) FreeLimitsGuide()
     entries.forEach { entry ->
         MetroFold(entry.title, open == entry.title, entry.note) { open = if (open == entry.title) "" else entry.title }
         if (open == entry.title) GuideBody(entry)
