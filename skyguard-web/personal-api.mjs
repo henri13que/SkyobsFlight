@@ -1,6 +1,7 @@
 // Same request contract in the browser, the local Node stand and the Pages Worker.
 // Never accept hostnames, arbitrary headers, forwarding URLs or raw provider responses.
 import {canonical,parseFlights,oagQuery} from './normalize.mjs'
+import {airportZone} from './airport-zones.mjs'
 
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
 export const siteVersion='1.0.2'
@@ -160,51 +161,112 @@ function parseVariFlightMcpBody(text){
   return null
 }
 
+// The tool may answer with a text block: "Flight details: {'code': 200, 'data': [...]}", a Python literal and not JSON.
+function parseVariFlightText(text){
+  const body=text.trim().replace(/^Flight details:\s*/,'').replace(/^```\w*\s*|\s*```$/g,'')
+  try{return JSON.parse(body)}catch{}
+  const literals={None:'null',True:'true',False:'false'}
+  try{
+    return JSON.parse(body.replace(/'((?:[^'\\]|\\.)*)'|"(?:[^"\\]|\\.)*"|\b(?:None|True|False)\b/gs,(token,quoted)=>
+      quoted===undefined?literals[token]||token:JSON.stringify(quoted.replace(/\\(['"\\])/g,'$1'))))
+  }catch{return null}
+}
 function collectVariFlightRows(result){
   const out=[]
   const walk=el=>{
     if(!el||typeof el!=='object')return
     if(Array.isArray(el)){el.forEach(walk);return}
     if(el.FlightNo||el.FlightDepcode){out.push(el);return}
-    for(const k of ['data','flights','items','result'])if(el[k])walk(el[k])
+    for(const k of ['data','flights','results','list','items','result'])if(el[k])walk(el[k])
   }
   if(result?.structuredContent)walk(result.structuredContent)
   if(!out.length&&Array.isArray(result?.content)){
-    for(const b of result.content){
-      if(typeof b?.text==='string'){try{walk(JSON.parse(b.text))}catch{}}
-    }
+    for(const b of result.content)if(typeof b?.text==='string')walk(parseVariFlightText(b.text))
   }
   return out
 }
 
+// Status words of VariFlight V3 (English) and of the older Chinese answers.
+export function variFlightStatus(raw){
+  const s=String(raw??'').trim().toLowerCase().replace(/[\s_-]+/g,' ')
+  if(!s)return 'Статус не получен'
+  // Before "departure" and "arrival": "diverted flight arrival" is not an arrival at the planned airport.
+  if(/^(diver|return)|备降|返航/.test(s))return 'Изменён маршрут'
+  if(/^cancel|取消/.test(s))return 'Отменён'
+  if(/^delay|延误/.test(s))return 'Задержан'
+  if(/^(arriv|landed)|到达/.test(s))return 'Приземлился'
+  if(/^(depart|circl|climb|cruis|descend|landing|in ?air|en ?route)|起飞/.test(s))return 'В полёте'
+  if(/^(gate ?closed)|登机结束|登机口关闭/.test(s))return 'Посадка окончена'
+  if(/^boarding|登机/.test(s))return 'Посадка'
+  if(/^check ?in|值机/.test(s))return 'Регистрация'
+  if(/^(schedul|expected)|计划/.test(s))return 'По расписанию'
+  return 'Статус не получен'
+}
+
+const zoneClocks=new Map()
+function zoneOffset(ms,zone){
+  if(!zoneClocks.has(zone))zoneClocks.set(zone,new Intl.DateTimeFormat('en-US',{timeZone:zone,hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'}))
+  const p=Object.fromEntries(zoneClocks.get(zone).formatToParts(ms).map(x=>[x.type,Number(x.value)]))
+  return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second)-ms
+}
+/** VariFlight sends airport local time without a zone. providerOffset is its org_timezone or dst_timezone, in seconds. */
+export function airportLocalTime(text,code,providerOffset){
+  const m=/^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?\s*(Z|[+-]\d\d:?\d\d)?$/.exec(String(text??'').trim())
+  if(!m)return
+  const ref=Date.parse(m[1]+'T'+m[2]+'Z')
+  if(!Number.isFinite(ref))return
+  if(m[3])return Date.parse(m[1]+'T'+m[2]+m[3].replace(/^([+-]\d\d)(\d\d)$/,'$1:$2'))
+  const offset=/^-?\d{1,5}$/.test(String(providerOffset??''))&&Math.abs(providerOffset)<=50400?Number(providerOffset)*1000:undefined
+  const zone=airportZone(code)
+  if(!zone)return offset===undefined?undefined:ref-offset
+  const around=[...new Set([zoneOffset(ref-86400000,zone),zoneOffset(ref+86400000,zone)])]
+  const valid=around.filter(o=>zoneOffset(ref-o,zone)===o)
+  // The hour repeated when clocks go back has two answers: take the one the provider names, else the first.
+  return ref-(valid.length>1&&valid.includes(offset)?offset:valid[0]??around[0])
+}
+
 function mapVariFlightRows(rawRows,q){
   const out=[]
-  for(const r of rawRows){
+  // A diverted flight also comes as extra legs (LegFlag 1 and 2) next to the planned one.
+  const plannedLegs=rawRows.filter(r=>!['1','2'].includes(String(r.LegFlag??'')))
+  for(const r of plannedLegs.length?plannedLegs:rawRows){
     const from=String(r.FlightDepcode||'').trim().toUpperCase()
     const to=String(r.FlightArrcode||'').trim().toUpperCase()
     if(!iata.test(from)||!iata.test(to)||from===to)continue
     if(q.from&&from!==q.from)continue
     if(q.to&&to!==q.to)continue
-    const depStr=String(r.FlightDeptimePlanDate||'').trim().replace(' ','T')
-    const arrStr=String(r.FlightArrtimePlanDate||'').trim().replace(' ','T')
-    const depMs=Date.parse(depStr.endsWith('Z')||/[+-]\d\d:?\d\d$/.test(depStr)?depStr:depStr+'Z')
-    const arrMs=Date.parse(arrStr.endsWith('Z')||/[+-]\d\d:?\d\d$/.test(arrStr)?arrStr:arrStr+'Z')
-    if(!Number.isFinite(depMs)||!Number.isFinite(arrMs)||arrMs<=depMs)continue
+    const depTime=v=>airportLocalTime(v,from,r.org_timezone),arrTime=v=>airportLocalTime(v,to,r.dst_timezone)
+    const departure=depTime(r.FlightDeptimePlanDate),arrival=arrTime(r.FlightArrtimePlanDate)
+    if(!departure||!arrival||arrival<=departure||arrival-departure>86400000)continue
+    const moment=(convert,plan,actual,...estimates)=>{
+      for(const [text,isActual] of [[actual,true],...estimates.map(v=>[v,false])]){
+        const time=convert(text)
+        if(time&&Math.abs(time-plan)<=3*86400000)return {time,actual:isActual}
+      }
+    }
+    let status=variFlightStatus(r.FlightState)
+    const dep=moment(depTime,departure,r.FlightDeptimeDate,r.FlightDeptimeReadyDate,r.VeryZhunReadyDeptimeDate)
+    const diverted=status==='Изменён маршрут'
+    const arr=diverted?undefined:moment(arrTime,arrival,r.FlightArrtimeDate,r.FlightArrtimeReadyDate,r.VeryZhunReadyArrtimeDate)
+    if(['По расписанию','Статус не получен'].includes(status))status=arr?.actual?'Приземлился':dep?.actual?'В полёте':status
     const num=canonical(r.FlightNo||q.number)||q.number
     out.push({
-      number:num,from,to,departure:depMs,arrival:arrMs,
-      terminal:short(r.FlightTerminal,6),
-      departureTerminal:short(r.FlightHTerminal,6),
+      number:num,from,to,departure,arrival,dep,arr,
+      terminal:diverted?'':code6(r.FlightTerminal),
+      departureTerminal:code6(r.FlightHTerminal),
       gate:short(r.BoardGate,10),
-      checkIn:short(r.CheckInTable,16),
+      checkIn:short(r.CheckinTable||r.CheckInTable,16),
+      baggage:diverted?'':short(r.BaggageID,12),
       registration:short(r.AircraftNumber||r.Registration,14),
-      status:short(r.FlightState||'Scheduled',32),
+      status,
       source:'VariFlight',
       updated:Date.now(),
     })
   }
   return out
 }
+// The flight card accepts only short terminal codes, any other text would reject the whole answer.
+const code6=v=>short(String(v??''),20).toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,6)
 
 async function runVariFlightRequest(req,fetcher){
   const runOnce=async()=>{
@@ -234,8 +296,8 @@ async function runVariFlightRequest(req,fetcher){
         const env=parseVariFlightMcpBody(rawText)
         if(!env||env.error||!env.result||env.result.isError){lastErr=fail(502,'format');continue}
         if(off>0)variFlightActiveKeyIdx=idx
-        const rows=mapVariFlightRows(collectVariFlightRows(env.result),req.q)
-        return success({rows,count:rows.length})
+        const found=collectVariFlightRows(env.result)
+        return success({rows:mapVariFlightRows(found,req.q),count:found.length})
       }catch{
         lastErr=controller.signal.aborted?fail(504,'timeout'):fail(502,'network')
       }finally{clearTimeout(timer)}

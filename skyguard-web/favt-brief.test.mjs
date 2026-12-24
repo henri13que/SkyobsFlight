@@ -79,3 +79,27 @@ test('a lifting posted as a reply is read, not the quoted restriction', () => {
   assert.deepEqual(post.airports, ['TBW'])
   assert.ok(!post.text.includes('ВВЕДЕНЫ'))
 })
+
+test('real channel wordings: departures reopened, reopening added to the original post, small airports', () => {
+  const partial = '⬜️ Аэропорты\n\n— ВНУКОВО\n\n— ЖУКОВСКИЙ (Раменское)\n\n✈️СНЯТЫ ограничения на выпуск воздушных судов. \n\n✈️Ограничения на прием введены для обеспечения безопасности полетов.'
+  assert.equal(classifyFavtText(partial), 'restricted')
+  const by = summarizeFavtByAirport([{ state: 'restricted', text: partial, airports: ['VKO'], at: now }], now)
+  assert.equal(by.VKO.partial, true)
+  assert.equal(classifyFavtText('▫️Аэропорт ИЖЕВСК\n\n✈️ВВЕДЕНЫ временные ограничения на прием и выпуск воздушных судов.\n\nUPD: аэропорт открыт на прием и выпуск воздушных судов'), 'lifted')
+  assert.equal(classifyFavtText('✈️СНЯТЫ временные ограниченияна прием и выпуск воздушных судов.\n\n✈️Ограничения вводили для обеспечения безопасности полетов.'), 'lifted')
+  assert.deepEqual(matchFavtAirports('Аэропорт УХТА'), ['UCT'])
+  assert.deepEqual(matchFavtAirports('Аэропорты БУГУЛЬМА, ИВАНОВО (Южный) и АПАТИТЫ (Хибины)'), ['UUA', 'IWA', 'KVK'])
+  assert.deepEqual(matchFavtAirports('в аэропорту Нарьян-Мара'), ['NNM'])
+})
+
+test('a post older than a day is not presented as the current state', () => {
+  const post = hours => summarizeFavtByAirport([{ state: 'restricted', text: 'Пенза', airports: ['PEZ'], at: now - hours * 3600000 }], now)
+  assert.equal(post(23).PEZ.state, 'restricted')
+  assert.equal(post(25).PEZ, undefined)
+})
+
+test('the app uses the same extra airport names as the website', () => {
+  const list = file => [...readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/[A-Z]{3}=[А-ЯЁа-яё |-]+/g)].map(m => m[0]).sort()
+  assert.ok(list('./favt.mjs').length > 80)
+  assert.deepEqual(list('../app/src/main/java/com/skyguard/flight/FavtNotices.kt').filter(x => list('./favt.mjs').includes(x)), list('./favt.mjs'))
+})

@@ -39,6 +39,6 @@ export function shareText(row, zone, english=false) {
     t('Прилёт','Arrival')+' · '+fmt.format(f.arrival),
     t('Часовой пояс','Time zone')+' · '+zone,
     f.terminal && t('Терминал прилёта','Arrival terminal')+' · '+f.terminal,
-    'SkyObs · '+(row.demo?t('демонстрационные данные','demo data'):row.updated?(row.source==='AeroDataBox'?'AeroDataBox':'OAG')+t(' · снимок на ',' · snapshot of ')+fmt.format(row.updated):t('время введено вручную','times entered manually'))
+    'SkyObs · '+(row.demo?t('демонстрационные данные','demo data'):row.updated?(row.source||'OAG')+t(' · снимок на ',' · snapshot of ')+fmt.format(row.updated):t('время введено вручную','times entered manually'))
   ].filter(Boolean).join('\n')
 }

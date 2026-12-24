@@ -104,15 +104,20 @@ internal object VariFlightDirectClient {
         val rows = extractRows(root)
         val matched = rows.firstOrNull { row ->
             matchesFlight(row, number, date, dep, arr)
-        } ?: rows.singleOrNull() ?: return VariFlightDirectResult(null, 204, null)
+        // Код-шеринг приходит под номером перевозчика. Дата и маршрут должны совпасть и тогда.
+        } ?: rows.singleOrNull { row -> matchesFlight(row, row.str("FlightNo").orEmpty(), date, dep, arr) } ?: return VariFlightDirectResult(null, 204, null)
         val obs = VariFlightObservation(
             observedAt = System.currentTimeMillis() / 1_000L,
             scheduled = matched.str("FlightDeptimePlanDate"),
             status = matched.str("FlightState"),
             terminal = matched.str("FlightHTerminal"),
             gate = matched.str("BoardGate"),
-            desk = matched.str("CheckInTable"),
+            desk = matched.str("CheckinTable") ?: matched.str("CheckInTable"),
             arrivalTerminal = matched.str("FlightTerminal"),
+            estimated = matched.str("FlightDeptimeReadyDate"),
+            actual = matched.str("FlightDeptimeDate"),
+            arrivalEstimated = matched.str("FlightArrtimeReadyDate"),
+            arrivalActual = matched.str("FlightArrtimeDate"),
         )
         return VariFlightDirectResult(obs, 200, null)
     }
@@ -147,7 +152,9 @@ internal object VariFlightDirectClient {
                 status = row.str("FlightState"),
                 departureTerminal = row.str("FlightHTerminal"),
                 departureGate = row.str("BoardGate"),
-                checkInDesk = row.str("CheckInTable"),
+                checkInDesk = row.str("CheckinTable") ?: row.str("CheckInTable"),
+                departureEstimated = row.str("FlightDeptimeReadyDate"),
+                arrivalEstimated = row.str("FlightArrtimeReadyDate"),
                 arrivalTerminal = row.str("FlightTerminal"),
                 aircraftReg = row.str("AircraftNumber") ?: row.str("Registration"),
                 aircraftModeS = row.str("Icao24") ?: row.str("ModeS"),
@@ -251,7 +258,7 @@ internal object VariFlightDirectClient {
         return null
     }
 
-    private fun extractRows(result: JsonObject): List<JsonObject> {
+    internal fun extractRows(result: JsonObject): List<JsonObject> {
         val out = mutableListOf<JsonObject>()
         fun collect(el: JsonElement?) {
             if (el == null || el.isJsonNull) return
@@ -262,7 +269,7 @@ internal object VariFlightDirectClient {
                     if (obj.has("FlightNo") || obj.has("FlightDepcode")) {
                         out += obj
                     } else {
-                        for (k in listOf("data", "flights", "items", "result")) {
+                        for (k in listOf("data", "flights", "results", "list", "items", "result")) {
                             if (obj.has(k)) collect(obj.get(k))
                         }
                     }
@@ -273,10 +280,14 @@ internal object VariFlightDirectClient {
         if (out.isEmpty() && result.has("content") && result.get("content").isJsonArray) {
             for (block in result.getAsJsonArray("content")) {
                 val text = block.takeIf { it.isJsonObject }?.asJsonObject?.str("text") ?: continue
-                runCatching { JsonParser.parseString(text) }.getOrNull()?.let(::collect)
+                // Бывает «Flight details: {'code': 200, …}». Gson читает и одинарные кавычки.
+                val payload = text.trim().removePrefix("Flight details:").trim()
+                    .replace(Regex("^```\\w*\\s*|\\s*```$"), "")
+                runCatching { JsonParser.parseString(payload) }.getOrNull()?.let(::collect)
             }
         }
-        return out
+        // При уходе на запасной приходят и дополнительные участки (LegFlag 1 и 2) рядом с плановым.
+        return out.filter { it.str("LegFlag") !in setOf("1", "2") }.ifEmpty { out }
     }
 
     private fun matchesFlight(row: JsonObject, number: String, date: String, dep: String, arr: String): Boolean {
@@ -293,5 +304,5 @@ internal object VariFlightDirectClient {
     }
 
     private fun JsonObject.str(name: String): String? =
-        get(name)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf(String::isNotEmpty)
+        get(name)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() && it != "None" }
 }

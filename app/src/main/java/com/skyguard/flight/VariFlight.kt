@@ -86,7 +86,34 @@ internal fun VariFlightSearchFlight.toTrackedFlight(
         identityHistory = listOf(FlightIdentity.resolve(expectedFlightNumber, source = "VariFlight search").evidence),
     )
     return VariFlightObservation(observed, departureScheduled, status, departureTerminal,
-        departureGate, checkInDesk, arrivalTerminal).applyTo(flight)
+        departureGate, checkInDesk, arrivalTerminal, departureEstimated, departureActual,
+        arrivalEstimated, arrivalActual).applyTo(flight)
+}
+
+/** Местное время аэропорта. Пустые значения вида «0000-00-00» отбрасываются. */
+private fun variFlightTime(raw: String?): LocalDateTime? =
+    runCatching { LocalDateTime.parse(raw?.trim()?.replace(' ', 'T')) }.getOrNull()
+
+/** Слова VariFlight V3 (английские) и прежних ответов (китайские). Те же правила в skyguard-web/personal-api.mjs. */
+internal fun variFlightStatus(raw: String?): FlightStatus? {
+    val s = raw?.trim()?.lowercase()?.replace(Regex("[\\s_-]+"), " ").orEmpty()
+    fun starts(vararg words: String) = words.any(s::startsWith)
+    fun has(vararg words: String) = words.any { it in s }
+    return when {
+        s.isEmpty() -> null
+        // До «departure» и «arrival»: «diverted flight arrival» — не прилёт в плановый аэропорт.
+        starts("diver", "return") || has("备降", "返航") -> FlightStatus.DIVERTED
+        starts("cancel") || has("取消") -> FlightStatus.CANCELED
+        starts("delay") || has("延误") -> FlightStatus.DELAYED
+        starts("arriv", "landed") || has("到达") -> FlightStatus.ARRIVED
+        starts("depart") || has("起飞") -> FlightStatus.DEPARTED
+        starts("circl", "climb", "cruis", "descend", "landing", "in air", "inair", "en route", "enroute") -> FlightStatus.EN_ROUTE
+        starts("gate closed", "gateclosed") || has("登机结束", "登机口关闭") -> FlightStatus.GATE_CLOSED
+        starts("boarding") || has("登机") -> FlightStatus.BOARDING
+        starts("check in", "checkin") || has("值机") -> FlightStatus.CHECK_IN
+        starts("schedul", "expected") || has("计划") -> FlightStatus.EXPECTED
+        else -> null
+    }
 }
 
 private fun variFlightEndpoint(
@@ -107,7 +134,7 @@ private fun variFlightEndpoint(
         lat = airport?.lat,
         lon = airport?.lon,
         scheduled = scheduled?.trim()?.takeIf(String::isNotEmpty),
-        actual = actual?.trim()?.takeIf(String::isNotEmpty),
+        actual = variFlightTime(actual)?.toString(),
         terminal = terminal?.trim()?.takeIf(String::isNotEmpty),
         gate = gate?.trim()?.takeIf(String::isNotEmpty),
         checkInDesk = checkInDesk?.trim()?.takeIf(String::isNotEmpty),
@@ -123,6 +150,10 @@ internal data class VariFlightObservation(
     val gate: String?,
     val desk: String?,
     val arrivalTerminal: String?,
+    val estimated: String? = null,
+    val actual: String? = null,
+    val arrivalEstimated: String? = null,
+    val arrivalActual: String? = null,
 ) {
     fun applyTo(flight: TrackedFlight): TrackedFlight {
         val dep = flight.departure ?: return flight
@@ -133,9 +164,22 @@ internal data class VariFlightObservation(
         if (observedAt == null) return flight
         val at = Instant.ofEpochSecond(observedAt).toEpochMilli()
         val scheduleChanged = scheduledLocal != null && reported.truncatedTo(ChronoUnit.MINUTES) != scheduledLocal
-        val departure = if (scheduleChanged && (dep.revisedInstant == null || flight.statusSource == "VariFlight")) {
+        val state = variFlightStatus(status)
+        val ownsTimes = flight.statusSource == "VariFlight"
+        /** Прогноз и факт дополняют рейс, но не заменяют время другого источника. */
+        fun FlightEndpoint.withTimes(estimate: String?, fact: String?): FlightEndpoint {
+            val expected = variFlightTime(estimate)?.takeIf { revisedInstant == null || ownsTimes }
+            val happened = variFlightTime(fact)?.takeIf { actualInstant == null || ownsTimes }
+            return copy(
+                revised = expected?.toString() ?: revised, revisedUtc = if (expected != null) null else revisedUtc,
+                actual = happened?.toString() ?: actual, actualUtc = if (happened != null) null else actualUtc,
+            )
+        }
+        val departure = (if (scheduleChanged && (dep.revisedInstant == null || flight.statusSource == "VariFlight")) {
             dep.copy(revised = reported.toString(), revisedUtc = null)
-        } else dep
+        } else dep).withTimes(estimated, actual)
+        val reachesDestination = state != FlightStatus.DIVERTED && state != FlightStatus.CANCELED
+        val arrival = flight.arrival?.let { if (reachesDestination) it.withTimes(arrivalEstimated, arrivalActual) else it }
         val evidence = AirportAssignmentEvidence(AirportAssignmentSource.VARIFLIGHT, confirmedAt = at)
         fun FlightEndpoint.supplement(t: String?, g: String?, d: String?): FlightEndpoint {
             val currentTerminal = knownField(terminal)
@@ -151,19 +195,9 @@ internal data class VariFlightObservation(
                 checkInDesk = knownField(checkInDesk) ?: knownField(d))
         }
         val enriched = flight.copy(departure = departure.supplement(terminal, gate, desk),
-            arrival = flight.arrival?.supplement(arrivalTerminal, null, null))
+            arrival = arrival?.supplement(arrivalTerminal, null, null))
         if ((flight.statusUpdatedAt ?: 0L) > at) return enriched
-        val state = when (status?.lowercase()) {
-            "计划", "scheduled", "expected" -> FlightStatus.EXPECTED
-            "登机", "正在登机", "boarding" -> FlightStatus.BOARDING
-            "延误", "delayed" -> FlightStatus.DELAYED
-            "取消", "cancelled", "canceled" -> FlightStatus.CANCELED
-            "起飞", "departed" -> FlightStatus.DEPARTED
-            "到达", "arrived", "landed" -> FlightStatus.ARRIVED
-            "值机", "checkin" -> FlightStatus.CHECK_IN
-            "登机结束", "gateclosed" -> FlightStatus.GATE_CLOSED
-            else -> return enriched
-        }
+        if (state == null) return enriched
         if (flight.hasRecognizedStatus && flight.statusSource != "VariFlight" &&
             (state == FlightStatus.EXPECTED || at <= (flight.statusUpdatedAt ?: 0L))) return enriched
         return enriched.copy(status = state, statusRaw = status, statusSource = "VariFlight", statusUpdatedAt = at)

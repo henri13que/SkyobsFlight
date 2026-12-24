@@ -138,4 +138,46 @@ class VariFlightTest {
         assertNull(VariFlightSearchFlight(flightNumber = "TK2", departureIata = "TGD", arrivalIata = "IST")
             .toTrackedFlight("TK1", "2026-12-08"))
     }
+
+    @Test fun recognizesDocumentedV3AndChineseStatuses() {
+        val expected = mapOf(
+            FlightStatus.EXPECTED to listOf("schedule", "scheduled", "计划"),
+            FlightStatus.DELAYED to listOf("delay", "延误"),
+            FlightStatus.CANCELED to listOf("cancel", "cancel in advance", "取消", "提前取消"),
+            FlightStatus.DEPARTED to listOf("departure", "起飞"),
+            FlightStatus.ARRIVED to listOf("arrival", "到达"),
+            FlightStatus.EN_ROUTE to listOf("circling", "climbing", "cruising", "descending", "landing"),
+            FlightStatus.DIVERTED to listOf("diversion", "return", "diverted flight arrival", "returned flight cancel", "备降", "返航"),
+            FlightStatus.GATE_CLOSED to listOf("登机结束"),
+            FlightStatus.BOARDING to listOf("正在登机"),
+        )
+        for ((status, words) in expected) for (word in words) assertEquals(word, status, variFlightStatus(word))
+        assertNull(variFlightStatus("something new"))
+    }
+
+    @Test fun actualAndEstimatedTimesAreLocalToEachAirport() {
+        fun search(status: String, arrivalActual: String?) = VariFlightSearchFlight(
+            flightNumber = "SU2136", departureIata = "TGD", arrivalIata = "IST",
+            departureScheduled = "2026-12-24 09:00:00", arrivalScheduled = "2026-12-24 14:05:00",
+            departureEstimated = "2026-12-24 09:30:00", departureActual = "2026-12-24 09:40:00",
+            arrivalEstimated = "2026-12-24 14:20:00", arrivalActual = arrivalActual, status = status,
+        ).toTrackedFlight("SU2136", "2026-12-24")!!
+        val landed = search("arrival", "2026-12-24 14:10:00")
+        assertEquals(java.time.Instant.parse("2026-12-24T08:00:00Z"), landed.departure?.scheduledInstant)
+        assertEquals(java.time.Instant.parse("2026-12-24T08:30:00Z"), landed.departure?.revisedInstant)
+        assertEquals(java.time.Instant.parse("2026-12-24T08:40:00Z"), landed.departure?.actualInstant)
+        assertEquals(java.time.Instant.parse("2026-12-24T11:10:00Z"), landed.arrival?.actualInstant)
+        assertNull(search("departure", "0000-00-00 00:00:00").arrival?.actual)
+        assertEquals(FlightStatus.DIVERTED, search("diversion", null).status)
+        assertNull(search("diversion", null).arrival?.revised)
+    }
+
+    @Test fun readsTextAnswersAndSkipsDiversionLegs() {
+        val text = "Flight details: {'data': [{'FlightNo': 'SU1', 'FlightDepcode': 'SVO', 'BoardGate': None, 'LegFlag': 0}, {'FlightNo': 'SU1', 'LegFlag': 1}]}"
+        val result = com.google.gson.JsonObject().apply {
+            add("content", Gson().toJsonTree(listOf(mapOf("type" to "text", "text" to text))))
+        }
+        val row = VariFlightDirectClient.extractRows(result).single()
+        assertEquals("SVO", row.get("FlightDepcode").asString)
+    }
 }
