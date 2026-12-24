@@ -8,8 +8,11 @@ data class AirportPersonal(val note: String = "", val savedLinks: Set<AirportLin
 internal fun knownField(value: String?): String? =
     value?.trim()?.takeUnless { it.isEmpty() || it.lowercase() in setOf("null", "n/a", "none", "-", "—") }
 
+/** OAG и Яндекс присылают «0», когда терминал неизвестен: например, для Мадрида, где есть только 1, 2, 3, 4 и 4S. */
+internal fun knownTerminal(value: String?): String? = knownField(value)?.takeUnless { it == "0" }
+
 internal fun airportTerminal(iata: String?, value: String?): String? =
-    if (iata == "TGD" || iata == "LYPG") null else knownField(value)
+    if (iata == "TGD" || iata == "LYPG") null else knownTerminal(value)
 
 internal fun officialAirportBoardUrl(iata: String, departure: Boolean): String? = when (iata) {
     "TGD" -> "https://montenegroairports.com/en/podgorica-airport/"

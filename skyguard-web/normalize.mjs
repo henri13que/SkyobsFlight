@@ -9,6 +9,8 @@ const utc=v=>{
 }
 const planned=e=>utc(e.scheduledTime?.utc??(e.date?.utc&&e.time?.utc?e.date.utc+'T'+e.time.utc:undefined))
 const clean=(v,length=12)=>String(v??'').trim().toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,length)
+// «0» приходит, когда терминал неизвестен, см. knownTerminal в приложении.
+const terminalOf=v=>{const t=clean(v,6);return t==='0'?'':t}
 function event(e,arr){
   for(const actual of [true,false]){
     const stamps=e?.[actual?'actualTime':'estimatedTime']
@@ -47,7 +49,7 @@ export function parseFlights(raw,filter={},updated=Date.now()){
     const model=typeof type==='string'?type.trim().slice(0,48):''
     const row={model,registration:clean(s?.equipment?.aircraftRegistrationNumber??x.aircraft?.reg??x.aircraft?.registration??s?.aircraft?.registration),number,from,to,departure,arrival,updated,status,source:aero?'AeroDataBox':'OAG',
       checkIn:clean(s?.departure?.checkInCounter),baggage:diverted?'':clean(s?.arrival?.baggage),
-      departureTerminal:clean(s?.departure?.actualTerminal??d.terminal,6),gate:clean(s?.departure?.gate??d.gate),terminal:diverted?'':clean(s?.arrival?.actualTerminal??a.terminal,6),
+      departureTerminal:terminalOf(s?.departure?.actualTerminal??d.terminal),gate:clean(s?.departure?.gate??d.gate),terminal:diverted?'':terminalOf(s?.arrival?.actualTerminal??a.terminal),
       dep:event(s?.departure??d,false),arr:diverted?undefined:event(s?.arrival??a,true)}
     const key=[number,from,to,departure].join('/')
     result.set(key,mergeFacts(result.get(key),row))

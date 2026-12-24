@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -26,6 +24,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,7 +72,7 @@ internal fun YandexAttribution(data: YandexCopyright?, modifier: Modifier = Modi
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
     val uriHandler = LocalUriHandler.current
-    val attribution = data?.text?.takeIf(String::isNotBlank) ?: stringResource(R.string.yandex_attribution_text)
+    val attribution = yandexSentText(data) ?: stringResource(R.string.yandex_attribution_text)
     val destination = yandexDestination(data?.url) ?: "https://rasp.yandex.ru/"
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (logo != null) {
@@ -87,15 +86,18 @@ internal fun YandexAttribution(data: YandexCopyright?, modifier: Modifier = Modi
                     .height(20.dp),
             )
         }
-        TextButton(
-            onClick = { runCatching { uriHandler.openUri(destination) } },
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-            shape = MaterialTheme.shapes.small,
-        ) {
-            Text(attribution, style = MaterialTheme.typography.labelSmall)
-        }
+        Text(
+            attribution,
+            Modifier.clickable(role = Role.Button) { runCatching { uriHandler.openUri(destination) } }.padding(horizontal = 6.dp, vertical = 14.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
+
+/** Яндекс присылает подпись только по-русски, в английском интерфейсе её заменяет перевод. */
+internal fun yandexSentText(data: YandexCopyright?): String? =
+    data?.text?.takeIf { it.isNotBlank() && !com.skyguard.flight.englishUi() }
 
 private fun yandexDestination(raw: String?): String? {
     val value = raw?.trim()?.let { if (it.startsWith("//")) "https:$it" else it } ?: return null

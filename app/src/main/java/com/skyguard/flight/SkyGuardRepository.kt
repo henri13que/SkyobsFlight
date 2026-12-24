@@ -3377,7 +3377,7 @@ class SkyGuardRepository(context: Context) {
             val visibility = metar?.let { parseVisibilityMeters(it.visib, it.rawOb.orEmpty()) }
             val ceiling = metar?.rawOb?.let { parseCloudCeilingMeters(it) }
             val wx = metar?.wxString?.takeIf { it.isNotBlank() }
-            val wxRu = decodeMetarPhenomenaRu(wx) ?: openMeteo?.current?.weatherCode?.let(WuWeatherUtils::weatherCodeToRu)
+            val wxRu = decodeMetarPhenomenaRu(wx) ?: openMeteo?.current?.weatherCode?.let { WuWeatherUtils.weatherCodeLabel(it) }
 
             val dailyItems = openMeteo?.daily.toForecastItems()
 
@@ -3419,7 +3419,9 @@ class SkyGuardRepository(context: Context) {
                 sunrise = sunriseClock,
                 sunset = sunsetClock,
                 daylightHours = daylight,
-                forecastSummary = openMeteo?.current?.weatherCode?.let { WuWeatherUtils.weatherCodeToRu(it) },
+                daylightMinutes = daylightMinutes,
+                forecastSummary = openMeteo?.current?.weatherCode?.let { WuWeatherUtils.weatherCodeLabel(it) },
+                weatherCode = openMeteo?.current?.weatherCode,
                 maxTempC = openMeteo?.daily?.temperatureMax?.firstOrNull()?.roundToInt(),
                 minTempC = openMeteo?.daily?.temperatureMin?.firstOrNull()?.roundToInt(),
                 weatherGlyph = openMeteo?.current?.weatherCode?.let(WuWeatherUtils::weatherCodeToGlyph),

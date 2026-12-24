@@ -1050,6 +1050,8 @@ private fun RouteAirportCity(
     }
 }
 
+internal fun mainPhenomenon(text: String): String? = text.split(',', ';').firstOrNull()?.trim()
+
 @Composable
 private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
     if (weather == null || !com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.WEATHER)) return
@@ -1066,23 +1068,26 @@ private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
     val condition = when {
         metarExpired -> null
         !weather.phenomenaRu.isNullOrBlank() && (warning || weather.phenomenaRu.contains(Regex("дожд|снег|туман|гроз|град|метел|ливень|дым|rain|snow|fog|thunder|hail|drizzle|mist|squall", RegexOption.IGNORE_CASE))) ->
-            weather.phenomenaRu.split(',', ';').firstOrNull()?.trim()?.take(20)
+            mainPhenomenon(weather.phenomenaRu)
         (weather.gustMs ?: 0) >= 15 -> stringResource(R.string.fl_gusts_ms, weather.gustMs ?: 0)
         else -> null
     }
-    val label = listOfNotNull("⚠".takeIf { warning && glyph != "⚠️" }, glyph, temperature, condition).joinToString(" ")
-    if (label.isBlank()) return
+    val label = listOfNotNull("⚠".takeIf { warning && glyph != "⚠️" }, glyph, temperature).joinToString(" ")
+    if (label.isBlank() && condition == null) return
     val color = if (temperature != null) temperatureInk(weather.tempC) else severity?.tone()?.color() ?: MaterialTheme.colorScheme.primary
-    Text(
-        text = label,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-        color = color,
-        modifier = Modifier.padding(vertical = 4.dp),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    // Описание стоит отдельной строкой: рядом с температурой в половине карточки оно не помещается.
+    Column(Modifier.padding(vertical = 4.dp)) {
+        if (label.isNotBlank()) Text(
+            text = label,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        condition?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color) }
+    }
 }
 
 @Composable

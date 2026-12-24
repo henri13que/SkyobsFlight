@@ -73,6 +73,7 @@ internal fun ConnectKeyDialog(
     var result by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        DialogSystemBars()
         Surface(Modifier.fillMaxSize(), color = SkyTheme.colors.screen, contentColor = SkyTheme.colors.body) {
             Column(
                 Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),

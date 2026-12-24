@@ -145,7 +145,7 @@ internal class YandexScheduleProvider(
         val movement = AdbMovementDto(
             airport = yandexOtherAirport(seg, isDeparture),
             scheduledTime = AdbTimeDto(local = if (isDeparture) seg.departure else seg.arrival),
-            terminal = (if (isDeparture) seg.departureTerminal else seg.arrivalTerminal) ?: seg.terminal,
+            terminal = knownTerminal((if (isDeparture) seg.departureTerminal else seg.arrivalTerminal) ?: seg.terminal),
         )
         return AdbFidsItemDto(
             number = seg.thread?.number,

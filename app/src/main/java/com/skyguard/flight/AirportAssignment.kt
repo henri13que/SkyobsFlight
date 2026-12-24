@@ -22,7 +22,7 @@ internal fun FlightEndpoint.withAssignmentObservation(source: AirportAssignmentS
         if (value != null) AirportAssignmentEvidence(source, confirmedAt = observedAt)
         else AirportAssignmentEvidence(source, missingAt = observedAt)
 
-    val terminal = knownField(terminal)
+    val terminal = knownTerminal(terminal)
     val gate = displayGate
     return copy(terminal = terminal, gate = gate, terminalEvidence = evidence(terminal), gateEvidence = evidence(gate))
 }
