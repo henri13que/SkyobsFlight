@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Личная версия называется SkyObs Pro. Папка debug не попадает в сборку для Google Play, там остаётся SkyObs. -->
+<resources>
+    <string name="app_name">SkyObs Pro</string>
+    <string name="flight_widget_name">SkyObs Pro · Рейс</string>
+    <string name="transfer_widget_name">SkyObs Pro · Пересадка</string>
+    <string name="cover_widget_name">SkyObs Pro · Внешний экран</string>
+    <string name="wallet_share_help">Откройте вложение или скриншот. Нажмите «Поделиться» или «Открыть с помощью» и выберите SkyObs Pro. Проверьте распознанный талон перед сохранением.</string>
+    <string name="wallet_import_email_hint">Откройте вложение .pkpass или PDF и передайте в SkyObs Pro</string>
+</resources>
