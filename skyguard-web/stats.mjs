@@ -1,4 +1,5 @@
 // Offline profile. The aircraft rules and the continent index come from the Android assets.
+import {mapColors} from './routes.mjs'
 export const romanMonths='I II III IV V VI VII VIII IX X XI XII'.split(' ')
 const calendarMonths='Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ')
 const regions={EU:'Европа',AS:'Азия',AF:'Африка',NA:'Северная Америка',SA:'Южная Америка',OC:'Океания',AN:'Антарктида'}
@@ -94,10 +95,13 @@ export function world(canvas,rows,catalog,selection=null){
   const data=atlas(rows,catalog.airports,selection),viewport=frame(data.airports,!!data.region)
   const ctx=canvas.getContext('2d'),{width,height,lon,lat}=viewport
   canvas.width=1200;canvas.height=data.region?800:600
+  const colors=mapColors()
+  canvas.skyobsRedraw=()=>world(canvas,rows,catalog,selection)
+  ctx.fillStyle=colors.bg;ctx.fillRect(0,0,canvas.width,canvas.height)
   const xScale=(canvas.width-36)/width
   const projectX=x=>canvas.width/2+wrap(x-lon)*xScale
   const projectY=y=>canvas.height/2+(lat-y)*(canvas.height-36)/height
-  ctx.lineWidth=2.2;ctx.strokeStyle='#497991'
+  ctx.lineWidth=2.2;ctx.strokeStyle=colors.land
   ctx.beginPath()
   for(const line of catalog.lines){
     let last
@@ -116,8 +120,8 @@ export function world(canvas,rows,catalog,selection=null){
       ctx.moveTo(x+shift*xScale,projectY(a[3]));ctx.lineTo(x+shift*xScale+diff,projectY(b[3]))
     }
   }
-  ctx.strokeStyle='#52c4ff99';ctx.lineWidth=2.8;ctx.stroke()
-  ctx.fillStyle='#ffbd58';ctx.strokeStyle='#071529';ctx.lineWidth=3.5
+  ctx.globalAlpha=.6;ctx.strokeStyle=colors.route;ctx.lineWidth=2.8;ctx.stroke();ctx.globalAlpha=1
+  ctx.fillStyle=colors.to;ctx.strokeStyle=colors.halo;ctx.lineWidth=3.5
   const hitPoints=[]
   for(let i=0;i<data.airports.length;i++){
     const port=data.airports[i],x=projectX(port[4]),y=projectY(port[3])

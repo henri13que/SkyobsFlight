@@ -1,4 +1,4 @@
-import {dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
+import {airlineBrand,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
 const canPublish=location.origin==='https://skyobs.pages.dev'
 const checksByFlight=new Map()
 import {chains,estimateMct} from './routes.mjs'
@@ -222,6 +222,17 @@ function show(row){
   put('arrival',local(row.arrival,row.to))
   const a=port(row.from),b=port(row.to)
   const carrier=row.number.match(/^[A-Z]{3}(?=\d)/)?.[0]||row.number.slice(0,2)
+  const brand=airlineBrand(row.number,catalog.airlines[carrier],catalog)
+  const topBar=card.querySelector('.bar')
+  if(brand&&topBar){
+    topBar.classList.add('cardBrandBar')
+    topBar.style.setProperty('--brand-bg',brand.background||brand.primary)
+    topBar.style.setProperty('--brand-fg',brand.foreground)
+    if(brand.accent&&brand.accent.toLowerCase()!==brand.primary.toLowerCase()&&brand.accent.toLowerCase()!==brand.foreground.toLowerCase()){
+      topBar.style.setProperty('--brand-accent',brand.accent)
+      topBar.classList.add('hasAccent')
+    }
+  }
   if(!viewKey&&!row.demo&&enabled.has('logos')&&/^[A-Z0-9]{2}$/.test(carrier)){
     const logo=new Image()
     logo.alt=carrier;logo.referrerPolicy='no-referrer';logo.onerror=()=>logo.remove()
@@ -253,7 +264,7 @@ function show(row){
     const fmtClock=t=>wall(t,tz(row.from)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2 ')
     const bb=document.createElement('small')
     bb.className='beforeBoardingLine'
-    bb.style.cssText='display:block;color:#a8c5df;margin:4px 0;font-size:12px;font-variant-numeric:tabular-nums'
+    bb.style.cssText='display:block;color:var(--muted);margin:4px 0;font-size:12px;font-variant-numeric:tabular-nums'
     bb.textContent='Регистрация до ≈ '+fmtClock(regBefore)+' · Посадка до ≈ '+fmtClock(boardBefore)
     card.querySelector('progress')?.before(bb)
   }
@@ -516,6 +527,7 @@ if(fragment.has('tgWebAppData')){
     if(tg?.platform)layout(tg.platform)
     tg?.ready()
     tg?.expand()
+    window.skyobsTheme?.useTelegram(tg)
     if(standalone){
       $('#host').textContent='TG · ГОСТЬ'
       return
@@ -894,8 +906,8 @@ function guest(row){
 }
 const finder=$('#finder'),file=$('#file'),selectProvider=$('#findProvider')
 const client=createPersonalClient()
-const active=k=>enabled.has(({rapid:'oag',adsb:'sky'})[k]||k)
-const supported=()=>['oag','rapid','yandex'].filter(active)
+const active=k=>enabled.has(({rapid:'oag',adsb:'sky'})[k]||k) || (k==='variflight'&&(enabled.has('variflight')||enabled.has('oag')))
+const supported=()=>['oag','rapid','variflight','yandex'].filter(active)
 const routeName=k=>client.mode(k)==='gateway'?'через SkyObs':'напрямую'
 let requestId=0
 function clearResults(){
@@ -950,6 +962,7 @@ function setProvider(){
   $('#findHelp').textContent=({
     oag:'Номер рейса, маршрут или аэропорт. Для табло прилёта укажите только «Куда». До 10 участков.',
     rapid:'Укажите номер рейса и дату вылета. Один запрос расходует квоту RapidAPI.',
+  variflight:'Укажите номер рейса и дату вылета (VariFlight MCP · 1–2 ключа, строго по одному).',
     yandex:'Укажите один аэропорт. «Откуда» — вылеты, «Куда» — прилёты. Это расписание без подтверждения факта.'
   })[k]
   if(!has)$('#result').textContent='Подключите источник в «Мои API» или введите рейс вручную.'
@@ -1383,7 +1396,7 @@ function renderBoards(){
     const left=document.createElement('div')
     const title=document.createElement('div');title.className='boardCardCode';title.textContent=code
     const icaoEl=document.createElement('small');icaoEl.textContent=icao;title.append(icaoEl)
-    const cityEl=document.createElement('div');cityEl.style.cssText='font-size:13px;color:#cfe3f5;margin-top:2px';cityEl.textContent=city
+    const cityEl=document.createElement('div');cityEl.style.cssText='font-size:13px;color:var(--text-soft);margin-top:2px';cityEl.textContent=city
     left.append(title,cityEl)
     const star=document.createElement('button');star.type='button';star.className='boardStar'
     const isFav=favAirports.has(code)
@@ -1415,7 +1428,7 @@ function renderBoards(){
     }
     card.append(head,meta)
     if(favt?.text){
-      const note=document.createElement('small');note.style.cssText='color:#dce8f5;font-size:12px;line-height:1.35'
+      const note=document.createElement('small');note.style.cssText='color:var(--text-soft);font-size:12px;line-height:1.35'
       note.textContent=favt.text.slice(0,140)+(favt.text.length>140?'…':'')
       card.append(note)
     }
@@ -1511,6 +1524,7 @@ function renderInlineSearchState(){
     :({
       oag:'Номер рейса или маршрут (до 10 участков).',
       rapid:'Поиск по номеру и дате вылета (AeroDataBox · RapidAPI).',
+  variflight:'Поиск по номеру и дате вылета (VariFlight MCP · 1–2 ключа).',
       yandex:'Выберите аэропорт и направление табло.',
     })[k]||''
   setInlineBoardDir(inlineBoardDir)
@@ -1813,6 +1827,7 @@ function setupSettingsHub(){
       bar.append(linkBtn)
     }
     dlg.prepend(bar)
+    if(dialogId==='builder'&&window.skyobsTheme)bar.after(window.skyobsTheme.picker())
   }
   const dlg=$('#dataHub'),st=$('#dataHubStatus'),pwd=$('#dhWalletPwd')
   const showHubStatus=(text,kind='info')=>{
@@ -1893,6 +1908,8 @@ setupSettingsHub()
 window.skyobsApplyLang=(lang=getWebLang())=>{
   applyWebLang(document,lang)
   if(currentTab==='wallet')renderWallet()
+  else if(currentTab==='flights'&&typeof render==='function')render()
+  else if(currentTab==='boards'&&typeof renderBoards==='function')renderBoards()
 }
 if($('#langToggleBtn'))$('#langToggleBtn').onclick=()=>{
   const next=setWebLang(getWebLang()==='en'?'ru':'en')

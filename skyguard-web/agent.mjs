@@ -32,6 +32,38 @@ function colorLuminance(hex){
   const lin=s=>{const c=parseInt(s,16)/255;return c<=0.03928?c/12.92:((c+0.055)/1.055)**2.4}
   return 0.2126*lin(v[1])+0.7152*lin(v[2])+0.0722*lin(v[3])
 }
+const BRAND_GRADIENTS={
+  W6:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+  W4:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+  W9:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+  '5W':'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+  WZZ:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+  WMT:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+  WUK:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+  WAZ:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
+  FR:'linear-gradient(115deg,#062A73 0%,#0940AD 68%,#0E51CC 100%)',
+  RK:'linear-gradient(115deg,#062A73 0%,#0940AD 68%,#0E51CC 100%)',
+  RYR:'linear-gradient(115deg,#062A73 0%,#0940AD 68%,#0E51CC 100%)',
+  RUK:'linear-gradient(115deg,#062A73 0%,#0940AD 68%,#0E51CC 100%)',
+  LH:'linear-gradient(115deg,#05164D 0%,#0B236E 65%,#13328A 100%)',
+  DLH:'linear-gradient(115deg,#05164D 0%,#0B236E 65%,#13328A 100%)',
+  U2:'linear-gradient(115deg,#FF7700 0%,#FF5E00 55%,#DC4200 100%)',
+  EC:'linear-gradient(115deg,#FF7700 0%,#FF5E00 55%,#DC4200 100%)',
+  DS:'linear-gradient(115deg,#FF7700 0%,#FF5E00 55%,#DC4200 100%)',
+  EZY:'linear-gradient(115deg,#FF7700 0%,#FF5E00 55%,#DC4200 100%)',
+  QR:'linear-gradient(115deg,#4A092A 0%,#6B113E 58%,#82194D 100%)',
+  QTR:'linear-gradient(115deg,#4A092A 0%,#6B113E 58%,#82194D 100%)',
+  SU:'linear-gradient(115deg,#013570 0%,#044E9E 60%,#1562B5 100%)',
+  AFL:'linear-gradient(115deg,#013570 0%,#044E9E 60%,#1562B5 100%)',
+  JU:'linear-gradient(115deg,#00234A 0%,#063A73 62%,#144B8A 100%)',
+  ASL:'linear-gradient(115deg,#00234A 0%,#063A73 62%,#144B8A 100%)',
+  BA:'linear-gradient(115deg,#0F2B57 0%,#194787 65%,#2359A3 100%)',
+  BAW:'linear-gradient(115deg,#0F2B57 0%,#194787 65%,#2359A3 100%)',
+  S7:'linear-gradient(115deg,#A8D941 0%,#86BC32 55%,#5C9829 100%)',
+  SBI:'linear-gradient(115deg,#A8D941 0%,#86BC32 55%,#5C9829 100%)',
+  '4O':'linear-gradient(115deg,#1C1D4A 0%,#2A2C6E 58%,#393C8A 100%)',
+  MNE:'linear-gradient(115deg,#1C1D4A 0%,#2A2C6E 58%,#393C8A 100%)',
+}
 export function airlineBrand(number,airlineName,catalog){
   const code=/^[A-Z]{3}(?=\d)/.exec(number||'')?.[0]||number?.slice(0,2)?.toUpperCase()
   if(!code)return null
@@ -39,7 +71,8 @@ export function airlineBrand(number,airlineName,catalog){
   const pair=(code==='4O'||code==='MNE')?['#25265E','#FFFFFF']:catalog?.brands?.[code]
   if(!pair?.length||!/^#[0-9a-f]{6}$/i.test(pair[0]))return null
   const light=colorLuminance(pair[0])>0.179
-  return {primary:pair[0],accent:pair[1]||null,mark:pair[2]||null,foreground:light?'#0c1b2c':'#ffffff',light}
+  const gradient=BRAND_GRADIENTS[code]||null
+  return {primary:pair[0],gradient,background:gradient||pair[0],accent:pair[1]||null,mark:pair[2]||null,foreground:light?'#0c1b2c':'#ffffff',light}
 }
 const translations={'Прибыл':'Arrived','В полёте':'In flight','Вылетел':'Departed','По расписанию':'Scheduled','Задержан':'Delayed','Отменён':'Cancelled','Приземлился':'Landed','Ожидается':'Expected','Регистрация':'Check-in','У гейта':'At gate','Посадка':'Boarding','Изменён маршрут':'Diverted','Статус не получен':'Status unavailable','На подлёте':'Approaching','Приближается':'Approaching'}
 const significantWxRe=/дожд|снег|туман|дым|мгл|гроз|град|метел|ливень|шторм|пыль|rain|snow|fog|haze|mist|storm|drizzle|sleet|thunder/i
@@ -90,7 +123,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const brand=airlineBrand(r.number,r.airline,catalog)
   const h=element(card,'h2','','flightTitle'+(brand?' branded '+(brand.light?'brandLight':'brandDark'):''))
   if(brand&&h.style?.setProperty){
-    h.style.setProperty('--brand-bg',brand.primary)
+    h.style.setProperty('--brand-bg',brand.background||brand.primary)
     h.style.setProperty('--brand-fg',brand.foreground)
     if(brand.accent&&brand.accent.toLowerCase()!==brand.primary.toLowerCase()&&brand.accent.toLowerCase()!==brand.foreground.toLowerCase())h.style.setProperty('--brand-accent',brand.accent)
   }
@@ -592,12 +625,16 @@ export function startViewer(target){
     })
     return
   }
+  let themeRow=null
+  const themeBar=()=>{const next=globalThis.skyobsTheme?.picker(en);if(!next)return;themeRow?.remove();target.before(next);themeRow=next}
+  themeBar()
   const clear=()=>{last=null;stale=false;target.textContent=en?'Access expired or revoked':'Доступ завершён или ссылка недействительна.'}
   async function render(){
     const data=await catalog
     if(!last||Date.now()>=last.expires)return clear()
     const t=(ru,eng)=>en?eng:ru
     document.documentElement.lang=en?'en':'ru'
+    themeBar()
     target.replaceChildren()
     if(stale)element(target,'div',t('Нет связи · показаны последние сохранённые данные. Повторим автоматически.','Connection lost · showing last received data. Retrying automatically.'),'clientNote staleNotice')
     const tools=element(target,'div','','clientHead')

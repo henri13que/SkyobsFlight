@@ -16,8 +16,9 @@ function apiReply(payload){
 export async function gateway(request,fetcher=fetch){
   const url=new URL(request.url)
   const deny=(status,error)=>apiReply({status,error})
-  if(!url.pathname.startsWith(apiPrefix)||url.search)return deny(400,'path')
+  if(!url.pathname.startsWith(apiPrefix))return deny(400,'path')
   const mode=url.pathname.slice(apiPrefix.length)
+  if(url.search&&mode!=='metar')return deny(400,'path')
   if(mode==='health'&&request.method==='GET')return apiReply({status:200,version:siteVersion,protocol:personalVersion,personal:true,providers:endpointNames})
   if(mode==='favt'){
     if(request.method!=='GET')return deny(405,'method')
@@ -25,6 +26,20 @@ export async function gateway(request,fetcher=fetch){
     if(sfs&&sfs!=='same-origin'&&sfs!=='none')return deny(403,'origin')
     try{return apiReply({status:200,...await fetchFavtFeed(fetcher)})}
     catch{return deny(502,'gateway')}
+  }
+  if(mode==='metar'){
+    if(request.method!=='GET')return deny(405,'method')
+    const sfs=request.headers.get('sec-fetch-site')
+    if(sfs&&sfs!=='same-origin'&&sfs!=='none')return deny(403,'origin')
+    const icao=(url.searchParams.get('icao')||'').trim().toUpperCase()
+    if(!/^[A-Z0-9]{4}$/.test(icao))return deny(400,'icao')
+    try{
+      const r=await fetcher(`https://aviationweather.gov/api/data/metar?ids=${icao}&format=json`,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000)})
+      if(!r.ok)return deny(502,'metar')
+      const arr=await r.json().catch(()=>[])
+      const item=Array.isArray(arr)?arr[0]:null
+      return apiReply({status:200,metar:item?{icao,rawOb:String(item.rawOb||'').slice(0,220),temp:item.temp??null,wspd:item.wspd??null,wdir:item.wdir??null,fltCat:item.fltCat||null}:null})
+    }catch{return deny(502,'metar')}
   }
   if(!endpointNames.includes(mode))return deny(404,'endpoint')
   if(request.method!=='POST')return deny(405,'method')

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyWebLang, formatBaggageI18n, tKey, tr } from './i18n.mjs'
+import { applyWebLang, formatBaggageI18n, tKey, tr, translateText } from './i18n.mjs'
 
 test('tr switches cleanly between RU and EN', () => {
   assert.equal(tr('Кошелёк', 'Wallet', 'ru'), 'Кошелёк')
@@ -42,4 +42,15 @@ test('formatBaggageI18n handles EN and RU allowances symmetrically', () => {
   assert.equal(formatBaggageI18n('2PC', 'en'), '2 pieces')
   assert.equal(formatBaggageI18n('50LB', 'en'), '50 lb (≈ 23 kg)')
   assert.equal(formatBaggageI18n('2x23KG', 'ru'), '2 × 23 кг (46 кг)')
+})
+
+
+test('translateText converts UI phrases, units, and parameterized flight strings to EN', () => {
+  assert.equal(translateText('Табло и аэропорты', 'en'), 'Boards & airports')
+  assert.equal(translateText('Терм. 2B', 'en'), 'Term. 2B')
+  assert.equal(translateText('Регистрация до ≈ 23.12 19:00 · Посадка до ≈ 23.12 19:15', 'en'), 'Check-in until ≈ 23.12 19:00 · Boarding until ≈ 23.12 19:15')
+  assert.equal(translateText('2 ч 10 мин · 1250 км · схема', 'en'), '2 h 10 m · 1250 km · map')
+  assert.equal(translateText('До вылета · 1 ч 15 мин', 'en'), 'Until departure · 1 h 15 m')
+  assert.equal(translateText('Билет: 297 Wizz Air · кодшер', 'en'), 'Ticket: 297 Wizz Air · codeshare')
+  assert.equal(translateText('Терм. 2B', 'ru'), 'Терм. 2B')
 })

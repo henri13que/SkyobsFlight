@@ -5,7 +5,7 @@ import {canonical,parseFlights,oagQuery} from './normalize.mjs'
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
 export const siteVersion='1.0.2'
 export const personalVersion='0.7.5'
-export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb'])
+export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight'])
 const iata=/^[A-Z]{3}$/
 const dayOK=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s
 const short=(v,n=60)=>typeof v==='string'?v.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n):''
@@ -16,6 +16,10 @@ export function validKey(provider,key){
   if(typeof key!=='string')return false
   if(provider==='adsb')return key===''
   if(provider==='sky')return !key||/^[A-Za-z0-9._~+/-]{6,8188}={0,2}$/.test(key)
+  if(provider==='variflight'){
+    const parts=key.split(',').map(s=>s.trim()).filter(Boolean)
+    return parts.length>=1&&parts.length<=2&&parts.every(p=>/^[-a-zA-Z0-9_+.~]{12,254}={0,2}$/.test(p))
+  }
   return ['oag','yandex','rapid'].includes(provider)&&/^[-a-zA-Z0-9_+.~]{5,254}={0,2}$/.test(key)
 }
 
@@ -47,6 +51,11 @@ export function requestFor(provider,args,key){
     if(!q.number)return fail(400,'number')
     return {url:'https://aerodatabox.p.rapidapi.com/flights/number/'+q.number+'/'+q.date,
       headers:{'X-RapidAPI-Host':'aerodatabox.p.rapidapi.com','X-RapidAPI-Key':key},q}
+  }
+  if(provider==='variflight'){
+    if(!q.number)return fail(400,'number')
+    const keys=key.split(',').map(s=>s.trim()).filter(Boolean)
+    return {url:'https://ai.variflight.com/servers/aviation/mcp',headers:{},keys,q}
   }
   // Match the Android Flight Info request. Arrival-only boards use the arrival day.
   params.set('Limit','10')
@@ -131,9 +140,121 @@ async function upstream(url,headers,fetcher){
   finally{clearTimeout(timer)}
 }
 
+let variFlightQueue=Promise.resolve()
+let variFlightActiveKeyIdx=0
+
+function parseVariFlightMcpBody(text){
+  const trimmed=String(text||'').trim()
+  if(!trimmed)return null
+  if(trimmed.startsWith('{')){try{return JSON.parse(trimmed)}catch{return null}}
+  let buf=[]
+  const msgs=[]
+  for(const line of trimmed.split(/\r?\n/)){
+    if(!line.trim()){if(buf.length){msgs.push(buf.join('\n'));buf=[]}}
+    else if(line.trimStart().startsWith('data:'))buf.push(line.trimStart().slice(5).trimStart())
+  }
+  if(buf.length)msgs.push(buf.join('\n'))
+  for(const m of msgs){
+    try{const obj=JSON.parse(m);if(obj&&(obj.result||obj.error))return obj}catch{}
+  }
+  return null
+}
+
+function collectVariFlightRows(result){
+  const out=[]
+  const walk=el=>{
+    if(!el||typeof el!=='object')return
+    if(Array.isArray(el)){el.forEach(walk);return}
+    if(el.FlightNo||el.FlightDepcode){out.push(el);return}
+    for(const k of ['data','flights','items','result'])if(el[k])walk(el[k])
+  }
+  if(result?.structuredContent)walk(result.structuredContent)
+  if(!out.length&&Array.isArray(result?.content)){
+    for(const b of result.content){
+      if(typeof b?.text==='string'){try{walk(JSON.parse(b.text))}catch{}}
+    }
+  }
+  return out
+}
+
+function mapVariFlightRows(rawRows,q){
+  const out=[]
+  for(const r of rawRows){
+    const from=String(r.FlightDepcode||'').trim().toUpperCase()
+    const to=String(r.FlightArrcode||'').trim().toUpperCase()
+    if(!iata.test(from)||!iata.test(to)||from===to)continue
+    if(q.from&&from!==q.from)continue
+    if(q.to&&to!==q.to)continue
+    const depStr=String(r.FlightDeptimePlanDate||'').trim().replace(' ','T')
+    const arrStr=String(r.FlightArrtimePlanDate||'').trim().replace(' ','T')
+    const depMs=Date.parse(depStr.endsWith('Z')||/[+-]\d\d:?\d\d$/.test(depStr)?depStr:depStr+'Z')
+    const arrMs=Date.parse(arrStr.endsWith('Z')||/[+-]\d\d:?\d\d$/.test(arrStr)?arrStr:arrStr+'Z')
+    if(!Number.isFinite(depMs)||!Number.isFinite(arrMs)||arrMs<=depMs)continue
+    const num=canonical(r.FlightNo||q.number)||q.number
+    out.push({
+      number:num,from,to,departure:depMs,arrival:arrMs,
+      terminal:short(r.FlightTerminal,6),
+      departureTerminal:short(r.FlightHTerminal,6),
+      gate:short(r.BoardGate,10),
+      checkIn:short(r.CheckInTable,16),
+      registration:short(r.AircraftNumber||r.Registration,14),
+      status:short(r.FlightState||'Scheduled',32),
+      source:'VariFlight',
+      updated:Date.now(),
+    })
+  }
+  return out
+}
+
+async function runVariFlightRequest(req,fetcher){
+  const runOnce=async()=>{
+    const keys=req.keys||[]
+    if(!keys.length)return fail(401,'missing_key')
+    const start=Math.min(variFlightActiveKeyIdx,keys.length-1)
+    const args={fnum:req.q.number,date:req.q.date}
+    if(req.q.from&&req.q.to){args.dep=req.q.from;args.arr=req.q.to}
+    const body=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'searchFlightsByNumber',arguments:args}})
+    let lastErr=fail(502,'network')
+    for(let off=0;off<keys.length;off++){
+      const idx=(start+off)%keys.length
+      const controller=new AbortController()
+      const timer=setTimeout(()=>controller.abort(),25000)
+      try{
+        const res=await fetcher(req.url,{
+          method:'POST',
+          headers:{'X-API-Key':keys[idx],'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
+          body,cache:'no-store',credentials:'omit',redirect:'manual',referrerPolicy:'no-referrer',signal:controller.signal
+        })
+        if(res.type==='opaqueredirect'||res.status>=300&&res.status<400){lastErr=fail(502,'redirect');continue}
+        if(!res.ok){
+          const status=[400,401,403,404,408,422,429,503,504].includes(res.status)?res.status:502
+          lastErr=fail(status,'provider',{upstream:res.status});continue
+        }
+        const rawText=await res.text()
+        const env=parseVariFlightMcpBody(rawText)
+        if(!env||env.error||!env.result||env.result.isError){lastErr=fail(502,'format');continue}
+        if(off>0)variFlightActiveKeyIdx=idx
+        const rows=mapVariFlightRows(collectVariFlightRows(env.result),req.q)
+        return success({rows,count:rows.length})
+      }catch{
+        lastErr=controller.signal.aborted?fail(504,'timeout'):fail(502,'network')
+      }finally{clearTimeout(timer)}
+    }
+    return lastErr
+  }
+  const job=variFlightQueue.then(runOnce,runOnce)
+  variFlightQueue=job.then(()=>{},()=>{})
+  return job
+}
+
 export async function personalRequest(provider,args,key='',fetcher=fetch){
   const req=requestFor(provider,args,key)
   if(req.error)return req
+  if(provider==='variflight'){
+    const result=await runVariFlightRequest(req,fetcher)
+    if(key&&JSON.stringify(result).includes(key.split(',')[0].trim()))return fail(502,'format')
+    return result
+  }
   const response=await upstream(req.url,req.headers,fetcher)
   if(response.error)return response
   if(response.status===204)return ['oag','rapid'].includes(provider)?success({rows:[],count:0}):fail(502,'format')

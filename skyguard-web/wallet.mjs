@@ -740,7 +740,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const btn = el(spineBox, 'button', '', 'walletSpine')
         btn.type = 'button'
         if (rep.passBg) { btn.style.setProperty('--brand-bg', rep.passBg); btn.style.setProperty('--brand-fg', rep.passFg || '#fff') }
-        else if (repBrand) { btn.style.setProperty('--brand-bg', repBrand.primary); btn.style.setProperty('--brand-fg', repBrand.foreground) }
+        else if (repBrand) { btn.style.setProperty('--brand-bg', repBrand.background || repBrand.primary); btn.style.setProperty('--brand-fg', repBrand.foreground) }
         el(btn, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
         if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
         else if (rep.date) el(btn, 'small', rep.date.split('-').reverse().join('.'))
@@ -773,8 +773,12 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         top.style.setProperty('--brand-bg', pass.passBg)
         top.style.setProperty('--brand-fg', pass.passFg || '#ffffff')
       } else if (brand) {
-        top.style.setProperty('--brand-bg', brand.primary)
+        top.style.setProperty('--brand-bg', brand.background || brand.primary)
         top.style.setProperty('--brand-fg', brand.foreground)
+        if (brand.accent && brand.accent.toLowerCase() !== brand.primary.toLowerCase() && brand.accent.toLowerCase() !== brand.foreground.toLowerCase()) {
+          top.style.setProperty('--brand-accent', brand.accent)
+          top.classList.add('hasAccent')
+        }
       }
       const left = el(top, 'div', '', 'passBrandLeft')
       if (pass.passLogo) {

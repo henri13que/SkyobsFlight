@@ -1,4 +1,4 @@
-// Lightweight RU/EN i18n helper for SkyObs Web (localStorage persisted, zero dependencies).
+// Lightweight RU/EN i18n engine for SkyObs Web (localStorage persisted, zero dependencies).
 import { formatBaggageRu } from './baggage.mjs'
 
 export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
@@ -58,6 +58,486 @@ export const WEB_DICT = {
   'keys.close': ['Применить и закрыть', 'Apply & close'],
 }
 
+// Comprehensive RU -> EN phrase map for static HTML and dynamic DOM content.
+export const RU_TO_EN_EXACT = {
+  // Titles & generic controls
+  'SkyObs · Рейсы': 'SkyObs · Flights',
+  'Рейс · SkyObs': 'Flight · SkyObs',
+  'Настройки': 'Settings',
+  '⚙ Настройки': '⚙ Settings',
+  'Оформление': 'Appearance',
+  'Как в системе': 'System',
+  'Светлая': 'Light',
+  'Тёмная': 'Dark',
+  'Разделы': 'Sections',
+  'Закрыть': 'Close',
+  'Закрыть без применения ввода': 'Close without saving',
+  'Отмена': 'Cancel',
+  'Сохранить': 'Save',
+  'Применить': 'Apply',
+  'Применить и закрыть': 'Apply & close',
+  'Далее': 'Next',
+  'Назад': 'Back',
+  'Обновить': 'Refresh',
+  'Сбросить': 'Reset',
+  'Удалить': 'Delete',
+  'Изменить': 'Edit',
+  'Копировать': 'Copy',
+  'Скопировано': 'Copied',
+  'Поделиться…': 'Share…',
+  'Поделиться': 'Share',
+  'Поделиться рейсом': 'Share flight',
+  'Проверить': 'Check',
+  'Найти': 'Search',
+  'Добавить': 'Add',
+  '＋ Добавить': '＋ Add',
+  'Добавить рейс': 'Add flight',
+  'Изменить рейс': 'Edit flight',
+  'Ввести вручную': 'Enter manually',
+  'Импорт .ics': 'Import .ics',
+  'Открыть': 'Open',
+  'Выбрать': 'Choose',
+  'Загрузить': 'Load',
+  'Сохранить и найти': 'Save & search',
+  'Сохранить на устройстве': 'Save on device',
+  'Удалить с устройства': 'Remove from device',
+  'Забыть в сеансе': 'Forget for session',
+  'Посмотреть пример': 'View sample flight',
+  'Ваш первый маршрут': 'Your first itinerary',
+  'Введите данные билета или откройте пример. Рейсы сохраняются в этом браузере.': 'Enter your ticket details or open a sample flight. Flights are saved locally in this browser.',
+  'Проверяем доступ…': 'Checking access…',
+
+  // Flight statuses & card labels
+  'По расписанию': 'Scheduled',
+  'По плану': 'Scheduled',
+  'В полёте': 'In flight',
+  'Вылетел': 'Departed',
+  'Прибыл': 'Arrived',
+  'Приземлился': 'Landed',
+  'Задержан': 'Delayed',
+  'Отменён': 'Cancelled',
+  'Ожидается': 'Expected',
+  'Регистрация': 'Check-in',
+  'У гейта': 'At gate',
+  'Посадка': 'Boarding',
+  'Посадка окончена': 'Gate closed',
+  'Изменён маршрут': 'Diverted',
+  'На подлёте': 'Approaching',
+  'Приближается': 'Approaching',
+  'Статус не получен': 'Status unavailable',
+  'До вылета': 'Until departure',
+  'До прилёта': 'Until arrival',
+  'Время прилёта прошло': 'Arrival time passed',
+  'СНИМОК': 'SNAPSHOT',
+  'ПРИМЕР': 'SAMPLE',
+  'ВРУЧНУЮ': 'MANUAL',
+  'Погода недоступна или устарела': 'Weather unavailable or stale',
+  'Погода': 'Weather',
+  'Погода (кэш)': 'Weather (cached)',
+  'Скрыть погоду': 'Hide weather',
+  'Борт': 'Aircraft',
+  'Скрыть борт': 'Hide aircraft',
+  'Детали': 'Details',
+  'Скрыть детали': 'Hide details',
+  'Посадочный': 'Boarding pass',
+  'Посадочный талон': 'Boarding pass',
+  'Табло': 'Board',
+  'Аэропорт': 'Airport',
+  'Вылет': 'Departure',
+  'Прилёт': 'Arrival',
+  'Вылеты': 'Departures',
+  'Прилёты': 'Arrivals',
+  'Направление': 'Direction',
+  'Направление табло': 'Board direction',
+  'Терминал': 'Terminal',
+  'Терминал вылета': 'Departure terminal',
+  'Терминал прилёта': 'Arrival terminal',
+  'Выход': 'Gate',
+  'Гейт': 'Gate',
+  'Стойка': 'Check-in desk',
+  'Багаж': 'Baggage',
+  'Лента багажа': 'Baggage belt',
+  'Место': 'Seat',
+  'Пассажир': 'Passenger',
+  'Источник': 'Source',
+  'Последняя проверка': 'Last check',
+  'Вручную · без онлайн-проверки': 'Manual · no live check',
+  'Схема маршрута': 'Route map',
+  'Расчётный прогресс': 'Estimated progress',
+  'Необязательно': 'Optional',
+  'Архив рейсов': 'Flight archive',
+
+  // Boards & Airports
+  'Табло и аэропорты': 'Boards & airports',
+  'Статусы аэропортов, погода Open-Meteo и оперативные сообщения Росавиации (@favt_info).': 'Airport statuses, Open-Meteo weather, and live Rosaviatsiya (@favt_info) notices.',
+  'Все': 'All',
+  'Избранные': 'Favorites',
+  'Поиск аэропорта': 'Search airport',
+  'SVO, Пулково, Стамбул, JFK': 'SVO, Pulkovo, Istanbul, JFK',
+  'Росавиация (@favt_info) · загрузка…': 'Rosaviatsiya (@favt_info) · loading…',
+  'Открыть канал @favt_info ↗': 'Open @favt_info channel ↗',
+  'Погода, воздух и световой день': 'Weather, air quality & daylight',
+  'Прогноз на 5 дней': '5-day forecast',
+  'Карточка аэропорта': 'Airport card',
+  'Официальное табло ↗': 'Official board ↗',
+  'Открыть табло': 'Open board',
+  'Маршрут': 'Directions',
+  'Обзор': 'Overview',
+  'Сводка': 'Summary',
+  'Карта': 'Map',
+  'Штатно': 'Normal',
+  'Ограничения': 'Restricted',
+  'Ограничения сняты': 'Restrictions lifted',
+  'Открыт': 'Open',
+
+  // Search tab & Finder dialog
+  'Поиск': 'Search',
+  'Поиск и табло': 'Search & boards',
+  'Режим поиска': 'Search mode',
+  'По номеру': 'By number',
+  'По маршруту': 'By route',
+  'Номер рейса': 'Flight number',
+  'Откуда': 'From',
+  'Куда': 'To',
+  'Откуда · IATA': 'From · IATA',
+  'Куда · IATA': 'To · IATA',
+  'Поменять аэропорты местами': 'Swap airports',
+  'Вчера': 'Yesterday',
+  'Сегодня': 'Today',
+  'Завтра': 'Tomorrow',
+  'Другая дата': 'Other date',
+  'Дата по местному времени': 'Local departure date',
+  'Открыть OAG JSON': 'Open OAG JSON',
+  'Или открыть ответ OAG · JSON до 2 МБ': 'Or open OAG response · JSON up to 2 MB',
+  'Фильтр табло': 'Filter board',
+  'Номер рейса, город или направление': 'Flight number, city, or destination',
+  'Номер рейса, город или аэропорт': 'Flight number, city, or airport',
+  'Яндекс Расписания · табло': 'Yandex Schedules · board',
+  'Яндекс Расписания': 'Yandex Schedules',
+  'ADSB.lol · без ключа': 'ADSB.lol · no key required',
+  'Мои API': 'My APIs',
+  'Время': 'Time zone',
+  'Местное для каждого аэропорта': 'Local time at each airport',
+  'Часовой пояс устройства': 'Device time zone',
+
+  // Profile / Journal / Stats / Docs & Visas
+  'Мой профиль': 'My profile',
+  'Данные ▾': 'Data ▾',
+  'Данные ▴': 'Data ▴',
+  'Ваши отметки и импорт хранятся в этом браузере.': 'Your flights and imports are stored locally in this browser.',
+  'Мои документы и визы': 'My documents & visas',
+  '· РФ · тип паспорта не указан': '· RU · passport type not set',
+  '🔒 Считывание нужно только для удобства ввода. Оно просто смотрит цифры в нижней строчке, чтобы подставить страну, месяц/год окончания или флаг визы — сам документ, ФИО, дата рождения и номер не сохраняются и никуда не отправляются.': '🔒 Scanning is only for quick input. It reads only the country, expiry month/year, or visa flag — the document itself, name, birth date, and number are never saved or sent anywhere.',
+  'Строки MRZ паспорта или визы': 'Passport or visa MRZ lines',
+  'Распознать и заполнить': 'Parse & fill',
+  'Указать / поправить вручную (ролеты)': 'Set / edit manually',
+  'Гражданство': 'Citizenship',
+  'Гражданства': 'Citizenships',
+  'Тип паспорта РФ': 'Russian passport type',
+  'Срок действия паспорта:': 'Passport expiry:',
+  'не указано': 'not specified',
+  'Предыдущий месяц': 'Previous month',
+  'Следующий месяц': 'Next month',
+  'Месяц': 'Month',
+  'Предыдущий год': 'Previous year',
+  'Следующий год': 'Next year',
+  'Год': 'Year',
+  'Действующие визы / ВНЖ': 'Active visas / residence permits',
+  'Действующие визы и ВНЖ': 'Active visas and residence permits',
+  'Сохранить профиль': 'Save profile',
+  'Прошлые': 'Past',
+  'Будущие': 'Upcoming',
+  'Поиск в статистике': 'Search stats',
+  'Рейс, аэропорт, модель, борт': 'Flight, airport, aircraft model, reg',
+  'Будущие планы актуальны?': 'Are upcoming plans still current?',
+  'Выберите ответ': 'Select an option',
+  'Нет, ничего не менять': 'No, keep as is',
+  'Да, проверить и добавить в отслеживание': 'Yes, check and add to tracking',
+  'Режим импорта': 'Import mode',
+  'Дополнить без повторов': 'Append without duplicates',
+  'Только обогатить · без новых строк': 'Enrich only · no new rows',
+  'Заменить предыдущий импорт': 'Replace previous import',
+  'Пропустить раздел': 'Skip section',
+  'Перелёт в личном журнале': 'Flight in personal logbook',
+  'Дата вылета': 'Departure date',
+  'Вылет по местному времени': 'Departure (local time)',
+  'Длительность в минутах': 'Duration (minutes)',
+  'Авиакомпания': 'Airline',
+  'Модель': 'Aircraft model',
+  'Регистрация борта': 'Aircraft registration',
+  'После правки запись защищена от замены через CSV.': 'Once edited, this entry is protected from CSV overwrite.',
+  'Добавить перелёт вручную': 'Add flight manually',
+  'Скачать историю myFlightradar24 ↗': 'Download myFlightradar24 history ↗',
+  'Импорт myFlightradar24 · CSV до 4 МБ': 'Import myFlightradar24 · CSV up to 4 MB',
+  'Если файл недоступен в Telegram': 'If file picker is unavailable in Telegram',
+  'Сохраните CSV в «Файлы» или «Загрузки». Если выбор по-прежнему недоступен, откройте CSV текстовым редактором и вставьте весь текст вместе с заголовком.': 'Save the CSV to Files or Downloads. If the picker is still unavailable, open the CSV in a text editor and paste the full text including the header row.',
+  'Текст CSV': 'CSV text',
+  'Проверить CSV': 'Verify CSV',
+  'Экспорт .skyobs': 'Export .skyobs',
+  'Импорт .skyobs': 'Import .skyobs',
+  'Восстановить раздел': 'Restore section',
+  'Отменить весь импорт': 'Undo entire import',
+  'Аэропорты без координат': 'Airports missing coordinates',
+  'Все годы': 'All years',
+  'Перелёты': 'Flights',
+  'Дистанция': 'Distance',
+  'Время в небе': 'Time in air',
+  'Аэропорты': 'Airports',
+  'Авиакомпании': 'Airlines',
+  'Страны': 'Countries',
+  'Самолёты': 'Aircraft',
+  'Маршруты': 'Routes',
+  'Нет записей за выбранный период.': 'No flights for the selected period.',
+
+  // Wallet
+  'Кошелёк': 'Wallet',
+  'Кошелёк: посадочные, карты и проходы': 'Wallet: boarding passes, cards & lounges',
+  'Импорт файла (.pkpass, PDF, фото)': 'Import file (.pkpass, PDF, photo)',
+  'Сканировать код': 'Scan barcode',
+  'Добавить вручную / вставить BCBP': 'Add manually / paste BCBP',
+  'Добавить посадочный': 'Add boarding pass',
+  'Посадочных пока нет': 'No boarding passes yet',
+  'Импортируйте .pkpass, PDF, скриншот или отсканируйте QR/Aztec/PDF417.': 'Import a .pkpass, PDF, screenshot, or scan a QR / Aztec / PDF417 barcode.',
+  'Показать код': 'Show code',
+  'Скрыть код': 'Hide code',
+  'На весь экран': 'Full screen',
+  'Отслеживать рейс': 'Track flight',
+  'Уже отслеживается': 'Already tracked',
+  'Проверка документов и визы': 'Document & visa check',
+  'Архив': 'Archive',
+  'В архив': 'Archive',
+  'Из архива': 'Unarchive',
+  'Багаж и бирки': 'Baggage & tags',
+  'Бизнес-залы и карты': 'Lounges & cards',
+  'Профиль и карты лояльности': 'Profile & loyalty cards',
+  'Резервная копия кошелька': 'Wallet backup',
+  'Норма багажа': 'Baggage allowance',
+  'Ручная кладь': 'Cabin bag',
+  'Сдаваемый багаж': 'Checked bag',
+
+  // Builder / Modules / Keys / Data Hub / Directory
+  'Мой SkyObs': 'My SkyObs',
+  'Всегда доступны ручное добавление рейсов, местное время, пересадки короче суток, личный профиль и импорт CSV. Выберите, чем дополнить карточку. Инструкции и условия подключения — ниже.': 'Manual flights, local times, connections under 24h, personal profile, and CSV import are always available. Choose extra modules below.',
+  'Пример карточки': 'Card preview',
+  'Схема Париж — Гонконг': 'Paris — Hong Kong route preview',
+  'Париж · 22:00': 'Paris · 22:00',
+  'Гонконг · 16:30 (+1)': 'Hong Kong · 16:30 (+1)',
+  'Пересадка · HKG · 2 ч 10 мин': 'Connection · HKG · 2 h 10 m',
+  'Как подключить': 'How to connect',
+  'Состав списка меняется в «Мой SkyObs». Включите нужный источник и нажмите «Применить».': 'Manage available sources in "My SkyObs". Enable a source and click "Apply".',
+  'Подключение': 'Connection mode',
+  'Через SkyObs · рекомендуется': 'Via SkyObs proxy · recommended',
+  'Напрямую · зависит от CORS': 'Direct · depends on CORS',
+  'Никогда не вводите токен бота, пароль или client_secret.': 'Never enter a bot token, password, or client_secret.',
+  'Запомнить на этом устройстве (только для личного браузера / Telegram)': 'Remember on this device (personal browser / Telegram only)',
+  'Telegram SecureStorage · только это устройство. Для повторного использования нажмите «Загрузить». Отключение модуля не удаляет сохранённую копию.': 'Telegram SecureStorage · this device only. Click "Load" to reuse. Disabling a module does not erase the saved copy.',
+  'Проверка источника': 'Test source',
+  'Дата проверки': 'Test date',
+  'Зашифрованный перенос ключей (.skyobs-keys) — один файл можно загружать сколько угодно раз в браузер и Telegram.': 'Encrypted key backup (.skyobs-keys) — reuse one file across browser, Telegram, and Android.',
+  'Выгрузить ключи': 'Export keys',
+  'Загрузить из файла': 'Import from file',
+  'Выдать клиенту (JSON без пароля)': 'Share with client (unencrypted JSON)',
+  'Экспорт JSON (открытый)': 'Export plain JSON',
+  'Импорт JSON': 'Import JSON',
+  'Данные и копии': 'Data & backups',
+  'Единый центр резервных копий. Все файлы шифруются AES-256-GCM прямо в браузере и совместимы с Android APK.': 'Unified backup center. All files are encrypted with AES-256-GCM in your browser and compatible with Android APK.',
+  'Пароль (от 12 символов)': 'Password (min 12 characters)',
+  'Экспорт кошелька': 'Export wallet',
+  'Импорт кошелька': 'Import wallet',
+  'CSV и статистика': 'CSV & stats',
+  'Загрузить ключи': 'Import keys',
+  'Открыть Мои API': 'Open My APIs',
+  'Один файл для браузера, Telegram Mini App и Android APK.': 'One file for browser, Telegram Mini App, and Android APK.',
+  'Справочник источников': 'Source directory',
+  'Для ручного ввода, импорта и статистики ключи не нужны. Для подключения откройте «Мой SkyObs», включите функцию и нажмите «Применить». Затем откройте «Мои API».': 'No API keys are needed for manual flights, import, or stats. To connect live sources, enable them in "My SkyObs" and add your key in "My APIs".',
+  'Фильтр источников': 'Filter sources',
+  'Например, погода или OAG': 'e.g. weather or OAG',
+  'Совпадений нет. Попробуйте название сервиса.': 'No matches. Try a provider name.',
+  'Борт и ICAO24': 'Aircraft & ICAO24',
+  'ICAO24 (HEX, 6 символов)': 'ICAO24 (HEX, 6 chars)',
+  'Позывной рейса (Callsign)': 'Flight callsign',
+  'Год выпуска или дата первого полёта': 'Build year or first flight date',
+  'Проверьте время и часовой пояс. Получатель увидит текст без автоматических обновлений.': 'Verify the time and time zone. The recipient will see static text without live updates.',
+  'Неверный пароль или повреждённый файл .skyobs-wallet.': 'Wrong password or corrupted .skyobs-wallet file.',
+}
+
+const RU_TO_EN_PATTERNS = [
+  [/^Терм\.\s*(.+)$/, 'Term. $1'],
+  [/^Терминал\s+(.+)$/, 'Terminal $1'],
+  [/^Гейт\s+(.+)$/, 'Gate $1'],
+  [/^Выход\s+(.+)$/, 'Gate $1'],
+  [/^Место\s+(.+)$/, 'Seat $1'],
+  [/^Стойка\s+(.+)$/, 'Check-in $1'],
+  [/^Лента\s+(.+)$/, 'Belt $1'],
+  [/^Регистрация до ≈\s*(.+?)\s*·\s*Посадка до ≈\s*(.+)$/, 'Check-in until ≈ $1 · Boarding until ≈ $2'],
+  [/^Пересадка\s*·\s*(.+)$/, 'Connection · $1'],
+  [/^Билет:\s*(.+?)\s*·\s*кодшер$/, 'Ticket: $1 · codeshare'],
+  [/^Билет:\s*(.+)$/, 'Ticket: $1'],
+  [/^Росавиация \(@favt_info\)\s*·\s*(.+)$/, 'Rosaviatsiya (@favt_info) · $1'],
+  [/^Обновлено\s+(.+)$/, 'Updated $1'],
+  [/^Вылет\s*·\s*(.+)$/, 'Departure · $1'],
+  [/^Прилёт\s*·\s*(.+)$/, 'Arrival · $1'],
+  [/^Часовой пояс\s*·\s*(.+)$/, 'Time zone · $1'],
+  [/^Терминал прилёта\s*·\s*(.+)$/, 'Arrival terminal · $1'],
+  [/^Учебный пример\s*·\s*(.+)$/, 'Sample flight · $1'],
+  [/^Восстановлено:\s*багаж\s*(\d+),\s*лаунж\s*(\d+),\s*карточки\s*(\d+)$/, 'Restored: baggage $1, lounges $2, cards $3'],
+  [/^Журнал перелётов\s*\((.+)\)$/, 'Flight logbook ($1)'],
+  [/^Кошелёк и багаж\s*\((.+)\)$/, 'Wallet & baggage ($1)'],
+  [/^Личные API-ключи\s*\((.+)\)$/, 'Personal API keys ($1)'],
+  [/^ОТСЛЕЖИВАНИЕ РЕЙСА$/, 'FLIGHT TRACKING'],
+]
+
+// Inline token replacements for composite strings (durations, distances, badges).
+function replaceInlineUnitsEn(s) {
+  return s
+    .replace(/(\d+)\s*д(?=\s|$|·)/g, '$1 d')
+    .replace(/(\d+)\s*ч(?=\s|$|·)/g, '$1 h')
+    .replace(/(\d+)\s*мин(?=\s|$|·)/g, '$1 m')
+    .replace(/(\d+)\s*км(?=\s|$|·)/g, '$1 km')
+    .replace(/·\s*схема(?=\s|$|·)/g, '· map')
+    .replace(/Схема маршрута/g, 'Route diagram')
+    .replace(/Факт\s*·/g, 'Actual ·')
+    .replace(/Прогноз\s*·/g, 'Est. ·')
+    .replace(/По плану\s+/g, 'Sched. ')
+    .replace(/Турецкое время/g, 'Turkey Time')
+    .replace(/Московское время/g, 'Moscow Time')
+    .replace(/Минское время/g, 'Minsk Time')
+    .replace(/Восточное время США/g, 'US Eastern Time')
+    .replace(/Центральное время США/g, 'US Central Time')
+    .replace(/Горное время США/g, 'US Mountain Time')
+    .replace(/Тихоокеанское время/g, 'US Pacific Time')
+    .replace(/Центральноевропейское/g, 'Central European Time')
+    .replace(/Восточноевропейское/g, 'Eastern European Time')
+    .replace(/Западноевропейское/g, 'Western European Time')
+    .replace(/Персидский залив/g, 'Gulf Time')
+    .replace(/Аравийское время/g, 'Arabia Time')
+    .replace(/Гринвич/g, 'GMT')
+    .replace(/Всемирное \(UTC\)/g, 'UTC')
+    .replace(/·\s*ПЛАН(?=\s|$|·)/g, '· SCHEDULED')
+    .replace(/·\s*обновлено\s+/g, '· updated ')
+    .replace(/\(импорт\)/g, '(imported)')
+    .replace(/До вылета/g, 'Until departure')
+    .replace(/До прилёта/g, 'Until arrival')
+    .replace(/Время прилёта прошло/g, 'Arrival time passed')
+    .replace(/Без визы/g, 'Visa-free')
+    .replace(/Нужна виза/g, 'Visa required')
+    .replace(/Виза по прилёту/g, 'Visa on arrival')
+    .replace(/Электронная виза/g, 'e-Visa')
+    .replace(/Ограничения сняты/g, 'Restrictions lifted')
+    .replace(/Ограничения/g, 'Restricted')
+    .replace(/Штатно/g, 'Normal')
+    .replace(/По расписанию/g, 'Scheduled')
+    .replace(/В полёте/g, 'In flight')
+    .replace(/Вылетел/g, 'Departed')
+    .replace(/Приземлился/g, 'Landed')
+    .replace(/Прибыл/g, 'Arrived')
+    .replace(/Задержан/g, 'Delayed')
+    .replace(/Отменён/g, 'Cancelled')
+    .replace(/Посадка/g, 'Boarding')
+    .replace(/Регистрация/g, 'Check-in')
+    .replace(/Терм\.\s*/g, 'Term. ')
+    .replace(/Гейт\s+/g, 'Gate ')
+    .replace(/Вылеты/g, 'Departures')
+    .replace(/Прилёты/g, 'Arrivals')
+    .replace(/загрузка…/g, 'loading…')
+    .replace(/нет сообщений/g, 'no notices')
+    .replace(/м\/с(?=\s|$|·)/g, 'm/s')
+    .replace(/км\/ч(?=\s|$|·)/g, 'km/h')
+}
+
+export function translateText(raw, lang = getWebLang()) {
+  if (lang !== 'en' || typeof raw !== 'string') return raw
+  if (!/[А-Яа-яЁё]/.test(raw)) return raw
+  const lead = raw.match(/^\s*/)?.[0] || ''
+  const trail = raw.match(/\s*$/)?.[0] || ''
+  const trimmed = raw.trim()
+  if (!trimmed) return raw
+  if (Object.prototype.hasOwnProperty.call(RU_TO_EN_EXACT, trimmed)) {
+    return lead + RU_TO_EN_EXACT[trimmed] + trail
+  }
+  for (const [re, rep] of RU_TO_EN_PATTERNS) {
+    if (re.test(trimmed)) {
+      return lead + replaceInlineUnitsEn(trimmed.replace(re, rep)) + trail
+    }
+  }
+  const inline = replaceInlineUnitsEn(trimmed)
+  if (inline !== trimmed) return lead + inline + trail
+  return raw
+}
+
+const ORIG_TEXT = new WeakMap()
+const ORIG_ATTRS = new WeakMap()
+const OBSERVERS = new WeakMap()
+let translatingDom = false
+
+function translateNode(node, lang) {
+  if (!node) return
+  if (node.nodeType === 3) {
+    if (node.parentElement && /^(SCRIPT|STYLE|CODE|PRE)$/i.test(node.parentElement.tagName)) return
+    const cur = node.nodeValue || ''
+    if (lang === 'en') {
+      if (!ORIG_TEXT.has(node) && /[А-Яа-яЁё]/.test(cur)) ORIG_TEXT.set(node, cur)
+      const src = ORIG_TEXT.get(node) ?? cur
+      const next = translateText(src, 'en')
+      if (next !== cur) node.nodeValue = next
+    } else if (ORIG_TEXT.has(node)) {
+      const orig = ORIG_TEXT.get(node)
+      if (node.nodeValue !== orig) node.nodeValue = orig
+    }
+    return
+  }
+  if (node.nodeType !== 1) return
+  if (node.id === 'langToggleBtn' || /^(SCRIPT|STYLE)$/i.test(node.tagName)) return
+  for (const attr of ['placeholder', 'title', 'aria-label']) {
+    if (!node.hasAttribute?.(attr)) continue
+    const cur = node.getAttribute(attr) || ''
+    let map = ORIG_ATTRS.get(node)
+    if (lang === 'en') {
+      if (/[А-Яа-яЁё]/.test(cur)) {
+        if (!map) { map = {}; ORIG_ATTRS.set(node, map) }
+        if (!(attr in map)) map[attr] = cur
+      }
+      const src = map?.[attr] ?? cur
+      const next = translateText(src, 'en')
+      if (next !== cur) node.setAttribute(attr, next)
+    } else if (map && attr in map) {
+      if (cur !== map[attr]) node.setAttribute(attr, map[attr])
+    }
+  }
+  for (const child of node.childNodes || []) translateNode(child, lang)
+}
+
+export function translateTree(root, lang = getWebLang()) {
+  if (!root || typeof root !== 'object') return
+  translatingDom = true
+  try { translateNode(root, lang) } finally { translatingDom = false }
+}
+
+function syncObserver(doc, lang) {
+  if (typeof MutationObserver === 'undefined' || !doc?.body) return
+  let obs = OBSERVERS.get(doc)
+  if (lang === 'en') {
+    if (!obs) {
+      obs = new MutationObserver(mutations => {
+        if (translatingDom || getWebLang() !== 'en') return
+        translatingDom = true
+        try {
+          for (const m of mutations) {
+            if (m.type === 'characterData') translateNode(m.target, 'en')
+            else if (m.type === 'childList') {
+              for (const n of m.addedNodes) translateNode(n, 'en')
+            }
+          }
+        } finally { translatingDom = false }
+      })
+      OBSERVERS.set(doc, obs)
+    }
+    obs.observe(doc.body, { childList: true, subtree: true, characterData: true })
+  } else if (obs) {
+    obs.disconnect()
+  }
+}
+
 export function getWebLang() {
   try {
     const v = localStorage.getItem(LANG_STORAGE_KEY)
@@ -86,6 +566,9 @@ export function tKey(key, lang = getWebLang()) {
 export function applyWebLang(doc = globalThis.document, lang = getWebLang()) {
   if (!doc?.querySelector) return
   doc.documentElement?.setAttribute?.('lang', lang)
+  if (typeof doc.title === 'string' && doc.title) {
+    doc.title = lang === 'en' ? translateText(doc.title, 'en') : (doc.title === 'SkyObs · Flights' ? 'SkyObs · Рейсы' : doc.title)
+  }
   const setText = (sel, key) => {
     const el = doc.querySelector(sel)
     if (el) el.textContent = tKey(key, lang)
@@ -142,7 +625,6 @@ export function applyWebLang(doc = globalThis.document, lang = getWebLang()) {
   setText('#closeKeys', 'keys.close')
   const langBtn = doc.querySelector('#langToggleBtn')
   if (langBtn) langBtn.textContent = lang === 'en' ? 'RU' : 'EN'
-  // Update settingsHubTabs buttons dynamically
   const hubLabels = [
     tKey('hub.modules', lang),
     tKey('hub.api', lang),
@@ -154,6 +636,10 @@ export function applyWebLang(doc = globalThis.document, lang = getWebLang()) {
     ;[...nav.children].forEach((btn, idx) => {
       if (hubLabels[idx]) btn.textContent = hubLabels[idx]
     })
+  }
+  if (doc.body) {
+    translateTree(doc.body, lang)
+    syncObserver(doc, lang)
   }
 }
 

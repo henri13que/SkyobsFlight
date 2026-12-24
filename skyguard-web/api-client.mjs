@@ -1,7 +1,7 @@
 import {personalRequest,personalVersion,requestFor,validKey,endpointNames} from './personal-api.mjs'
 import {flight} from './model.mjs'
 
-export const providerLabels={oag:'OAG Flight Info',rapid:'AeroDataBox',yandex:'Яндекс Расписания',sky:'OpenSky',adsb:'ADSB.lol'}
+export const providerLabels={oag:'OAG Flight Info',rapid:'AeroDataBox',yandex:'Яндекс Расписания',sky:'OpenSky',adsb:'ADSB.lol',variflight:'VariFlight MCP'}
 const viaLabel=mode=>mode==='direct'?'напрямую':'через SkyObs'
 const session=()=>({key:'',mode:'gateway',items:new Map(),last:null,calls:[],retry:0})
 const unavailable=(status,error)=>({status,error})
@@ -15,7 +15,7 @@ function validateResult(provider,payload){
   if(provider==='yandex')return Array.isArray(data.list)&&data.list.every(x=>typeof x?.number==='string'&&typeof x.time==='string')
   if(!Array.isArray(data.rows))return false
   try{
-    return data.rows.every(row=>row.source===(provider==='rapid'?'AeroDataBox':'OAG')&&
+    return data.rows.every(row=>row.source===(provider==='rapid'?'AeroDataBox':provider==='variflight'?'VariFlight':'OAG')&&
       typeof row.status==='string'&&flight(row).number===row.number)
   }catch{return false}
 }
