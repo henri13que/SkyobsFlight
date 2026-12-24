@@ -1,8 +1,11 @@
 name: Rosaviatsia 24/7 ping
 
+# Backup only. GitHub delays and drops scheduled runs (observed: one run every 4-7 hours),
+# so the reliable 5-minute check is the Cloudflare Worker in skyguard-web/cron-favt.
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    # Off the start of the hour, when GitHub schedules are most loaded.
+    - cron: '7-59/10 * * * *'
   workflow_dispatch:
 
 jobs:
@@ -11,4 +14,7 @@ jobs:
     timeout-minutes: 2
     steps:
       - name: Trigger /api/v1/favt (RU departure alerts only)
-        run: curl -fsS --max-time 15 "https://skyobs.pages.dev/api/v1/favt" > /dev/null
+        run: |
+          set -euo pipefail
+          # HTTP 200 with ok:false means the Telegram channel could not be read.
+          curl -fsS --max-time 25 "https://skyobs.pages.dev/api/v1/favt" | jq -e '.ok == true' > /dev/null

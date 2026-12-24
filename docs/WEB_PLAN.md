@@ -37,6 +37,8 @@
 - **Мультисегментные ссылки:** доступ ко 2–4 участкам сохраняется даже после завершения/архивации первого рейса.
 
 ### Одноразовая настройка 24/7 в Cloudflare
+Для уведомлений Росавиации достаточно развернуть Worker без секретов: [cron-favt/README.md](../skyguard-web/cron-favt/README.md). Шаги ниже нужны для опроса OAG.
+
 1. Загрузить свежий `build/skyobs-pages.zip` в Cloudflare Pages (`skyobs`).
 2. Добавить секрет **`OAG_KEY`** в Pages → Settings → Variables and Secrets (опционально `AUTO_POLL_DAILY_CAP`, по умолчанию `120`).
 3. В `skyguard-web/cron-favt/`:
