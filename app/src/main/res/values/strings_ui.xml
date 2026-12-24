@@ -206,7 +206,7 @@
     <string name="wallet_archive_pass">Переместить в архив</string>
     <string name="wallet_archive_count">Архив талонов (%1$d)</string>
     <string name="wallet_restore_pass">Вернуть в кошелёк</string>
-    <string name="wallet_file_pdf_screenshot">Файл (.pkpass / PDF)</string>
+    <string name="wallet_file_pdf_screenshot">Файл с талоном</string>
     <string name="wallet_pick_file">Выбрать PDF или файл талона</string>
     <string name="wallet_pick_screenshot">Скриншот (запасной вариант)</string>
     <string name="wallet_from_other_apps">Из письма или другого приложения</string>

@@ -18,8 +18,4 @@
     <string name="airport_elevation_format">высота %1$d м</string>
     <string name="airport_runways_format">ВПП: %1$d</string>
     <string name="airport_route_button">Построить маршрут в Google Maps</string>
-    <string name="api_oag_name">Ключ OAG Flight Info</string>
-    <string name="api_oag_description">Личный ключ Flight Info Free для поиска рейсов и обновления статусов.</string>
-    <string name="api_opensky_personal_ready">OpenSky принял личные данные API.</string>
-    <string name="api_opensky_personal_configured">Личный доступ OpenSky настроен</string>
 </resources>

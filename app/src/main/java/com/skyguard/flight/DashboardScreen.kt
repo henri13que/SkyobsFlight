@@ -1,7 +1,5 @@
 package com.skyguard.flight
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,13 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Domain
 import androidx.compose.material.icons.outlined.Flight
@@ -36,7 +30,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -61,9 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.skyguard.flight.ui.AirportsTab
-import com.skyguard.flight.ui.ApiSourceSettings
 import com.skyguard.flight.ui.BoardingPassScannerDialog
 import com.skyguard.flight.ui.FidsDialog
 import com.skyguard.flight.ui.FlightCard
@@ -74,7 +65,6 @@ import com.skyguard.flight.ui.ManualFlightDialog
 import com.skyguard.flight.ui.ScheduleTab
 import com.skyguard.flight.ui.SkyGuardBrandMark
 import com.skyguard.flight.ui.WalletTab
-import com.skyguard.flight.ui.theme.SkyTheme
 
 private data class TabSpec(val tab: AppTab, val label: Int, val icon: ImageVector)
 
@@ -137,7 +127,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 },
                 actions = {
                     if (state.tab == AppTab.FLIGHTS) {
-                        AgentDashboard()
+                        if (moduleOn(AppModule.GUEST)) AgentDashboard()
                         if (state.isRefreshing) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
@@ -507,7 +497,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     }
 
     if (state.showSettings) {
-        SettingsDialog(
+        com.skyguard.flight.ui.SettingsHub(
             startAtSources = openSources,
             viewModel = viewModel,
             keys = state.keys,
@@ -518,285 +508,5 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 viewModel.openSettings(show = false)
             },
         )
-    }
-}
-@Composable
-private fun SettingsDialog(
-    startAtSources: Boolean,
-    viewModel: FlightDashboardViewModel,
-    keys: ApiKeys,
-    backupPreview: String?,
-    onSave: (ApiKeys) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val locales = context.getSystemService(android.app.LocaleManager::class.java)
-    val appLanguage = locales?.applicationLocales?.toLanguageTags()?.substringBefore(',')?.substringBefore('-').orEmpty()
-    var appTheme by remember { mutableStateOf(AppTheme.current(context)) }
-    var section by rememberSaveable { mutableStateOf(if (startAtSources) 1 else 0) }
-    var draftKeys by remember(keys) { mutableStateOf(keys) }
-    var notifyAirports by rememberSaveable { mutableStateOf(viewModel.getNotifyAirports()) }
-    var liveMetricStyle by rememberSaveable { mutableStateOf(viewModel.getLiveMetricStyle()) }
-
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        uri?.let(viewModel::exportBackup)
-    }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(viewModel::prepareBackupImport)
-    }
-
-    if (backupPreview != null) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissBackupImport,
-            title = { Text(stringResource(R.string.ui_restore_data)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(backupPreview)
-                    Text(tr("Копия включает личные данные, посадочные и коды залов. JSON без шифрования.", "The backup includes personal data, boarding passes and lounge codes. The JSON is not encrypted."))
-                    Text(stringResource(R.string.ui_restore_notice))
-                    OutlinedButton(onClick = { exportLauncher.launch("SkyObs_Backup_${today()}.json") }, shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)) {
-                        Text(stringResource(R.string.ui_backup_current))
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = viewModel::confirmBackupImport, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_restore)) } },
-            dismissButton = { TextButton(onClick = viewModel::dismissBackupImport, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_cancel)) } },
-        )
-        return
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Row(Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) { SkyGuardBrandMark(screenTitle = stringResource(R.string.ui_settings_backup)) }
-            TextButton(onClick=onDismiss, shape = MaterialTheme.shapes.small) { Text("×",fontSize=24.sp) }
-        } },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SettingsSections(section) { section = it }
-                if (section == 1) {
-                    ApiSourceSettings(
-                        saved = keys,
-                        draft = draftKeys,
-                        onChange = { draftKeys = it },
-                        onCheckOpenSky = viewModel::checkOpenSkyProxy,
-                        onCheckVariFlight = viewModel::checkVariFlightProxy,
-                    )
-                }
-                if (section == 0) {
-                    com.skyguard.flight.ui.DocsProfileSection()
-                    Text(stringResource(R.string.language), fontWeight = FontWeight.SemiBold)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        listOf("" to R.string.language_system, "ru" to R.string.language_russian,
-                            "en" to R.string.language_english).forEach { (tag, label) ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    if (tag != appLanguage) locales?.applicationLocales = android.os.LocaleList.forLanguageTags(tag)
-                                },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                androidx.compose.material3.RadioButton(selected = tag == appLanguage, onClick = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(label))
-                            }
-                        }
-                    }
-                    Text(stringResource(R.string.theme), fontWeight = FontWeight.SemiBold)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        listOf(AppTheme.SYSTEM to R.string.theme_system, AppTheme.LIGHT to R.string.theme_light,
-                            AppTheme.DARK to R.string.theme_dark).forEach { (theme, label) ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    if (theme != appTheme) {
-                                        appTheme = theme
-                                        viewModel.selectTheme(theme)
-                                    }
-                                },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                androidx.compose.material3.RadioButton(selected = theme == appTheme, onClick = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(label))
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            notifyAirports = !notifyAirports
-                            viewModel.setNotifyAirports(notifyAirports)
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = notifyAirports,
-                            onCheckedChange = {
-                                notifyAirports = it
-                                viewModel.setNotifyAirports(it)
-                            },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.ui_russian_alerts), fontSize = 13.sp)
-                    }
-                    if (android.os.Build.VERSION.SDK_INT >= 37) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    liveMetricStyle = !liveMetricStyle
-                                    viewModel.setLiveMetricStyle(liveMetricStyle)
-                                },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = liveMetricStyle,
-                                    onCheckedChange = {
-                                        liveMetricStyle = it
-                                        viewModel.setLiveMetricStyle(it)
-                                    },
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.live_metric_style_setting), fontSize = 13.sp)
-                            }
-                            Text(
-                                stringResource(R.string.live_metric_style_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 48.dp),
-                            )
-                        }
-                    }
-
-                }
-                if (section == 3) {
-                    val vfUsage = remember(keys) { viewModel.variFlightUsage() }
-                    if (vfUsage.first > 0) {
-                        androidx.compose.material3.Surface(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                            color = SkyTheme.colors.infoBg,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, SkyTheme.colors.infoLine),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                stringResource(R.string.variflight_calls_badge, vfUsage.first, vfUsage.second),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                fontSize = 12.sp,
-                                color = SkyTheme.colors.onInfoBg,
-                            )
-                        }
-                    }
-                    TesterKeysTabPanel(
-                        currentKeys = draftKeys,
-                        onApplyImportedKeys = { updated ->
-                            draftKeys = updated
-                            viewModel.saveKeys(updated, close = false)
-                        },
-                    )
-                }
-                if (section == 2) {
-                    val loungeCodes = remember { viewModel.getProfileLoungeCodes() }
-                    var journalRows by remember { mutableStateOf(loadStoredJournal(context)) }
-                    var journalStatus by remember { mutableStateOf("") }
-                    androidx.compose.material3.Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.data_hub_json_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(
-                                stringResource(R.string.data_hub_json_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = { exportLauncher.launch("SkyObs_Backup_${today()}.json") },
-                                    modifier = Modifier.weight(1f),
-                                    shape = MaterialTheme.shapes.small,
-                                ) {
-                                    Text(stringResource(R.string.ui_export_backup))
-                                }
-                                OutlinedButton(
-                                    onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = MaterialTheme.shapes.small,
-                                ) {
-                                    Text(stringResource(R.string.ui_import_backup))
-                                }
-                            }
-                            Text(
-                                stringResource(R.string.backup_private_data_notice),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    WalletBackupPanel(loungeCodes)
-                    androidx.compose.material3.Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(stringResource(R.string.data_hub_journal_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(
-                                stringResource(R.string.data_hub_journal_desc, journalRows.size),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                JournalBackupPanel(
-                                    rows = journalRows,
-                                    blocked = false,
-                                    report = { journalStatus = it },
-                                    restore = { restored ->
-                                        saveStoredJournal(context, restored)
-                                        journalRows = restored.sortedByDescending { it.day }
-                                        journalStatus = context.getString(R.string.data_hub_journal_restored, restored.size)
-                                    },
-                                )
-                            }
-                            if (journalStatus.isNotBlank()) {
-                                Text(journalStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                    ApiKeysBackupPanel(draftKeys)
-                }
-                if (section == 1) {
-                    Text(stringResource(R.string.ui_request_stats), fontWeight = FontWeight.SemiBold)
-                    val currentStats by androidx.compose.runtime.produceState(viewModel.requestStatistics(), viewModel) {
-                        while (true) {
-                            kotlinx.coroutines.delay(3_000L)
-                            value = viewModel.requestStatistics()
-                        }
-                    }
-                    Text(currentStats, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(stringResource(R.string.text_version, BuildConfigInfo.versionName), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(draftKeys) }, shape = MaterialTheme.shapes.small) { Text(tr("Применить и закрыть", "Apply and close")) } },
-        dismissButton = { if (section==1) TextButton(onClick = { viewModel.saveKeys(draftKeys, false) }, shape = MaterialTheme.shapes.small) { Text(tr("Применить", "Apply")) } },
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SettingsSections(selected: Int, select: (Int) -> Unit) {
-    val sections = listOf(R.string.sg_general, R.string.sg_sources, R.string.sg_data, R.string.sg_tester_keys)
-    androidx.compose.material3.PrimaryTabRow(selectedTabIndex = selected) {
-        sections.forEachIndexed { index, label ->
-            androidx.compose.material3.Tab(
-                selected = selected == index,
-                onClick = { select(index) },
-                text = { Text(stringResource(label)) },
-            )
-        }
     }
 }

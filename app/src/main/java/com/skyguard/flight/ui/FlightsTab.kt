@@ -288,6 +288,27 @@ fun FlightCard(
     detailed: Boolean = false,
     departureFavt: AirportMonitorState? = null,
 ) {
+    // Часовые пояса и города догружаются из справочника уже после первого показа карточки.
+    val registryRevision by AviationRegistry.airportRevision.collectAsState()
+    androidx.compose.runtime.key(registryRevision) {
+        FlightCardContent(flight, onClick, trailing, bottom, shortcut,
+            onOpenAirportInfo, showRoutePreview, showArrivalDetails, detailed, departureFavt)
+    }
+}
+
+@Composable
+private fun FlightCardContent(
+    flight: TrackedFlight,
+    onClick: (() -> Unit)?,
+    trailing: @Composable (() -> Unit)?,
+    bottom: @Composable (() -> Unit)?,
+    shortcut: @Composable (() -> Unit)?,
+    onOpenAirportInfo: ((FlightEndpoint) -> Unit)?,
+    showRoutePreview: Boolean,
+    showArrivalDetails: Boolean,
+    detailed: Boolean,
+    departureFavt: AirportMonitorState?,
+) {
     val brandAccents by AviationRegistry.airlineBrandAccents.collectAsState()
     val brand = remember(flight.flightNumber, flight.airlineName, brandAccents) { flight.brandStyle(brandAccents) }
     val sky = SkyTheme.colors
@@ -848,7 +869,7 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
                             label,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
                         )
@@ -1046,7 +1067,7 @@ private fun RouteAirportCity(
 
 @Composable
 private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
-    if (weather == null) return
+    if (weather == null || !com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.WEATHER)) return
     val metarExpired = weather.metarReading?.isExpired(now) == true
     val forecastExpired = weather.forecastReading?.isExpired(now) == true
     val temperatureExpired = if (weather.temperatureFromMetar == true) metarExpired else forecastExpired
@@ -1067,22 +1088,16 @@ private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
     val label = listOfNotNull("⚠".takeIf { warning && glyph != "⚠️" }, glyph, temperature, condition).joinToString(" ")
     if (label.isBlank()) return
     val color = if (temperature != null) temperatureInk(weather.tempC) else severity?.tone()?.color() ?: MaterialTheme.colorScheme.primary
-    Surface(
-        shape = RoundedCornerShape(0.dp),
-        color = color.copy(alpha = 0.14f),
-        modifier = Modifier.padding(vertical = 2.dp),
-    ) {
-        Text(
-            text = label,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-            color = color,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    Text(
+        text = label,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+        color = color,
+        modifier = Modifier.padding(vertical = 4.dp),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -1249,6 +1264,8 @@ fun FlightDetailsDialog(
     val context = LocalContext.current
     var aircraft by rememberSaveable(flight.id) { mutableStateOf(false) }
     var weather by rememberSaveable(flight.id) { mutableStateOf(false) }
+    val weatherOn = com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.WEATHER)
+    val linksOn = com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.GUEST)
     var map by rememberSaveable(flight.id) { mutableStateOf(false) }
     var historyOpen by rememberSaveable(flight.id) { mutableStateOf(false) }
     var sources by rememberSaveable(flight.id) { mutableStateOf(false) }
@@ -1356,7 +1373,7 @@ fun FlightDetailsDialog(
                             },
                         )
                     }
-                    if (flight.hasCompleteLeg) item { com.skyguard.flight.ClientLinks(flight, onBoostFlight = onBoostFlight) }
+                    if (flight.hasCompleteLeg) item { com.skyguard.flight.ClientLinks(flight, onBoostFlight = onBoostFlight.takeUnless { archived }, linksEnabled = linksOn) }
                     if (!flight.hasCompleteLeg && !archived) {
                         item { FilledTonalButton(onClick = onRepairRoute, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_repair_route)) } }
                     }
@@ -1376,11 +1393,11 @@ fun FlightDetailsDialog(
                             }
                         }
                     }
-                    item {
+                    if (weatherOn) item {
                         val summary = flight.arrivalOutlook?.firstOrNull { it.startsWith("К прилёту") || it.startsWith("On arrival") }?.takeIf { flight.outlookEta == flight.arrival?.expectedInstant?.toEpochMilli() && flight.arrWeather?.forecastReading?.isExpired(now) == false && !flight.hasLandedAtDestination(now) }
                         MetroFold(stringResource(R.string.weather321), weather, summary.takeUnless { weather }) { weather = !weather }
                     }
-                    if (weather) item {
+                    if (weatherOn && weather) item {
                         SectionCard {
                             if (flight.outlookEta == flight.arrival?.expectedInstant?.toEpochMilli() &&
                                 flight.arrWeather?.forecastReading?.isExpired(now) == false && !flight.hasLandedAtDestination(now)) {

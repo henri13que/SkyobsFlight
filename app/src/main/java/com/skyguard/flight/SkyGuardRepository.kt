@@ -72,13 +72,29 @@ data class ApiKeys(
     val openSkyClientSecret: String = "",
     val variFlightProxyUrl: String = "",
     val variFlightProxyToken: String = "",
-    val variFlightEnabled: Boolean = false,
+    /** Личный ключ VariFlight для прямого подключения. */
+    val variFlightKey: String = "",
+    /** VariFlight через свой Docker-сервер: только в режиме агента. */
+    val variFlightUseProxy: Boolean = false,
     val oagEnabled: Boolean = false,
     val oagKey: String = "",
     val oagConnectionsKey: String = "",
     val oagMasterDataKey: String = "",
     val openSkyUseProxy: Boolean = false,
-)
+) {
+    internal val variFlightDirect: VariFlightDirectConfig?
+        get() = if (variFlightUseProxy) null else VariFlightDirectConfig.from("", variFlightKey)
+    internal val variFlightProxy: ProxyConfig?
+        get() = if (variFlightUseProxy) ProxyConfig.from(variFlightProxyUrl, variFlightProxyToken) else null
+}
+
+/** Раньше ключ VariFlight и токен Docker лежали в одном поле. Разделяет их по адресу. */
+internal fun splitLegacyVariFlight(url: String, token: String, enabled: Boolean): ApiKeys {
+    val direct = VariFlightDirectConfig.from(url, token) != null
+    return if (direct) ApiKeys("", "", variFlightKey = token)
+    else ApiKeys("", "", variFlightProxyUrl = url, variFlightProxyToken = token,
+        variFlightUseProxy = enabled && ProxyConfig.from(url, token) != null)
+}
 
 private data class CachedMetarReport(
     val attemptedAt: Long,
@@ -106,11 +122,27 @@ class SkyGuardRepository(context: Context) {
                 putBoolean("opensky_lan_initialized", true)
             }
         }
+        if (!prefs.contains(KEY_VARIFLIGHT_USE_PROXY)) {
+            val url = prefs.getString(KEY_VARIFLIGHT_URL, null) ?: prefs.getString(KEY_OPENSKY_URL, null).orEmpty()
+            val stored = secretStorage.get(if (prefs.contains(KEY_VARIFLIGHT_TOKEN)) KEY_VARIFLIGHT_TOKEN else KEY_OPENSKY_TOKEN)
+            val split = splitLegacyVariFlight(url, stored, prefs.getBoolean("variflight_enabled", false))
+            prefs.edit {
+                putString(KEY_VARIFLIGHT_URL, split.variFlightProxyUrl)
+                secretStorage.put(this, KEY_VARIFLIGHT_TOKEN, split.variFlightProxyToken)
+                secretStorage.put(this, KEY_VARIFLIGHT_KEY, split.variFlightKey)
+                putBoolean(KEY_VARIFLIGHT_USE_PROXY, split.variFlightUseProxy)
+            }
+        }
+        AppModules.startAgent(appContext, prefs.getBoolean("opensky_use_proxy", false) || prefs.getBoolean(KEY_VARIFLIGHT_USE_PROXY, false))
     }
 
     // ---------------- Ключи API ----------------
 
-    var keys: ApiKeys
+    /** Ключи для запросов: без источников, чей модуль выключен. */
+    val keys: ApiKeys get() = storedKeys.forModules(AppModules.current(appContext), AppModules.agent.value)
+
+    /** Всё, что человек сохранил в настройках. */
+    var storedKeys: ApiKeys
         get() {
             val openSkyUrl = prefs.getString(KEY_OPENSKY_URL, null).orEmpty()
             val openSkyToken = secretStorage.get(KEY_OPENSKY_TOKEN)
@@ -123,11 +155,10 @@ class SkyGuardRepository(context: Context) {
                 openSkyLicenseConfirmed = prefs.getBoolean(KEY_OPENSKY_LICENSE, false),
                 openSkyClientId = secretStorage.get("opensky_personal_client"),
                 openSkyClientSecret = secretStorage.get("opensky_personal_secret"),
-                variFlightProxyUrl = prefs.getString(KEY_VARIFLIGHT_URL, null) ?: openSkyUrl,
-                variFlightProxyToken = if (prefs.contains(KEY_VARIFLIGHT_TOKEN)) {
-                    secretStorage.get(KEY_VARIFLIGHT_TOKEN)
-                } else openSkyToken,
-                variFlightEnabled = prefs.getBoolean("variflight_enabled", false),
+                variFlightProxyUrl = prefs.getString(KEY_VARIFLIGHT_URL, null).orEmpty(),
+                variFlightProxyToken = secretStorage.get(KEY_VARIFLIGHT_TOKEN),
+                variFlightKey = secretStorage.get(KEY_VARIFLIGHT_KEY),
+                variFlightUseProxy = prefs.getBoolean(KEY_VARIFLIGHT_USE_PROXY, false),
                 oagEnabled = prefs.getBoolean("oag_enabled", false),
                 oagKey = secretStorage.get(KEY_OAG),
                 oagConnectionsKey = secretStorage.get(KEY_OAG_CONNECTIONS),
@@ -148,7 +179,8 @@ class SkyGuardRepository(context: Context) {
             secretStorage.put(this, "opensky_personal_secret", value.openSkyClientSecret.trim())
             putString(KEY_VARIFLIGHT_URL, value.variFlightProxyUrl.trim())
             secretStorage.put(this, KEY_VARIFLIGHT_TOKEN, value.variFlightProxyToken)
-            putBoolean("variflight_enabled", value.variFlightEnabled)
+            secretStorage.put(this, KEY_VARIFLIGHT_KEY, value.variFlightKey.trim())
+            putBoolean(KEY_VARIFLIGHT_USE_PROXY, value.variFlightUseProxy)
             putBoolean("oag_enabled", value.oagEnabled)
         }
 
@@ -235,10 +267,10 @@ class SkyGuardRepository(context: Context) {
     }
 
     internal suspend fun checkVariFlightProxy(settings: ApiKeys): Int {
-        VariFlightDirectConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)?.let { direct ->
+        settings.variFlightDirect?.let { direct ->
             return VariFlightDirectClient.checkHealth(direct)
         }
-        val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
+        val config = settings.variFlightProxy
             ?: return R.string.api_variflight_invalid
         val response = call("VariFlight") { openSkyApi(config).variFlightHealth(config.authorization) }
         return when {
@@ -394,6 +426,65 @@ class SkyGuardRepository(context: Context) {
         } ?: outcome
         if (enrich) withRequestIdentity.copy(flights = withRequestIdentity.flights.map { enrichFlight(it) })
         else withRequestIdentity
+    }
+
+    /** Один пробный запрос к выбранному источнику. Ничего не сохраняет и не добавляет рейс. */
+    internal suspend fun trialSearch(source: TrialSource, rawInput: String, date: String): String = withContext(Dispatchers.IO) {
+        val settings = storedKeys
+        if (source == TrialSource.ADSB) {
+            val hex = rawInput.trim().openSkyHex()
+                ?: return@withContext tr("Введите шестизначный адрес ICAO24, например 406531.", "Enter a six-character ICAO24 address, for example 406531.")
+            val response = call("adsb.lol (hex)") { adsbLolApi.byHex(hex) }
+            val found = response.value?.ac.orEmpty().filterNotNull()
+            return@withContext when {
+                response.value == null -> trialFailure(response.statusCode, response.error)
+                found.isEmpty() -> tr("ADSB.lol отвечает. Сигнала этого борта сейчас нет.", "ADSB.lol is responding. There is no signal from this aircraft right now.")
+                else -> tr("ADSB.lol видит этот борт: ", "ADSB.lol sees this aircraft: ") +
+                    listOfNotNull(found.first().flight?.trim(), found.first().r).filter(String::isNotBlank).joinToString(" · ").ifBlank { hex.uppercase() }
+            }
+        }
+        val number = flightNumberFromSearch(rawInput)
+        if (number.isBlank()) return@withContext appContext.getString(R.string.flight_number_format)
+        if (runCatching { LocalDate.parse(date) }.isFailure) return@withContext tr("Укажите дату в виде 2026-12-24.", "Enter the date as 2026-12-24.")
+        val result: Fetch<List<TrackedFlight>> = when (source) {
+            TrialSource.OAG -> findOagFlights(settings.oagKey, number, date)
+            TrialSource.RAPID -> findAeroFlights(number, date)
+            TrialSource.YANDEX -> findYandexFlights(number, date, null)
+            else -> trialVariFlight(settings.copy(variFlightUseProxy = false), rawInput, date)
+        }
+        val flights = result.value ?: return@withContext trialFailure(result.statusCode, result.error)
+        if (flights.isEmpty()) {
+            if (result.error != null) trialFailure(result.statusCode, result.error)
+            else tr("Источник ответил, но рейса с таким номером на эту дату нет.", "The source responded, but it has no flight with this number on this date.")
+        } else tr("Найдено рейсов: ${flights.size}", "Flights found: ${flights.size}") + "\n" + flights.take(5).joinToString("\n") { flight ->
+            listOfNotNull(
+                flight.flightNumber,
+                "${flight.departure?.iata ?: "?"} → ${flight.arrival?.iata ?: "?"}",
+                listOfNotNull(flight.departure?.departureClock(), flight.arrival?.departureClock()).joinToString(" → ").ifBlank { null },
+            ).joinToString(" · ")
+        }
+    }
+
+    private suspend fun trialVariFlight(settings: ApiKeys, rawNumber: String, date: String): Fetch<List<TrackedFlight>> {
+        val number = variFlightQueryNumber(rawNumber)?.let(::variFlightProviderNumber)
+            ?: return Fetch(null, appContext.getString(R.string.api_variflight_number_unrecognized))
+        val direct = settings.variFlightDirect
+        if (direct != null) {
+            val response = VariFlightDirectClient.searchFlights(direct, number, date)
+            recordVariFlightUsage(manual = true)
+            return Fetch(response.value?.mapNotNull { it.toTrackedFlight(number, date) }, response.error, response.statusCode)
+        }
+        val proxy = settings.variFlightProxy
+            ?: return Fetch(null, tr("Сначала введите ключ и нажмите «Применить».", "Enter the key and tap Apply first."))
+        return findVariFlightFlights(proxy, number, rawNumber, date, null).also { recordVariFlightUsage(manual = true) }
+    }
+
+    private fun trialFailure(status: Int?, error: String?): String = when (status) {
+        401 -> tr("Ошибка 401: источник не принял ключ.", "Error 401: the source rejected the key.")
+        403 -> tr("Ошибка 403: у ключа нет доступа к этому продукту.", "Error 403: the key has no access to this product.")
+        429 -> tr("Ошибка 429: лимит запросов исчерпан, повторите позже.", "Error 429: the request limit is used up. Try again later.")
+        null -> error ?: tr("Источник не ответил. Проверьте подключение к интернету.", "The source did not respond. Check your internet connection.")
+        else -> tr("Источник вернул ошибку $status.", "The source returned error $status.")
     }
 
     private fun TrackedFlight.matchesSearchRoute(route: Pair<String, String>?): Boolean =
@@ -1042,6 +1133,7 @@ class SkyGuardRepository(context: Context) {
     }
 
     private suspend fun locateAirborne(flight: TrackedFlight, aircraftLookup: Boolean = false): TrackedFlight {
+        if (AppModule.SKY !in AppModules.current(appContext)) return flight.copy(live = freshLive(flight))
         val time = System.currentTimeMillis()
         val hex = flight.effectiveModeS ?: lookupTrackingHex(flight)
         var openSkyReason: String? = null
@@ -1204,7 +1296,7 @@ class SkyGuardRepository(context: Context) {
                     touchdownUtc = flight.touchdownUtc ?: fetched.touchdownUtc,
                     live = null
                 ) else fetched
-                // VariFlight работает строго по красной кнопке «Усилить данные» в админ-режиме (не тратится на pull-to-refresh).
+                // VariFlight работает строго по красной кнопке «Усилить данные» в карточке рейса и в пробном поиске настроек (не тратится на pull-to-refresh).
                 val candidate = refreshed
                 val pollState = stateAfterDue
                 // The same response can establish both departure and the aircraft assignment.
@@ -1246,15 +1338,14 @@ class SkyGuardRepository(context: Context) {
         pollState: FlightPollState,
     ): Pair<TrackedFlight, FlightPollState> {
         val settings = keys
-        if (!settings.variFlightEnabled) return flight to pollState
         val scheduled = flight.departure?.scheduledInstant?.epochSecond ?: return flight to pollState
         val phase = variFlightPhase(flight, pollState, now) ?: return flight to pollState
         val dep = variFlightIata(flight.departure) ?: return flight to pollState
         val arr = variFlightIata(flight.arrival) ?: return flight to pollState
         val number = variFlightQueryNumber(flight)?.let(::variFlightProviderNumber) ?: return flight to pollState
         val date = flight.date ?: flight.departure?.scheduledDate ?: return flight to pollState
-        val directConfig = VariFlightDirectConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
-        val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
+        val directConfig = settings.variFlightDirect
+        val config = settings.variFlightProxy
         if (directConfig == null && config == null) return flight to pollState
         val observation: VariFlightObservation?
         val statusCode: Int?
@@ -1338,14 +1429,14 @@ class SkyGuardRepository(context: Context) {
 
             // 2. VariFlight manual cascade (bypasses T-5/3/1h auto slots when agent explicitly taps Boost)
             val afterPrimaryGaps = flightDataGaps(current, System.currentTimeMillis())
-            if (afterPrimaryGaps.needsScheduleOrStatus && settings.variFlightEnabled) {
+            if (afterPrimaryGaps.needsScheduleOrStatus) {
                 val scheduled = current.departure?.scheduledInstant?.epochSecond
                 val dep = variFlightIata(current.departure)
                 val arr = variFlightIata(current.arrival)
                 val number = variFlightQueryNumber(current)?.let(::variFlightProviderNumber)
                 val date = current.date ?: current.departure?.scheduledDate
-                val directConfig = VariFlightDirectConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
-                val config = ProxyConfig.from(settings.variFlightProxyUrl, settings.variFlightProxyToken)
+                val directConfig = settings.variFlightDirect
+                val config = settings.variFlightProxy
                 if (scheduled != null && dep != null && arr != null && number != null && date != null && (directConfig != null || config != null)) {
                     if (directConfig != null) {
                         val directRes = VariFlightDirectClient.lookupStatus(directConfig, number, date, dep, arr)
@@ -3524,6 +3615,8 @@ class SkyGuardRepository(context: Context) {
         private const val KEY_OPENSKY_TOKEN = "opensky_proxy_token"
         private const val KEY_OPENSKY_LICENSE = "opensky_written_license_confirmed"
         private const val KEY_VARIFLIGHT_URL = "variflight_proxy_url"
+        private const val KEY_VARIFLIGHT_KEY = "variflight_direct_key"
+        private const val KEY_VARIFLIGHT_USE_PROXY = "variflight_use_proxy"
         private const val KEY_VARIFLIGHT_TOKEN = "variflight_proxy_token"
         internal const val OPEN_SKY_STATISTICS = "opensky_proxy"
         private const val MINUTE = 60_000L

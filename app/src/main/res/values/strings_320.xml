@@ -11,7 +11,7 @@
     <string name="turn320">От прибытия борта до вылета по плану около %1$d мин</string>
     <string name="late320">Борт прибывает на %1$d мин позже планового вылета. Задержка не подтверждена.</string>
     <string name="os_license320">В настройках не подтверждены условия OpenSky</string>
-    <string name="os_setup320">Настройте личный API или прокси</string>
+    <string name="os_setup320">Заполните настройки OpenSky</string>
     <string name="os_final320">Опрос завершён</string>
     <string name="os_wait320">Ожидаем вылета</string>
     <string name="os_aircraft320">Нет регистрации борта или ICAO24</string>

@@ -1156,7 +1156,7 @@ fun AirportDetailsDialog(
                                         val selected = idx == safeIndex
                                         Surface(
                                             shape = RoundedCornerShape(0.dp),
-                                            color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            color = Color.Transparent,
                                             border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                                             modifier = Modifier.clip(RoundedCornerShape(0.dp)).clickable { selectedDayIndex = idx },
                                         ) {
@@ -1184,10 +1184,10 @@ fun AirportDetailsDialog(
                                 val day = airport.dailyForecast[safeIndex]
                                 Surface(
                                     shape = RoundedCornerShape(0.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = Color.Transparent,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
                                             listOfNotNull(day.glyph, uiDate(day.date, withWeekday = true) ?: day.date, day.description).joinToString(" · "),
                                             fontSize = 13.sp,

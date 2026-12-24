@@ -206,7 +206,7 @@
     <string name="wallet_archive_pass">Move to archive</string>
     <string name="wallet_archive_count">Boarding pass archive (%1$d)</string>
     <string name="wallet_restore_pass">Restore to wallet</string>
-    <string name="wallet_file_pdf_screenshot">File (.pkpass / PDF)</string>
+    <string name="wallet_file_pdf_screenshot">Pass file</string>
     <string name="wallet_pick_file">Choose PDF or pass file</string>
     <string name="wallet_pick_screenshot">Screenshot (fallback)</string>
     <string name="wallet_from_other_apps">From email or another app</string>

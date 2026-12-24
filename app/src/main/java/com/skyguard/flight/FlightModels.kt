@@ -113,7 +113,7 @@ data class FlightEndpoint(
 
     /** Эффективный город с фолбэком на реестр. */
     val effectiveCity: String?
-        get() = resolvedAirport?.cityRu ?: city
+        get() = resolvedAirport?.displayCity(uiTextLocale()) ?: city
 
     /** Дополняет частичный ответ этого источника данными расписания, не затирая заполненные поля. */
     fun mergeMissingFrom(fallback: FlightEndpoint, protectLegacyAssignments: Boolean = false): FlightEndpoint {

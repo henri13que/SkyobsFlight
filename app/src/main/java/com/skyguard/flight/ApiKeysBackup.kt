@@ -231,7 +231,6 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        HorizontalDivider()
         Text(tr("Перенос ключей в браузер и Telegram", "Move keys to the browser and Telegram"), style = MaterialTheme.typography.titleSmall)
         Text(
             tr("Зашифрованный файл .skyobs-keys (OAG, AeroDataBox, Яндекс) — можно загружать сколько угодно раз. OpenSky client_secret в файл не включается.", "Encrypted .skyobs-keys file (OAG, AeroDataBox, Yandex). You can load it any number of times. The OpenSky client_secret is not included."),

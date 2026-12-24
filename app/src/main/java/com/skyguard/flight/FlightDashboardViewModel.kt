@@ -156,6 +156,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     val uiState: StateFlow<DashboardUiState> = _ui.asStateFlow()
 
     private val aircraftJobs = mutableMapOf<String, Job>()
+    private val photoJobs = mutableMapOf<String, Job>()
     private var routeRepairJob: Job? = null
     private var radarJob: Job? = null
     private var monitorJob: Job? = null
@@ -177,7 +178,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                 boardingPasses = state.boardingPasses.ifEmpty { data.boardingPasses },
                 profileLoungeCodes = data.profileLoungeCodes, subscribedAirports = data.subscribedAirports,
                 favoriteAirports = data.favoriteAirports) }
-            val initialKeys = withContext(Dispatchers.IO) { repo.keys }
+            val initialKeys = withContext(Dispatchers.IO) { repo.storedKeys }
             _ui.update { it.copy(keys = initialKeys) }
             repo.loadCachedAirportRegistry()
             refresh(force = false)
@@ -208,7 +209,6 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    private val photoJobs = mutableMapOf<String, Job>()
     internal fun loadPhoto(id: String, refresh: Boolean = true) {
         val flight = _ui.value.flights.firstOrNull { it.id == id } ?: return
         if (flight.aircraftReg.isNullOrBlank() || flight.hasLandedAtDestination()) return
@@ -381,7 +381,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             return
         }
         viewModelScope.launch {
-            val current = withContext(Dispatchers.IO) { repo.keys }
+            val current = withContext(Dispatchers.IO) { repo.storedKeys }
             _ui.update { it.copy(showSettings = true, keys = current) }
         }
     }
@@ -1248,15 +1248,33 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     internal suspend fun checkOpenSkyProxy(settings: ApiKeys): Int = repo.checkOpenSkyProxy(settings)
     internal suspend fun checkVariFlightProxy(settings: ApiKeys): Int = repo.checkVariFlightProxy(settings)
 
+    /** Как на сайте: введённый ключ сначала применяется, потом проверяется одним запросом. */
+    internal suspend fun trialSearch(source: TrialSource, draft: ApiKeys, input: String, date: String): String {
+        if (source != TrialSource.ADSB) withContext(Dispatchers.IO) {
+            if (repo.storedKeys != draft) {
+                repo.storedKeys = draft
+                _ui.update { it.copy(keys = repo.storedKeys) }
+            }
+        }
+        return repo.trialSearch(source, input, date)
+    }
+
+    internal fun saveModules(modules: Set<AppModule>) {
+        AppModules.save(app, modules)
+        repo.setNotifyAirports(AppModule.ALERTS in modules)
+        val docs = DocsProfileStore.get(app)
+        if (docs.enabled != (AppModule.VISA in modules)) DocsProfileStore.save(app, docs.copy(enabled = AppModule.VISA in modules))
+    }
+
     fun saveKeys(keys: ApiKeys, close: Boolean = true) {
         viewModelScope.launch(Dispatchers.IO) {
             val disablingOpenSky = _ui.value.keys.openSkyLicenseConfirmed && !keys.openSkyLicenseConfirmed
-            repo.keys = keys
+            repo.storedKeys = keys
             val flights = if (disablingOpenSky) repo.getSavedFlights() else null
             val archived = if (disablingOpenSky) repo.getArchivedFlights() else null
             _ui.update {
                 it.copy(
-                    keys = repo.keys,
+                    keys = repo.storedKeys,
                     flights = flights ?: it.flights,
                     archive = archived ?: it.archive,
                     archivedSelection = if (disablingOpenSky) {

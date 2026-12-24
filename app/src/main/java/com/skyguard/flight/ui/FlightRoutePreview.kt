@@ -85,6 +85,7 @@ private data class PreviewOutline(val border: Boolean, val points: List<PreviewP
 
 @Composable
 internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modifier) {
+    if (!com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.MAP)) return
     val departure = flight.departure?.previewPoint()
     val arrival = flight.arrival?.previewPoint()
     val colors = MaterialTheme.colorScheme
@@ -135,8 +136,8 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         val depCity = flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty()
         val arrCity = flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty()
-        Text(tr("🛫 СТАРТ: $depCity", "🛫 FROM: $depCity"), Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        Text(tr("🛬 ФИНИШ: $arrCity", "🛬 TO: $arrCity"), Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Text(tr("🛫 ОТПРАВЛЕНИЕ: $depCity", "🛫 DEPARTURE: $depCity"), Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(tr("🛬 ПРИБЫТИЕ: $arrCity", "🛬 ARRIVAL: $arrCity"), Modifier.weight(1f), color = colors.tertiary, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
     val fresh = flight.mapAircraft(now)
     Canvas(panel.semantics { contentDescription = previewDescription }) {

@@ -29,7 +29,7 @@ internal fun SkyGuardBrandMark(screenTitle: String? = null, subtitle: String? = 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Image(
-            painter = painterResource(R.drawable.ic_skyguard_symbol),
+            painter = painterResource(R.drawable.ic_skyobs_mark),
             contentDescription = null,
             modifier = Modifier.size(28.dp),
         )

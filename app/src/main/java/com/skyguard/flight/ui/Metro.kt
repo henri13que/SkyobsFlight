@@ -23,7 +23,7 @@ import com.skyguard.flight.R
 @Composable
 internal fun MetroTitle(label: String) {
     Column {
-        Text("SKYOBS", fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 2.sp,
+        Text("SKYOBS", fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 2.sp, fontFamily = com.skyguard.flight.ui.theme.TextFamily,
             color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         Text(label, style = MaterialTheme.typography.displaySmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)

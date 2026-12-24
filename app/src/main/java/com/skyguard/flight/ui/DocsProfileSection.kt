@@ -124,7 +124,7 @@ private fun formatExpiry(yyyyMm: String, english: Boolean, notSet: String): Stri
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DocsProfileSection() {
+internal fun DocsProfileSection(showSwitch: Boolean = true) {
     val context = LocalContext.current
     val isEnglish = context.uiLocale().language.equals("en", ignoreCase = true)
     val months = remember(isEnglish) { monthNames(isEnglish) }
@@ -248,7 +248,7 @@ internal fun DocsProfileSection() {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
+            if (showSwitch) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {

@@ -338,6 +338,7 @@ private fun AgentUrlCard(
 internal fun ClientLinks(
     f: TrackedFlight,
     onBoostFlight: (suspend (String) -> String)? = null,
+    linksEnabled: Boolean = true,
 ) {
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -442,26 +443,26 @@ internal fun ClientLinks(
             verticalArrangement=Arrangement.spacedBy(4.dp),
             itemVerticalAlignment=Alignment.CenterVertically,
         ){
-            TextButton(onClick={open=true},shape=RoundedCornerShape(0.dp)){Text(tr("Отслеживание для клиента", "Client tracking"))}
+            if(linksEnabled)TextButton(onClick={open=true},shape=RoundedCornerShape(0.dp)){Text(tr("Отслеживание для клиента", "Client tracking"))}
             val active=stream?.takeIf { it.expires>System.currentTimeMillis() }
-            if(active!=null && matchesStream){
+            if(linksEnabled && active!=null && matchesStream){
                 FilledTonalButton(
                     enabled=!busy,
                     shape=RoundedCornerShape(0.dp),
                     contentPadding=PaddingValues(horizontal=14.dp,vertical=6.dp),
                     onClick={act(update=true)},
                 ){Text(if(busy)tr("Передача…", "Sending…") else tr("Передать изменения", "Send changes"))}
-                Button(
-                    enabled=!busy,
-                    shape=RoundedCornerShape(0.dp),
-                    colors=ButtonDefaults.buttonColors(
-                        containerColor=UrgentAction,
-                        contentColor=OnUrgentAction,
-                    ),
-                    contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp),
-                    onClick={runBoost()},
-                ){Text(stringResource(R.string.agent_boost_data),fontWeight=FontWeight.SemiBold)}
             }
+            if(onBoostFlight!=null)Button(
+                enabled=!busy,
+                shape=RoundedCornerShape(0.dp),
+                colors=ButtonDefaults.buttonColors(
+                    containerColor=UrgentAction,
+                    contentColor=OnUrgentAction,
+                ),
+                contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp),
+                onClick={runBoost()},
+            ){Text(stringResource(R.string.agent_boost_data),fontWeight=FontWeight.SemiBold)}
         }
         if(!open && msg.isNotBlank()){
             Text(msg,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(start=12.dp))
@@ -760,11 +761,15 @@ private fun LinkControls(s:Stream,key:String,onOpensLoaded:(String)->Unit={}) {
 
 @Composable
 internal fun AgentDashboard(){
-    val c=LocalContext.current
-    val scope=rememberCoroutineScope()
     var open by remember {mutableStateOf(false)}
     IconButton(onClick={open=true}){Icon(Icons.Default.Share,tr("Клиентские ссылки", "Client links"))}
-    if(!open)return
+    if(open)ClientLinksDialog{open=false}
+}
+
+@Composable
+internal fun ClientLinksDialog(onDismiss:()->Unit){
+    val c=LocalContext.current
+    val scope=rememberCoroutineScope()
     var list by remember {mutableStateOf(emptyMap<String,Stream>())}
     var expandedRoutes by remember {mutableStateOf(setOf<String>())}
     var confirm by remember {mutableStateOf<Pair<String,String>?>(null)}
@@ -778,7 +783,7 @@ internal fun AgentDashboard(){
         loading=false
     }
     AlertDialog(
-        onDismissRequest={open=false},
+        onDismissRequest=onDismiss,
         title={Text(stringResource(R.string.agent_links_dashboard_title),fontWeight=FontWeight.SemiBold)},
         text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -836,7 +841,7 @@ internal fun AgentDashboard(){
                 }
             }
         },
-        confirmButton={TextButton(onClick={open=false}, shape = MaterialTheme.shapes.small){Text(stringResource(R.string.agent_close))}},
+        confirmButton={TextButton(onClick=onDismiss, shape = MaterialTheme.shapes.small){Text(stringResource(R.string.agent_close))}},
     )
     confirm?.let { (id,k) ->
         AlertDialog(onDismissRequest={confirm=null},title={Text(tr("Отозвать доступ · ", "Revoke access · ")+k.takeLast(5)+"?")},
