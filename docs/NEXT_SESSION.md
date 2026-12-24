@@ -32,4 +32,5 @@
 - [x] Задать `AGENT_HASH` в Cloudflare Pages (Production) и выгрузить свежий `build/skyobs-pages.zip` (деплой `e4cf5c2e-b016-4423-9a13-3e086a492849`, проверены `/api/v1/health`, `/api/v1/favt`, `baggage.mjs`, `boarding-rules.mjs`, `i18n.mjs`).
 - [ ] Переключить генерацию новых ссылок и кнопок Telegram на `https://skyobs.fly/` по чеклисту в [RELEASE_AUDIT_2026-12-23.md](RELEASE_AUDIT_2026-12-23.md#4-переключение-на-домен-httpsskyobsfly-отложено-до-релиза) (`ClientLinks.kt`, `agent-api.mjs`, `app.mjs`, `sources.mjs`, `api-client.mjs`, пинги и тесты) + опциональный `www.skyobs.fly`.
 - [ ] 24/7 опрос (`OAG_KEY` + `skyguard-web/cron-favt/` с `HOOK_SECRET`), смена Telegram-бота (при желании).
-- [ ] Постоянный release keystore + расширение R8 на `com.skyguard.flight.**`.
+- [ ] Добавить 4 секрета подписи в GitHub и сделать проверочный запуск (код готов, инструкция: [ANDROID_SIGNING.md](ANDROID_SIGNING.md)).
+- [ ] Расширение R8 на `com.skyguard.flight.**`.
