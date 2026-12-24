@@ -51,6 +51,9 @@ data class SkyColors(
     val mapBorder: Color,
     val mapRoute: Color,
     val mapPoint: Color,
+    // Концы маршрута: откуда и куда. Тем же цветом подписаны города
+    val routeFrom: Color,
+    val routeTo: Color,
 )
 
 internal val LightSky = SkyColors(
@@ -87,6 +90,8 @@ internal val LightSky = SkyColors(
     mapBorder = Color(0xFFA9BDD4),
     mapRoute = Color(0x990062CC),
     mapPoint = Color(0xFFB45309),
+    routeFrom = Color(0xFF0B6B63),
+    routeTo = Color(0xFF6B2FB3),
 )
 
 internal val DarkSky = SkyColors(
@@ -123,6 +128,8 @@ internal val DarkSky = SkyColors(
     mapBorder = Color(0xFF2D506A),
     mapRoute = Color(0x9955C7FF),
     mapPoint = Color(0xFFFFBC56),
+    routeFrom = Color(0xFF5FDCC4),
+    routeTo = Color(0xFFC3A6FF),
 )
 
 /** Срочная платная кнопка обновления данных: белый текст читается на ней в обеих темах. */
