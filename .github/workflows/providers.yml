@@ -1,0 +1,33 @@
+name: Live providers
+
+# One request per source, once a month. An answer 429 (quota used up) passes, a source without a key is skipped.
+# Keys come only from repository secrets. The script prints no keys and no responses, because these logs are public.
+on:
+  schedule:
+    - cron: '23 6 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Ask every source once
+        env:
+          OAG_FLIGHT_INFO_KEY: ${{ secrets.OAG_FLIGHT_INFO_KEY }}
+          OAG_CONNECTIONS_KEY: ${{ secrets.OAG_CONNECTIONS_KEY }}
+          OAG_MASTER_DATA_KEY: ${{ secrets.OAG_MASTER_DATA_KEY }}
+          AERODATABOX_KEY: ${{ secrets.AERODATABOX_KEY }}
+          YANDEX_KEY: ${{ secrets.YANDEX_KEY }}
+          VARIFLIGHT_KEY: ${{ secrets.VARIFLIGHT_KEY }}
+          OPENSKY_CLIENT_ID: ${{ secrets.OPENSKY_CLIENT_ID }}
+          OPENSKY_CLIENT_SECRET: ${{ secrets.OPENSKY_CLIENT_SECRET }}
+        run: node smoke/providers.mjs

@@ -27,7 +27,7 @@ env:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -71,6 +71,10 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-37.1 build-tools;37.0.0'
+
+      # A red test stops the job here, so no APK is built or published.
+      - name: Unit tests
+        run: ./gradlew --no-daemon --no-configuration-cache :app:testDebugUnitTest
 
       - name: Build arm64 debug APK
         env:

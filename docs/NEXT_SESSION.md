@@ -47,7 +47,7 @@
 
 ## Как обновлять
 
-1. Проверить: `node --test *.test.mjs` в `skyguard-web`, `./gradlew :app:testDebugUnitTest`, `python skyguard-web/pages.py`, `python skyguard-web/verify-packages.py`.
+1. GitHub сам запускает все тесты на каждом pull request и на `main` (`.github/workflows/tests.yml`), правила в `CLAUDE.md`. На компьютере: `node --test *.test.mjs` в `skyguard-web`, `./gradlew :app:testDebugUnitTest`, `python skyguard-web/pages.py`, `python skyguard-web/verify-packages.py`.
 2. Поставить новую версию на телефон.
 3. Слить изменения в `main`.
 4. Загрузить `build/skyobs-pages.zip` в Cloudflare Pages.
