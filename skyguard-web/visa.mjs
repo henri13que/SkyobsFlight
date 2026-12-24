@@ -1,6 +1,8 @@
 // Local-only passenger documents profile & Option A conservative RU-first visa evaluator.
 // Never stores passport number, full name, or photos. Never sends profile data to any server.
 
+import { tr } from './i18n.mjs'
+
 export const DOCS_PROFILE_KEY = 'skyobs_docs_profile_v1'
 export const IATA_TIMATIC_URL = 'https://www.iatatravelcentre.com/'
 export const VISA_OPTIONS = [
@@ -73,11 +75,80 @@ export const VISA_BENEFITS_RU = {
   },
 }
 
-export function getVisaBenefits(code) {
-  return VISA_BENEFITS_RU[String(code || '').trim().toUpperCase()] || null
+const VISA_BENEFITS_EN = {
+  SCHENGEN: {
+    title: 'What a Schengen visa or residence permit gives you',
+    points: [
+      'Free entry and transit within the Schengen countries (mind multiple entry, the 90/180 rule and the Russian passport type: 10-year biometric or 5-year).',
+      'Often eases entry (with a valid multiple-entry visa or residence permit): Cyprus, Montenegro (up to 30 days), Albania, Mexico, Bosnia and Herzegovina, North Macedonia.',
+      'A Schengen residence permit also lets you return and transit without a separate ATV. With a short-stay visa, check its validity and the first entry.',
+    ],
+  },
+  US: {
+    title: 'What a US visa or residence permit gives you',
+    points: [
+      'Entry to and any transit through the US (the US has no visa-free transit).',
+      'A valid multiple-entry visa or green card often allows visa-free entry: Montenegro (up to 30 days, critical after visa-free entry ends on 1 November 2026!), Albania (up to 90 days if the visa has already been used), Mexico (up to 180 days), Costa Rica, Panama, Colombia, the Philippines (up to 14 days), North Macedonia.',
+      'Transit: exempts you from the British DATV on a single airside ticket through the UK and qualifies for VFTF in Singapore (up to 96 h).',
+      'Note on Alanya (Turkey): Russian citizens can already enter Turkey visa-free for up to 60 days on a passport. A US visa helps with complex connections.',
+    ],
+  },
+  GB: {
+    title: 'What a UK visa or residence permit gives you',
+    points: [
+      'Entry to and transit through the UK (including a change of airport LHR ↔ LGW ↔ STN).',
+      'Often eases entry (with a valid multiple-entry visa or residence permit): Albania, Montenegro (up to 30 days), Mexico, North Macedonia, Bosnia and Herzegovina, Ireland (only under the terms of the UK programme).',
+      'Qualifies for VFTF transit in Singapore (up to 96 h).',
+    ],
+  },
+  CA: {
+    title: 'What a Canadian visa or residence permit gives you',
+    points: [
+      'Entry to and any transit through Canada.',
+      'Often eases entry: Mexico, Costa Rica, Panama, Albania, Montenegro (up to 30 days), the Philippines (up to 14 days), North Macedonia, South Korea (transit, subject to conditions).',
+      'Transit: exempts you from the British DATV (airside UK) and qualifies for VFTF in Singapore (up to 96 h).',
+    ],
+  },
+  JP: {
+    title: 'What a Japanese visa or residence permit gives you',
+    points: [
+      'Entry to and transit through Japan (including a change of airport HND ↔ NRT).',
+      'Often eases entry (check whether single or multiple entry is accepted): Mexico, the Philippines (up to 14 days), Albania, Montenegro.',
+      'Qualifies for VFTF transit in Singapore (up to 96 h).',
+    ],
+  },
+  AU: {
+    title: 'What an Australian visa or residence permit gives you',
+    points: [
+      'Entry to and any transit through Australia (there is no visa-free airside transit).',
+      'Transit: exempts you from the British DATV (airside UK) and qualifies for VFTF in Singapore (up to 96 h).',
+    ],
+  },
+  NZ: {
+    title: 'What a New Zealand visa or residence permit gives you',
+    points: [
+      'Entry to and any transit through New Zealand (there is no visa-free airside transit).',
+      'Transit: exempts you from the British DATV (airside UK) and qualifies for VFTF in Singapore (up to 96 h).',
+    ],
+  },
 }
 
+export function getVisaBenefits(code) {
+  return tr(VISA_BENEFITS_RU, VISA_BENEFITS_EN)[String(code || '').trim().toUpperCase()] || null
+}
+
+const VISA_OPTIONS_EN = { SCHENGEN: 'Schengen', US: 'United States (US)', GB: 'United Kingdom (GB)', CA: 'Canada (CA)', JP: 'Japan (JP)', AU: 'Australia (AU)', NZ: 'New Zealand (NZ)' }
+export function visaOptionLabel(code) {
+  return tr(VISA_OPTIONS.find(x => x[0] === code)?.[1] || code, VISA_OPTIONS_EN[code] || code)
+}
+
+// The verified rule notes in visa-rules.json exist only in Russian. English mode marks them
+// instead of hiding them, because they can carry entry conditions.
+const ruleNote = text => text ? tr(text, 'Note in Russian: ' + text) : ''
+
 export const RU_CONSERVATIVE_CAUTION = 'Важно для граждан РФ: приведённое правило относится исключительно к прямому въезду по биометрическому заграничному паспорту сроком действия 10 лет. Ряд государств не принимает небиометрические паспорта сроком действия 5 лет. При транзите через государства Шенгенской зоны и ЕС, Великобританию, США, Канаду, Австралию или Новую Зеландию, а также при самостоятельной стыковке, смене терминала или повторной регистрации багажа может потребоваться транзитная либо въездная виза даже при следовании в безвизовую страну. Рекомендуется заранее уточнить требования по всему маршруту в системе IATA Travel Centre (Timatic).'
+const CONSERVATIVE_CAUTION_EN = 'Important for Russian citizens: this rule covers only direct entry on a biometric passport valid for 10 years. Some countries do not accept non-biometric passports valid for 5 years. Transit through the Schengen area and the EU, the UK, the US, Canada, Australia or New Zealand, as well as self-transfer, a change of terminal or checking bags in again, may require a transit or entry visa even on the way to a visa-free country. Check the requirements for the whole route in advance in the IATA Travel Centre (Timatic).'
+const conservativeCaution = () => tr(RU_CONSERVATIVE_CAUTION, CONSERVATIVE_CAUTION_EN)
 
 let cachedRules = null
 
@@ -154,12 +225,12 @@ function checkExpiryMonth(expiryMonth, flightDateIso, minMonths) {
     ? Date.parse(flightDateIso + 'T00:00:00Z')
     : Date.now()
   const monthsLeft = (expMs - refMs) / (30.4375 * 86400000)
-  if (monthsLeft < 0) return { level: 'error', text: `Паспорт истекает до даты рейса (${expiryMonth}).` }
+  if (monthsLeft < 0) return { level: 'error', text: tr(`Паспорт истекает до даты рейса (${expiryMonth}).`, `The passport expires before the flight date (${expiryMonth}).`) }
   if (minMonths > 0 && monthsLeft < minMonths) {
-    return { level: 'error', text: `Запас срока паспорта меньше требуемых ${minMonths} мес. (до ${expiryMonth}).` }
+    return { level: 'error', text: tr(`Запас срока паспорта меньше требуемых ${minMonths} мес. (до ${expiryMonth}).`, `The passport has less than the required ${minMonths} months left (valid until ${expiryMonth}).`) }
   }
   if (monthsLeft < 6) {
-    return { level: 'warn', text: `До окончания паспорта менее 6 мес. (${expiryMonth}) — проверьте требования страны.` }
+    return { level: 'warn', text: tr(`До окончания паспорта менее 6 мес. (${expiryMonth}) — проверьте требования страны.`, `The passport expires in less than 6 months (${expiryMonth}). Check the country requirements.`) }
   }
   return null
 }
@@ -178,10 +249,10 @@ export function evaluateDestination({ profile, destCountry, flightDateIso = '', 
   const iataUrl = rulesData?.iataUrl || IATA_TIMATIC_URL
 
   if (p.citizenships.includes(dst)) {
-    return { level: 'ok', badge: 'Внутр. / гражданин', detail: 'Гражданин страны назначения.', caution: '', stale: false, sourceUrl: '', iataUrl }
+    return { level: 'ok', badge: tr('Внутр. / гражданин', 'Domestic / citizen'), detail: tr('Гражданин страны назначения.', 'Citizen of the destination country.'), caution: '', stale: false, sourceUrl: '', iataUrl }
   }
   if (p.citizenships.some(c => schengen.has(c)) && schengen.has(dst)) {
-    return { level: 'ok', badge: 'Шенген · свободно', detail: 'Свободный въезд внутри Шенгена.', caution: '', stale: false, sourceUrl: '', iataUrl }
+    return { level: 'ok', badge: tr('Шенген · свободно', 'Schengen · free entry'), detail: tr('Свободный въезд внутри Шенгена.', 'Free entry within Schengen.'), caution: '', stale: false, sourceUrl: '', iataUrl }
   }
 
   const isRu = p.citizenships.includes('RU')
@@ -189,9 +260,9 @@ export function evaluateDestination({ profile, destCountry, flightDateIso = '', 
   if (!rule) {
     return {
       level: 'warn',
-      badge: 'Проверьте визу',
-      detail: `Нет офлайн-правила для ${p.citizenships.join('/')} → ${dst}. Сверьте в IATA Travel Centre.`,
-      caution: isRu ? RU_CONSERVATIVE_CAUTION : '',
+      badge: tr('Проверьте визу', 'Check visa'),
+      detail: tr(`Нет офлайн-правила для ${p.citizenships.join('/')} → ${dst}. Сверьте в IATA Travel Centre.`, `No offline rule for ${p.citizenships.join('/')} → ${dst}. Check the IATA Travel Centre.`),
+      caution: isRu ? conservativeCaution() : '',
       stale: false,
       sourceUrl: iataUrl,
       iataUrl,
@@ -211,57 +282,57 @@ export function evaluateDestination({ profile, destCountry, flightDateIso = '', 
 
   const extra = []
   if (Array.isArray(rule.electronicForms) && rule.electronicForms.length) {
-    extra.push(`Обязательные электронные формы: ${rule.electronicForms.join(', ')}.`)
+    extra.push(tr(`Обязательные электронные формы: ${rule.electronicForms.join(', ')}.`, `Required electronic forms: ${rule.electronicForms.join(', ')}.`))
   }
-  if (stale) extra.push(`Правило проверено ${rule.verifiedAt || 'давно'} (> 6 мес. назад) — сверьте в IATA.`)
-  if (rule.passportTypeNote) extra.push(rule.passportTypeNote)
+  if (stale) extra.push(tr(`Правило проверено ${rule.verifiedAt || 'давно'} (> 6 мес. назад) — сверьте в IATA.`, `The rule was verified ${rule.verifiedAt || 'long ago'} (over 6 months ago). Check with IATA.`))
+  if (rule.passportTypeNote) extra.push(ruleNote(rule.passportTypeNote))
   if (expiryWarn) extra.push(expiryWarn.text)
 
   const fiveYrBlocked = Boolean((rule.schengen || rule.acceptsNonBiometric5yEntry === false) && p.ruPassportType === 'non_biometric')
   const fiveYrSchengenRisk = fiveYrBlocked
   if (fiveYrBlocked) {
     extra.unshift(rule.acceptsNonBiometric5yEntry === false
-      ? 'Внимание: указан 5-летний небиометрический паспорт РФ — эта страна НЕ ПРИНИМАЕТ его для въезда и транзита!'
-      : 'Внимание: указан 5-летний небиометрический паспорт РФ — ряд стран ЕС/Шенгена не принимает его для въезда и транзита!')
+      ? tr('Внимание: указан 5-летний небиометрический паспорт РФ — эта страна НЕ ПРИНИМАЕТ его для въезда и транзита!', 'Warning: your profile has a 5-year non-biometric Russian passport. This country DOES NOT ACCEPT it for entry or transit!')
+      : tr('Внимание: указан 5-летний небиометрический паспорт РФ — ряд стран ЕС/Шенгена не принимает его для въезда и транзита!', 'Warning: your profile has a 5-year non-biometric Russian passport. Some EU/Schengen countries do not accept it for entry or transit!'))
   }
 
   if (rule.entry === 'domestic') {
-    return { level: 'ok', badge: 'Внутренний рейс', detail: rule.notesRu || 'Внутренний рейс.', caution: '', stale: false, sourceUrl: rule.sourceUrl || iataUrl, iataUrl }
+    return { level: 'ok', badge: tr('Внутренний рейс', 'Domestic flight'), detail: ruleNote(rule.notesRu) || tr('Внутренний рейс.', 'Domestic flight.'), caution: '', stale: false, sourceUrl: rule.sourceUrl || iataUrl, iataUrl }
   }
 
   let level = 'warn'
-  let badge = 'Проверьте визу'
+  let badge = tr('Проверьте визу', 'Check visa')
   if (rule.entry === 'visa_free') {
     if (rule.confidence === 'high' && !stale && !fiveYrSchengenRisk) {
       level = 'ok'
-      badge = rule.maxStayDays ? `Без визы до ${rule.maxStayDays} дн.` : 'Без визы'
+      badge = rule.maxStayDays ? tr(`Без визы до ${rule.maxStayDays} дн.`, `Visa-free up to ${rule.maxStayDays} days`) : tr('Без визы', 'Visa-free')
     } else {
       level = 'warn'
-      badge = rule.maxStayDays ? `Без визы до ${rule.maxStayDays} дн.*` : 'Без визы · проверьте'
+      badge = rule.maxStayDays ? tr(`Без визы до ${rule.maxStayDays} дн.*`, `Visa-free up to ${rule.maxStayDays} days*`) : tr('Без визы · проверьте', 'Visa-free · check')
     }
   } else if (rule.entry === 'voa') {
     level = 'warn'
-    badge = 'Виза по прилёту'
+    badge = tr('Виза по прилёту', 'Visa on arrival')
   } else if (rule.entry === 'evisa') {
     if (hasMatchingVisa && !fiveYrSchengenRisk) {
       level = 'warn'
-      badge = 'По вашей визе*'
-      extra.unshift('В профиле отмечена подходящая виза — перепроверьте срок, кратность (мульти) и условие предварительного использования.')
+      badge = tr('По вашей визе*', 'With your visa*')
+      extra.unshift(tr('В профиле отмечена подходящая виза — перепроверьте срок, кратность (мульти) и условие предварительного использования.', 'Your profile has a suitable visa. Check its validity, number of entries and whether it must have been used before.'))
     } else {
       level = 'warn'
-      badge = 'Нужна e-Visa / ETA'
+      badge = tr('Нужна e-Visa / ETA', 'e-Visa / ETA required')
     }
   } else if (rule.entry === 'caution') {
     level = 'warn'
-    badge = 'Условия · Timatic'
+    badge = tr('Условия · Timatic', 'Conditions · Timatic')
   } else if (rule.entry === 'visa_required') {
     if (hasMatchingVisa && !fiveYrSchengenRisk) {
       level = 'warn'
-      badge = 'По вашей визе*'
-      extra.unshift('В профиле отмечена подходящая виза — перепроверьте срок, кратность (мульти) и тип паспорта.')
+      badge = tr('По вашей визе*', 'With your visa*')
+      extra.unshift(tr('В профиле отмечена подходящая виза — перепроверьте срок, кратность (мульти) и тип паспорта.', 'Your profile has a suitable visa. Check its validity, number of entries and your passport type.'))
     } else {
       level = 'error'
-      badge = rule.schengen ? 'Нужна виза Шенген' : 'Нужна виза'
+      badge = rule.schengen ? tr('Нужна виза Шенген', 'Schengen visa required') : tr('Нужна виза', 'Visa required')
     }
   }
 
@@ -271,8 +342,8 @@ export function evaluateDestination({ profile, destCountry, flightDateIso = '', 
   return {
     level,
     badge,
-    detail: [rule.notesRu, ...extra].filter(Boolean).join(' '),
-    caution: isRu ? RU_CONSERVATIVE_CAUTION : '',
+    detail: [ruleNote(rule.notesRu), ...extra].filter(Boolean).join(' '),
+    caution: isRu ? conservativeCaution() : '',
     stale,
     sourceUrl: rule.sourceUrl || iataUrl,
     iataUrl,
@@ -302,74 +373,74 @@ export function evaluateTransit({ profile, prevLeg, nextLeg, airports = {}, rule
   if ((schengen.has(fromA) && schengen.has(toA)) || (schengen.has(fromB) && schengen.has(toB))) {
     if (!visas.has('SCHENGEN')) {
       level = 'error'
-      warnings.push('Две остановки в Шенгене = внутренний шенгенский рейс. Без действующей визы Шенген посадка невозможна.')
+      warnings.push(tr('Две остановки в Шенгене = внутренний шенгенский рейс. Без действующей визы Шенген посадка невозможна.', 'Two stops in Schengen count as an internal Schengen flight. You cannot board without a valid Schengen visa.'))
     }
   }
 
   // Single Schengen/EU transit without Schengen visa.
   if (hub === 'ES' && !visas.has('SCHENGEN')) {
     level = 'error'
-    warnings.push('Испания (ES): с 12 июля 2025 года для обычных паспортов РФ обязательна аэропортовая транзитная виза (ATV/TAP) даже по единому билету без выхода из транзитной зоны (MAD/BCN).')
+    warnings.push(tr('Испания (ES): с 12 июля 2025 года для обычных паспортов РФ обязательна аэропортовая транзитная виза (ATV/TAP) даже по единому билету без выхода из транзитной зоны (MAD/BCN).', 'Spain (ES): since 12 July 2025, holders of ordinary Russian passports need an airport transit visa (ATV/TAP) even on a single ticket without leaving the transit area (MAD/BCN).'))
   }
   if (hub === 'FR' && !visas.has('SCHENGEN') && ['AM', 'AZ', 'GE', 'BY', 'MD', 'UA', 'TR', 'EG'].includes(fromA)) {
     level = 'error'
-    warnings.push(`Франция (FR): при вылете из ${fromA} для граждан РФ обязательна французская ATV даже для airside-транзита.`)
+    warnings.push(tr(`Франция (FR): при вылете из ${fromA} для граждан РФ обязательна французская ATV даже для airside-транзита.`, `France (FR): when departing from ${fromA}, Russian citizens need a French ATV even for airside transit.`))
   }
   if (schengen.has(hub) && !visas.has('SCHENGEN')) {
     level = 'error'
-    warnings.push(`Транзит через Шенген (${hub}): высок риск отказа в посадке без визы / ATV — обязательно проверьте правила аэропорта ${prevLeg.to}.`)
+    warnings.push(tr(`Транзит через Шенген (${hub}): высок риск отказа в посадке без визы / ATV — обязательно проверьте правила аэропорта ${prevLeg.to}.`, `Transit through Schengen (${hub}): there is a high risk of being denied boarding without a visa or ATV. Be sure to check the rules of ${prevLeg.to} airport.`))
     const hubInfo = rulesData?.transitHubs?.[String(prevLeg.to || '').toUpperCase()]
     if (hubInfo) {
-      const riskLbl = hubInfo.risk === 'blocked' ? 'Отказ гарантирован без ATV/визы' : hubInfo.risk === 'high' ? 'Высокий риск отказа на стойке' : 'Средний риск перестраховки'
+      const riskLbl = hubInfo.risk === 'blocked' ? tr('Отказ гарантирован без ATV/визы', 'Refusal is certain without an ATV or visa') : hubInfo.risk === 'high' ? tr('Высокий риск отказа на стойке', 'High risk of refusal at check-in') : tr('Средний риск перестраховки', 'Medium risk of an overcautious refusal')
       const extraParts = [riskLbl]
-      if (hubInfo.nightClosure) extraParts.push(`ночное закрытие: ${hubInfo.nightClosure}`)
-      if (hubInfo.problemCarriers?.length) extraParts.push(`риск а/к: ${hubInfo.problemCarriers.join(', ')}`)
-      warnings.push(`${prevLeg.to}: ${extraParts.join(' · ')}. ${hubInfo.noteRu || ''}`.trim())
+      if (hubInfo.nightClosure) extraParts.push(tr(`ночное закрытие: ${hubInfo.nightClosure}`, `closed at night: ${hubInfo.nightClosure}`))
+      if (hubInfo.problemCarriers?.length) extraParts.push(tr(`риск а/к: ${hubInfo.problemCarriers.join(', ')}`, `risky airlines: ${hubInfo.problemCarriers.join(', ')}`))
+      warnings.push(`${prevLeg.to}: ${extraParts.join(' · ')}. ${ruleNote(hubInfo.noteRu)}`.trim())
       if (p.ruPassportType === 'non_biometric' && hubInfo.rejects5y) {
-        warnings.push(`Аэропорт ${prevLeg.to} НЕ принимает 5-летний небиометрический паспорт РФ даже для транзита!`)
+        warnings.push(tr(`Аэропорт ${prevLeg.to} НЕ принимает 5-летний небиометрический паспорт РФ даже для транзита!`, `${prevLeg.to} airport DOES NOT accept a 5-year non-biometric Russian passport, even for transit!`))
       }
     } else if (p.ruPassportType === 'non_biometric') {
-      warnings.push('Указан 5-летний паспорт РФ — многие страны ЕС не принимают его даже для транзита.')
+      warnings.push(tr('Указан 5-летний паспорт РФ — многие страны ЕС не принимают его даже для транзита.', 'Your profile has a 5-year Russian passport. Many EU countries do not accept it, even for transit.'))
     }
   }
 
   // Strict non-TWOV hubs.
   if (['US', 'CA', 'AU', 'NZ'].includes(hub) && !visas.has(hub)) {
     level = 'error'
-    warnings.push(`Транзит через ${hub}: безвизового airside-транзита для РФ нет — нужна виза.`)
+    warnings.push(tr(`Транзит через ${hub}: безвизового airside-транзита для РФ нет — нужна виза.`, `Transit through ${hub}: there is no visa-free airside transit for Russian citizens. A visa is required.`))
   }
 
   if (hub === 'GB' && !visas.has('GB') && !['US', 'CA', 'AU', 'NZ'].some(v => visas.has(v))) {
     level = 'error'
-    warnings.push('Транзит через Великобританию (GB): может требоваться DATV или полная виза.')
+    warnings.push(tr('Транзит через Великобританию (GB): может требоваться DATV или полная виза.', 'Transit through the UK (GB): a DATV or a full visa may be required.'))
   }
 
   if (hub === 'CN') {
-    warnings.push(`Транзит через Китай (CN): безвизовый режим 24/240 ч только в третью страну (${fromA || '?'} → CN → ${toB || '?'}) и в разрешённых портах.`)
+    warnings.push(tr(`Транзит через Китай (CN): безвизовый режим 24/240 ч только в третью страну (${fromA || '?'} → CN → ${toB || '?'}) и в разрешённых портах.`, `Transit through China (CN): the 24/240 h visa-free rule applies only to a third country (${fromA || '?'} → CN → ${toB || '?'}) and at approved ports.`))
   }
 
   if (hub === 'SG') {
-    warnings.push('Транзит через Сингапур (SG): VFTF до 96 ч работает только по строгому списку виз и единому вылету дальше.')
+    warnings.push(tr('Транзит через Сингапур (SG): VFTF до 96 ч работает только по строгому списку виз и единому вылету дальше.', 'Transit through Singapore (SG): VFTF for up to 96 h works only with specific visas and a confirmed onward flight.'))
   }
 
   if (airportChange) {
-    warnings.push(`Смена аэропорта (${prevLeg.to} → ${nextLeg.from}): потребуется выход через границу и виза страны пересадки (${hub}), если нет безвизового въезда.`)
+    warnings.push(tr(`Смена аэропорта (${prevLeg.to} → ${nextLeg.from}): потребуется выход через границу и виза страны пересадки (${hub}), если нет безвизового въезда.`, `Airport change (${prevLeg.to} → ${nextLeg.from}): you must cross the border and need a visa for the transfer country (${hub}) unless entry is visa-free.`))
   }
 
   const rule = rulesData?.rules?.[`RU->${hub}`]
   if (warnings.length === 0 && (rule?.entry === 'visa_free' || rule?.entry === 'voa')) {
     // Even for visa-free hubs, remind about self-transfer / baggage collection.
-    if (rule.landsideNotes) warnings.push(rule.landsideNotes)
+    if (rule.landsideNotes) warnings.push(ruleNote(rule.landsideNotes))
     return warnings.length
-      ? { level: 'warn', text: `Проверка стыковки (${hub}): ${warnings.join(' ')}`, iataUrl: rulesData?.iataUrl || IATA_TIMATIC_URL }
+      ? { level: 'warn', text: tr(`Проверка стыковки (${hub}): ${warnings.join(' ')}`, `Connection check (${hub}): ${warnings.join(' ')}`), iataUrl: rulesData?.iataUrl || IATA_TIMATIC_URL }
       : null
   }
 
   if (!warnings.length) return null
-  warnings.push('При самостоятельной пересадке (self-transfer / повторная сдача багажа) потребуется выход через границу.')
+  warnings.push(tr('При самостоятельной пересадке (self-transfer / повторная сдача багажа) потребуется выход через границу.', 'With a self-transfer (or if you must check bags in again) you will have to cross the border.'))
   return {
     level,
-    text: `⚠️ Виза на пересадке (${hub}): ${warnings.join(' ')}`,
+    text: tr(`⚠️ Виза на пересадке (${hub}): ${warnings.join(' ')}`, `⚠️ Transfer visa (${hub}): ${warnings.join(' ')}`),
     iataUrl: rulesData?.iataUrl || IATA_TIMATIC_URL,
   }
 }

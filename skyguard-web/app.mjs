@@ -11,10 +11,11 @@ import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems} from './baggage.mjs'
 import {qrSvgElement} from './qr.mjs'
 import {loadPdf417Tables,pdf417SvgElement} from './pdf417.mjs'
-import {applyWebLang,getWebLang,setWebLang} from './i18n.mjs'
+import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
-import {VISA_OPTIONS,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
+import {VISA_OPTIONS,visaOptionLabel,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
 import {setupJournal} from './journal.mjs'
+import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
 import {calendar,flight,timeline,shareText} from './model.mjs'
@@ -28,25 +29,33 @@ const snapshot=fragment.get('snapshot')
 const viewKey=fragment.has('snapshot')?(snapshot||'invalid'):(standalone?null:fragment.get('flight'))
 const store='skyguard-web-v1'
 const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
-const date=new Intl.DateTimeFormat('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
-const format=t=>date.format(t)
+// Collect and translate the static page text before anything dynamic is rendered.
+document.title='SkyObs · '+tKey('nav.flights')
+applyWebLang(document,getWebLang())
+const en=()=>getWebLang()==='en'
+const dateLocale=()=>en()?'en-GB':'ru'
+const dateFormats=Object.fromEntries(['ru','en-GB'].map(l=>[l,new Intl.DateTimeFormat(l,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})]))
+const format=t=>dateFormats[dateLocale()].format(t)
+const cityName=code=>tr(catalog.ru?.[code]?.[0],'')||port(code)?.[0]||''
 const notice=text=>$('#notice').textContent=text
 let catalog={airports:{},airlines:{},lines:[]}
 const port=code=>catalog.airports[code]
 const tz=code=>port(code)?.[2]||'UTC'
-const local=(t,code)=>wall(t,tz(code)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2.$1 ')+'\n'+friendlyTimeZone(tz(code),t)
-const describe='Местное время аэропортов'
-$('#zone').textContent=describe
-$('#formZone').textContent='Для неизвестных аэропортов выберите UTC или время устройства.'
+const local=(t,code)=>wall(t,tz(code)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2.$1 ')+'\n'+friendlyTimeZone(tz(code),t,en())
+function describeZones(){
+  $('#zone').textContent=tr('Местное время аэропортов','Local time at each airport')
+  $('#formZone').textContent=tr('Для неизвестных аэропортов выберите UTC или время устройства.','For unknown airports choose UTC or device time.')
+}
+describeZones()
 let rows=[], editing=null, shared=null, expiry, showTarget=null
 let boardsOnlyFav=false,favtState={ok:false,fetchedAt:0,posts:[],byAirport:{},loaded:false},favtLoading=false
 try {
   const data=JSON.parse(localStorage.getItem(store)||'[]')
   rows=data.map(row=>({...row,...flight(row)}))
-} catch {notice('Не удалось прочитать локальный список.')}
+} catch {notice(tr('Не удалось прочитать локальный список.','Could not read the local list.'))}
 function save(next){
   try{localStorage.setItem(store,JSON.stringify(next))}
-  catch {notice('Хранилище недоступно. Изменения не сохранены.');return false}
+  catch {notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
   rows=next
   if(canPublish)for(const row of rows)syncPublication(clientRow(row),catalog,rows.map(clientRow))
   render()
@@ -76,13 +85,13 @@ for(const el of document.querySelectorAll('[list=ports]')){
 }
 function inputZone(code){
   const choice=$('#tz').value
-  if(choice==='airport'&&!port(code)?.[2])throw Error('Выберите аэропорт из списка или переключитесь на UTC.')
+  if(choice==='airport'&&!port(code)?.[2])throw Error(tr('Выберите аэропорт из списка или переключитесь на UTC.','Choose an airport from the list or switch to UTC.'))
   return choice==='airport'?tz(code):choice==='device'?zone:'UTC'
 }
 function edit(row){
   editing=row
   form.reset()
-  $('#title').textContent=row?'Изменить рейс':'Добавить рейс'
+  $('#title').textContent=row?tr('Изменить рейс','Edit flight'):tr('Добавить рейс','Add flight')
   $('#error').textContent=''
   for(const key of ['number','from','to','terminal']) form.elements[key].value=row?.[key]||''
   places()
@@ -93,6 +102,9 @@ function edit(row){
   $('#editor').showModal()
 }
 $('#add').onclick=()=>supported().length?$('#search').click():edit(null)
+// instant() in routes.mjs reports these errors in Russian.
+const timeError=message=>tr(message,({'Введите дату и время.':'Enter a date and time.',
+  'При переводе часов это время неоднозначно или пропущено. Выберите UTC и введите оба времени в UTC.':'This time is ambiguous or skipped because of a clock change. Choose UTC and enter both times in UTC.'})[message]||message)
 $('#cancel').onclick=()=>$('#editor').close()
 form.onsubmit=e=>{
   e.preventDefault()
@@ -105,11 +117,11 @@ form.onsubmit=e=>{
     const row=flight(raw)
     if(editing&&['number','from','to','departure','arrival','terminal'].every(k=>editing[k]===row[k]))Object.assign(row,editing)
     if(rows.some(r=>r!==editing && r.number===row.number && r.departure===row.departure)){
-      $('#error').textContent='Этот рейс уже в списке.'
+      $('#error').textContent=tr('Этот рейс уже в списке.','This flight is already in the list.')
       return
     }
     if(save(editing?rows.map(r=>r===editing?row:r):[...rows,row])) $('#editor').close()
-  }catch(e){$('#error').textContent=e.message!=='flight'?e.message:'Проверьте номер, трёхбуквенные коды и время. Прилёт должен быть позже вылета в пределах суток.'}
+  }catch(e){$('#error').textContent=e.message!=='flight'?timeError(e.message):tr('Проверьте номер, трёхбуквенные коды и время. Прилёт должен быть позже вылета в пределах суток.','Check the number, the three-letter codes and the times. Arrival must be within 24 hours after departure.')}
 }
 $('#demo').onclick=()=>{
   const dep=Math.floor(Date.now()/60000)*60000-5400000
@@ -121,7 +133,7 @@ function action(node,label,fn,style='quiet'){
   b.textContent=label
   b.onclick=async()=>{
     b.disabled=true
-    try{await fn()}catch{notice('Не удалось выполнить действие. Проверьте подключение.')}
+    try{await fn()}catch{notice(tr('Не удалось выполнить действие. Проверьте подключение.','Could not complete the action. Check your connection.'))}
     finally{b.disabled=false}
   }
   node.append(b)
@@ -135,10 +147,10 @@ async function issue(row){
 async function revoke(row){
   try{await api('revoke',row.grant)}catch(err){if(err.message!=='404')throw err}
   save(rows.map(r=>r===row?{...r,grant:undefined}:r))
-  notice('Ссылка закрыта.')
+  notice(tr('Ссылка закрыта.','Link closed.'))
 }
 function preview(row){
-  const text=shareText(row,zone)
+  const text=shareText(row,zone,en())
   $('#summary').textContent=text
   $('#copied').textContent=''
   const tg=fragment.has('tgWebAppData') && window.Telegram?.WebApp
@@ -146,7 +158,7 @@ function preview(row){
   if(telegram)$('#summary').textContent=location.origin+'/\n'+text
   const send=$('#send')
   send.hidden=!telegram && !navigator.share
-  send.textContent=telegram?'Выбрать чат…':'Поделиться…'
+  send.textContent=telegram?tr('Выбрать чат…','Choose a chat…'):tr('Поделиться…','Share…')
   send.onclick=async()=>{
     try{
       if(telegram){
@@ -154,20 +166,20 @@ function preview(row){
         tg.openTelegramLink('https://t.me/share/url?'+query)
       }else await navigator.share({text})
     }catch(e){
-      if(e.name!=='AbortError')$('#copied').textContent='Скопируйте текст и вставьте его в чат.'
+      if(e.name!=='AbortError')$('#copied').textContent=tr('Скопируйте текст и вставьте его в чат.','Copy the text and paste it into a chat.')
     }
   }
   $('#copy').onclick=async()=>{
     try{
       await navigator.clipboard.writeText(text)
-      $('#copied').textContent='Текст скопирован'
+      $('#copied').textContent=tr('Текст скопирован','Text copied')
     }catch{
       const range=document.createRange()
       range.selectNodeContents($('#summary'))
       const selection=window.getSelection()
       selection.removeAllRanges()
       selection.addRange(range)
-      $('#copied').textContent='Выберите «Копировать» для выделенного текста.'
+      $('#copied').textContent=tr('Выберите «Копировать» для выделенного текста.','Choose Copy for the selected text.')
     }
   }
   $('#dismiss').onclick=()=>$('#share').close()
@@ -182,7 +194,7 @@ function exportCalendar(items){
   link.click()
   link.remove()
   setTimeout(()=>URL.revokeObjectURL(url),60000)
-  notice('Файл ICS подготовлен · плановое время без автоматических обновлений.')
+  notice(tr('Файл ICS подготовлен · плановое время без автоматических обновлений.','ICS file ready · scheduled times without automatic updates.'))
 }
 function renderFlightExtras(container,row){
   const a=port(row.from),b=port(row.to),srcTz=tz(row.from),dstTz=tz(row.to)
@@ -194,24 +206,24 @@ function renderFlightExtras(container,row){
     const dd=document.createElement('dd');dd.textContent=value
     grid.append(dt,dd)
   }
-  const stamp=(ms,z)=>wall(ms,z).slice(11)+' · '+new Date(ms).toLocaleDateString('ru',{timeZone:z,day:'numeric',month:'short'})
-  add('В пути / расстояние',[arr>dep?duration(arr-dep):'',a&&b?km(a,b)+' км':''].filter(Boolean).join(' · '))
-  if(a?.[5]||b?.[5])add('Коды ICAO',(a?.[5]||row.from)+' → '+(b?.[5]||row.to))
+  const stamp=(ms,z)=>wall(ms,z).slice(11)+' · '+new Date(ms).toLocaleDateString(dateLocale(),{timeZone:z,day:'numeric',month:'short'})
+  add(tr('В пути / расстояние','Travel time / distance'),[arr>dep?duration(arr-dep,en()):'',a&&b?km(a,b)+tr(' км',' km'):''].filter(Boolean).join(' · '))
+  if(a?.[5]||b?.[5])add(tr('Коды ICAO','ICAO codes'),(a?.[5]||row.from)+' → '+(b?.[5]||row.to))
   if(srcTz!==dstTz){
     const offsetDiff=Math.round((Date.parse(wall(dep,dstTz)+'Z')-Date.parse(wall(dep,srcTz)+'Z'))/60000)
     const sign=offsetDiff>0?'+':'−',abs=Math.abs(offsetDiff)
-    const diffText=abs%60===0?(abs/60)+' ч':Math.floor(abs/60)+' ч '+abs%60+' мин'
-    add('По поясу вылета ('+row.from+')',stamp(dep,srcTz)+' → '+stamp(arr,srcTz)+' (разница '+sign+diffText+')')
+    const diffText=duration(abs*60000,en())
+    add(tr('По поясу вылета (','In the departure time zone (')+row.from+')',stamp(dep,srcTz)+' → '+stamp(arr,srcTz)+tr(' (разница ',' (difference ')+sign+diffText+')')
   }
-  add('Время в UTC',stamp(dep,'UTC')+' → '+stamp(arr,'UTC'))
-  if(row.dep?.time&&row.dep.time!==row.departure)add('Вылет по плану',stamp(row.departure,srcTz))
-  if(row.arr?.time&&row.arr.time!==row.arrival)add('Прилёт по плану',stamp(row.arrival,dstTz))
-  if(row.model||row.registration)add('Воздушное судно',[row.model,row.registration].filter(Boolean).join(' · '))
-  const wx=[row.from,row.to].map(k=>forecasts.get(k)).filter(o=>o?.until>Date.now()).map(o=>o.text)
-  if(wx.length)add('Погода (кэш)',wx.join(' / '))
-  const lastCheck=checksByFlight.get(checkKey(row))
-  add('Источник',row.updated?(row.source||'OAG')+(row.imported?' (импорт)':'')+' · обновлено '+format(row.updated):'Вручную · без онлайн-проверки')
-  if(lastCheck)add('Последняя проверка',lastCheck)
+  add(tr('Время в UTC','Time in UTC'),stamp(dep,'UTC')+' → '+stamp(arr,'UTC'))
+  if(row.dep?.time&&row.dep.time!==row.departure)add(tr('Вылет по плану','Scheduled departure'),stamp(row.departure,srcTz))
+  if(row.arr?.time&&row.arr.time!==row.arrival)add(tr('Прилёт по плану','Scheduled arrival'),stamp(row.arrival,dstTz))
+  if(row.model||row.registration)add(tr('Воздушное судно','Aircraft'),[row.model,row.registration].filter(Boolean).join(' · '))
+  const wx=[row.from,row.to].map(k=>forecasts.get(k)).filter(o=>o?.until>Date.now()).map(o=>weatherLabel(o.text))
+  if(wx.length)add(tr('Погода (кэш)','Weather (cached)'),wx.join(' / '))
+  const lastCheck=lastCheckText(row)
+  add(tr('Источник','Source'),row.updated?(row.source||'OAG')+(row.imported?tr(' (импорт)',' (import)'):'')+tr(' · обновлено ',' · updated ')+format(row.updated):tr('Вручную · без онлайн-проверки','Manual · not checked online'))
+  if(lastCheck)add(tr('Последняя проверка','Last check'),lastCheck)
   container.append(grid)
 }
 function show(row){
@@ -234,16 +246,16 @@ function show(row){
     canvas.hidden=false
     draw(canvas,a,b,catalog.lines)
   }
-  put('details',duration(row.arrival-row.departure)+(a&&b?' · '+km(a,b)+' км'+(canvas.hidden?'':' · схема'):''))
+  put('details',duration(row.arrival-row.departure,en())+(a&&b?' · '+km(a,b)+tr(' км',' km')+(canvas.hidden?'':tr(' · схема',' · diagram')):''))
   if(row.updated&&!viewKey)put('live',live(row))
   const weatherId=[row.number,row.from,row.to,row.departure].join('/')
   const open=expandedWeather.has(weatherId)
-  if(enabled.has('weather')&&open)put('weather',weatherText(row)||'Погода недоступна или устарела')
-  put('kind',viewKey?'СНИМОК':row.demo?'ПРИМЕР':row.updated?(row.source||'OAG')+' · ПЛАН':'ВРУЧНУЮ')
-  put('terminal',row.terminal?'Терм. '+row.terminal:'')
-  const {label,progress,minutes}=timeline(row,Date.now())
+  if(enabled.has('weather')&&open)put('weather',weatherText(row)||tr('Погода недоступна или устарела','Weather is unavailable or out of date'))
+  put('kind',viewKey?tr('СНИМОК','SNAPSHOT'):row.demo?tr('ПРИМЕР','SAMPLE'):row.updated?(row.source||'OAG')+tr(' · ПЛАН',' · SCHEDULED'):tr('ВРУЧНУЮ','MANUAL'))
+  put('terminal',row.terminal?tr('Терм. ','Term. ')+row.terminal:'')
+  const {label,progress,minutes}=timeline(row,Date.now(),en())
   card.querySelector('progress').value=progress
-  put('remaining',label+(minutes?' · '+duration(minutes*60000):''))
+  put('remaining',label+(minutes?' · '+duration(minutes*60000,en()):''))
   const depDone=Boolean(row.dep?.actual||row.airborne||/в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(row.status||''))
   const depBestMs=row.dep?.time??row.departure
   if(!viewKey&&!depDone&&Number.isFinite(depBestMs)&&depBestMs>Date.now()&&depBestMs-Date.now()<=86400000&&!/отмен|cancel/i.test(row.status||'')){
@@ -254,7 +266,7 @@ function show(row){
     const bb=document.createElement('small')
     bb.className='beforeBoardingLine'
     bb.style.cssText='display:block;color:#a8c5df;margin:4px 0;font-size:12px;font-variant-numeric:tabular-nums'
-    bb.textContent='Регистрация до ≈ '+fmtClock(regBefore)+' · Посадка до ≈ '+fmtClock(boardBefore)
+    bb.textContent=tr('Регистрация до ≈ ','Check-in until ≈ ')+fmtClock(regBefore)+tr(' · Посадка до ≈ ',' · Boarding until ≈ ')+fmtClock(boardBefore)
     card.querySelector('progress')?.before(bb)
   }
   const depFavt=!viewKey&&!depDone&&isRuAirportCode(row.from)?favtState.byAirport?.[row.from]:null
@@ -264,8 +276,8 @@ function show(row){
     fBox.style.margin='8px 0'
     const st=document.createElement('strong')
     st.textContent=depFavt.state==='restricted'
-      ?'⚠️ Росавиация · '+row.from+': действуют ограничения'
-      :'✅ Росавиация · '+row.from+': ограничения сняты'
+      ?tr('⚠️ Росавиация · ','⚠️ Rosaviatsia · ')+row.from+tr(': действуют ограничения',': restrictions active')
+      :tr('✅ Росавиация · ','✅ Rosaviatsia · ')+row.from+tr(': ограничения сняты',': restrictions lifted')
     fBox.append(st)
     if(depFavt.text){const sm=document.createElement('small');sm.textContent=String(depFavt.text).slice(0,180);fBox.append(sm)}
     card.querySelector('progress')?.before(fBox)
@@ -298,7 +310,7 @@ function show(row){
     b.type='button';b.textContent=text;b.className=cls
     b.onclick=async()=>{
       b.disabled=true
-      try{await fn()}catch{notice('Не удалось выполнить действие. Проверьте подключение.')}
+      try{await fn()}catch{notice(tr('Не удалось выполнить действие. Проверьте подключение.','Could not complete the action. Check your connection.'))}
       finally{b.disabled=false}
     }
     group.append(b)
@@ -308,28 +320,28 @@ function show(row){
     detail=document.createElement('details')
     detail.className='flightExtra'
     const heading=document.createElement('summary')
-    heading.textContent='Подробнее'
+    heading.textContent=tr('Подробнее','Details')
     detail.append(heading)
     detail.addEventListener('toggle',()=>{
       if(detail.open&&detail.children.length===1)renderFlightExtras(detail,row)
     })
     actions.before(detail)
-    if(canPublish)btnTo(gPrimary,'Отслеживание для клиента',async()=>{
+    if(canPublish)btnTo(gPrimary,tr('Отслеживание для клиента','Client tracking'),async()=>{
       if(active('weather'))await Promise.allSettled([row.from,row.to].filter(port).map(weather))
       agentDialog(clientRow(row),catalog,rows.map(clientRow))
     },'')
-    if(canPublish&&hasActiveStream(row))btnTo(gPrimary,'Передать изменения',async()=>{
+    if(canPublish&&hasActiveStream(row))btnTo(gPrimary,tr('Передать изменения','Send changes'),async()=>{
       const state=await pushStreamUpdate(clientRow(row),catalog,rows.map(clientRow))
-      notice(state==='sent'?'Данные переданы клиенту.':state==='same'?'У клиента уже актуальные данные.':'Не удалось передать изменения.')
+      notice(state==='sent'?tr('Данные переданы клиенту.','Data sent to the client.'):state==='same'?tr('У клиента уже актуальные данные.','The client already has the latest data.'):tr('Не удалось передать изменения.','Could not send the changes.'))
     },'tonal')
   }
   if(!viewKey){
-    btnTo(gShare,'Поделиться',()=>preview(row),'quiet')
+    btnTo(gShare,tr('Поделиться','Share'),()=>preview(row),'quiet')
     if(a&&b&&enabled.has('weather')){
       const toggle=document.createElement('button')
       toggle.className='quiet'
       const paint=active=>{
-        toggle.textContent=active?'Скрыть погоду':'Обновить погоду'
+        toggle.textContent=active?tr('Скрыть погоду','Hide weather'):tr('Обновить погоду','Update weather')
         toggle.setAttribute('aria-expanded',String(active))
       }
       paint(open)
@@ -342,33 +354,33 @@ function show(row){
       }
       gShare.append(toggle)
     }
-    if(!row.demo&&enabled.has('calendar'))btnTo(gShare,'В календарь',()=>exportCalendar([row]),'quiet')
-    if(!row.demo&&standalone&&enabled.has('guest'))btnTo(gShare,'Для встречи',()=>guest(row),'quiet')
+    if(!row.demo&&enabled.has('calendar'))btnTo(gShare,tr('В календарь','Add to calendar'),()=>exportCalendar([row]),'quiet')
+    if(!row.demo&&standalone&&enabled.has('guest'))btnTo(gShare,tr('Для встречи','For pickup'),()=>guest(row),'quiet')
   }
   if(viewKey){
-    put('meta','Создан '+format(row.updated)+' · доступ до '+format(row.expires))
+    put('meta',tr('Создан ','Created ')+format(row.updated)+tr(' · доступ до ',' · available until ')+format(row.expires))
   }else if(!standalone && row.grant?.expires>Date.now()){
     const url=location.origin+'/#flight='+row.grant.key
-    put('meta','Снимок доступен до '+format(row.grant.expires)+'. Для правки отзовите ссылку.')
-    btnTo(gShare,'Копировать ссылку',async()=>{
-      try{await navigator.clipboard.writeText(url);notice('Ссылка скопирована.')}
-      catch{prompt('Скопируйте ссылку',url)}
+    put('meta',tr('Снимок доступен до ','Snapshot available until ')+format(row.grant.expires)+tr('. Для правки отзовите ссылку.','. Revoke the link to edit.'))
+    btnTo(gShare,tr('Копировать ссылку','Copy link'),async()=>{
+      try{await navigator.clipboard.writeText(url);notice(tr('Ссылка скопирована.','Link copied.'))}
+      catch{prompt(tr('Скопируйте ссылку','Copy the link'),url)}
     },'quiet')
-    btnTo(gManage,'Отозвать',()=>revoke(row),'quiet danger')
+    btnTo(gManage,tr('Отозвать','Revoke'),()=>revoke(row),'quiet danger')
   }else{
     if(!row.demo){
-      if(!standalone&&enabled.has('alerts'))btnTo(gShare,'Подписаться',()=>subscribe(row),'quiet')
+      if(!standalone&&enabled.has('alerts'))btnTo(gShare,tr('Подписаться','Subscribe'),()=>subscribe(row),'quiet')
       const available=enabled.has('oag')
-      const channel=standalone?'Уведомления · только в открытом окне':enabled.has('alerts')?'Подписка · Telegram':'Подписка выключена'
-      const reason=!available?'Модуль поиска выключен':!client.has('oag')&&!client.has('rapid')?'Для статуса подключите OAG или AeroDataBox':!row.updated?'Статус ещё не запрашивался':''
-      put('meta',[checksByFlight.get(checkKey(row)),reason,channel].filter(Boolean).join(' · '))
-      if(available)btnTo(gPrimary,'Обновить статус',()=>update(row),'tonal')
-      btnTo(gPrimary,'Найти в небе',()=>findInSky(row),'tonal')
-      btnTo(gShare,'Борт / ICAO',()=>openSkyOverride(row),'quiet')
-      btnTo(gManage,'Изменить',()=>edit(row),'quiet')
-      if(!standalone&&enabled.has('guest'))btnTo(gShare,'Ссылка на сутки',()=>issue(row),'quiet')
+      const channel=standalone?tr('Уведомления · только в открытом окне','Notifications · only while the window is open'):enabled.has('alerts')?tr('Подписка · Telegram','Subscription · Telegram'):tr('Подписка выключена','Subscription off')
+      const reason=!available?tr('Модуль поиска выключен','The search module is off'):!client.has('oag')&&!client.has('rapid')?tr('Для статуса подключите OAG или AeroDataBox','Connect OAG or AeroDataBox to get the status'):!row.updated?tr('Статус ещё не запрашивался','Status not requested yet'):''
+      put('meta',[lastCheckText(row),reason,channel].filter(Boolean).join(' · '))
+      if(available)btnTo(gPrimary,tr('Обновить статус','Update status'),()=>update(row),'tonal')
+      btnTo(gPrimary,tr('Найти в небе','Find in the sky'),()=>findInSky(row),'tonal')
+      btnTo(gShare,tr('Борт / ICAO','Aircraft / ICAO'),()=>openSkyOverride(row),'quiet')
+      btnTo(gManage,tr('Изменить','Edit'),()=>edit(row),'quiet')
+      if(!standalone&&enabled.has('guest'))btnTo(gShare,tr('Ссылка на сутки','24-hour link'),()=>issue(row),'quiet')
     }
-    btnTo(gManage,'Удалить',()=>{if(row.demo||confirm('Удалить рейс '+row.number+'?'))save(rows.filter(r=>r!==row))},'quiet danger')
+    btnTo(gManage,tr('Удалить','Delete'),()=>{if(row.demo||confirm(tr('Удалить рейс ','Delete flight ')+row.number+'?'))save(rows.filter(r=>r!==row))},'quiet danger')
   }
   const addGroup=(g,title)=>{
     if(!g.children.length)return
@@ -378,9 +390,9 @@ function show(row){
       wrap.append(lbl,g);actionWrap.append(wrap)
     }else actionWrap.append(g)
   }
-  addGroup(gPrimary,'Отслеживание и обновление')
-  addGroup(gShare,'Поделиться и инструменты')
-  addGroup(gManage,'Управление')
+  addGroup(gPrimary,tr('Отслеживание и обновление','Tracking and updates'))
+  addGroup(gShare,tr('Поделиться и инструменты','Share and tools'))
+  addGroup(gManage,tr('Управление','Manage'))
   actions.replaceChildren(actionWrap)
   if(!viewKey&&!row.demo){
     const meta=card.querySelector('.meta')
@@ -389,7 +401,7 @@ function show(row){
     const host=showTarget||$('#cards')
     host.append(card)
     const data=forClient(clientRow(row),catalog)
-    showTracking(card,data,catalog,'',false,{map:enabled.has('map'),logos:enabled.has('logos'),zone:'local',history:Array.isArray(row.history)?row.history:[],onAirport:openAirportInfo})
+    showTracking(card,data,catalog,'',false,{en:en(),map:enabled.has('map'),logos:enabled.has('logos'),zone:'local',history:Array.isArray(row.history)?row.history:[],onAirport:openAirportInfo})
     if(active('weather'))queueWeather(row)
     queueAircraftPhoto(row)
     card.append(detail,actions,meta)
@@ -398,6 +410,8 @@ function show(row){
   (showTarget||$('#cards')).append(card)
 }
 function checkKey(r){return [r.number,r.from,r.to,r.departure].join("/")}
+// Values are functions, so that a language switch also translates earlier checks.
+function lastCheckText(r){return checksByFlight.get(checkKey(r))?.()}
 function render(){
   $('#cards').replaceChildren()
   $('#intro').hidden=!!viewKey||rows.length>0
@@ -408,26 +422,26 @@ function render(){
   const archivedGroups=groups.filter(g=>g.every(r=>(r.arr?.time??r.arrival)<=now))
   const paintGroup=(group,target)=>{
     group.forEach((r,i)=>{
-      const a=group[i-1],msg=connection(a,r,catalog.airports)
+      const a=group[i-1],msg=connection(a,r,catalog.airports,en())
       if(msg){
-        const mct=estimateMct(a,r,catalog.airports)
+        const mct=estimateMct(a,r,catalog.airports,en())
         const detail=document.createElement('details')
-        detail.className='autoLink'+(msg.startsWith('Ниже MCT')||msg.startsWith('Риск')?' risky':'')
+        detail.className='autoLink'+(/^(?:Ниже MCT|Риск|Below MCT|Risk)/.test(msg)?' risky':'')
         const heading=document.createElement('summary')
         heading.textContent=msg
         const arrival=a.arr?.time??a.arrival,departure=r.dep?.time??r.departure
         const value=(t,point,code)=>{
           const zone=catalog.airports[code]?.[2]||'UTC'
-          return code+' · '+wall(t,zone).replace('T',' ')+' · '+(!point?'план':point.actual?'факт':'оценка')
+          return code+' · '+wall(t,zone).replace('T',' ')+' · '+(!point?tr('план','scheduled'):point.actual?tr('факт','actual'):tr('оценка','estimated'))
         }
         detail.append(heading)
-        const parts=[a.number+' → '+r.number,'Прилёт · '+value(arrival,a.arr,a.to),
-          'Вылет · '+value(departure,r.dep,r.from)]
-        if(mct)parts.push('MCT ≈ '+mct.minutes+' мин · '+mct.reason+' ('+mct.source+')')
-        if(r.departure>=a.arrival&&r.departure-a.arrival!==departure-arrival)parts.push('По плану · '+duration(r.departure-a.arrival))
-        if(departure>now&&departure>arrival)parts.push('С учётом прилёта осталось · '+duration(departure-Math.max(now,arrival)))
-        if(r.gate)parts.push('Выход · '+r.gate)
-        parts.push('Время на багаж, контроль и дорогу не вычтено.')
+        const parts=[a.number+' → '+r.number,tr('Прилёт · ','Arrival · ')+value(arrival,a.arr,a.to),
+          tr('Вылет · ','Departure · ')+value(departure,r.dep,r.from)]
+        if(mct)parts.push('MCT ≈ '+mct.minutes+tr(' мин · ',' min · ')+mct.reason+' ('+mct.source+')')
+        if(r.departure>=a.arrival&&r.departure-a.arrival!==departure-arrival)parts.push(tr('По плану · ','Scheduled · ')+duration(r.departure-a.arrival,en()))
+        if(departure>now&&departure>arrival)parts.push(tr('С учётом прилёта осталось · ','Time left after arrival · ')+duration(departure-Math.max(now,arrival),en()))
+        if(r.gate)parts.push(tr('Выход · ','Gate · ')+r.gate)
+        parts.push(tr('Время на багаж, контроль и дорогу не вычтено.','Time for baggage, security and walking is not deducted.'))
         for(const part of parts){
           const p=document.createElement('p');p.textContent=part;detail.append(p)
         }
@@ -455,7 +469,7 @@ function render(){
     const fold=document.createElement('details')
     fold.className='archiveFold'
     const sum=document.createElement('summary')
-    sum.textContent='Завершённые и архив ('+count+')'
+    sum.textContent=tr('Завершённые и архив (','Completed and archive (')+count+')'
     fold.append(sum)
     for(const group of archivedGroups)paintGroup(group,fold)
     $('#cards').append(fold)
@@ -465,16 +479,16 @@ const icsInput=$('#icsFile')
 if(icsInput)icsInput.onchange=async()=>{
   const file=icsInput.files?.[0];icsInput.value=''
   if(!file)return
-  if(file.size>2*1024*1024){notice('Файл .ics слишком большой (до 2 МБ).');return}
+  if(file.size>2*1024*1024){notice(tr('Файл .ics слишком большой (до 2 МБ).','The .ics file is too large (2 MB maximum).'));return}
   try{
     const {flights,skipped}=parseIcsFlights(await file.text())
     const fresh=flights.filter(f=>!rows.some(r=>r.number===f.number&&r.departure===f.departure))
-    if(!fresh.length){notice(skipped?'В файле не найдены новые рейсы (пропущено: '+skipped+').':'Все рейсы из .ics уже добавлены.');return}
-    if(confirm('Добавить рейсов из .ics: '+fresh.length+(skipped?' (пропущено: '+skipped+')':'')+'?')){
+    if(!fresh.length){notice(skipped?tr('В файле не найдены новые рейсы (пропущено: ','No new flights found in the file (skipped: ')+skipped+').':tr('Все рейсы из .ics уже добавлены.','All flights from the .ics file are already added.'));return}
+    if(confirm(tr('Добавить рейсов из .ics: ','Add flights from the .ics file: ')+fresh.length+(skipped?tr(' (пропущено: ',' (skipped: ')+skipped+')':'')+'?')){
       save([...rows,...fresh])
-      notice('Добавлено из .ics: '+fresh.length)
+      notice(tr('Добавлено из .ics: ','Added from .ics: ')+fresh.length)
     }
-  }catch{notice('Не удалось прочитать файл .ics.')}
+  }catch{notice(tr('Не удалось прочитать файл .ics.','Could not read the .ics file.'))}
 }
 async function refresh(){
   if(!viewKey)return render()
@@ -483,16 +497,16 @@ async function refresh(){
       const data=JSON.parse(atob(snapshot))
       if(!Number.isSafeInteger(data.updated)||data.updated>Date.now()+60000||Date.now()>=data.updated+86400000)throw Error()
       shared={...flight(data),updated:data.updated,expires:data.updated+86400000}
-      notice('Копия для встречи · без обновлений')
-    }catch{shared=null;notice('Снимок недействителен или истёк.')}
+      notice(tr('Копия для встречи · без обновлений','Pickup copy · no updates'))
+    }catch{shared=null;notice(tr('Снимок недействителен или истёк.','The snapshot is invalid or has expired.'))}
     return render()
   }
   try{
     shared=await api('view',{key:viewKey})
     clearTimeout(expiry)
-    expiry=setTimeout(()=>{shared=null;render();notice('Срок ссылки истёк.')},Math.max(0,shared.expires-Date.now()))
+    expiry=setTimeout(()=>{shared=null;render();notice(tr('Срок ссылки истёк.','The link has expired.'))},Math.max(0,shared.expires-Date.now()))
     notice('')
-  }catch(err){shared=null;notice(err.message==='404'?'Ссылка недействительна или отозвана.':'Нет соединения с сервером.')}
+  }catch(err){shared=null;notice(err.message==='404'?tr('Ссылка недействительна или отозвана.','The link is invalid or was revoked.'):tr('Нет соединения с сервером.','No connection to the server.'))}
   render()
 }
 if(viewKey){
@@ -500,7 +514,7 @@ if(viewKey){
   $('#tools').hidden=true
   $('#add').hidden=true
   const util=document.querySelector('.utilIcons');if(util)util.hidden=true
-  $('h1').textContent='Встреча'
+  $('h1').textContent=tr('Встреча','Pickup')
 }
 if(fragment.has('tgWebAppData')){
   // Reserve room before the SDK is ready, including guest sessions.
@@ -517,15 +531,15 @@ if(fragment.has('tgWebAppData')){
     tg?.ready()
     tg?.expand()
     if(standalone){
-      $('#host').textContent='TG · ГОСТЬ'
+      $('#host').textContent=tr('TG · ГОСТЬ','TG · GUEST')
       return
     }
     try{
       await api('telegram',{initData:tg?.initData})
       $('#host').textContent='TELEGRAM'
-    }catch{$('#host').textContent='TG · ГОСТЬ'}
+    }catch{$('#host').textContent=tr('TG · ГОСТЬ','TG · GUEST')}
   }
-  sdk.onerror=()=>$('#host').textContent='TG · ГОСТЬ'
+  sdk.onerror=()=>$('#host').textContent=tr('TG · ГОСТЬ','TG · GUEST')
   document.head.append(sdk)
 }
 const forecasts=new Map(),expandedWeather=new Set()
@@ -537,12 +551,12 @@ function setupDocsProfile(){
   const fold=$('#docsProfileFold'),sum=$('#docsProfileSummary'),mrzInp=$('#docsMrzInput'),mrzBtn=$('#docsMrzApply'),mrzStatus=$('#docsMrzStatus'),manualFold=$('#docsManualFold'),citWrap=$('#docsCitChips'),typeWrap=$('#docsRuTypeChips'),expVal=$('#docsExpValue'),expToggle=$('#docsExpToggle'),wheelBox=$('#docsWheelBox'),mCol=$('#docsWheelMonth'),yCol=$('#docsWheelYear'),wrap=$('#docsVisasWrap'),btn=$('#saveDocsProfile')
   if(!fold||!citWrap||!typeWrap||!expVal||!expToggle||!wheelBox||!mCol||!yCol||!wrap||!btn)return
   const SCHENGEN_ISO2=new Set(['FR','DE','NL','ES','IT','GR','AT','CH','PT','FI','NO','SE','IS','PL','CZ','HU','HR','BG','RO'])
-  const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь']
-  const CITS=[['RU','🇷🇺 РФ'],['BY','🇧🇾 BY'],['KZ','🇰🇿 KZ'],['AM','🇦🇲 AM'],['GE','🇬🇪 GE'],['RS','🇷🇸 RS'],['IL','🇮🇱 IL'],['TR','🇹🇷 TR'],['DE','🇩🇪 DE'],['FR','🇫🇷 FR'],['US','🇺🇸 US']]
-  const TYPES=[['unknown','Не указано'],['biometric','10 л. био'],['non_biometric','5 л. небио']]
+  const MONTHS=monthNames()
+  const CITS=[['RU',tr('🇷🇺 РФ','🇷🇺 RU')],['BY','🇧🇾 BY'],['KZ','🇰🇿 KZ'],['AM','🇦🇲 AM'],['GE','🇬🇪 GE'],['RS','🇷🇸 RS'],['IL','🇮🇱 IL'],['TR','🇹🇷 TR'],['DE','🇩🇪 DE'],['FR','🇫🇷 FR'],['US','🇺🇸 US']]
+  const TYPES=[['unknown',tr('Не указано','Not set')],['biometric',tr('10 л. био','10-year biometric')],['non_biometric',tr('5 л. небио','5-year non-biometric')]]
   const curY=new Date().getUTCFullYear()
   const YEARS=Array.from({length:16},(_,i)=>curY+i)
-  const formatExp=ym=>{const m=/^(\d{4})-(\d{2})$/.exec(ym||'');return m?`${MONTHS[Number(m[2])-1]||m[2]} ${m[1]}`:'не указано'}
+  const formatExp=ym=>{const m=/^(\d{4})-(\d{2})$/.exec(ym||'');return m?`${MONTHS[Number(m[2])-1]||m[2]} ${m[1]}`:tr('не указано','not set')}
   let draft=loadDocsProfile()
   let hasExp=Boolean(draft.expiryMonth)
   let selYear=hasExp?Math.min(YEARS[YEARS.length-1],Math.max(YEARS[0],Number(draft.expiryMonth.slice(0,4)))):curY+5
@@ -550,14 +564,14 @@ function setupDocsProfile(){
   const ITEM_H=38
 
   const updateSummary=p=>{
-    const typeLbl=p.ruPassportType==='biometric'?'10 л. био':p.ruPassportType==='non_biometric'?'5 л. небио':'тип не указан'
-    const visaLbl=p.visas.length?' · визы: '+p.visas.join(', '):''
-    const expLbl=p.expiryMonth?' · до '+formatExp(p.expiryMonth):''
+    const typeLbl=p.ruPassportType==='biometric'?tr('10 л. био','10-year biometric'):p.ruPassportType==='non_biometric'?tr('5 л. небио','5-year non-biometric'):tr('тип не указан','type not set')
+    const visaLbl=p.visas.length?tr(' · визы: ',' · visas: ')+p.visas.join(', '):''
+    const expLbl=p.expiryMonth?tr(' · до ',' · until ')+formatExp(p.expiryMonth):''
     sum.textContent='· '+p.citizenships.join('/')+(p.citizenships.includes('RU')?' · '+typeLbl:'')+expLbl+visaLbl
   }
   const updateExpLabel=()=>{
-    expVal.textContent=hasExp?`${MONTHS[selMonth-1]} ${selYear}`:'не указано'
-    expToggle.textContent=hasExp?'Сбросить':'Выбрать'
+    expVal.textContent=hasExp?`${MONTHS[selMonth-1]} ${selYear}`:tr('не указано','not set')
+    expToggle.textContent=hasExp?tr('Сбросить','Reset'):tr('Выбрать','Choose')
     wheelBox.hidden=!hasExp
   }
   const highlightCol=(col,activeIdx)=>{
@@ -582,6 +596,7 @@ function setupDocsProfile(){
     }
   }
   let lastVisaBenefitCode=''
+  document.querySelector('.visaBenefitBox')?.remove() // left over from the previous language
   const benefitBox=document.createElement('div')
   benefitBox.className='visaBenefitBox'
   benefitBox.hidden=true
@@ -598,7 +613,7 @@ function setupDocsProfile(){
     for(const pt of info.points){const li=document.createElement('li');li.textContent=pt;ul.append(li)}
     const note=document.createElement('small')
     note.className='muted'
-    note.textContent='Сведения носят справочный характер: условия въезда зависят от кратности визы, типа ВНЖ и конкретного маршрута. Рекомендуется уточнить актуальные требования в системе IATA Timatic.'
+    note.textContent=tr('Сведения носят справочный характер: условия въезда зависят от кратности визы, типа ВНЖ и конкретного маршрута. Рекомендуется уточнить актуальные требования в системе IATA Timatic.','For reference only: entry conditions depend on the number of entries, the type of residence permit and the route. Check the current requirements in IATA Timatic.')
     benefitBox.append(ul,note)
   }
   const renderChips=()=>{
@@ -622,7 +637,8 @@ function setupDocsProfile(){
       typeWrap.append(b)
     }
     wrap.replaceChildren()
-    for(const [code,label] of VISA_OPTIONS){
+    for(const [code] of VISA_OPTIONS){
+      const label=visaOptionLabel(code)
       const b=document.createElement('button')
       b.type='button';b.className='docChip'+(draft.visas.includes(code)?' active':'');b.textContent=label
       b.onclick=()=>{
@@ -669,7 +685,7 @@ function setupDocsProfile(){
     mrzBtn.onclick=()=>{
       const mrz=parseMrz(mrzInp.value)
       if(!mrz){
-        if(mrzStatus)mrzStatus.textContent='MRZ не распознана или не сошлась контрольная сумма (7-3-1).'
+        if(mrzStatus)mrzStatus.textContent=tr('MRZ не распознана или не сошлась контрольная сумма (7-3-1).','The MRZ was not recognised or its checksum (7-3-1) does not match.')
         return
       }
       mrzInp.value=''
@@ -678,10 +694,10 @@ function setupDocsProfile(){
         const flag=SCHENGEN_ISO2.has(iso2)?'SCHENGEN':['US','GB','CA','JP','AU','NZ'].includes(iso2)?iso2:''
         if(flag){
           draft=saveDocsProfile({...draft,visas:[...new Set([...draft.visas,flag])]})
-          if(mrzStatus)mrzStatus.textContent=`Виза распознана и добавлена: ${flag}. ФИО и номер не сохранены.`
+          if(mrzStatus)mrzStatus.textContent=tr(`Виза распознана и добавлена: ${flag}. ФИО и номер не сохранены.`,`Visa read and added: ${flag}. The name and number were not saved.`)
           showVisaBenefit(flag)
         }else{
-          if(mrzStatus)mrzStatus.textContent=`Виза распознана (${iso2||mrz.issuer}), отметьте флаг вручную ниже.`
+          if(mrzStatus)mrzStatus.textContent=tr(`Виза распознана (${iso2||mrz.issuer}), отметьте флаг вручную ниже.`,`Visa read (${iso2||mrz.issuer}). Select it manually below.`)
           if(manualFold)manualFold.open=true
         }
       }else{
@@ -693,7 +709,7 @@ function setupDocsProfile(){
         selMonth=Math.min(12,Math.max(1,Number(expYm.slice(5,7))))
         hasExp=true
         draft=saveDocsProfile({...draft,citizenships:nextCits,expiryMonth:expYm})
-        if(mrzStatus)mrzStatus.textContent=`Паспорт считан: ${draft.citizenships.join('/')} · до ${formatExp(expYm)}. ФИО и номер не сохранены.`+(draft.citizenships.includes('RU')&&draft.ruPassportType==='unknown'?' Укажите тип паспорта РФ (10 л. / 5 л.) ниже.':'')
+        if(mrzStatus)mrzStatus.textContent=tr(`Паспорт считан: ${draft.citizenships.join('/')} · до ${formatExp(expYm)}. ФИО и номер не сохранены.`,`Passport read: ${draft.citizenships.join('/')} · until ${formatExp(expYm)}. The name and number were not saved.`)+(draft.citizenships.includes('RU')&&draft.ruPassportType==='unknown'?tr(' Укажите тип паспорта РФ (10 л. / 5 л.) ниже.',' Choose the Russian passport type (10-year / 5-year) below.'):'')
         if(manualFold&&draft.citizenships.includes('RU')&&draft.ruPassportType==='unknown')manualFold.open=true
       }
       renderChips()
@@ -708,7 +724,7 @@ function setupDocsProfile(){
     const saved=saveDocsProfile({...draft,expiryMonth:expStr})
     draft=saved
     updateSummary(saved)
-    notice('Профиль документов сохранён локально.')
+    notice(tr('Профиль документов сохранён локально.','Document profile saved on this device.'))
     refresh()
   }
   renderChips()
@@ -731,16 +747,16 @@ async function start(){
     }
     if(!viewKey&&enabled.has('oag')&&(client.has('oag')||client.has('rapid')))autoRefreshStatuses()
     if(!viewKey)loadFavtIfNeeded()
-  }catch{notice('Справочник недоступен. Время неизвестных аэропортов в UTC.')}
+  }catch{notice(tr('Справочник недоступен. Время неизвестных аэропортов в UTC.','The directory is unavailable. Times at unknown airports are in UTC.'))}
   refresh()
 }
 function live(r){
-  const parts=[r.status,r.departureTerminal&&'Терминал вылета '+r.departureTerminal,r.checkIn&&'Регистрация '+r.checkIn,
-    r.gate&&'Гейт '+r.gate,r.baggage&&'Багаж '+r.baggage,r.model,r.registration&&'Борт '+r.registration]
-  for(const [event,code,title] of [[r.dep,r.from,'Вылет'],[r.arr,r.to,'Прилёт']]){
-    if(event)parts.push(title+(r[event===r.dep?'depSource':'arrSource']?' · '+r[event===r.dep?'depSource':'arrSource']:'')+(event.actual?' факт ':' прогноз ')+local(event.time,code).split('\n')[0])
+  const parts=[statusLabel(r.status),r.departureTerminal&&tr('Терминал вылета ','Departure terminal ')+r.departureTerminal,r.checkIn&&tr('Регистрация ','Check-in ')+r.checkIn,
+    r.gate&&tr('Гейт ','Gate ')+r.gate,r.baggage&&tr('Багаж ','Belt ')+r.baggage,r.model,r.registration&&tr('Борт ','Aircraft ')+r.registration]
+  for(const [event,code,title] of [[r.dep,r.from,tr('Вылет','Departure')],[r.arr,r.to,tr('Прилёт','Arrival')]]){
+    if(event)parts.push(title+(r[event===r.dep?'depSource':'arrSource']?' · '+r[event===r.dep?'depSource':'arrSource']:'')+(event.actual?tr(' факт ',' actual '):tr(' прогноз ',' estimated '))+local(event.time,code).split('\n')[0])
   }
-  parts.push((r.source||'OAG')+' · '+(r.imported?'импорт ':'получено ')+format(r.updated)+' · '+zone)
+  parts.push((r.source||'OAG')+' · '+(r.imported?tr('импорт ','imported '):tr('получено ','received '))+format(r.updated)+' · '+zone)
   return parts.filter(Boolean).join(' · ')
 }
 const wxPending=new Set()
@@ -757,12 +773,13 @@ function queueAircraftPhoto(row){
   }).catch(()=>{})
 }
 async function findInSky(row){
-  notice('Ищу '+row.number+' в небе (adsb.lol)…')
+  notice(tr('Ищу '+row.number+' в небе (adsb.lol)…','Looking for '+row.number+' in the sky (adsb.lol)…'))
   const {position,error}=await locateAircraft(row)
   if(!position){
-    const hint=error==='network'?'Ошибка сети при опросе adsb.lol. Повторите позже.':'Сигнала в небе пока нет. Задайте ICAO24 или позывной через «Борт / ICAO».'
-    checksByFlight.set(checkKey(row),'adsb.lol · '+format(Date.now())+' · '+hint)
-    render();notice(hint);return
+    const at=Date.now()
+    const hint=()=>error==='network'?tr('Ошибка сети при опросе adsb.lol. Повторите позже.','Network error while querying adsb.lol. Try again later.'):tr('Сигнала в небе пока нет. Задайте ICAO24 или позывной через «Борт / ICAO».','No signal in the sky yet. Set the ICAO24 or callsign under Aircraft / ICAO.')
+    checksByFlight.set(checkKey(row),()=>'adsb.lol · '+format(at)+' · '+hint())
+    render();notice(hint());return
   }
   const cur=curatedAircraftInfo(position.registration||row.registration)
   const firstFlight=row.firstFlight||cur?.firstFlight||undefined
@@ -785,10 +802,11 @@ async function findInSky(row){
     firstFlight,
     age:formatAircraftAge(firstFlight||year)||row.age,
   }
-  const srcLabel=(position.source||'adsb.lol')+(position.approx?' (без GPS)':'')
-  checksByFlight.set(checkKey(row),srcLabel+' · '+format(Date.now())+' · '+[position.hex?.toUpperCase(),position.callsign].filter(Boolean).join(' · '))
+  const foundAt=Date.now()
+  const srcLabel=()=>(position.source||'adsb.lol').replace('район приёмника',tr('район приёмника','receiver area'))+(position.approx?tr(' (без GPS)',' (no GPS)'):'')
+  checksByFlight.set(checkKey(row),()=>srcLabel()+' · '+format(foundAt)+' · '+[position.hex?.toUpperCase(),position.callsign].filter(Boolean).join(' · '))
   save(rows.map(r=>r===row?next:r))
-  notice('Борт найден'+(position.approx?' (район приёмника, без GPS)':'')+': '+[next.registration,next.model,next.altitudeM!=null?next.altitudeM+' м':null].filter(Boolean).join(' · '))
+  notice(tr('Борт найден','Aircraft found')+(position.approx?tr(' (район приёмника, без GPS)',' (receiver area, no GPS)'):'')+': '+[next.registration,next.model,next.altitudeM!=null?next.altitudeM+tr(' м',' m'):null].filter(Boolean).join(' · '))
   queueAircraftPhoto(next)
 }
 function openSkyOverride(row){
@@ -803,17 +821,17 @@ function openSkyOverride(row){
   $('#clearSkyOverride').onclick=()=>{
     const clean={...row,manualModeS:undefined,manualCallsign:undefined}
     save(rows.map(r=>r===row?clean:r))
-    dlg.close();notice('Ручное переопределение сброшено.')
+    dlg.close();notice(tr('Ручное переопределение сброшено.','Manual override cleared.'))
   }
   form.onsubmit=async e=>{
     e.preventDefault()
     const rawHex=form.elements.manualModeS.value.trim()
     const manualModeS=rawHex?normalizeHex(rawHex):undefined
-    if(rawHex&&!manualModeS){msg.textContent='ICAO24 должен содержать ровно 6 шестнадцатеричных символов.';return}
+    if(rawHex&&!manualModeS){msg.textContent=tr('ICAO24 должен содержать ровно 6 шестнадцатеричных символов.','ICAO24 must be exactly 6 hexadecimal characters.');return}
     const manualCallsign=normalizeCallsign(form.elements.manualCallsign.value)||undefined
     const registration=form.elements.registration.value.trim().toUpperCase()||undefined
     const rawDate=form.elements.firstFlight.value.trim()
-    if(rawDate&&!/^(?:\d{4}|\d{4}-\d{2}-\d{2})$/.test(rawDate)){msg.textContent='Введите год (2014) или дату (2014-05-01).';return}
+    if(rawDate&&!/^(?:\d{4}|\d{4}-\d{2}-\d{2})$/.test(rawDate)){msg.textContent=tr('Введите год (2014) или дату (2014-05-01).','Enter a year (2014) or a date (2014-05-01).');return}
     const isFull=/^\d{4}-\d{2}-\d{2}$/.test(rawDate)
     const updated={
       ...row,
@@ -835,11 +853,12 @@ function openAirportInfo(code){
   openRichAirportDialog({
     code,
     catalog,
-    en:false,
+    en:en(),
     favtNotice:favtState.byAirport?.[code]||null,
     onOpenBoard:openInlineBoard,
   })
 }
+// Stored and published in Russian. weatherLabel() translates it for display.
 function wmoWeather(code){
   if(code===0)return ['☀️','Ясно']
   if(code===1||code===2)return ['🌤','Малооблачно']
@@ -885,18 +904,18 @@ function clientRow(row){
 }
 function weatherText(row){
   const parts=[row.from,row.to].map(k=>forecasts.get(k)).filter(o=>o?.until>Date.now()).map(o=>o.text)
-  return parts.length?parts.join(' / ')+' · Open-Meteo · CC BY 4.0':''
+  return parts.length?weatherLabel(parts.join(' / '))+' · Open-Meteo · CC BY 4.0':''
 }
 function guest(row){
-  if(!confirm('В ссылке будут номер, маршрут, время и терминал. Сайт показывает копию сутки. Данные можно прочитать из ссылки и позже, отозвать её нельзя. Продолжить?'))return
+  if(!confirm(tr('В ссылке будут номер, маршрут, время и терминал. Сайт показывает копию сутки. Данные можно прочитать из ссылки и позже, отозвать её нельзя. Продолжить?','The link will contain the number, route, times and terminal. The site shows the copy for 24 hours. The data can still be read from the link later, and the link cannot be revoked. Continue?')))return
   const url=location.origin+'/#snapshot='+encodeURIComponent(btoa(JSON.stringify({...flight(row),updated:Date.now()})))
-  return navigator.clipboard?.writeText(url).then(()=>notice('Ссылка для встречи скопирована.')).catch(()=>prompt('Скопируйте ссылку',url))||prompt('Скопируйте ссылку',url)
+  return navigator.clipboard?.writeText(url).then(()=>notice(tr('Ссылка для встречи скопирована.','Pickup link copied.'))).catch(()=>prompt(tr('Скопируйте ссылку','Copy the link'),url))||prompt(tr('Скопируйте ссылку','Copy the link'),url)
 }
 const finder=$('#finder'),file=$('#file'),selectProvider=$('#findProvider')
 const client=createPersonalClient()
 const active=k=>enabled.has(({rapid:'oag',adsb:'sky'})[k]||k)
 const supported=()=>['oag','rapid','yandex'].filter(active)
-const routeName=k=>client.mode(k)==='gateway'?'через SkyObs':'напрямую'
+const routeName=k=>client.mode(k)==='gateway'?tr('через SkyObs','via SkyObs'):tr('напрямую','directly')
 let requestId=0
 function clearResults(){
   requestId++
@@ -935,8 +954,8 @@ setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),ca
 configure()
 function showAccess(k){
   const access=client.access(k),status=$('#findStatus')
-  status.textContent=access==='missing'?'Нужен ключ '+providerLabels[k]:
-    access==='unchecked'?'Ключ в сеансе · ещё не проверен · '+routeName(k):client.info(k)
+  status.textContent=access==='missing'?tr('Нужен ключ ','Key needed: ')+providerLabels[k]:
+    access==='unchecked'?tr('Ключ в сеансе · ещё не проверен · ','Key in session · not checked yet · ')+routeName(k):client.info(k)
   status.classList.toggle('connected',access==='verified')
   status.classList.toggle('failed',['rejected','denied','limited','unavailable'].includes(access))
 }
@@ -948,11 +967,11 @@ function setProvider(){
   $('#airportFields').hidden=k==='rapid'
   $('#jsonLabel').hidden=k!=='oag'
   $('#findHelp').textContent=({
-    oag:'Номер рейса, маршрут или аэропорт. Для табло прилёта укажите только «Куда». До 10 участков.',
-    rapid:'Укажите номер рейса и дату вылета. Один запрос расходует квоту RapidAPI.',
-    yandex:'Укажите один аэропорт. «Откуда» — вылеты, «Куда» — прилёты. Это расписание без подтверждения факта.'
+    oag:tr('Номер рейса, маршрут или аэропорт. Для табло прилёта укажите только «Куда». До 10 участков.','Flight number, route or airport. For an arrivals board fill in only To. Up to 10 legs.'),
+    rapid:tr('Укажите номер рейса и дату вылета. Один запрос расходует квоту RapidAPI.','Enter a flight number and departure date. Each request uses your RapidAPI quota.'),
+    yandex:tr('Укажите один аэропорт. «Откуда» — вылеты, «Куда» — прилёты. Это расписание без подтверждения факта.','Enter one airport. From shows departures, To shows arrivals. This is a timetable without confirmed actual times.')
   })[k]
-  if(!has)$('#result').textContent='Подключите источник в «Мои API» или введите рейс вручную.'
+  if(!has)$('#result').textContent=tr('Подключите источник в «Мои API» или введите рейс вручную.','Connect a source in My APIs or enter the flight manually.')
 }
 function openFinder(preferred){
   const list=supported()
@@ -980,14 +999,14 @@ function results(items){
   clearResults()
   const list=$('#options')
   list.replaceChildren()
-  $('#result').textContent=items.length?'Выберите участок для сохранения.':'Подходящих участков нет. Проверьте дату и формат Flight Instances v2.'
+  $('#result').textContent=items.length?tr('Выберите участок для сохранения.','Choose a leg to save.'):tr('Подходящих участков нет. Проверьте дату и формат Flight Instances v2.','No matching legs. Check the date and the Flight Instances v2 format.')
   for(const item of items){
-    action(list,item.number+' · '+item.from+' → '+item.to+' · '+local(item.departure,item.from)+' · '+item.status,()=>{
+    action(list,item.number+' · '+item.from+' → '+item.to+' · '+local(item.departure,item.from)+' · '+statusLabel(item.status),()=>{
       const existing=rows.find(r=>canonical(r.number)===canonical(item.number)&&r.departure===item.departure&&r.from===item.from&&r.to===item.to)
-      if(existing?.grant?.expires>Date.now()){ $('#result').textContent='Сначала отзовите ссылку.';return }
-      if(existing&&!confirm('Заменить данные этого участка?'))return
+      if(existing?.grant?.expires>Date.now()){ $('#result').textContent=tr('Сначала отзовите ссылку.','Revoke the link first.');return }
+      if(existing&&!confirm(tr('Заменить данные этого участка?','Replace the data of this leg?')))return
       if(save(existing?rows.map(r=>r===existing?mergeFacts(r,item):r):[...rows,item])){
-        finder.close();notice('Сохранено · '+item.number)
+        finder.close();notice(tr('Сохранено · ','Saved · ')+item.number)
       }
     })
   }
@@ -1002,17 +1021,17 @@ file.onchange=async()=>{
     if(!Array.isArray(data))throw Error()
     if(rev!==requestId||!finder.open)return
     results(parseOag(data,{},Date.now()).map(r=>({...r,imported:true})))
-  }catch{$('#options').replaceChildren();$('#result').textContent='Нужен JSON с массивом data до 2 МБ.'}
+  }catch{$('#options').replaceChildren();$('#result').textContent=tr('Нужен JSON с массивом data до 2 МБ.','A JSON file with a data array is needed, up to 2 MB.')}
   finally{file.value=''}
 }
 async function subscribe(row){
   const initData=window.Telegram?.WebApp?.initData
-  if(standalone||!initData)return notice('Для подписки откройте Mini App с подключённым сервером Telegram. На тестовой странице подписки отключены.')
-  if(!confirm('Передать данные участка боту и получать изменения? Отключить все подписки можно командой /stop.'))return
+  if(standalone||!initData)return notice(tr('Для подписки откройте Mini App с подключённым сервером Telegram. На тестовой странице подписки отключены.','To subscribe, open the Mini App with a connected Telegram server. Subscriptions are off on the test page.'))
+  if(!confirm(tr('Передать данные участка боту и получать изменения? Отключить все подписки можно командой /stop.','Send this leg to the bot and receive changes? You can turn off all subscriptions with /stop.')))return
   try{
     await api('subscribe',{initData,row:flight(row)})
-    notice('Подписка включена · /list и /stop в чате бота.')
-  }catch{notice('Проверьте доступ к боту и OAG. Через пять минут после входа нужно заново открыть Mini App.')}
+    notice(tr('Подписка включена · /list и /stop в чате бота.','Subscription on · /list and /stop in the bot chat.'))
+  }catch{notice(tr('Проверьте доступ к боту и OAG. Через пять минут после входа нужно заново открыть Mini App.','Check your access to the bot and OAG. The Mini App must be reopened five minutes after signing in.'))}
 }
 function flightArgs(k,input){
   const {number,date,from,to}=input
@@ -1027,10 +1046,10 @@ $('#find').onsubmit=async e=>{
   clearResults()
   const rev=requestId
   const message=text=>{$('#result').textContent=text}
-  if(k==='yandex'&&Boolean(input.from)===Boolean(input.to))return message('Заполните ровно одно поле аэропорта.')
+  if(k==='yandex'&&Boolean(input.from)===Boolean(input.to))return message(tr('Заполните ровно одно поле аэропорта.','Fill in exactly one airport field.'))
   const args=k==='yandex'?{station:input.from||input.to,date:input.date,event:input.to?'arrival':'departure'}:flightArgs(k,input)
   $('#submitSearch').disabled=true
-  message('Проверяю '+providerLabels[k]+' · '+routeName(k)+'…')
+  message(tr('Проверяю ','Checking ')+providerLabels[k]+' · '+routeName(k)+'…')
   try{
     const response=await client.run(k,args)
     if(rev!==requestId||!finder.open)return
@@ -1040,13 +1059,13 @@ $('#find').onsubmit=async e=>{
       const node=$('#options')
       node.classList.add('board')
       node.textContent=boardText(data,args.station)
-      message(input.to?'Прилёты по расписанию':'Вылеты по расписанию')
+      message(input.to?tr('Прилёты по расписанию','Scheduled arrivals'):tr('Вылеты по расписанию','Scheduled departures'))
       attribution($('#boardCredit'),data.list.length?data:null)
     }else if(!data.rows.length){
-      message(data.count?'Ответ получен, совпадений по номеру и маршруту нет.':'Ответ получен. На выбранную дату рейсы не найдены.')
+      message(data.count?tr('Ответ получен, совпадений по номеру и маршруту нет.','Response received, but nothing matches this number and route.'):tr('Ответ получен. На выбранную дату рейсы не найдены.','Response received. No flights found on this date.'))
     }else results(data.rows)
-    if(response.cached)$('#result').textContent+=' · из памяти вкладки'
-  }catch{if(rev===requestId)message('Ошибка обработки ответа. Ничего не сохранено.')}
+    if(response.cached)$('#result').textContent+=tr(' · из памяти вкладки',' · from this tab’s cache')
+  }catch{if(rev===requestId)message(tr('Ошибка обработки ответа. Ничего не сохранено.','Could not process the response. Nothing was saved.'))}
   finally{
     $('#submitSearch').disabled=false
     if(finder.open&&selectProvider.value===k)showAccess(k)
@@ -1073,8 +1092,8 @@ async function autoRefreshStatuses(){
     try{
       const data=await client.run(k,flightArgs(k,{number:row.number,from:row.from,to:row.to,date:wall(row.departure,tz(row.from)).slice(0,10)}))
       if(data.error){
-        const codeTxt=data.status?'HTTP '+data.status:explain(k,data,client.mode(k))
-        checksByFlight.set(checkKey(row),providerLabels[k]+' · попытка '+format(Date.now())+' · '+codeTxt)
+        const mode=client.mode(k),at=Date.now()
+        checksByFlight.set(checkKey(row),()=>providerLabels[k]+tr(' · попытка ',' · attempt ')+format(at)+' · '+(data.status?'HTTP '+data.status:explain(k,data,mode)))
         if(data.status===429||data.status===401||data.status===403)break
         continue
       }
@@ -1095,7 +1114,8 @@ async function autoRefreshStatuses(){
         save(rows.map(r=>r===row?merged:r))
       }
     }catch{
-      checksByFlight.set(checkKey(row),providerLabels[k]+' · попытка '+format(Date.now())+' · ошибка сети')
+      const at=Date.now()
+      checksByFlight.set(checkKey(row),()=>providerLabels[k]+tr(' · попытка ',' · attempt ')+format(at)+tr(' · ошибка сети',' · network error'))
       break
     }
   }
@@ -1107,15 +1127,16 @@ async function update(row){
   const other=preferred==='rapid'?'oag':'rapid'
   const k=client.has(preferred)||!client.has(other)?preferred:other
   function checked(reason){
-    checksByFlight.set(checkKey(row),providerLabels[k]+' · проверка '+format(Date.now())+' · '+reason)
+    const at=Date.now()
+    checksByFlight.set(checkKey(row),()=>providerLabels[k]+tr(' · проверка ',' · checked ')+format(at)+' · '+reason())
     render()
-    notice(reason)
+    notice(reason())
   }
   if(!client.has(k)){sources.open(k);return}
   const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(row.departure,tz(from)).slice(0,10)}))
-  if(data.error)return checked(explain(k,data,client.mode(k)))
+  if(data.error){const mode=client.mode(k);return checked(()=>explain(k,data,mode))}
   const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&r.departure===row.departure)
-  if(matches.length!==1||!rows.includes(row))return checked('Нет однозначного совпадения. Выберите участок через поиск.')
+  if(matches.length!==1||!rows.includes(row))return checked(()=>tr('Нет однозначного совпадения. Выберите участок через поиск.','No single match. Choose the leg through search.'))
   const item=matches[0]
   const prev=row
   const merged=mergeFacts(row,{...item,imported:false})
@@ -1132,9 +1153,9 @@ async function update(row){
     if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})
   }
   if(changes.length)merged.history=[...changes,...(Array.isArray(prev.history)?prev.history:[])].slice(0,20)
-  if(save(rows.map(r=>r===row?merged:r)))checked((data.cached?'Из памяти · ':'Обновлено · ')+number+' · '+providerLabels[k])
+  if(save(rows.map(r=>r===row?merged:r)))checked(()=>(data.cached?tr('Из памяти · ','From cache · '):tr('Обновлено · ','Updated · '))+number+' · '+providerLabels[k])
 }
-if(!viewKey)setupJournal(()=>catalog,()=>rows,save,zone)
+const relabelJournal=viewKey?null:setupJournal(()=>catalog,()=>rows,save,zone)
 
 const PILOT_AIRPORTS=['SVO','DME','VKO','LED','AER','KZN','SVX','OVB','IST','DXB','JFK','LHR','CDG']
 const QUICK_SEARCH_PORTS=['SVO','LED','AER','DME','VKO','KZN','SVX','OVB','IST','DXB']
@@ -1144,6 +1165,7 @@ try{const a=JSON.parse(localStorage.getItem(FAV_AIRPORTS_STORE)||'[]');if(Array.
 function saveFavAirports(){try{localStorage.setItem(FAV_AIRPORTS_STORE,JSON.stringify([...favAirports]))}catch{}}
 let currentTab='flights',inlineSearchMode='number',inlineReqId=0
 
+const pageTitle=tab=>'SkyObs · '+tKey('nav.'+tab)
 function switchTab(tab){
   if(viewKey)return
   currentTab=tab
@@ -1153,7 +1175,7 @@ function switchTab(tab){
   }
   const journal=$('#journal')
   if(tab!=='stats'&&journal&&!journal.hidden){journal.hidden=true;document.body.classList.remove('statsOpen')}
-  document.title='SkyObs · '+({flights:'Рейсы',boards:'Табло',wallet:'Кошелёк',search:'Поиск',stats:'Итоги'})[tab]
+  document.title=pageTitle(tab)
   window.scrollTo(0,0)
   if(tab==='boards'){renderBoards();loadFavtIfNeeded()}
   if(tab==='wallet')renderWallet()
@@ -1165,7 +1187,7 @@ window.skyobsTabSync=tab=>{
   for(const btn of document.querySelectorAll('#mainTabs [data-tab-btn]')){
     btn.setAttribute('aria-pressed',String(btn.dataset.tabBtn===tab))
   }
-  document.title='SkyObs · '+({flights:'Рейсы',boards:'Табло',wallet:'Кошелёк',search:'Поиск',stats:'Итоги'})[tab]
+  document.title=pageTitle(tab)
 }
 if(!viewKey){
   for(const btn of document.querySelectorAll('#mainTabs [data-tab-btn]')){
@@ -1191,19 +1213,19 @@ function openPassViewer(pass){
   card.append(route)
   const grid=document.createElement('div')
   grid.className='scannerGrid'
-  for(const [lbl,val] of [
-    ['Рейс',pass.number||'—'],
-    ['Дата',pass.date?pass.date.split('-').reverse().join('.'):'—'],
-    ['Место',pass.seat||'—'],
-    ['Выход',pass.gate||'—'],
-    ['Посадка',pass.boarding||'—'],
-    ['Терминал',pass.terminal||'—'],
-    ['PNR',pass.pnr||'—'],
-    ['Группа',pass.boardingGroup||'—'],
+  for(const [lbl,lblEn,val] of [
+    ['Рейс','Flight',pass.number||'—'],
+    ['Дата','Date',pass.date?pass.date.split('-').reverse().join('.'):'—'],
+    ['Место','Seat',pass.seat||'—'],
+    ['Выход','Gate',pass.gate||'—'],
+    ['Посадка','Boarding',pass.boarding||'—'],
+    ['Терминал','Terminal',pass.terminal||'—'],
+    ['PNR','PNR',pass.pnr||'—'],
+    ['Группа','Group',pass.boardingGroup||'—'],
   ]){
     if(val==='—'&&(lbl==='Группа'||lbl==='Терминал'))continue
     const cell=document.createElement('div')
-    const sm=document.createElement('small');sm.textContent=lbl
+    const sm=document.createElement('small');sm.textContent=tr(lbl,lblEn)
     const st=document.createElement('strong');st.textContent=val
     cell.append(sm,st)
     grid.append(cell)
@@ -1285,7 +1307,7 @@ function ensureFlightsForPass(pass){
   }
   if(added.length){
     save(nextRows)
-    notice('Автоматически добавлено в «Рейсы»: '+added.map(r=>r.number).join(', '))
+    notice(tr('Автоматически добавлено в «Рейсы»: ','Added to Flights automatically: ')+added.map(r=>r.number).join(', '))
     if(client.has('oag')||client.has('rapid')){
       for(const r of added)update(r).catch(()=>{})
     }
@@ -1325,14 +1347,14 @@ function renderBoards(){
   const posts=favtState.posts||[]
   const restrictedCount=Object.values(favtState.byAirport||{}).filter(x=>x.state==='restricted').length
   favtCard.classList.toggle('hasRestricted',restrictedCount>0)
-  if(!favtState.loaded)favtSum.textContent='Росавиация (@favt_info) · загрузка…'
-  else if(!favtState.ok)favtSum.textContent='Росавиация (@favt_info) · сводка временно недоступна'
+  if(!favtState.loaded)favtSum.textContent=tr('Росавиация (@favt_info) · загрузка…','Rosaviatsia (@favt_info) · loading…')
+  else if(!favtState.ok)favtSum.textContent=tr('Росавиация (@favt_info) · сводка временно недоступна','Rosaviatsia (@favt_info) · the summary is temporarily unavailable')
   else{
     const ageMs=favtState.fetchedAt?Math.max(0,Date.now()-favtState.fetchedAt):null
     const ageMin=ageMs==null?null:Math.floor(ageMs/60000)
-    const freshTxt=ageMin==null?'':ageMin<1?'обновлено только что':ageMin>=60?'обновлено '+Math.floor(ageMin/60)+' ч '+(ageMin%60?ageMin%60+' мин ':'')+'назад':'обновлено '+ageMin+' мин назад'
-    const staleWarn=ageMs!=null&&ageMs>1800000?' (устарело)':''
-    favtSum.textContent='Росавиация (@favt_info) · '+(restrictedCount?'ограничения: '+restrictedCount+' аэроп.':'ограничений не найдено')+' · сообщений: '+posts.length+(freshTxt?' · '+freshTxt+staleWarn:'')
+    const freshTxt=ageMin==null?'':ageMin<1?tr('обновлено только что','updated just now'):tr('обновлено '+duration(ageMin*60000)+' назад','updated '+duration(ageMin*60000,true)+' ago')
+    const staleWarn=ageMs!=null&&ageMs>1800000?tr(' (устарело)',' (out of date)'):''
+    favtSum.textContent=tr('Росавиация (@favt_info) · ','Rosaviatsia (@favt_info) · ')+(restrictedCount?tr('ограничения: '+restrictedCount+' аэроп.','airports with restrictions: '+restrictedCount):tr('ограничений не найдено','no restrictions found'))+tr(' · сообщений: ',' · messages: ')+posts.length+(freshTxt?' · '+freshTxt+staleWarn:'')
   }
   favtList.replaceChildren()
   if(favtState.ok&&posts.length){
@@ -1347,7 +1369,7 @@ function renderBoards(){
     }
   }else if(favtState.loaded){
     const div=document.createElement('div');div.className='favtItem'
-    div.textContent='Откройте канал @favt_info вручную, если шлюз сайта не отвечает или вы работаете оффлайн.'
+    div.textContent=tr('Откройте канал @favt_info вручную, если шлюз сайта не отвечает или вы работаете оффлайн.','Open the @favt_info channel yourself if the site gateway does not respond or you are offline.')
     favtList.append(div)
   }
 
@@ -1365,14 +1387,14 @@ function renderBoards(){
   grid.replaceChildren()
   if(!listCodes.length){
     const empty=document.createElement('div');empty.className='emptyTab'
-    const h=document.createElement('h3');h.textContent=boardsOnlyFav?'Нет избранных аэропортов':'Аэропорт не найден'
-    const p=document.createElement('p');p.textContent=boardsOnlyFav?'Нажмите ★ на нужном аэропорте во вкладке «Все».':'Попробуйте код IATA/ICAO или название города.'
+    const h=document.createElement('h3');h.textContent=boardsOnlyFav?tr('Нет избранных аэропортов','No favorite airports'):tr('Аэропорт не найден','Airport not found')
+    const p=document.createElement('p');p.textContent=boardsOnlyFav?tr('Нажмите ★ на нужном аэропорте во вкладке «Все».','Tap ★ on an airport in the All tab.'):tr('Попробуйте код IATA/ICAO или название города.','Try an IATA/ICAO code or a city name.')
     empty.append(h,p);grid.append(empty);return
   }
   const wxToFetch=[]
   for(const code of listCodes){
-    const p=port(code),ru=catalog.ru?.[code]
-    const city=ru?.[0]||p[0]||code,icao=p[5]||'—',z=p[2]||'UTC'
+    const p=port(code)
+    const city=cityName(code)||code,icao=p[5]||'—',z=p[2]||'UTC'
     const favt=favtState.byAirport?.[code]
     const wx=forecasts.get(code)
     if(!(wx?.until>Date.now())&&!wxPending.has(code))wxToFetch.push(code)
@@ -1388,29 +1410,29 @@ function renderBoards(){
     const star=document.createElement('button');star.type='button';star.className='boardStar'
     const isFav=favAirports.has(code)
     star.textContent=isFav?'★':'☆';star.setAttribute('aria-pressed',String(isFav))
-    star.setAttribute('aria-label',isFav?'Убрать из избранного':'Добавить в избранное')
+    star.setAttribute('aria-label',isFav?tr('Убрать из избранного','Remove from favorites'):tr('Добавить в избранное','Add to favorites'))
     star.onclick=()=>{if(favAirports.has(code))favAirports.delete(code);else favAirports.add(code);saveFavAirports();renderBoards()}
     head.append(left,star)
 
     const meta=document.createElement('div');meta.className='boardMeta'
-    const clock=document.createElement('span');clock.textContent=wall(Date.now(),z).slice(11)+' · '+friendlyTimeZone(z,Date.now()).split(' · ')[0]
+    const clock=document.createElement('span');clock.textContent=wall(Date.now(),z).slice(11)+' · '+friendlyTimeZone(z,Date.now(),en()).split(' · ')[0]
     meta.append(clock)
-    if(wx?.text){const wxBadge=document.createElement('span');wxBadge.className='boardBadge';wxBadge.textContent=wx.text.slice(code.length+1);meta.append(wxBadge)}
+    if(wx?.text){const wxBadge=document.createElement('span');wxBadge.className='boardBadge';wxBadge.textContent=weatherLabel(wx.text.slice(code.length+1));meta.append(wxBadge)}
     if(favt){
       const b=document.createElement('span');b.className='boardBadge '+favt.state
-      b.textContent=favt.state==='restricted'?'Ограничения':favt.state==='lifted'?'Сняты':'@favt_info'
+      b.textContent=favt.state==='restricted'?tr('Ограничения','Restrictions'):favt.state==='lifted'?tr('Сняты','Lifted'):'@favt_info'
       meta.append(b)
     }
 
     const acts=document.createElement('div');acts.className='actions'
-    const infoBtn=document.createElement('button');infoBtn.type='button';infoBtn.textContent='Инфо ⓘ'
+    const infoBtn=document.createElement('button');infoBtn.type='button';infoBtn.textContent=tr('Инфо ⓘ','Info ⓘ')
     infoBtn.onclick=()=>openAirportInfo(code)
-    const boardBtn=document.createElement('button');boardBtn.type='button';boardBtn.textContent='Табло'
+    const boardBtn=document.createElement('button');boardBtn.type='button';boardBtn.textContent=tr('Табло','Board')
     boardBtn.onclick=()=>openInlineBoard(code)
     acts.append(infoBtn,boardBtn)
     const offUrl=OFFICIAL_BOARD_URLS[code]
     if(offUrl){
-      const link=document.createElement('a');link.href=offUrl;link.target='_blank';link.rel='noreferrer';link.textContent='Сайт аэропорта ↗'
+      const link=document.createElement('a');link.href=offUrl;link.target='_blank';link.rel='noreferrer';link.textContent=tr('Сайт аэропорта ↗','Airport website ↗')
       acts.append(link)
     }
     card.append(head,meta)
@@ -1450,7 +1472,7 @@ function paintYandexBoard(items,station){
   const shown=(items||[]).filter(x=>!q||[x.number,displayNumShort(x.number),x.title].some(v=>String(v||'').toUpperCase().includes(q))).slice(0,60)
   if(filterWrap)filterWrap.hidden=!(items?.length>3)
   if(!shown.length){
-    const p=document.createElement('p');p.className='muted';p.textContent=items?.length?'По фильтру рейсы не найдены.':'Рейсов на выбранную дату нет.'
+    const p=document.createElement('p');p.className='muted';p.textContent=items?.length?tr('По фильтру рейсы не найдены.','No flights match the filter.'):tr('Рейсов на выбранную дату нет.','No flights on this date.')
     list.append(p);return
   }
   for(const x of shown){
@@ -1468,7 +1490,7 @@ function paintYandexBoard(items,station){
       f.number.value=clean
       if(inlineBoardDir==='departure')f.from.value=station
       else f.to.value=station
-      $('#inlineResult').textContent='Выбран рейс '+clean+' · нажмите «Найти» для статуса'
+      $('#inlineResult').textContent=tr('Выбран рейс '+clean+' · нажмите «Найти» для статуса','Flight '+clean+' selected · press Search to get its status')
     }
     list.append(btn)
   }
@@ -1495,7 +1517,7 @@ function renderInlineSearchState(){
   const showRoute=!isBoard&&inlineSearchMode==='route'
   const access=client.access(k),status=$('#inlineStatus')
   if(status){
-    status.textContent=access==='missing'?'Нужен ключ '+providerLabels[k]:access==='unchecked'?'Ключ в сеансе · не проверен':client.info(k)
+    status.textContent=access==='missing'?tr('Нужен ключ ','Key needed: ')+providerLabels[k]:access==='unchecked'?tr('Ключ в сеансе · не проверен','Key in session · not checked'):client.info(k)
     status.classList.toggle('connected',access==='verified')
     status.classList.toggle('failed',['rejected','denied','limited','unavailable'].includes(access))
   }
@@ -1505,20 +1527,20 @@ function renderInlineSearchState(){
   $('#inlineQuickChips').hidden=!(showRoute||isBoard)
   $('#inlineJsonWrap').hidden=k!=='oag'||isBoard
   if($('#inlinePortCardBtn'))$('#inlinePortCardBtn').hidden=!isBoard
-  $('#inlineSubmit').textContent=isBoard?'Показать табло':'Найти'
+  $('#inlineSubmit').textContent=isBoard?tr('Показать табло','Show board'):tKey('search.submit')
   $('#inlineHelp').textContent=isBoard
-    ?(k==='yandex'?'Табло вылетов или прилётов выбранного аэропорта по расписанию (без факта).':'Онлайн-табло выбранного аэропорта (вылеты или прилёты, OAG).')
+    ?(k==='yandex'?tr('Табло вылетов или прилётов выбранного аэропорта по расписанию (без факта).','Scheduled departures or arrivals of the chosen airport (no actual times).'):tr('Онлайн-табло выбранного аэропорта (вылеты или прилёты, OAG).','Live board of the chosen airport (departures or arrivals, OAG).'))
     :({
-      oag:'Номер рейса или маршрут (до 10 участков).',
-      rapid:'Поиск по номеру и дате вылета (AeroDataBox · RapidAPI).',
-      yandex:'Выберите аэропорт и направление табло.',
+      oag:tr('Номер рейса или маршрут (до 10 участков).','Flight number or route (up to 10 legs).'),
+      rapid:tr('Поиск по номеру и дате вылета (AeroDataBox · RapidAPI).','Search by number and departure date (AeroDataBox · RapidAPI).'),
+      yandex:tr('Выберите аэропорт и направление табло.','Choose an airport and the board direction.'),
     })[k]||''
   setInlineBoardDir(inlineBoardDir)
   const chips=$('#inlineQuickChips')
   if(chips&&!chips.children.length){
     for(const code of QUICK_SEARCH_PORTS){
       const b=document.createElement('button');b.type='button'
-      const city=catalog.ru?.[code]?.[0]||port(code)?.[0]||''
+      const city=cityName(code)
       b.textContent=city?code+' ('+city+')':code
       b.onclick=()=>{
         const f=form.elements
@@ -1539,7 +1561,7 @@ function renderFidsRows(){
   const items=(fidsState.rows||[]).filter(x=>!q||[x.number,displayNumShort(x.number),x.title,x.from,x.to].some(v=>String(v||'').toUpperCase().includes(q)))
   if(!items.length){
     const p=document.createElement('p');p.className='muted'
-    p.textContent=fidsState.rows.length?'По фильтру совпадений нет.':'Рейсы не найдены.'
+    p.textContent=fidsState.rows.length?tr('По фильтру совпадений нет.','Nothing matches the filter.'):tr('Рейсы не найдены.','No flights found.')
     list.append(p);return
   }
   for(const x of items.slice(0,120)){
@@ -1551,14 +1573,14 @@ function renderFidsRows(){
     const ttl=document.createElement('span');ttl.className='fTitle';ttl.textContent=x.title||(x.from&&x.to?x.from+' → '+x.to:fidsState.code)
     main.append(badge,ttl)
     const addBtn=document.createElement('button');addBtn.type='button';addBtn.className='quiet fAdd';addBtn.textContent='＋'
-    addBtn.ariaLabel='Добавить '+badge.textContent
+    addBtn.ariaLabel=tr('Добавить ','Add ')+badge.textContent
     addBtn.onclick=()=>{
       if(fidsState.provider==='oag'&&x.from&&x.to&&x.departure){
         const existing=rows.find(r=>canonical(r.number)===canonical(x.number)&&r.departure===x.departure&&r.from===x.from&&r.to===x.to)
-        if(existing?.grant?.expires>Date.now()){$('#fidsMeta').textContent='Сначала отзовите ссылку.';return}
-        if(existing&&!confirm('Заменить данные этого участка?'))return
+        if(existing?.grant?.expires>Date.now()){$('#fidsMeta').textContent=tr('Сначала отзовите ссылку.','Revoke the link first.');return}
+        if(existing&&!confirm(tr('Заменить данные этого участка?','Replace the data of this leg?')))return
         if(save(existing?rows.map(r=>r===existing?mergeFacts(r,x):r):[...rows,x])){
-          $('#fidsDialog')?.close();switchTab('flights');notice('Сохранено · '+displayNumShort(x.number))
+          $('#fidsDialog')?.close();switchTab('flights');notice(tr('Сохранено · ','Saved · ')+displayNumShort(x.number))
         }
       }else{
         const clean=displayNumShort(x.number)
@@ -1571,7 +1593,7 @@ function renderFidsRows(){
         if(fidsState.dir==='departure')f.from.value=fidsState.code
         else f.to.value=fidsState.code
         f.date.value=fidsState.date
-        $('#inlineResult').textContent='Выбран рейс '+clean+' · нажмите «Найти» для статуса'
+        $('#inlineResult').textContent=tr('Выбран рейс '+clean+' · нажмите «Найти» для статуса','Flight '+clean+' selected · press Search to get its status')
       }
     }
     rowEl.append(tm,main,addBtn);list.append(rowEl)
@@ -1579,9 +1601,9 @@ function renderFidsRows(){
 }
 function syncFidsHeader(){
   const code=fidsState.code,z=tz(code)||zone
-  const city=catalog.ru?.[code]?.[0]||port(code)?.[0]||code
-  const provLabel=fidsState.provider==='oag'?'OAG Flight Info':'Яндекс.Расписания'
-  if($('#fidsTitle'))$('#fidsTitle').textContent='Табло '+code
+  const city=cityName(code)||code
+  const provLabel=fidsState.provider==='oag'?'OAG Flight Info':tr('Яндекс.Расписания','Yandex Schedules')
+  if($('#fidsTitle'))$('#fidsTitle').textContent=tr('Табло ','Board ')+code
   if($('#fidsSub'))$('#fidsSub').textContent=city+' · '+provLabel
   if($('#fidsDepTab'))$('#fidsDepTab').setAttribute('aria-pressed',String(fidsState.dir==='departure'))
   if($('#fidsArrTab'))$('#fidsArrTab').setAttribute('aria-pressed',String(fidsState.dir==='arrival'))
@@ -1593,7 +1615,7 @@ function syncFidsHeader(){
   const off=$('#fidsOfficial'),url=OFFICIAL_BOARD_URLS[code]
   if(off){
     off.hidden=!url
-    if(url){off.href=url;off.textContent='Официальное табло '+code+' ↗'}
+    if(url){off.href=url;off.textContent=tr('Официальное табло ','Official board ')+code+' ↗'}
   }
 }
 async function loadFidsBoard(){
@@ -1603,14 +1625,14 @@ async function loadFidsBoard(){
   list.replaceChildren();attribution(credit,null)
   const k=active('yandex')?'yandex':active('oag')?'oag':null
   if(!k){
-    meta.textContent='Подключите ключ Яндекс.Расписаний или OAG в «Мои API».'
-    const btn=document.createElement('button');btn.type='button';btn.textContent='Мои API'
+    meta.textContent=tr('Подключите ключ Яндекс.Расписаний или OAG в «Мои API».','Connect a Yandex Schedules or OAG key in My APIs.')
+    const btn=document.createElement('button');btn.type='button';btn.textContent=tr('Мои API','My APIs')
     btn.onclick=()=>sources.open('yandex')
     list.append(btn);return
   }
   fidsState.provider=k
   syncFidsHeader()
-  meta.textContent='Загружаю табло '+fidsState.code+' ('+(fidsState.dir==='arrival'?'прилёты':'вылеты')+')…'
+  meta.textContent=tr('Загружаю табло ','Loading board ')+fidsState.code+' ('+(fidsState.dir==='arrival'?tr('прилёты','arrivals'):tr('вылеты','departures'))+')…'
   const args=k==='yandex'
     ?{station:fidsState.code,date:fidsState.date,event:fidsState.dir}
     :{date:fidsState.date,from:fidsState.dir==='departure'?fidsState.code:'',to:fidsState.dir==='arrival'?fidsState.code:''}
@@ -1622,15 +1644,15 @@ async function loadFidsBoard(){
     if(k==='yandex'){
       fidsState.rows=data.list||[]
       fidsState.total=data.total??fidsState.rows.length
-      meta.textContent='Загружено '+fidsState.rows.length+(fidsState.total>fidsState.rows.length?' из '+fidsState.total:'')+' · '+(fidsState.dir==='arrival'?'прилёты':'вылеты')+(resp.cached?' · кэш':'')
+      meta.textContent=tr('Загружено ','Loaded ')+fidsState.rows.length+(fidsState.total>fidsState.rows.length?tr(' из ',' of ')+fidsState.total:'')+' · '+(fidsState.dir==='arrival'?tr('прилёты','arrivals'):tr('вылеты','departures'))+(resp.cached?tr(' · кэш',' · cached'):'')
       attribution(credit,fidsState.rows.length?data:null)
     }else{
       fidsState.rows=data.rows||[]
       fidsState.total=fidsState.rows.length
-      meta.textContent='Найдено '+fidsState.rows.length+' · OAG'+(resp.cached?' · кэш':'')
+      meta.textContent=tr('Найдено ','Found ')+fidsState.rows.length+' · OAG'+(resp.cached?tr(' · кэш',' · cached'):'')
     }
     renderFidsRows()
-  }catch{if(rev===fidsState.reqId)meta.textContent='Ошибка загрузки табло.'}
+  }catch{if(rev===fidsState.reqId)meta.textContent=tr('Ошибка загрузки табло.','Could not load the board.')}
 }
 function openInlineBoard(code,dir='departure'){
   const clean=String(code||'').trim().toUpperCase()
@@ -1669,7 +1691,7 @@ for(const b of document.querySelectorAll('[data-date-offset]'))b.onclick=()=>{
 if($('#inlinePortCardBtn'))$('#inlinePortCardBtn').onclick=()=>{
   const code=$('#inlineFind').elements.station.value.trim().toUpperCase()
   if(port(code))openAirportInfo(code)
-  else $('#inlineResult').textContent='Введите трёхбуквенный код аэропорта, например SVO или IST.'
+  else $('#inlineResult').textContent=tr('Введите трёхбуквенный код аэропорта, например SVO или IST.','Enter a three-letter airport code, for example SVO or IST.')
 }
 if($('#inlineBoardFilter'))$('#inlineBoardFilter').oninput=()=>{if(inlineBoardItems)paintYandexBoard(inlineBoardItems,inlineBoardStation)}
 if($('#inlineProvider'))$('#inlineProvider').onchange=renderInlineSearchState
@@ -1688,21 +1710,21 @@ if($('#inlineFile'))$('#inlineFile').onchange=async()=>{
     if(!Array.isArray(data))throw Error()
     const items=parseOag(data,{},Date.now()).map(r=>({...r,imported:true}))
     paintInlineResults(items)
-  }catch{$('#inlineOptions').replaceChildren();$('#inlineResult').textContent='Нужен JSON с массивом data до 2 МБ.'}
+  }catch{$('#inlineOptions').replaceChildren();$('#inlineResult').textContent=tr('Нужен JSON с массивом data до 2 МБ.','A JSON file with a data array is needed, up to 2 MB.')}
 }
 function paintInlineResults(items){
   const list=$('#inlineOptions');list.classList.remove('board');list.replaceChildren()
   if($('#inlineBoardFilterWrap'))$('#inlineBoardFilterWrap').hidden=true
   inlineBoardItems=null
   attribution($('#inlineCredit'),null)
-  $('#inlineResult').textContent=items.length?'Нажмите на участок, чтобы добавить в «Рейсы»:':'Подходящих участков нет.'
+  $('#inlineResult').textContent=items.length?tr('Нажмите на участок, чтобы добавить в «Рейсы»:','Tap a leg to add it to Flights:'):tr('Подходящих участков нет.','No matching legs.')
   for(const item of items){
-    action(list,item.number+' · '+item.from+' → '+item.to+' · '+local(item.departure,item.from).replace('\n',' ')+' · '+item.status,()=>{
+    action(list,item.number+' · '+item.from+' → '+item.to+' · '+local(item.departure,item.from).replace('\n',' ')+' · '+statusLabel(item.status),()=>{
       const existing=rows.find(r=>canonical(r.number)===canonical(item.number)&&r.departure===item.departure&&r.from===item.from&&r.to===item.to)
-      if(existing?.grant?.expires>Date.now()){$('#inlineResult').textContent='Сначала отзовите ссылку.';return}
-      if(existing&&!confirm('Заменить данные этого участка?'))return
+      if(existing?.grant?.expires>Date.now()){$('#inlineResult').textContent=tr('Сначала отзовите ссылку.','Revoke the link first.');return}
+      if(existing&&!confirm(tr('Заменить данные этого участка?','Replace the data of this leg?')))return
       if(save(existing?rows.map(r=>r===existing?mergeFacts(r,item):r):[...rows,item])){
-        switchTab('flights');notice('Сохранено · '+item.number)
+        switchTab('flights');notice(tr('Сохранено · ','Saved · ')+item.number)
       }
     })
   }
@@ -1721,7 +1743,7 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   let args
   if(isBoard){
     const station=input.station||input.from||input.to
-    if(!station||!/^[A-Z0-9]{3,4}$/.test(station)){resEl.textContent='Укажите трёхбуквенный код аэропорта (например SVO, DME, IST).';return}
+    if(!station||!/^[A-Z0-9]{3,4}$/.test(station)){resEl.textContent=tr('Укажите трёхбуквенный код аэропорта (например SVO, DME, IST).','Enter a three-letter airport code (for example SVO, DME, IST).');return}
     args=k==='yandex'
       ?{station,date:input.date,event:inlineBoardDir}
       :{date:input.date,from:inlineBoardDir==='departure'?station:'',to:inlineBoardDir==='arrival'?station:''}
@@ -1730,7 +1752,7 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   }
   const rev=++inlineReqId
   $('#inlineSubmit').disabled=true
-  resEl.textContent='Проверяю '+providerLabels[k]+' · '+routeName(k)+'…'
+  resEl.textContent=tr('Проверяю ','Checking ')+providerLabels[k]+' · '+routeName(k)+'…'
   try{
     const response=await client.run(k,args)
     if(rev!==inlineReqId)return
@@ -1741,13 +1763,13 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
       inlineBoardStation=args.station
       if($('#inlineBoardFilter'))$('#inlineBoardFilter').value=''
       paintYandexBoard(inlineBoardItems,inlineBoardStation)
-      resEl.textContent=(inlineBoardDir==='arrival'?'Прилёты':'Вылеты')+' по расписанию · '+args.station+' ('+(data.total??inlineBoardItems.length)+')'
+      resEl.textContent=(inlineBoardDir==='arrival'?tr('Прилёты по расписанию','Scheduled arrivals'):tr('Вылеты по расписанию','Scheduled departures'))+' · '+args.station+' ('+(data.total??inlineBoardItems.length)+')'
       attribution($('#inlineCredit'),inlineBoardItems.length?data:null)
     }else if(!data.rows.length){
-      resEl.textContent=data.count?'Ответ получен, совпадений нет.':'На выбранную дату рейсы не найдены.'
+      resEl.textContent=data.count?tr('Ответ получен, совпадений нет.','Response received, no matches.'):tr('На выбранную дату рейсы не найдены.','No flights found on this date.')
     }else paintInlineResults(data.rows)
-    if(response.cached)resEl.textContent+=' · из памяти вкладки'
-  }catch{if(rev===inlineReqId)resEl.textContent='Ошибка обработки ответа.'}
+    if(response.cached)resEl.textContent+=tr(' · из памяти вкладки',' · from this tab’s cache')
+  }catch{if(rev===inlineReqId)resEl.textContent=tr('Ошибка обработки ответа.','Could not process the response.')}
   finally{$('#inlineSubmit').disabled=false;renderInlineSearchState()}
 }
 const lastSkyPoll=new Map()
@@ -1892,13 +1914,27 @@ function setupSettingsHub(){
 setupSettingsHub()
 window.skyobsApplyLang=(lang=getWebLang())=>{
   applyWebLang(document,lang)
+  document.title=pageTitle(currentTab)
+  describeZones()
+  notice('')
+  setupDocsProfile()
+  $('#inlineQuickChips').replaceChildren()
+  $('#inlineOptions').replaceChildren()
+  $('#inlineResult').textContent=''
+  inlineBoardItems=null
+  $('#inlineBoardFilterWrap').hidden=true
+  attribution($('#inlineCredit'),null)
+  renderInlineSearchState()
+  render()
+  relabelJournal?.()
+  if(currentTab==='boards')renderBoards()
   if(currentTab==='wallet')renderWallet()
 }
 if($('#langToggleBtn'))$('#langToggleBtn').onclick=()=>{
   const next=setWebLang(getWebLang()==='en'?'ru':'en')
   window.skyobsApplyLang(next)
 }
-applyWebLang(document,getWebLang())
+if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just created
 start()
 setInterval(()=>{if(!document.hidden){refresh();pollApproachingFlights()}},30000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})

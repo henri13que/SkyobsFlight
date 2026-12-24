@@ -2,13 +2,14 @@ import {wall,duration,draw,km,friendlyTimeZone} from './routes.mjs'
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
 import {openRichAirportDialog} from './airport-card.mjs'
+import {ageLabel,getWebLang,statusLabel,tr,weatherLabel} from './i18n.mjs'
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
-const label=t=>new Date(t).toLocaleString('ru')
+const label=t=>new Date(t).toLocaleString(getWebLang()==='en'?'en-GB':'ru')
 export async function exchange(body){
   const r=await fetch(root,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(12000)})
-  if(!r.ok)throw Object.assign(Error(({403:'Проверьте код агента',410:'Ссылка отозвана или истекла',409:'Карточка уже изменилась. Проверьте публикацию.',400:'Проверьте номер и время рейса.'})[r.status]||'Сервис ссылок временно недоступен'),{status:r.status,revision:(await r.json().catch(()=>({}))).revision})
+  if(!r.ok)throw Object.assign(Error(({403:tr('Проверьте код агента','Check the agent code'),410:tr('Ссылка отозвана или истекла','The link was revoked or has expired'),409:tr('Карточка уже изменилась. Проверьте публикацию.','The card has already changed. Check what is published.'),400:tr('Проверьте номер и время рейса.','Check the flight number and times.')})[r.status]||tr('Сервис ссылок временно недоступен','The link service is temporarily unavailable')),{status:r.status,revision:(await r.json().catch(()=>({}))).revision})
   return r.json()
 }
 function element(parent,tag,txt='',cls=''){
@@ -41,7 +42,6 @@ export function airlineBrand(number,airlineName,catalog){
   const light=colorLuminance(pair[0])>0.179
   return {primary:pair[0],accent:pair[1]||null,mark:pair[2]||null,foreground:light?'#0c1b2c':'#ffffff',light}
 }
-const translations={'Прибыл':'Arrived','В полёте':'In flight','Вылетел':'Departed','По расписанию':'Scheduled','Задержан':'Delayed','Отменён':'Cancelled','Приземлился':'Landed','Ожидается':'Expected','Регистрация':'Check-in','У гейта':'At gate','Посадка':'Boarding','Изменён маршрут':'Diverted','Статус не получен':'Status unavailable','На подлёте':'Approaching','Приближается':'Approaching'}
 const significantWxRe=/дожд|снег|туман|дым|мгл|гроз|град|метел|ливень|шторм|пыль|rain|snow|fog|haze|mist|storm|drizzle|sleet|thunder/i
 function compactWeather(raw){
   if(!raw)return ''
@@ -84,7 +84,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const card=element(parent,'section','','clientCard'+(isAlert?' alert':isWarn?' warn':''))
   const head=element(card,'div','','clientHead')
   element(head,'small',signature||t('ОТСЛЕЖИВАНИЕ РЕЙСА','FLIGHT TRACKING'))
-  element(head,'strong',(en?translations[r.status]:null)||r.status||t('По плану','Scheduled'))
+  element(head,'strong',statusLabel(r.status,Boolean(en))||t('По плану','Scheduled'))
   const cityFor=(code,port)=>en?(port?.[0]||code):(catalog?.ru?.[code]?.[0]||port?.[0]||code)
   const airportFor=(code,port)=>en?(port?.[1]||''):(catalog?.ru?.[code]?.[1]||port?.[1]||'')
   const brand=airlineBrand(r.number,r.airline,catalog)
@@ -151,7 +151,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     if(point&&(Number.isFinite(r.altitudeM)||Number.isFinite(r.speedKmh)||r.onGround)){
       const parts=[]
       if(r.onGround)parts.push(t('На земле','On ground'))
-      else if(Number.isFinite(r.altitudeM))parts.push(r.altitudeM.toLocaleString('ru')+t(' м',' m'))
+      else if(Number.isFinite(r.altitudeM))parts.push(r.altitudeM.toLocaleString(en?'en-GB':'ru')+t(' м',' m'))
       if(Number.isFinite(r.speedKmh))parts.push(r.speedKmh+t(' км/ч',' km/h'))
       if(Number.isFinite(r.heading))parts.push(Math.round(r.heading)+'°')
       if(parts.length)element(card,'small',parts.join(' · '),'telemetryLine')
@@ -221,8 +221,8 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       const weather=r[side+'Weather']
       if(weather){
         const temp=Number(weather.match(/(-?\d+(?:\.\d+)?)\s*°/)?.[1])
-        const chip=element(route,'div',compactWeather(weather),'wx '+(temp<0?'frost':temp>28?'hot':''))
-        chip.title=weather
+        const chip=element(route,'div',compactWeather(weatherLabel(weather,Boolean(en))),'wx '+(temp<0?'frost':temp>28?'hot':''))
+        chip.title=weatherLabel(weather,Boolean(en))
       }else element(route,'span','','wxEmpty')
     }
   }
@@ -243,7 +243,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     element(field,'strong',r[k]||'—',r[k]?'':'unknown')
   }
   const aircraftAge=r.age||formatAircraftAge(curatedAircraftInfo(r.registration)?.firstFlight||curatedAircraftInfo(r.registration)?.year)
-  const info=[r.model,r.registration,aircraftAge].filter(Boolean).join(' · ')
+  const info=[r.model,r.registration,ageLabel(aircraftAge,Boolean(en))].filter(Boolean).join(' · ')
   if(info)element(card,'p',t('Борт · ','Aircraft · ')+info)
   if(r.photo&&r.credit&&!preview){
     const link=element(card,'a','© '+r.credit+(r.license?' · '+r.license:''));link.href=r.photoPage;link.rel='noreferrer';link.target='_blank'
@@ -252,7 +252,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   if(history.length){
     const d=element(card,'details');element(d,'summary',t('Изменения','Changes')+' · '+history.length)
     for(const e of history){
-      const val=v=>typeof v==='number'?stamp(v):en?translations[v]||v:v
+      const val=v=>typeof v==='number'?stamp(v):statusLabel(v,Boolean(en))
       element(d,'p',stamp(e.at)+' · '+({gate:t('Выход','Gate'),status:t('Статус','Status'),depEstimate:t('Вылет','Departure'),arrEstimate:t('Прилёт','Arrival'),departureTerminal:t('Терминал вылета','Departure terminal'),arrivalTerminal:t('Терминал прилёта','Arrival terminal')})[e.field]+' · '+val(e.from)+' → '+val(e.to))
     }
   }
@@ -344,20 +344,20 @@ export function agentDialog(row,catalog,rows=[]){
   function render(){
     modal.replaceChildren()
     const head=element(modal,'div','','clientHead')
-    element(head,'h3','Отслеживание для клиента')
+    element(head,'h3',tr('Отслеживание для клиента','Client tracking'))
     button(head,'×',()=>modal.close())
     const found=findStream(row)
     const saved=found?.saved||null
     const targetKey=found?.key||storeKey(row)
     const card=(found&&buildStreamCard(found,row,catalog,rows))||forClient(row,catalog)
-    showTracking(modal,card,catalog,saved?.signature,true)
+    showTracking(modal,card,catalog,saved?.signature,true,{en:getWebLang()==='en'})
     if(found?.secondary){
       const nums=[card,...(card.legs||[])].map(l=>l.number).filter(Boolean).join(' → ')
-      element(modal,'strong',nums?'Общая ссылка маршрута: '+nums+' (включает этот рейс)':'Общая ссылка маршрута включает этот рейс')
+      element(modal,'strong',nums?tr('Общая ссылка маршрута: ','Shared route link: ')+nums+tr(' (включает этот рейс)',' (includes this flight)'):tr('Общая ссылка маршрута включает этот рейс','The shared route link includes this flight'))
     }
-    if(saved?.following?.length&&!card.legs)element(modal,'strong','Участок недоступен. Пересоздайте маршрут.')
+    if(saved?.following?.length&&!card.legs)element(modal,'strong',tr('Участок недоступен. Пересоздайте маршрут.','This leg is unavailable. Recreate the route.'))
     for(const leg of card.legs||[])element(modal,'p',leg.number+' · '+leg.from+' → '+leg.to)
-    element(modal,'p','Любой получатель ссылки увидит данные рейса. Не отправляйте личный код. Обновления поступают при проверке статуса в этом браузере.')
+    element(modal,'p',tr('Любой получатель ссылки увидит данные рейса. Не отправляйте личный код. Обновления поступают при проверке статуса в этом браузере.','Anyone with the link can see the flight details. Never send your personal code. Updates are sent when the status is checked in this browser.'))
     const box=element(modal,'div','','agentControls')
     const error=element(modal,'p','','agentFeedback')
     const persist=s=>localStorage.setItem(targetKey,JSON.stringify(s))
@@ -369,11 +369,11 @@ export function agentDialog(row,catalog,rows=[]){
       const following=[]
       const options=rows.filter(r=>!r.demo&&r.departure>=row.arrival).sort((a,b)=>a.departure-b.departure)
       const until=element(box,'small','','agentSummaryMeta')
-      function expiration(){const last=following.at(-1)||row;until.textContent='Доступ до '+label(Math.min(Date.now()+31*86400000,(last.arr?.time||last.arrival)+86400000))}
+      function expiration(){const last=following.at(-1)||row;until.textContent=tr('Доступ до ','Available until ')+label(Math.min(Date.now()+31*86400000,(last.arr?.time||last.arrival)+86400000))}
       expiration()
       if(options.length){
         const routeFold=element(box,'details','','agentFold')
-        const routeSum=element(routeFold,'summary','Продолжить маршрут (до 4 рейсов)')
+        const routeSum=element(routeFold,'summary',tr('Продолжить маршрут (до 4 рейсов)','Continue the route (up to 4 flights)'))
         const limit=element(routeFold,'small','','agentSummaryMeta')
         for(const opt of options){
           const item=element(routeFold,'label',opt.number+' · '+opt.from+' → '+opt.to+' · '+label(opt.departure),'agentCheckRow')
@@ -383,22 +383,22 @@ export function agentDialog(row,catalog,rows=[]){
             if(check.checked)following.push(opt);else following.splice(following.indexOf(opt),1)
             following.sort((a,b)=>a.departure-b.departure)
             limit.textContent=following.length?[row,...following].map(r=>r.number).join(' → '):''
-            routeSum.textContent=following.length?'Продолжить маршрут · выбрано '+(following.length+1)+' из 4':'Продолжить маршрут (до 4 рейсов)'
+            routeSum.textContent=following.length?tr('Продолжить маршрут · выбрано ','Continue the route · selected ')+(following.length+1)+tr(' из 4',' of 4'):tr('Продолжить маршрут (до 4 рейсов)','Continue the route (up to 4 flights)')
             expiration()
           }
         }
       }
       const createFold=element(box,'details','','agentFold')
       createFold.open=true
-      element(createFold,'summary','Подпись и код агента')
-      const name=element(createFold,'input');name.placeholder='Подпись агента (видна клиенту)';name.maxLength=48
-      name.oninput=()=>{modal.querySelector(".clientCard small").textContent=name.value||"ОТСЛЕЖИВАНИЕ РЕЙСА"}
-      const code=element(createFold,'input');code.type='password';code.autocomplete='off';code.placeholder='Личный код агента (скрытый ввод)'
-      const labelBox=element(createFold,'label','Могу передавать данные клиентам по условиям моих источников','agentCheckRow')
+      element(createFold,'summary',tr('Подпись и код агента','Agent signature and code'))
+      const name=element(createFold,'input');name.placeholder=tr('Подпись агента (видна клиенту)','Agent signature (visible to the client)');name.maxLength=48
+      name.oninput=()=>{modal.querySelector(".clientCard small").textContent=name.value||tr('ОТСЛЕЖИВАНИЕ РЕЙСА','FLIGHT TRACKING')}
+      const code=element(createFold,'input');code.type='password';code.autocomplete='off';code.placeholder=tr('Личный код агента (скрытый ввод)','Personal agent code (hidden input)')
+      const labelBox=element(createFold,'label',tr('Могу передавать данные клиентам по условиям моих источников','The terms of my sources allow me to share data with clients'),'agentCheckRow')
       const consent=element(labelBox,'input');consent.type='checkbox';labelBox.prepend(consent)
-      button(createFold,'Создать ссылку',()=>run(async()=>{
-        if(!consent.checked||!code.value.trim())throw Error('Введите код и подтвердите право на передачу данных.')
-        if(following.some((v,i)=>i&&v.departure<following[i-1].arrival))throw Error('Проверьте порядок рейсов')
+      button(createFold,tr('Создать ссылку','Create link'),()=>run(async()=>{
+        if(!consent.checked||!code.value.trim())throw Error(tr('Введите код и подтвердите право на передачу данных.','Enter the code and confirm that you may share the data.'))
+        if(following.some((v,i)=>i&&v.departure<following[i-1].arrival))throw Error(tr('Проверьте порядок рейсов','Check the order of the flights'))
         if(following.length)card.legs=following.map(r=>forClient(r,catalog));else delete card.legs
         const owner=secret(),token=secret(),signature=name.value.trim()
         const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code.value.trim()))
@@ -410,20 +410,20 @@ export function agentDialog(row,catalog,rows=[]){
     }else{
       const dirty=saved.previous!==JSON.stringify(card)
       const metaCard=element(box,'div','','agentMetaBar')
-      element(metaCard,'span','Ссылок: '+saved.links.length,'agentPill')
-      element(metaCard,'span','Опубликовано '+label(saved.published),'agentPill muted')
-      element(metaCard,'span','до '+label(saved.expires),'agentPill muted')
-      if(dirty)element(metaCard,'span','Есть непереданные правки','agentPill warn')
+      element(metaCard,'span',tr('Ссылок: ','Links: ')+saved.links.length,'agentPill')
+      element(metaCard,'span',tr('Опубликовано ','Published ')+label(saved.published),'agentPill muted')
+      element(metaCard,'span',tr('до ','until ')+label(saved.expires),'agentPill muted')
+      if(dirty)element(metaCard,'span',tr('Есть непереданные правки','Unsent changes'),'agentPill warn')
       const topActs=element(box,'div','','agentActionRow')
-      button(topActs,'Передать изменения',()=>run(async()=>{
+      button(topActs,tr('Передать изменения','Send changes'),()=>run(async()=>{
         const state=await pushStreamUpdate(row,catalog,rows)
-        if(state==='same')error.textContent='У клиента уже актуальные данные'
-        else if(state==='sent')error.textContent='Данные переданы клиенту'
-        else if(state==='missing')throw Error('Участок недоступен. Проверьте маршрут.')
-        else throw Error('Не удалось подтвердить передачу. Обновите рейс и повторите.')
+        if(state==='same')error.textContent=tr('У клиента уже актуальные данные','The client already has the latest data')
+        else if(state==='sent')error.textContent=tr('Данные переданы клиенту','Data sent to the client')
+        else if(state==='missing')throw Error(tr('Участок недоступен. Проверьте маршрут.','This leg is unavailable. Check the route.'))
+        else throw Error(tr('Не удалось подтвердить передачу. Обновите рейс и повторите.','Could not confirm that the data was sent. Update the flight and try again.'))
         error.className='agentFeedback ok'
       }),dirty?'agentPrimaryBtn':'quiet')
-      button(topActs,'+ Ещё одна ссылка',()=>run(async()=>{
+      button(topActs,tr('+ Ещё одна ссылка','+ Another link'),()=>run(async()=>{
         const token=secret()
         const result=await exchange({op:'add',owner:saved.owner,token})
         persist({...saved,...result,links:[...saved.links,token]})
@@ -431,16 +431,16 @@ export function agentDialog(row,catalog,rows=[]){
       for(const [i,token] of saved.links.entries()){
         const linkCard=element(box,'div','','agentLinkCard')
         const linkHead=element(linkCard,'div','','agentLinkHead')
-        element(linkHead,'strong','Ссылка № '+(i+1)+' · …'+token.slice(-5))
+        element(linkHead,'strong',tr('Ссылка № ','Link no. ')+(i+1)+' · …'+token.slice(-5))
         const url=location.origin+'/track#'+token
         const linkBtn=element(linkCard,'button',url,'clientCopyLink')
         linkBtn.type='button'
-        linkBtn.onclick=async()=>{try{await navigator.clipboard.writeText(url);error.textContent='Ссылка скопирована';error.className='agentFeedback ok'}catch{prompt('Скопируйте ссылку',url)}}
+        linkBtn.onclick=async()=>{try{await navigator.clipboard.writeText(url);error.textContent=tr('Ссылка скопирована','Link copied');error.className='agentFeedback ok'}catch{prompt(tr('Скопируйте ссылку','Copy the link'),url)}}
         const line=element(linkCard,'div','','actions')
-        button(line,'Копировать',async()=>{try{await navigator.clipboard.writeText(url);error.textContent='Ссылка скопирована';error.className='agentFeedback ok'}catch{prompt('Скопируйте ссылку',url)}},'quiet miniBtn')
-        if(navigator.share)button(line,'Поделиться',()=>navigator.share({url}).catch(()=>{}),'quiet miniBtn')
-        button(line,'Отозвать',()=>run(async()=>{
-          if(!confirm('Закрыть доступ по этой ссылке?'))return
+        button(line,tr('Копировать','Copy'),async()=>{try{await navigator.clipboard.writeText(url);error.textContent=tr('Ссылка скопирована','Link copied');error.className='agentFeedback ok'}catch{prompt(tr('Скопируйте ссылку','Copy the link'),url)}},'quiet miniBtn')
+        if(navigator.share)button(line,tr('Поделиться','Share'),()=>navigator.share({url}).catch(()=>{}),'quiet miniBtn')
+        button(line,tr('Отозвать','Revoke'),()=>run(async()=>{
+          if(!confirm(tr('Закрыть доступ по этой ссылке?','Close access through this link?')))return
           await exchange({op:'revoke',owner:saved.owner,token})
           const links=saved.links.filter(t=>t!==token)
           if(links.length)persist({...saved,links})
@@ -456,23 +456,23 @@ function editLink(box,owner,token,run,badgeHost=null){
   const meta=element(box,'details','','agentFold inner')
   const load=()=>{
     meta.replaceChildren()
-    const title=element(meta,'summary','Сообщение и контакт')
+    const title=element(meta,'summary',tr('Сообщение и контакт','Message and contact'))
     exchange({op:'inspect',owner,token}).then(data=>{
-      title.textContent='Сообщение и контакт'+(data.message||data.contact?' · заполнено':'')
+      title.textContent=tr('Сообщение и контакт','Message and contact')+(data.message||data.contact?tr(' · заполнено',' · filled in'):'')
       if(badgeHost){
         const old=badgeHost.querySelector('.opensPill');if(old)old.remove()
-        element(badgeHost,'span','Открытий: '+data.opens,'agentPill opensPill')
+        element(badgeHost,'span',tr('Открытий: ','Opens: ')+data.opens,'agentPill opensPill')
       }else{
-        title.textContent+=' · открытий '+data.opens
+        title.textContent+=tr(' · открытий ',' · opens ')+data.opens
       }
-      const message=element(meta,'textarea');message.placeholder='Сообщение для этой ссылки';message.maxLength=480;message.value=data.message||''
-      const contact=element(meta,'input');contact.placeholder='https://t.me/… или https://wa.me/…';contact.value=data.contact||''
-      element(meta,'small','Для удаления очистите поле и сохраните.')
-      button(meta,'Сохранить',()=>run(()=>exchange({op:'edit',owner,token,message:message.value,contact:contact.value})),'quiet miniBtn')
+      const message=element(meta,'textarea');message.placeholder=tr('Сообщение для этой ссылки','Message for this link');message.maxLength=480;message.value=data.message||''
+      const contact=element(meta,'input');contact.placeholder=tr('https://t.me/… или https://wa.me/…','https://t.me/… or https://wa.me/…');contact.value=data.contact||''
+      element(meta,'small',tr('Для удаления очистите поле и сохраните.','To remove it, clear the field and save.'))
+      button(meta,tr('Сохранить','Save'),()=>run(()=>exchange({op:'edit',owner,token,message:message.value,contact:contact.value})),'quiet miniBtn')
     }).catch(()=>{
-      title.textContent='Сообщение и контакт · нет связи'
-      element(meta,'small','Не удалось загрузить данные ссылки. Проверьте соединение.')
-      button(meta,'Повторить',load,'quiet miniBtn')
+      title.textContent=tr('Сообщение и контакт · нет связи','Message and contact · no connection')
+      element(meta,'small',tr('Не удалось загрузить данные ссылки. Проверьте соединение.','Could not load the link details. Check your connection.'))
+      button(meta,tr('Повторить','Retry'),load,'quiet miniBtn')
     })
   }
   load()
@@ -483,7 +483,7 @@ export function dashboard(rows,catalog){
   const render=()=>{
     dialog.replaceChildren()
     const head=element(dialog,'div','','clientHead')
-    element(head,'h3','Мои ссылки');button(head,'×',()=>dialog.close())
+    element(head,'h3',tr('Мои ссылки','My links'));button(head,'×',()=>dialog.close())
     const keys=Object.keys(localStorage).filter(k=>k.startsWith('skyobs-stream-1/'))
     let count=0,totalLinks=0
     const cards=[]
@@ -497,32 +497,32 @@ export function dashboard(rows,catalog){
     }
     if(count){
       const sumBar=element(dialog,'div','','agentMetaBar')
-      element(sumBar,'span','Маршрутов: '+count,'agentPill')
-      element(sumBar,'span','Активных ссылок: '+totalLinks,'agentPill muted')
+      element(sumBar,'span',tr('Маршрутов: ','Routes: ')+count,'agentPill')
+      element(sumBar,'span',tr('Активных ссылок: ','Active links: ')+totalLinks,'agentPill muted')
     }
     for(const {key,saved,card} of cards){
       const fold=element(dialog,'details','','agentFold routeCard')
       fold.open=count<=2
       const routeTitle=[card,...(card.legs||[])].map(l=>l.number).join(' → ')
       const isStale=!card.updated||Date.now()-card.updated>1800000
-      element(fold,'summary',routeTitle+' · '+saved.links.length+' ссыл.'+(isStale?' · проверить данные':''))
+      element(fold,'summary',routeTitle+' · '+saved.links.length+tr(' ссыл.',' link(s)')+(isStale?tr(' · проверить данные',' · check the data'):''))
       const box=element(fold,'section','','agentControls')
       const meta=element(box,'div','','agentMetaBar')
-      element(meta,'span','Опубликовано '+label(saved.published),'agentPill muted')
-      element(meta,'span','до '+label(saved.expires),'agentPill muted')
-      if(isStale)element(meta,'span','Проверьте актуальность данных','agentPill warn')
+      element(meta,'span',tr('Опубликовано ','Published ')+label(saved.published),'agentPill muted')
+      element(meta,'span',tr('до ','until ')+label(saved.expires),'agentPill muted')
+      if(isStale)element(meta,'span',tr('Проверьте актуальность данных','Check that the data is current'),'agentPill warn')
       const row=rows.find(r=>storeKey(r)===key)
-      if(row)button(box,'Управление рейсом',()=>{dialog.close();agentDialog(row,catalog,rows)},'agentPrimaryBtn miniBtn')
+      if(row)button(box,tr('Управление рейсом','Manage flight'),()=>{dialog.close();agentDialog(row,catalog,rows)},'agentPrimaryBtn miniBtn')
       const run=async fn=>{try{await fn();render()}catch(e){element(box,'p',e.message,'agentFeedback error')}}
       for(const [i,token] of saved.links.entries()){
         const group=element(box,'div','','agentLinkCard')
         const lh=element(group,'div','','agentLinkHead')
-        element(lh,'strong','Ссылка № '+(i+1)+' · …'+token.slice(-5))
+        element(lh,'strong',tr('Ссылка № ','Link no. ')+(i+1)+' · …'+token.slice(-5))
         const acts=element(group,'div','','actions')
-        button(acts,'Копировать',()=>navigator.clipboard.writeText(location.origin+'/track#'+token).catch(()=>prompt('Ссылка',location.origin+'/track#'+token)),'quiet miniBtn')
-        if(navigator.share)button(acts,'Поделиться',()=>navigator.share({url:location.origin+'/track#'+token}).catch(()=>{}),'quiet miniBtn')
-        button(acts,'Отозвать',()=>run(async()=>{
-          if(!confirm('Отозвать доступ?'))return
+        button(acts,tr('Копировать','Copy'),()=>navigator.clipboard.writeText(location.origin+'/track#'+token).catch(()=>prompt(tr('Ссылка','Link'),location.origin+'/track#'+token)),'quiet miniBtn')
+        if(navigator.share)button(acts,tr('Поделиться','Share'),()=>navigator.share({url:location.origin+'/track#'+token}).catch(()=>{}),'quiet miniBtn')
+        button(acts,tr('Отозвать','Revoke'),()=>run(async()=>{
+          if(!confirm(tr('Отозвать доступ?','Revoke access?')))return
           await exchange({op:'revoke',owner:saved.owner,token})
           const latest=loadStream(card)
           if(latest?.owner!==saved.owner)return
@@ -533,7 +533,7 @@ export function dashboard(rows,catalog){
         editLink(group,saved.owner,token,run,lh)
       }
     }
-    if(!count)element(dialog,'p','Здесь появятся ссылки, созданные в этом браузере. Откройте рейс и выберите «Отслеживание для клиента».')
+    if(!count)element(dialog,'p',tr('Здесь появятся ссылки, созданные в этом браузере. Откройте рейс и выберите «Отслеживание для клиента».','Links created in this browser will appear here. Open a flight and choose “Client tracking”.'))
   }
   render();dialog.showModal()
 }
@@ -581,7 +581,7 @@ export function startViewer(target){
       element(head,'strong',code+' / '+(p[5]||'—'))
       element(card,'h2',city+' ('+code+')')
       if(name&&name!==city)element(card,'p',name)
-      const tip=formatCountryTip(code,p[6])
+      const tip=formatCountryTip(code,p[6],en)
       if(tip)element(card,'p',tip)
       const acts=element(card,'div','','actions')
       button(acts,en?'Open full airport card':'Открыть карточку и погоду',()=>openClientAirportInfo(code,data,en,favtByAirport),'')

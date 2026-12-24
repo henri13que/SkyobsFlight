@@ -3,6 +3,7 @@ import {encodeSkyobs,decodeSkyobs} from './skyobs-backup.mjs'
 export {world} from './stats.mjs'
 import {wall,instant,km,duration} from './routes.mjs'
 import {flight} from './model.mjs'
+import {getWebLang,tr} from './i18n.mjs'
 const route=r=>[r.day,r.from,r.to].join('/')
 const num=n=>n.replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
 export function same(a,b){
@@ -80,12 +81,12 @@ export function profile(rows,stats){
   }
   const dates=[...months.keys()].sort()
   const [month,n]=[...months].sort(([a,x],[b,y])=>y-x||a.localeCompare(b))[0]
-  return ['SkyObs · '+dates[0]+' — '+dates.at(-1),'Перелёты · '+rows.length+'   Направления · '+routes.size,
-    'Аэропорты · '+stats.codes.length+'   Страны с пересадками · '+stats.countries.length,
-    stats.routes?'≈ '+stats.km+' км по дуге · учтено '+stats.routes+' из '+rows.length:'',
-    stats.timed?'В пути · '+Math.floor(stats.minutes/60)+' ч '+stats.minutes%60+' мин · учтено '+stats.timed+' из '+rows.length:'',
-    'Самый активный месяц · '+month+' · '+n,
-    tails.size?'Разных бортов · '+tails.size+'   Повторных бортов · '+[...tails.values()].filter(n=>n>1).length:''].filter(Boolean)
+  return ['SkyObs · '+dates[0]+' — '+dates.at(-1),tr('Перелёты · ','Flights · ')+rows.length+tr('   Направления · ','   Routes · ')+routes.size,
+    tr('Аэропорты · ','Airports · ')+stats.codes.length+tr('   Страны с пересадками · ','   Countries including connections · ')+stats.countries.length,
+    stats.routes?'≈ '+stats.km+tr(' км по дуге · учтено ',' km great circle · counted ')+stats.routes+tr(' из ',' of ')+rows.length:'',
+    stats.timed?tr('В пути · ','Travel time · ')+Math.floor(stats.minutes/60)+tr(' ч ','h ')+stats.minutes%60+tr(' мин · учтено ','m · counted ')+stats.timed+tr(' из ',' of ')+rows.length:'',
+    tr('Самый активный месяц · ','Busiest month · ')+month+' · '+n,
+    tails.size?tr('Разных бортов · ','Different aircraft · ')+tails.size+tr('   Повторных бортов · ','   Repeat aircraft · ')+[...tails.values()].filter(n=>n>1).length:''].filter(Boolean)
 }
 export function readJournal(raw,ports,today,now){
   const [head,...data]=parseRows(raw)
@@ -137,8 +138,8 @@ export function readJournal(raw,ports,today,now){
     group.push(row);seen.set(route(row),group);rows.push(row)
   }catch(e){
     skipped++
-    const reason=({route:'одинаковые аэропорты',airport:'ошибка кода',conflict:'коды противоречат друг другу',date:'неверная дата'})[e.message]||
-      (e instanceof RangeError?'неверная дата':'неполная строка')
+    const reason=({route:tr('одинаковые аэропорты','same airports'),airport:tr('ошибка кода','invalid code'),conflict:tr('коды противоречат друг другу','conflicting codes'),date:tr('неверная дата','invalid date')})[e.message]||
+      (e instanceof RangeError?tr('неверная дата','invalid date'):tr('неполная строка','incomplete row'))
     reasons[reason]=(reasons[reason]||0)+1
   }
   return {rows,skipped,repeats,reasons}
@@ -288,18 +289,18 @@ export function setupJournal(catalog,flights,save,zone){
     updateLabel()
     section.ontoggle=()=>{
       if(!section.open||section.children.length>1)return
-      const filter=line(section,'label','Поиск в списке')
+      const filter=line(section,'label',tr('Поиск в списке','Search the list'))
       const search=line(filter,'input','')
-      search.type='search';search.placeholder='Номер, дата, аэропорт, борт'
+      search.type='search';search.placeholder=tr('Номер, дата, аэропорт, борт','Number, date, airport, aircraft')
       const note=line(section,'p','')
       const entries=line(section,'div','')
-      const more=line(section,'button','Показать ещё')
+      const more=line(section,'button',tr('Показать ещё','Show more'))
       more.className='quiet'
       let matches=rows,index=0
       function append(){
         const end=Math.min(index+40,matches.length)
         while(index<end)render(entries,matches[index++],updateLabel)
-        note.textContent='Показано '+index+' из '+matches.length
+        note.textContent=tr('Показано ','Shown ')+index+tr(' из ',' of ')+matches.length
         more.hidden=index>=matches.length
       }
       more.onclick=append
@@ -314,7 +315,7 @@ export function setupJournal(catalog,flights,save,zone){
   function commit(next,batch=false,sync=true){
     try{
       const before=localStorage.getItem(key)
-      if(JSON.stringify(saved)!==(before||'[]'))return msg('Журнал изменился. Закройте и откройте его снова.')
+      if(JSON.stringify(saved)!==(before||'[]'))return msg(tr('Журнал изменился. Закройте и откройте его снова.','The logbook has changed. Close it and open it again.'))
       const cards=sync?tracking(flights(),saved,next,ports(),Date.now()):null
       const backup=key+'-undo'
       if(batch)localStorage.setItem(backup,JSON.stringify({before:saved,after:next}))
@@ -332,13 +333,13 @@ export function setupJournal(catalog,flights,save,zone){
       $('editLeg').hidden=true
       $('review').hidden=true;$('resultsPanel').hidden=false
       $('period').value='';$('statsSearch').value='';refresh();window.scrollTo(0,0)
-      msg('Сохранено в журнале · '+saved.length)
-    }catch{msg('Не удалось сохранить. Проверьте свободное место в браузере.')}
+      msg(tr('Сохранено в журнале · ','Saved in the logbook · ')+saved.length)
+    }catch{msg(tr('Не удалось сохранить. Проверьте свободное место в браузере.','Could not save. Check the free space in your browser.'))}
   }
   function showTools(on){
     $('journalTools').hidden=!on
     $('dataToggle').setAttribute('aria-expanded',String(on))
-    text('dataToggle',on?'Данные ▴':'Данные ▾')
+    text('dataToggle',on?tr('Данные ▴','Data ▴'):tr('Данные ▾','Data ▾'))
   }
   $('dataToggle').onclick=()=>{
     if(!$('review').hidden||!form.hidden)return
@@ -353,21 +354,21 @@ export function setupJournal(catalog,flights,save,zone){
       if(r.sourceTo)linked.set(r.sourceTo,r.to)
     }
     body.replaceChildren();box.hidden=!unknown.length&&!linked.size
-    box.querySelector('summary').textContent='Аэропорты без координат · '+unknown.length+' · Привязки · '+linked.size
+    box.querySelector('summary').textContent=tr('Аэропорты без координат · ','Airports without coordinates · ')+unknown.length+tr(' · Привязки · ',' · Links · ')+linked.size
     if(box.hidden)return
     const code=line(body,'select','')
-    code.setAttribute('aria-label','Неизвестный код')
+    code.setAttribute('aria-label',tr('Неизвестный код','Unknown code'))
     for(const c of unknown)code.append(new Option(c,c))
     for(const [src,id] of linked)code.append(new Option(src+' → '+id,src))
-    const unlink=line(body,'button','Снять привязку')
+    const unlink=line(body,'button',tr('Снять привязку','Remove link'))
     unlink.hidden=!linked.has(code.value)
     unlink.onclick=()=>{
-      if(!confirm('Вернуть исходный код '+code.value+' во всех связанных записях?'))return
+      if(!confirm(tr('Вернуть исходный код '+code.value+' во всех связанных записях?','Restore the original code '+code.value+' in all linked entries?')))return
       try{commit(repairRows(saved,ports(),code.value,code.value).next,true)}
-      catch{alert('Изменение создаёт дубль или совпадающие аэропорты.')}
+      catch{alert(tr('Изменение создаёт дубль или совпадающие аэропорты.','This change creates a duplicate or identical airports.'))}
     }
     const search=line(body,'input','')
-    search.placeholder='Город, IATA или ICAO'
+    search.placeholder=tr('Город, IATA или ICAO','City, IATA or ICAO')
     search.setAttribute('aria-label',search.placeholder)
     const results=line(body,'div','')
     code.onchange=()=>{unlink.hidden=!linked.has(code.value);search.value='';results.replaceChildren()}
@@ -377,14 +378,14 @@ export function setupJournal(catalog,flights,save,zone){
       if(q.length<2)return
       const matches=Object.entries(ports()).filter(([id,p])=>[id,p[0],p[1],p[5]].some(v=>v?.toUpperCase().includes(q)))
       matches.sort(([a],[b])=>Number(b===q)-Number(a===q))
-      if(!matches.length)line(results,'p','Введите IATA или название латиницей.')
+      if(!matches.length)line(results,'p',tr('Введите IATA или название латиницей.','Enter an IATA code or a name in Latin letters.'))
       for(const [id,p] of matches.slice(0,8)){
         const pick=line(results,'button',id+' · '+p[1]);pick.className='quiet'
         pick.onclick=()=>{
           let change
           try{change=repairRows(saved,ports(),code.value,id)}
-          catch{return alert('Проверьте привязку. Она создаст дубль или одинаковые аэропорты.')}
-          if(confirm('Заменить '+code.value+' на '+id+' во всём журнале? Пересчитаются расстояния. Изменится длительность · '+change.changed+'.'))commit(change.next,true)
+          catch{return alert(tr('Проверьте привязку. Она создаст дубль или одинаковые аэропорты.','Check the link. It would create a duplicate or identical airports.'))}
+          if(confirm(tr('Заменить '+code.value+' на '+id+' во всём журнале? Пересчитаются расстояния. Изменится длительность · '+change.changed+'.','Replace '+code.value+' with '+id+' throughout the logbook? Distances will be recalculated. Durations changed · '+change.changed+'.')))commit(change.next,true)
         }
       }
     }
@@ -397,7 +398,7 @@ export function setupJournal(catalog,flights,save,zone){
     $('future').className=future?'':'quiet'
     $('rollback').hidden=!undo
     $('restorePart').hidden=!undo
-    $('restorePart').textContent=future?'Вернуть только планы':'Вернуть только историю'
+    $('restorePart').textContent=future?tr('Вернуть только планы','Restore plans only'):tr('Вернуть только историю','Restore history only')
     const group=saved.filter(r=>r.future===future)
     const candidates=flights().filter(f=>!f.demo&&(future?f.departure>Date.now():f.arrival<=Date.now())).map(f=>{
       const [day,clock]=wall(f.departure,ports()[f.from]?.[2]||'UTC').split('T')
@@ -405,7 +406,7 @@ export function setupJournal(catalog,flights,save,zone){
         model:f.model||f.aircraftModel||'',registration:f.registration||'',airline:f.airline||''}
     }).filter(row=>!saved.some(existing=>same(existing,row)))
     const period=$('period'),previous=period.value
-    period.replaceChildren(new Option('Все годы',''))
+    period.replaceChildren(new Option(tr('Все годы','All years'),''))
     for(const year of [...new Set(group.concat(candidates).map(r=>r.day.slice(0,4)))].sort().reverse())period.append(new Option(year,year))
     period.value=previous
     if(!period.value)period.value=''
@@ -414,35 +415,35 @@ export function setupJournal(catalog,flights,save,zone){
     const panel=$('statsData'),list=$('personalList')
     panel.replaceChildren();list.replaceChildren()
     const data=totals(selected,ports())
-    if(!selected.length)line(panel,'p',q?'Совпадений нет. Измените запрос или год.':future?'Будущие рейсы появятся после подтверждения планов.':'Загрузите CSV или добавьте свой первый перелёт через «Данные».')
+    if(!selected.length)line(panel,'p',q?tr('Совпадений нет. Измените запрос или год.','No matches. Change the search or the year.'):future?tr('Будущие рейсы появятся после подтверждения планов.','Upcoming flights will appear once you confirm your plans.'):tr('Загрузите CSV или добавьте свой первый перелёт через «Данные».','Load a CSV file or add your first flight under Data.'))
     if(selected.length){
       const analytics=report(selected,ports())
       drawProfile(panel,{rows:selected,future,catalog:catalog(),totals:data,analytics,months:monthly(selected)})
       if(!future){
-        const share=line(panel,'button','Поделиться сводкой')
-        const status=line(panel,'p','Без маршрутов, номеров рейсов и регистраций')
+        const share=line(panel,'button',tr('Поделиться сводкой','Share summary'))
+        const status=line(panel,'p',tr('Без маршрутов, номеров рейсов и регистраций','Without routes, flight numbers or registrations'))
         share.onclick=async()=>{
           const text=profile(selected,data).join('\n')
           try{
             if(navigator.share)await navigator.share({text})
-            else {await navigator.clipboard.writeText(text);status.textContent='Сводка скопирована'}
+            else {await navigator.clipboard.writeText(text);status.textContent=tr('Сводка скопирована','Summary copied')}
           }catch(e){if(e.name!=='AbortError'){status.style.whiteSpace='pre-line';status.textContent=text}}
         }
       }
       const yearStats=report(group,ports()).years
       if(yearStats.length>1){
-        const d=line(panel,'details','');line(d,'summary','Сравнить годы · '+yearStats.length)
+        const d=line(panel,'details','');line(d,'summary',tr('Сравнить годы · ','Compare years · ')+yearStats.length)
         const max=Math.max(...yearStats.map(y=>y.count))
         for(const y of yearStats){
-          const button=line(d,'button',y.year+' · '+y.count+' рейс. · '+(y.routes?y.km.toLocaleString('ru')+' км':'—')+' · '+(y.timed?duration(y.minutes*60000):'—'))
+          const button=line(d,'button',y.year+' · '+y.count+tr(' рейс. · ',' flights · ')+(y.routes?y.km.toLocaleString(getWebLang()==='en'?'en-GB':'ru')+tr(' км',' km'):'—')+' · '+(y.timed?duration(y.minutes*60000,getWebLang()==='en'):'—'))
           button.className='yearLink';button.onclick=()=>{period.value=y.year;refresh();window.scrollTo(0,0)}
           const bar=line(d,'progress','');bar.max=max;bar.value=y.count;bar.setAttribute('aria-label',y.year)
         }
       }
-      const download=line(panel,'button','Экспорт выбранного периода · CSV')
+      const download=line(panel,'button',tr('Экспорт выбранного периода · CSV','Export the selected period · CSV'))
       download.className='quiet'
       download.onclick=()=>{
-        if(selected.some(r=>r.note||r.seatNumber)&&!confirm('CSV содержит личные заметки или номера мест. Сохранить без шифрования?'))return
+        if(selected.some(r=>r.note||r.seatNumber)&&!confirm(tr('CSV содержит личные заметки или номера мест. Сохранить без шифрования?','The CSV contains personal notes or seat numbers. Save it without encryption?')))return
         const link=document.createElement('a')
         link.download='SkyObs-'+(future?'plans':'history')+'-'+(period.value||'all')+'.csv'
         link.href=URL.createObjectURL(new Blob([exportCsv(selected)],{type:'text/csv;charset=utf-8'}))
@@ -450,18 +451,18 @@ export function setupJournal(catalog,flights,save,zone){
       }
     }
     const available=candidates.filter(r=>r.day.startsWith(period.value))
-    if(selected.length||available.length)line(list,'h3','Записи журнала')
+    if(selected.length||available.length)line(list,'h3',tr('Записи журнала','Logbook entries'))
     const entryRow=(section,r)=>{
       const entry=line(section,'div','');entry.className='entry'
       check(entry,[label(r),r.registration,r.model].filter(Boolean).join(' · '),true,()=>{
-        if(confirm('Убрать из статистики?'+(r.future?' Связанные с импортом планы могут быть сняты с отслеживания.':'')))commit(saved.filter(x=>x!==r),false,r.future)
+        if(confirm(tr('Убрать из статистики?','Remove from the stats?')+(r.future?tr(' Связанные с импортом планы могут быть сняты с отслеживания.',' Plans linked to the import may be removed from tracking.'):'')))commit(saved.filter(x=>x!==r),false,r.future)
         else entry.querySelector('input').checked=true
       })
-      const change=line(entry,'button','Изменить');change.className='quiet';change.onclick=()=>edit(r)
+      const change=line(entry,'button',tr('Изменить','Edit'));change.className='quiet';change.onclick=()=>edit(r)
     }
-    foldRows(list,'Из файла',selected.filter(r=>r.imported),entryRow)
-    foldRows(list,'Мои отметки и ручные записи',selected.filter(r=>!r.imported),entryRow)
-    foldRows(list,future?'Добавить из отслеживания':'Добавить из архива',available,(parent,r)=>{
+    foldRows(list,tr('Из файла','From file'),selected.filter(r=>r.imported),entryRow)
+    foldRows(list,tr('Мои отметки и ручные записи','My entries'),selected.filter(r=>!r.imported),entryRow)
+    foldRows(list,future?tr('Добавить из отслеживания','Add from tracking'):tr('Добавить из архива','Add from archive'),available,(parent,r)=>{
       check(parent,label(r),false,()=>commit([...saved,r],false,false))
     })
   }
@@ -482,8 +483,8 @@ export function setupJournal(catalog,flights,save,zone){
     for(const k of ['from','to','registration','number'])row[k]=row[k].toUpperCase().replaceAll(' ','')
     row.minutes=Number(row.minutes)
     if(row.from===row.to||row.registration&&!tail(row.registration)||!/^[A-Z0-9-]{0,12}$/.test(row.number))
-      return text('legError','Проверьте аэропорты, номер и регистрацию.')
-    if(saved.some(x=>x!==target&&same(x,row)))return text('legError','Перелёт уже есть в журнале.')
+      return text('legError',tr('Проверьте аэропорты, номер и регистрацию.','Check the airports, number and registration.'))
+    if(saved.some(x=>x!==target&&same(x,row)))return text('legError',tr('Перелёт уже есть в журнале.','This flight is already in the logbook.'))
     if(target){
       if(target.from!==row.from){delete row.sourceFrom;delete row.depId}
       if(target.to!==row.to){delete row.sourceTo;delete row.arrId}
@@ -492,14 +493,14 @@ export function setupJournal(catalog,flights,save,zone){
     }
     if(!target||route(target)!==route(row)||target.clock!==row.clock||target.minutes!==row.minutes)row.landing=''
     row.future=futureAt(row.day,row.clock,ports()[row.from]?.[2],today(),Date.now())
-    if(row.future&&!confirm(scheduled(row,ports())?'Добавить в планы и отслеживание?':'Сохранить только в планах? Для отслеживания нужны номер, аэропорты, время и длительность.'))return
+    if(row.future&&!confirm(scheduled(row,ports())?tr('Добавить в планы и отслеживание?','Add to plans and tracking?'):tr('Сохранить только в планах? Для отслеживания нужны номер, аэропорты, время и длительность.','Save to plans only? Tracking needs a number, airports, times and duration.')))return
     future=row.future
     commit([...saved.filter(x=>x!==target),row],false,row.future||!!target?.future)
   }
   $('stats').onclick=()=>{
     if(!dialog.hidden)return
-    try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch{return alert('Не удалось прочитать журнал.')}
-    if(!Object.keys(ports()).length){alert('Дождитесь загрузки справочника аэропортов.');return}
+    try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch{return alert(tr('Не удалось прочитать журнал.','Could not read the logbook.'))}
+    if(!Object.keys(ports()).length){alert(tr('Дождитесь загрузки справочника аэропортов.','Wait for the airport directory to load.'));return}
     undo=null
     try{
       const last=JSON.parse(localStorage.getItem(key+'-undo'))
@@ -522,7 +523,7 @@ export function setupJournal(catalog,flights,save,zone){
     else{
       $('flightPage').setAttribute('aria-pressed',String(!open))
       $('stats').setAttribute('aria-pressed',String(open))
-      document.title='SkyObs · '+(open?'Статистика':'Рейсы')
+      document.title='SkyObs · '+(open?tr('Статистика','Stats'):tr('Рейсы','Flights'))
     }
     window.scrollTo(0,0)
   }
@@ -535,45 +536,46 @@ export function setupJournal(catalog,flights,save,zone){
   $('restorePart').onclick=()=>{
     if(!undo)return
     const next=restorePeriod(saved,undo,future)
-    if(confirm('Восстановить '+(future?'планы и связанные карточки':'историю')+' до импорта? Другой раздел сохранится. Повторная отмена будет недоступна.'))commit(next)
+    if(confirm(tr('Восстановить '+(future?'планы и связанные карточки':'историю')+' до импорта? Другой раздел сохранится. Повторная отмена будет недоступна.','Restore '+(future?'plans and linked cards':'history')+' to the state before the import? The other section stays as it is. You cannot undo this again.')))commit(next)
   }
-  $('rollback').onclick=()=>{if(undo&&confirm('Вернуть журнал и планы к состоянию до импорта?'))commit(undo)}
+  $('rollback').onclick=()=>{if(undo&&confirm(tr('Вернуть журнал и планы к состоянию до импорта?','Return the logbook and plans to the state before the import?')))commit(undo)}
   if($('exportSkyobs'))$('exportSkyobs').onclick=async()=>{
-    if(!saved.length)return msg('Журнал пуст — нечего экспортировать.')
-    const pass=prompt('Задайте пароль для шифрования .skyobs (не менее 12 символов):')
+    if(!saved.length)return msg(tr('Журнал пуст — нечего экспортировать.','The logbook is empty, so there is nothing to export.'))
+    const pass=prompt(tr('Задайте пароль для шифрования .skyobs (не менее 12 символов):','Set a password to encrypt the .skyobs file (at least 12 characters):'))
     if(pass===null)return
-    if(pass.length<12)return msg('Пароль должен быть не короче 12 символов.')
-    const check=prompt('Повторите пароль:')
-    if(check!==pass)return msg('Пароли не совпадают.')
+    if(pass.length<12)return msg(tr('Пароль должен быть не короче 12 символов.','The password must be at least 12 characters long.'))
+    const check=prompt(tr('Повторите пароль:','Repeat the password:'))
+    if(check!==pass)return msg(tr('Пароли не совпадают.','The passwords do not match.'))
     try{
-      msg('Шифрование журнала…')
+      msg(tr('Шифрование журнала…','Encrypting the logbook…'))
       const bytes=await encodeSkyobs(saved,pass)
       const link=document.createElement('a')
       link.download='SkyObs-journal-'+today()+'.skyobs'
       link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
       link.click()
       setTimeout(()=>URL.revokeObjectURL(link.href),2000)
-      msg('Зашифрованная копия .skyobs сохранена ('+saved.length+' перелётов).')
-    }catch{msg('Не удалось зашифровать файл .skyobs.')}
+      msg(tr('Зашифрованная копия .skyobs сохранена (','Encrypted .skyobs copy saved (flights: ')+saved.length+tr(' перелётов).',').'))
+    }catch{msg(tr('Не удалось зашифровать файл .skyobs.','Could not encrypt the .skyobs file.'))}
   }
   if($('skyobsFile'))$('skyobsFile').onchange=async()=>{
     const file=$('skyobsFile').files?.[0];$('skyobsFile').value=''
     if(!file)return
-    const pass=prompt('Введите пароль от резервной копии .skyobs:')
+    const pass=prompt(tr('Введите пароль от резервной копии .skyobs:','Enter the password of the .skyobs backup:'))
     if(!pass)return
     try{
-      msg('Расшифровка .skyobs…')
+      msg(tr('Расшифровка .skyobs…','Decrypting .skyobs…'))
       const imported=await decodeSkyobs(new Uint8Array(await file.arrayBuffer()),pass)
       const added=imported.filter(row=>!saved.some(existing=>same(existing,row)))
-      if(!added.length)return msg('Новых перелётов в копии не найдено (всего строк: '+imported.length+').')
+      if(!added.length)return msg(tr('Новых перелётов в копии не найдено (всего строк: ','No new flights found in the backup (total rows: ')+imported.length+').')
       const pastCount=added.filter(r=>!r.future).length
       const futureCount=added.filter(r=>r.future).length
       const dups=imported.length-added.length
-      if(!confirm('Импорт из .skyobs\nНайдено перелётов: '+imported.length+'\nНовых: '+added.length+' (прошлых: '+pastCount+', будущих планов: '+futureCount+')\nПропущено дублей: '+dups+'\n\nДобавить новые записи в журнал?'))return msg('Импорт .skyobs отменён.')
+      if(!confirm(tr('Импорт из .skyobs\nНайдено перелётов: '+imported.length+'\nНовых: '+added.length+' (прошлых: '+pastCount+', будущих планов: '+futureCount+')\nПропущено дублей: '+dups+'\n\nДобавить новые записи в журнал?',
+        'Import from .skyobs\nFlights found: '+imported.length+'\nNew: '+added.length+' (past: '+pastCount+', upcoming plans: '+futureCount+')\nDuplicates skipped: '+dups+'\n\nAdd the new entries to the logbook?')))return msg(tr('Импорт .skyobs отменён.','The .skyobs import was cancelled.'))
       commit([...saved,...added],true,false)
-      msg('Импортировано из .skyobs: +'+added.length+' (прошлых: '+pastCount+', будущих: '+futureCount+', дублей: '+dups+').')
+      msg(tr('Импортировано из .skyobs: +'+added.length+' (прошлых: '+pastCount+', будущих: '+futureCount+', дублей: '+dups+').','Imported from .skyobs: +'+added.length+' (past: '+pastCount+', upcoming: '+futureCount+', duplicates: '+dups+').'))
     }catch(e){
-      msg(e?.message==='format'?'Файл не похож на резервную копию SkyObs (.skyobs).':'Не удалось расшифровать копию. Проверьте пароль.')
+      msg(e?.message==='format'?tr('Файл не похож на резервную копию SkyObs (.skyobs).','This file does not look like a SkyObs backup (.skyobs).'):tr('Не удалось расшифровать копию. Проверьте пароль.','Could not decrypt the backup. Check the password.'))
     }
   }
   const decisions=new Map()
@@ -583,9 +585,9 @@ export function setupJournal(catalog,flights,save,zone){
     return choices.map((mode,i)=>reconcile(saved,selected,!!i,mode,decisions))
   }
   function summary(change){
-    return 'Добавится '+change.added+' · изменится '+change.updated+' · удалится '+change.removed+
-      (change.unmatched?' · без пары в журнале '+change.unmatched:'')+
-      (change.models?' · моделей +'+change.models:'')+(change.tails?' · регистраций +'+change.tails:'')+(change.conflicts?.length?' · спорных '+change.conflicts.length:'')
+    return tr('Добавится ','To add ')+change.added+tr(' · изменится ',' · to change ')+change.updated+tr(' · удалится ',' · to remove ')+change.removed+
+      (change.unmatched?tr(' · без пары в журнале ',' · without a match in the logbook ')+change.unmatched:'')+
+      (change.models?tr(' · моделей +',' · models +')+change.models:'')+(change.tails?tr(' · регистраций +',' · registrations +')+change.tails:'')+(change.conflicts?.length?tr(' · спорных ',' · disputed ')+change.conflicts.length:'')
   }
   function update(){
     const valid=$('valid').value
@@ -600,10 +602,10 @@ export function setupJournal(catalog,flights,save,zone){
       const disputed=c.flatMap(x=>x.conflicts||[])
       $('choose').hidden=!disputed.length
       for(const {row,candidates} of disputed){
-        const field=line($('choose'),'label',(candidates.length>1?'Несколько совпадений':'Номера различаются')+' · CSV · '+label(row)+' · '+[row.model,row.registration].filter(Boolean).join(' · '))
+        const field=line($('choose'),'label',(candidates.length>1?tr('Несколько совпадений','Several matches'):tr('Номера различаются','The numbers differ'))+' · CSV · '+label(row)+' · '+[row.model,row.registration].filter(Boolean).join(' · '))
         const select=line(field,'select','')
-        select.append(new Option('Пропустить спорное совпадение',''))
-        candidates.forEach((candidate,i)=>select.append(new Option('Дополнить · '+label(candidate)+' · '+[candidate.model,candidate.registration].filter(Boolean).join(' · '),String(i),false,decisions.get(row)===candidate)))
+        select.append(new Option(tr('Пропустить спорное совпадение','Skip the disputed match'),''))
+        candidates.forEach((candidate,i)=>select.append(new Option(tr('Дополнить · ','Fill in · ')+label(candidate)+' · '+[candidate.model,candidate.registration].filter(Boolean).join(' · '),String(i),false,decisions.get(row)===candidate)))
         select.onchange=()=>{
           const dest=candidates[select.value]
           for(const [k,v] of decisions)if(k===row||v===dest)decisions.delete(k)
@@ -614,38 +616,38 @@ export function setupJournal(catalog,flights,save,zone){
     }
     const modified=c.some(x=>x.added+x.updated+x.removed>0)
     $('next').disabled=step===2?!modified:blank||step===1&&!valid
-    text('delta',step===2?'Прошлые · '+summary(c[0])+'\nБудущие · '+summary(c[1])+
-      '\nПланы с полными данными попадут в отслеживание. Удалённые из импорта будущие рейсы будут сняты с отслеживания, кроме самостоятельных записей и рейсов поездок.'+(modified?'':'\nИзменений нет.'):
-      summary(c[step])+(mode==='fill'?'\nЗаполняются только пустые поля совпавших записей.':'')+(mode==='replace'?'\nБудут заменены только импортированные записи этого раздела. Ручные отметки сохранятся.':'')+(blank?'\nДля замены выберите строки.':''))
+    text('delta',step===2?tr('Прошлые · ','Past · ')+summary(c[0])+tr('\nБудущие · ','\nUpcoming · ')+summary(c[1])+
+      tr('\nПланы с полными данными попадут в отслеживание. Удалённые из импорта будущие рейсы будут сняты с отслеживания, кроме самостоятельных записей и рейсов поездок.','\nPlans with complete data will be tracked. Upcoming flights removed from the import will no longer be tracked, except for your own entries and flights that belong to trips.')+(modified?'':tr('\nИзменений нет.','\nNo changes.')):
+      summary(c[step])+(mode==='fill'?tr('\nЗаполняются только пустые поля совпавших записей.','\nOnly empty fields of matching entries are filled in.'):'')+(mode==='replace'?tr('\nБудут заменены только импортированные записи этого раздела. Ручные отметки сохранятся.','\nOnly the imported entries of this section will be replaced. Your own entries stay.'):'')+(blank?tr('\nДля замены выберите строки.','\nSelect the rows to replace.'):''))
   }
   function showStep(){
     const rows=preview.rows.filter(r=>r.future===!!step)
-    text('step',step===2?'Подтверждение':(step?'Будущие · ':'Прошлые · ')+rows.length)
+    text('step',step===2?tr('Подтверждение','Confirmation'):(step?tr('Будущие · ','Upcoming · '):tr('Прошлые · ','Past · '))+rows.length)
     const other=preview.rows.filter(r=>saved.some(x=>x.future!==r.future&&same(x,r))).length
     const scope=step===2?preview.rows:rows
     const missing=[...new Set(scope.flatMap(r=>[r.from,r.to]).filter(k=>!ports()[k]))]
     const problems=Object.entries(preview.reasons).map(([k,v])=>k+' · '+v)
-    text('counts','Модель указана · '+scope.filter(r=>r.model).length+'/'+scope.length+
-      ' · регистрация · '+scope.filter(r=>r.registration).length+'/'+scope.length+
-      ' · без координат · '+missing.length+(missing.length?' ('+missing.slice(0,6).join(', ')+(missing.length>6?'…':'')+')':'')+
-      '\nПовторов в CSV · '+preview.repeats+' · пропущено · '+preview.skipped+
+    text('counts',tr('Модель указана · ','Model known · ')+scope.filter(r=>r.model).length+'/'+scope.length+
+      tr(' · регистрация · ',' · registration · ')+scope.filter(r=>r.registration).length+'/'+scope.length+
+      tr(' · без координат · ',' · without coordinates · ')+missing.length+(missing.length?' ('+missing.slice(0,6).join(', ')+(missing.length>6?'…':'')+')':'')+
+      tr('\nПовторов в CSV · ','\nDuplicates in the CSV · ')+preview.repeats+tr(' · пропущено · ',' · skipped · ')+preview.skipped+
       (problems.length?' ('+problems.join(', ')+')':'')+
-      (other?' · Уже есть в другом разделе · '+other+'. Проверьте дату в журнале. Эти строки пропущены.':''))
+      (other?tr(' · Уже есть в другом разделе · ',' · Already in the other section · ')+other+tr('. Проверьте дату в журнале. Эти строки пропущены.','. Check the date in the logbook. These rows are skipped.'):''))
     $('actual').hidden=step!==1
     $('operation').value='add';$('valid').value=''
     $('choose').replaceChildren()
     const eligible=new Set(rows.filter(r=>!saved.some(x=>x.future!==r.future&&same(x,r))))
-    if(step<2)foldRows($('choose'),'Рейсы из файла',rows,(parent,r,updateLabel)=>{
+    if(step<2)foldRows($('choose'),tr('Рейсы из файла','Flights from the file'),rows,(parent,r,updateLabel)=>{
       if(!eligible.has(r)){
-        line(parent,'p',label(r)+' · уже в другом разделе')
+        line(parent,'p',label(r)+tr(' · уже в другом разделе',' · already in the other section'))
         return
       }
       const plan=scheduled(r,ports())
-      const hint=!r.future?'':!plan?' · не хватает данных для отслеживания':
-        r.minutes&&plan.arrival-plan.departure!==r.minutes*60000?' · проверьте длительность, используются местные часы':''
+      const hint=!r.future?'':!plan?tr(' · не хватает данных для отслеживания',' · not enough data for tracking'):
+        r.minutes&&plan.arrival-plan.departure!==r.minutes*60000?tr(' · проверьте длительность, используются местные часы',' · check the duration, local times are used'):''
       check(parent,label(r)+hint,!excluded.has(r),on=>{if(on)excluded.delete(r);else excluded.add(r);updateLabel();update()})
     },()=>rows.filter(r=>eligible.has(r)&&!excluded.has(r)).length)
-    text('next',step===2?'Применить':'Далее')
+    text('next',step===2?tr('Применить','Apply'):tr('Далее','Next'))
     update();window.scrollTo(0,0)
   }
   $('next').onclick=()=>{
@@ -689,7 +691,15 @@ export function setupJournal(catalog,flights,save,zone){
       decisions.clear();excluded=new Set();choices=['skip','skip']
       $('review').hidden=false;$('resultsPanel').hidden=true;msg('')
       showStep()
-    }catch{msg('Проверьте CSV, дату и столбцы From и To.')}
+    }catch{msg(tr('Проверьте CSV, дату и столбцы From и To.','Check the CSV, the date and the From and To columns.'))}
+  }
+  // Repaints the open profile after the interface language changes.
+  return function relabel(){
+    msg('');text('legError','')
+    showTools(!$('journalTools').hidden)
+    if(dialog.hidden)return
+    refresh()
+    if(preview&&!$('review').hidden)showStep()
   }
 }
 
