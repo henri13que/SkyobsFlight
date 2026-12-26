@@ -573,6 +573,7 @@ function syncObserver(doc, lang) {
 // title / placeholder / aria-label attributes are matched after whitespace is collapsed.
 // The settings dialogs (UNTRANSLATED_DIALOGS) are translated by translateTree instead.
 export const STATIC_EN = {
+  'Аэропорты': 'Airports',
   'Политика конфиденциальности': 'Privacy Policy',
   // Header, footer, navigation
   'Настройки': 'Settings',

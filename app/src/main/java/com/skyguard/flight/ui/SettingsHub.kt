@@ -372,6 +372,25 @@ private fun DataSection(viewModel: FlightDashboardViewModel, keys: ApiKeys, onEx
     Text(tr("Все резервные копии в одном месте. Файлы .skyobs, .skyobs-wallet и .skyobs-keys зашифрованы и открываются на сайте.",
         "All backups in one place. The .skyobs, .skyobs-wallet and .skyobs-keys files are encrypted and open on the website."),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
+    HubCard {
+        Text(tr("Какой файл за что отвечает?", "Which file is for what?"), style = MaterialTheme.typography.titleSmall)
+        Text(
+            tr(
+                "• .skyobs / .json — полная копия: рейсы, архив, талоны, багаж → Данные и копии\n" +
+                    "• .skyobs-wallet — только кошелёк (талоны, багаж, лаунж-карты, с паролем) → Кошелёк\n" +
+                    "• .skyobs-keys — только личные API-ключи → API и ключи\n" +
+                    "• .csv — таблица истории (в т.ч. myFR24 / Flightradar24) → Итоги → CSV\n" +
+                    "• .pkpass / PDF — посадочный талон → Кошелёк",
+                "• .skyobs / .json — full backup: flights, archive, passes, baggage → Data & backups\n" +
+                    "• .skyobs-wallet — wallet only (passes, baggage, lounge cards, password-protected) → Wallet\n" +
+                    "• .skyobs-keys — personal API keys only → API & keys\n" +
+                    "• .csv — flight history table (incl. myFR24 / Flightradar24) → Stats → CSV\n" +
+                    "• .pkpass / PDF — boarding pass → Wallet",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = SkyTheme.colors.muted,
+        )
+    }
     val backupChanges by BackupReminder.changes.collectAsState()
     val missing by produceState(emptyList<BackupKind>(), backupChanges, journal) { value = viewModel.missingBackups() }
     if (missing.isNotEmpty()) Text(tr("Нет свежей копии: ", "No recent backup: ") + missing.joinToString { it.title },

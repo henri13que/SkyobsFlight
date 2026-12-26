@@ -1,32 +1,38 @@
+/* Локальные шрифты Android APK (Source Serif + Mulish) — работают оффлайн, CSP-чисто. */
+@font-face{font-family:'Mulish';src:url('/mulish_regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:'Mulish';src:url('/mulish_semibold.ttf') format('truetype');font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:'Mulish';src:url('/mulish_bold.ttf') format('truetype');font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:'Source Serif 4';src:url('/source_serif_semibold.ttf') format('truetype');font-weight:600;font-style:normal;font-display:swap}
+
 /* ТЕМЫ. Все цвета сайта заданы только здесь: ниже по файлу используются переменные.
    data-theme ставит theme.js до первой отрисовки. Новый цвет добавляйте сразу в обе темы. */
 :root,:root[data-theme=light]{
   color-scheme:light;
-  --bg:#F2F5FA;--surface:#FFFFFF;--surface-2:#F7F9FC;--surface-hover:#EDF3FB;--field:#F7F9FC;
-  --text:#0C1829;--text-soft:#2A3B52;--muted:#52657F;
-  --blue:#0062CC;--accent:#0062CC;--accent-fill:#0062CC;--accent-line:#9EC5F2;--on-accent:#FFFFFF;
-  --tint:#E8F1FC;--tint-strong:#D3E5FA;--quiet:#E8EEF6;--track:#DCE5F2;
-  --line:#D3DCE8;--line-strong:#C8D4E4;
-  --ok:#14663A;--ok-bg:#E8F7EE;--ok-line:#15803D;--glow-ok:rgba(21,128,61,.16);
-  --warn:#9A4508;--warn-bg:#FDF3E7;--warn-line:#D97706;--gold:#B45309;
-  --err:#B3152A;--err-bg:#FDECEC;--err-line:#C8102E;
-  --ticket:#E1ECF9;--bar:rgba(255,255,255,.96);--float:rgba(255,255,255,.94);--backdrop:rgba(12,24,41,.45);
+  --bg:#F2F5FA;--surface:#FFFFFF;--surface-2:#F6F8FC;--surface-hover:#EDF3FB;--field:#F6F8FC;
+  --text:#0C1829;--text-soft:#334763;--muted:#52657F;
+  --blue:#0062CC;--accent:#0062CC;--accent-fill:#0062CC;--accent-line:#B6D2F2;--on-accent:#FFFFFF;
+  --tint:#DCEBFA;--tint-strong:#D3E5FA;--quiet:#E6ECF4;--track:#E6ECF4;
+  --line:#D8E1EE;--line-strong:#C8D4E4;
+  --ok:#14532D;--ok-bg:#E8F7EE;--ok-line:#15803D;--glow-ok:rgba(21,128,61,.16);
+  --warn:#92400E;--warn-bg:#FEF3C7;--warn-line:#B45309;--gold:#B45309;
+  --err:#991B1B;--err-bg:#FDECEC;--err-line:#C8102E;
+  --ticket:#DCEBFA;--bar:rgba(255,255,255,.96);--float:rgba(255,255,255,.94);--backdrop:rgba(12,24,41,.45);
   --card-shadow:0 8px 24px rgba(12,24,41,.10);--logo-halo:rgba(12,24,41,.18);
-  --map-bg:#DCE8F5;--map-land:#6E8CAE;--map-route:#0062CC;--map-from:#0062CC;--map-to:#B45309;--map-plane:#0C1829;--map-stale:#B45309;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.94);--map-near:rgba(180,83,9,.14);
+  --map-bg:#DCE8F5;--map-land:#6E8CAE;--map-route:#0062CC;--map-from:#0B6B63;--map-to:#6B2FB3;--map-plane:#0C1829;--map-stale:#B45309;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.94);--map-near:rgba(180,83,9,.14);
 }
 :root[data-theme=dark]{
   color-scheme:dark;
-  --bg:#0B1221;--surface:#141F35;--surface-2:#0E1A2E;--surface-hover:#1A2A45;--field:#0B1526;
-  --text:#EFF5FF;--text-soft:#D3E2F2;--muted:#A6B9D4;
-  --blue:#52C4FF;--accent:#7AD9FF;--accent-fill:#52C4FF;--accent-line:#2F6288;--on-accent:#05162A;
-  --tint:#16314B;--tint-strong:#1F4767;--quiet:#22324B;--track:#2B3954;
-  --line:#2A3D59;--line-strong:#3E587A;
-  --ok:#83E8BC;--ok-bg:#12302A;--ok-line:#35B981;--glow-ok:rgba(44,230,163,.18);
-  --warn:#FFCA78;--warn-bg:#30250F;--warn-line:#D99A3D;--gold:#FFC269;
-  --err:#FFB4AA;--err-bg:#34191E;--err-line:#FF7E7E;
-  --ticket:#1B3552;--bar:rgba(11,18,33,.96);--float:rgba(11,18,33,.92);--backdrop:rgba(3,8,17,.8);
+  --bg:#0B101C;--surface:#121A2A;--surface-2:#182338;--surface-hover:#1E2C45;--field:#0E1626;
+  --text:#EAF4FF;--text-soft:#C9D3E6;--muted:#8FA3BF;
+  --blue:#4CC3FF;--accent:#4CC3FF;--accent-fill:#4CC3FF;--accent-line:#28506D;--on-accent:#070B14;
+  --tint:#17344F;--tint-strong:#1F4767;--quiet:#182338;--track:#26324F;
+  --line:#26324F;--line-strong:#3A4A6B;
+  --ok:#8EE5BE;--ok-bg:#143025;--ok-line:#4ADE80;--glow-ok:rgba(74,222,128,.18);
+  --warn:#FFD580;--warn-bg:#302612;--warn-line:#FFB547;--gold:#FFBC56;
+  --err:#FFB4AA;--err-bg:#38191E;--err-line:#FF6B6B;
+  --ticket:#17344F;--bar:rgba(11,16,28,.96);--float:rgba(11,16,28,.94);--backdrop:rgba(3,8,17,.8);
   --card-shadow:0 8px 24px rgba(0,0,0,.35);--logo-halo:rgba(255,255,255,.65);
-  --map-bg:#0B263A;--map-land:#4B7F9E;--map-route:#56C5FF;--map-from:#65D6FF;--map-to:#FFC360;--map-plane:#FFFFFF;--map-stale:#FFBD58;--map-halo:#0A1729;--map-label:rgba(8,20,37,.92);--map-near:rgba(255,189,88,.14);
+  --map-bg:#0B2239;--map-land:#568CA5;--map-route:#55C7FF;--map-from:#5FDCC4;--map-to:#C3A6FF;--map-plane:#FFFFFF;--map-stale:#FFBC56;--map-halo:#0B101C;--map-label:rgba(11,16,28,.94);--map-near:rgba(255,188,86,.14);
 }
 
 canvas{display:block;width:100%;background:var(--map-bg)}
@@ -764,3 +770,14 @@ article:first-child{border-top-color:var(--blue)}
   .utilBtn.settingsPill{padding:0 10px;gap:4px}
 }
 @media(max-width:375px){header small#host{display:none}}
+
+/* Stage 1 Android APK visual parity: Source Serif titles, Mulish body, sharp 0dp corners, highlighted Wallet tab. */
+body{font-family:'Mulish','Segoe UI',Arial,sans-serif}
+h1,h2,h3,#buildTitle,#title,#dataHubTitle,#dirTitle,#airportTitle,#shareTitle,#passViewerTitle{font-family:'Source Serif 4',Georgia,serif;font-weight:600;letter-spacing:-.01em}
+button,input,select,article,#intro,dialog,.boardCard,.passCard,.passTiles>div,.walletStatus,.favtFeed,.walletFormFold,.emptyTab,.utilBtn,.utilBtn.langPill,.utilBtn.settingsPill,.boardBadge,.metrics div,.dataHubCard{border-radius:0!important}
+article,#intro,dialog,.boardCard,.passCard,.dataHubCard{border:1px solid var(--line);box-shadow:none}
+article:first-child{border-top:2px solid var(--blue)}
+#mainTabs button[data-tab-btn=wallet]{font-weight:700;color:var(--blue)}
+#mainTabs button[data-tab-btn=wallet] svg{outline:1.5px solid var(--blue);outline-offset:4px;padding:1px}
+#mainTabs button[data-tab-btn=wallet][aria-pressed=true]{color:var(--gold)}
+#mainTabs button[data-tab-btn=wallet][aria-pressed=true] svg{outline-color:var(--gold)}
