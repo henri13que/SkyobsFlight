@@ -789,3 +789,12 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
 .actionSection{border-top:1px solid var(--line);padding-top:8px}
 .actionLabel{font-size:12px;font-weight:600;letter-spacing:.04em}
 #cards article canvas{border:1px solid var(--line);margin:8px 0 12px}
+
+/* Stage 3 & 4 parity: crisp 0dp SettingsHub tabs, Wallet pass deck & spine cards. */
+.settingsHubTabs button,.subTabs button,.apTabs button,.chipStrip button,.walletSpineCount,.passCard,.walletSpine,.scannerCard,.passCard .passTop,.fidsDateRow button{border-radius:0!important}
+.settingsHubTabs button{font-weight:700;border:1px solid var(--line-strong)}
+.settingsHubTabs button[aria-pressed=true]{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill)}
+.passCard,.walletSpine,.scannerCard{box-shadow:none;border:1px solid var(--line)}
+.passCard .passTop{border-bottom:1px solid rgba(255,255,255,.16)}
+.walletSpine.selected{outline:2px solid var(--blue);outline-offset:-2px}
+.passQrFrame{cursor:pointer;border:1px solid var(--line);padding:8px;background:#fff}

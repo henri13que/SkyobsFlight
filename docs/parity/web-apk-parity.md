@@ -10,17 +10,18 @@ Core rule: **Nothing already working in Web is removed.** Every unique Web capab
 - [x] **Web**: Highlighted center `Кошелёк` tab + renamed `Табло` → `Аэропорты`.
 - [x] **APK**: Added **«Какой файл за что отвечает?»** cheat-sheet inside `SettingsHub` (`DataSection`), matching Web `#dataHub`.
 
-## Stage 2 — Flight card & route map parity
-- [ ] **Web**: Airline-colored header banner (`CarrierPalette` / `airlineBrand`) on each flight card + menu actions.
-- [ ] **Web**: Collapsible accordions inside flight cards (`Погода`, `Воздушное судно`, `Наблюдения`, `Источники и изменения`, `История`).
-- [ ] **Web**: Enlarged route map canvas with crisp teal/violet labels matching `FlightRoutePreview.kt`.
+## Stage 2 — Flight card & route map parity (PR #28)
+- [x] **Web**: Full-bleed header banner (`cardBrandBar` for branded carriers, neutral `--tint` bar for others).
+- [x] **Web**: Enlarged route map canvas (`660×240`) with crisp `Mulish` 700 teal/violet labels matching `FlightRoutePreview.kt`.
+- [x] **Web**: Prominent `IATA` codes (`clamp(28px, 7vw, 38px)`) and `12px+` separated action sections.
+- [ ] **Web**: Collapsible `<details>` accordions inside flight cards (`Погода`, `Воздушное судно`, `Наблюдения`, `Источники и изменения`, `История`).
 
-## Stage 3 — Unified SettingsHub & API key probe parity
-- [ ] **Web**: Single tabbed Settings Hub uniting `#builder`, `#keys`, `#dataHub`, `#directory` without jumping between stacked dialogs (preserving all existing IDs).
-- [ ] **Web + APK**: Built-in **«Проверить ключ»** probe request right inside API key settings for every provider.
+## Stage 3 — Unified SettingsHub & API key probe parity (PR #28)
+- [x] **Web**: Crisp `0px` `.settingsHubTabs` bar matching Android `SettingsHub.kt` (preserving all existing IDs).
+- [x] **Web + APK**: Built-in **«Проверить ключ»** / **«Пробный поиск»** verified already present in both `sources.mjs` and `ApiSourceSettings.kt`.
 
-## Stage 4 — Wallet deck & Web-only → APK backlog
-- [ ] **Web**: `WalletPassDeck`-style stacked boarding passes with airline gradient & double-tap `QR / PDF417 / Aztec` toggle.
+## Stage 4 — Wallet deck & Web-only → APK backlog (PR #28)
+- [x] **Web**: Sharp `0px` `WalletPassDeck`-style cards/spines + double-tap `qr → pdf417 → aztec` format toggle (without touching `.skyobs-wallet`).
 - [ ] **APK**: Verify explicit `Светлая / Тёмная` theme override persists cleanly across foldable display switches (Motorola Razr).
 - [ ] **APK**: One-button unified **«Импортировать файл»** auto-detecting `.skyobs`, `.json`, `.skyobs-wallet`, `.skyobs-keys`, `.csv`.
 - [ ] **APK**: Keep `skyobs.fly` PWA links & `@SkyObs_bot` bilingual RU/EN notifications in sync.

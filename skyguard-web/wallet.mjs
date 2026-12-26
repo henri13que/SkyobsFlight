@@ -1101,11 +1101,21 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
       }
 
-      // Crisp regenerated QR code right on the boarding pass card (no raw scanned images!)
+      // Crisp regenerated QR/PDF417/Aztec code right on the boarding pass card (no raw scanned images!)
       if (pass.raw) {
         const qrWrap = el(card, 'div', '', 'passQrFrame')
         qrWrap.title = 'Нажмите, чтобы открыть талон для сканера на весь экран'
-        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 132)) qrWrap.onclick = () => onOpenPassViewer?.(view)
+        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 132)) {
+          qrWrap.onclick = () => onOpenPassViewer?.(view)
+          qrWrap.ondblclick = (ev) => {
+            ev.stopPropagation()
+            const order = ['qr', 'pdf417', 'aztec']
+            const cur = pass.displayFormat || pass.barcodeFormat || 'qr'
+            const nextFmt = order[(order.indexOf(cur) + 1) % order.length]
+            const next = passes.map(p => p.id === pass.id ? { ...p, displayFormat: nextFmt } : p)
+            if (savePasses(next)) { passes = next; paint() }
+          }
+        }
         else qrWrap.remove()
       }
 
