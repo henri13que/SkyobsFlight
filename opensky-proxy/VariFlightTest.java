@@ -59,6 +59,7 @@ final class VariFlightTest {
         returnsCategorizedEmptyResponse();
         surfacesToolErrors();
         categorizesProviderAndParseFailures();
+        rotatesAndFailsOverAcrossTwoStreams();
         System.out.println("VariFlight fixtures passed");
     }
 
@@ -281,6 +282,49 @@ final class VariFlightTest {
         } catch (VariFlight.UpstreamFailure expected) {
             check("parse_error".equals(expected.category));
         }
+    }
+
+    private static void rotatesAndFailsOverAcrossTwoStreams() throws Exception {
+        var gson = new Gson();
+        var s1Calls = new AtomicInteger();
+        var s2Calls = new AtomicInteger();
+        VariFlight.Rpc s1 = (method, params) -> {
+            int n = s1Calls.incrementAndGet();
+            if (n == 2) throw new VariFlight.UpstreamFailure(429, "VariFlight HTTP 429", "provider_http_error");
+            return gson.toJsonTree(Map.of("tools", List.of(Map.of("name", "searchFlightsByNumber")))).getAsJsonObject();
+        };
+        VariFlight.Rpc s2 = (method, params) -> {
+            s2Calls.incrementAndGet();
+            return gson.toJsonTree(Map.of("tools", List.of(Map.of("name", "searchFlightsByNumber")))).getAsJsonObject();
+        };
+        var dual = new VariFlight(null, VariFlight.multiStreamRpc(List.of(s1, s2)), 2);
+        var h1 = dual.health(); // uses stream 1
+        var h2 = dual.health(); // stream 1 fails (429) -> switches to stream 2
+        var h3 = dual.health(); // stays on stream 2 (no wasted call on exhausted stream 1)
+        check(h1.status() == 200 && h2.status() == 200 && h3.status() == 200);
+        check(Integer.valueOf(2).equals(((Map<?,?>) h1.body()).get("streams")));
+        check(s1Calls.get() == 2);
+        check(s2Calls.get() == 2);
+
+        // Non-recoverable tool_error must NOT fail over and waste the second stream's quota
+        var t1Calls = new AtomicInteger();
+        var t2Calls = new AtomicInteger();
+        VariFlight.Rpc t1 = (method, params) -> {
+            t1Calls.incrementAndGet();
+            throw new VariFlight.UpstreamFailure(200, "Bad arguments", "tool_error");
+        };
+        VariFlight.Rpc t2 = (method, params) -> {
+            t2Calls.incrementAndGet();
+            return gson.toJsonTree(Map.of("tools", List.of(Map.of("name", "searchFlightsByNumber")))).getAsJsonObject();
+        };
+        var noWaste = new VariFlight(null, VariFlight.multiStreamRpc(List.of(t1, t2)), 2);
+        try {
+            noWaste.health();
+            throw new AssertionError();
+        } catch (VariFlight.UpstreamFailure expected) {
+            check("tool_error".equals(expected.category));
+        }
+        check(t1Calls.get() == 1 && t2Calls.get() == 0);
     }
 
     private static List<?> flights(OpenSkyProxy.Reply reply) {

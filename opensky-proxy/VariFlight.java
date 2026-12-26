@@ -18,10 +18,41 @@ final class VariFlight {
         }
     }
 
+    record StreamConfig(String endpoint, String key) {}
+
     private final Rpc rpc;
     private final Path ledger;
+    private final int streamCount;
 
-    VariFlight(Path ledger, Rpc rpc) { this.ledger = ledger; this.rpc = rpc; }
+    VariFlight(Path ledger, Rpc rpc) { this(ledger, rpc, 1); }
+
+    VariFlight(Path ledger, Rpc rpc, int streamCount) {
+        this.ledger = ledger;
+        this.rpc = rpc;
+        this.streamCount = Math.max(1, streamCount);
+    }
+
+    static VariFlight connectFromEnvironment(Path ledger, HttpClient client) {
+        String defaultUrl = System.getenv("VARIFLIGHT_API_URL");
+        if (defaultUrl == null || defaultUrl.isBlank()) {
+            defaultUrl = "https://ai.variflight.com/servers/aviation/mcp";
+        }
+        String secondUrl = System.getenv("VARIFLIGHT_API_URL_2");
+        if (secondUrl == null || secondUrl.isBlank()) secondUrl = defaultUrl;
+
+        var streams = new ArrayList<StreamConfig>();
+        addStream(streams, defaultUrl, System.getenv("VARIFLIGHT_API_KEY"));
+        addStream(streams, secondUrl, System.getenv("VARIFLIGHT_API_KEY_2"));
+        return connectStreams(streams, ledger, client);
+    }
+
+    private static void addStream(List<StreamConfig> streams, String endpoint, String rawKey) {
+        if (rawKey == null || rawKey.isBlank()) return;
+        for (String part : rawKey.split(",")) {
+            String key = part.strip();
+            if (!key.isEmpty()) streams.add(new StreamConfig(endpoint.strip(), key));
+        }
+    }
 
     static VariFlight connect(String key, Path ledger, HttpClient client) {
         if (key == null || key.isBlank()) return null;
@@ -29,8 +60,55 @@ final class VariFlight {
         if (apiUrl == null || apiUrl.isBlank()) {
             apiUrl = "https://ai.variflight.com/servers/aviation/mcp";
         }
-        final String endpoint = apiUrl;
-        return new VariFlight(ledger, (method, params) -> {
+        var streams = new ArrayList<StreamConfig>();
+        addStream(streams, apiUrl, key);
+        return connectStreams(streams, ledger, client);
+    }
+
+    static VariFlight connectStreams(List<StreamConfig> streams, Path ledger, HttpClient client) {
+        if (streams == null || streams.isEmpty()) return null;
+        List<Rpc> rpcs = streams.stream().map(s -> httpRpc(s.endpoint(), s.key(), client)).toList();
+        return new VariFlight(ledger, multiStreamRpc(rpcs), rpcs.size());
+    }
+
+    private static boolean shouldFailover(IOException error) {
+        if (!(error instanceof UpstreamFailure uf)) return true;
+        return uf.providerStatus == 401 || uf.providerStatus == 403 || uf.providerStatus == 429 || uf.providerStatus >= 500;
+    }
+
+    static Rpc multiStreamRpc(List<Rpc> rpcs) {
+        final Object gate = new Object();
+        if (rpcs.size() == 1) {
+            Rpc single = rpcs.get(0);
+            return (method, params) -> {
+                synchronized (gate) {
+                    return single.request(method, params);
+                }
+            };
+        }
+        var active = new java.util.concurrent.atomic.AtomicInteger(0);
+        return (method, params) -> {
+            synchronized (gate) {
+                int start = Math.floorMod(active.get(), rpcs.size());
+                IOException lastIo = null;
+                for (int offset = 0; offset < rpcs.size(); offset++) {
+                    int idx = (start + offset) % rpcs.size();
+                    try {
+                        JsonObject res = rpcs.get(idx).request(method, params);
+                        if (offset > 0) active.set(idx);
+                        return res;
+                    } catch (IOException error) {
+                        if (!shouldFailover(error)) throw error;
+                        lastIo = error;
+                    }
+                }
+                throw lastIo;
+            }
+        };
+    }
+
+    private static Rpc httpRpc(String endpoint, String key, HttpClient client) {
+        return (method, params) -> {
             var requestBody = new LinkedHashMap<String,Object>();
             requestBody.put("jsonrpc", "2.0");
             requestBody.put("id", 1);
@@ -46,7 +124,7 @@ final class VariFlight {
                 throw new UpstreamFailure(response.statusCode(), "VariFlight HTTP " + response.statusCode(), "provider_http_error");
             }
             return parseEnvelopeResult(parseMcpResponse(response.body()));
-        });
+        };
     }
 
     static JsonObject parseMcpResponse(String body) throws UpstreamFailure {
@@ -123,7 +201,7 @@ final class VariFlight {
     OpenSkyProxy.Reply health() throws IOException, InterruptedException {
         for (var tool : rpc.request("tools/list", Map.of()).getAsJsonArray("tools")) {
             if ("searchFlightsByNumber".equals(field(tool.getAsJsonObject(),"name")))
-                return new OpenSkyProxy.Reply(200, Map.of("status","ready"), 0);
+                return new OpenSkyProxy.Reply(200, Map.of("status","ready","streams",streamCount), 0);
         }
         throw new IOException("Flight lookup unavailable");
     }
