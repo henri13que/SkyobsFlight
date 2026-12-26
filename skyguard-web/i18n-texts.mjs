@@ -403,6 +403,15 @@ export const EXTRA_EN = {
   'Пароль должен быть не короче 12 символов': 'The password must be at least 12 characters long',
   'Не удалось создать копию': 'Could not create the backup',
   'Неверный пароль или повреждённый файл': 'Wrong password or damaged file',
+  'Какой файл за что отвечает?': 'Which file is for what?',
+  '— полная копия: рейсы, архив, талоны, багаж →': '— full backup: flights, archive, passes, baggage →',
+  '— только кошелёк (талоны, багаж, лаунж-карты, с паролем) →': '— wallet only (passes, baggage, lounge cards, password-protected) →',
+  '— только личные API-ключи →': '— personal API keys only →',
+  '— таблица истории (в т.ч. myFR24 / Flightradar24) →': '— flight history table (incl. myFR24 / Flightradar24) →',
+  'Итоги → CSV': 'Stats → CSV',
+  '/ PDF — посадочный талон →': '/ PDF — boarding pass →',
+  'Экспорт и импорт кошелька (skyobs-wallet.skyobs-wallet)': 'Export and import wallet (skyobs-wallet.skyobs-wallet)',
+  'Ожидаемый файл: skyobs-wallet.skyobs-wallet (или любой *.skyobs-wallet). Шифруется AES-256-GCM прямо в браузере (багаж, лаунж-карты, 6 категорий). Пароль от 12 символов.': 'Expected file: skyobs-wallet.skyobs-wallet (or any *.skyobs-wallet). Encrypted with AES-256-GCM in your browser (baggage, lounge cards, 6 categories). Password of at least 12 characters.',
 }
 
 /** Texts with values inside. `t` translates a part that is a text of its own. */
