@@ -1345,8 +1345,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
 
     // Encrypted backup of Web Wallet extras (baggage tags, lounge cards, 6-category travel wallet)
     const wbFold = el(container, 'details', '', 'walletTextFold')
-    el(wbFold, 'summary', 'Резервная копия кошелька и багажа (.skyobs-wallet)')
-    el(wbFold, 'small', 'Шифруется AES-256-GCM прямо в браузере (багаж, лаунж-карты, 6 категорий). Пароль от 12 символов.', 'passHintLine')
+    wbFold.open = true
+    el(wbFold, 'summary', 'Экспорт и импорт кошелька (skyobs-wallet.skyobs-wallet)')
+    el(wbFold, 'small', 'Ожидаемый файл: skyobs-wallet.skyobs-wallet (или любой *.skyobs-wallet). Шифруется AES-256-GCM прямо в браузере (багаж, лаунж-карты, 6 категорий). Пароль от 12 символов.', 'passHintLine')
     const wbPwd = el(wbFold, 'input'); wbPwd.type = 'password'; wbPwd.placeholder = 'Пароль (от 12 символов)'
     const wbRow = el(wbFold, 'div', '', 'actions')
     const wbExp = el(wbRow, 'button', 'Экспортировать кошелёк', 'quiet miniBtn'); wbExp.type = 'button'
