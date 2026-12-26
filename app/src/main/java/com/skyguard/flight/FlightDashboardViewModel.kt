@@ -994,7 +994,11 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun trackFromSchedule(seg: YandexSegmentDto) {
-        val scheduled = repo.yandexToTracked(seg) ?: return
+        val scheduled = repo.yandexToTracked(seg)
+        if (scheduled == null) {
+            _ui.update { it.copy(snackbar = "Не удалось распознать рейс или аэропорт для добавления") }
+            return
+        }
         val key = seg.scheduleAddKey()
         if (key in _ui.value.busyAdding) return
         _ui.update { it.copy(busyAdding = it.busyAdding + key) }
@@ -1002,6 +1006,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             try {
                 val complete = repo.prepareScheduledFlight(scheduled)
                 track(complete).join()
+            } catch (e: Exception) {
+                _ui.update { it.copy(snackbar = e.message?.take(80) ?: "Не удалось добавить рейс") }
             } finally {
                 _ui.update { it.copy(busyAdding = it.busyAdding - key) }
             }
