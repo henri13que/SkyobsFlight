@@ -798,3 +798,12 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
 .passCard .passTop{border-bottom:1px solid rgba(255,255,255,.16)}
 .walletSpine.selected{outline:2px solid var(--blue);outline-offset:-2px}
 .passQrFrame{cursor:pointer;border:1px solid var(--line);padding:8px;background:#fff}
+
+/* Rosaviatsia airport card badges & expandable full notices */
+.boardBadge{border:1px solid var(--line-strong);border-left-width:3px;padding:3px 8px;background:var(--surface-2);white-space:normal}
+.boardBadge.lifted{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok)}
+.boardBadge.restricted{background:var(--err-bg);border-color:var(--err-line);color:var(--err)}
+.boardBadge.approval{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn)}
+.favtNoteFold{border-top:1px solid var(--line);padding:6px 0 2px;margin:0}
+.favtNoteFold summary{font-size:12px;font-weight:600;color:var(--muted);cursor:pointer}
+.favtNoteFull{margin:6px 0 0;font-size:12px;line-height:1.45;color:var(--text-soft);white-space:pre-line;overflow-wrap:anywhere}

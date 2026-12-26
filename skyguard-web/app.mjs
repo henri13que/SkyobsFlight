@@ -1424,7 +1424,7 @@ function renderBoards(){
     if(wx?.text){const wxBadge=document.createElement('span');wxBadge.className='boardBadge';wxBadge.textContent=weatherLabel(wx.text.slice(code.length+1));meta.append(wxBadge)}
     if(favt){
       const b=document.createElement('span');b.className='boardBadge '+favt.state
-      b.textContent=favt.state==='restricted'?tr('Ограничения','Restrictions'):favt.state==='approval'?tr('По согласованию','By approval'):favt.state==='lifted'?tr('Сняты','Lifted'):'@favt_info'
+      b.textContent=favt.state==='restricted'?tr('Ограничения','Restrictions'):favt.state==='approval'?tr('По согласованию','By approval'):favt.state==='lifted'?tr('Ограничения сняты','Restrictions lifted'):'@favt_info'
       meta.append(b)
     }
 
@@ -1441,10 +1441,12 @@ function renderBoards(){
     }
     card.append(head,meta)
     if(favt?.text){
-      const note=document.createElement('small');note.style.cssText='color:var(--text-soft);font-size:12px;line-height:1.35'
-      note.translate=false
-      note.textContent=favt.text.slice(0,140)+(favt.text.length>140?'…':'')
-      card.append(note)
+      const fold=document.createElement('details');fold.className='favtNoteFold'
+      const sum=document.createElement('summary')
+      sum.textContent=tr('Сообщение Росавиации','Rosaviatsia notice')+(favt.at?' · '+wall(favt.at,z).slice(11):'')
+      const body=document.createElement('p');body.className='favtNoteFull';body.translate=false;body.textContent=favt.text
+      fold.append(sum,body)
+      card.append(fold)
     }
     card.append(acts);grid.append(card)
   }
