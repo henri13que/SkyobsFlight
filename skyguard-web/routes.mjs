@@ -201,7 +201,7 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     const y=Math.max(4,Math.min(169,pt[1]+(first?-45:14)))
     ctx.fillStyle=colors.label;ctx.fillRect(left,y,w,32)
     ctx.strokeStyle=first?colors.from:colors.to;ctx.lineWidth=1.5;ctx.strokeRect(left,y,w,32)
-    ctx.fillStyle=first?colors.from:colors.to
+    ctx.fillStyle=colors.plane
     if(measured>270)ctx.fillText(text,left+10,y+23,w-20)
     else ctx.fillText(text,left+10,y+23)
   }

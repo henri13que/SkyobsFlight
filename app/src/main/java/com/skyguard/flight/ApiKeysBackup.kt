@@ -583,7 +583,7 @@ internal fun TesterKeysTabPanel(
             },
             confirmButton = {
                 TextButton(
-                    enabled = !importWorking && importPassword.isNotEmpty(),
+                    enabled = !importWorking,
                     onClick = {
                         val pwd = importPassword
                         importWorking = true

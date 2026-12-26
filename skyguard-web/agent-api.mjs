@@ -150,7 +150,7 @@ export async function agentGateway(request,env,now=Date.now()){
       if(x.op==='subscribe'){
         if(!botReady(env))return reply(503)
         const ticket=crypto.randomUUID().replaceAll('-','')
-        const linkEnc=await encryptLinkToken(x.token,env.HOOK_SECRET.trim())
+        const linkEnc=await encryptLinkToken(x.token,env.LINK_KEY?.trim()||env.HOOK_SECRET.trim())
         await sql('INSERT INTO notes(viewer,ticket,untilMs,link_enc,ticket_lang) VALUES(?,?,?,?,?) ON CONFLICT(viewer) DO UPDATE SET ticket=excluded.ticket,untilMs=excluded.untilMs,link_enc=excluded.link_enc,ticket_lang=excluded.ticket_lang',token,await agentDigest(ticket),now+300000,linkEnc,x.lang==='en'?'en':'ru').run()
         return reply(200,{url:'https://t.me/'+env.BOT_USERNAME.trim()+'?start='+ticket,command:'/start '+ticket})
       }
@@ -476,7 +476,7 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
         if(!claim?.meta?.changes)return false
         let delivered=false
         try{
-          const rawTok=await decryptLinkToken(c.link_enc,env.HOOK_SECRET?.trim())
+          const rawTok=await decryptLinkToken(c.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
           delivered=await sendFn(env,c.chat,formatFavtDepartureAlert(leg.number,from,notice,c.lang==='en'),buildAlertReplyMarkup(leg.number,[from],rawTok,PUBLIC_BASE,c.lang==='en'))
         }finally{
           // Not delivered: the next check tries again.
@@ -500,7 +500,7 @@ async function notifyChats(db,owner,changes,legs,env,sendFn=telegramSend){
   const uniqueByChat=new Map()
   for(const r of results||[])if(!uniqueByChat.has(r.chat)||r.link_enc)uniqueByChat.set(r.chat,r)
   const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async r=>{
-    const rawTok=await decryptLinkToken(r.link_enc,env.HOOK_SECRET?.trim())
+    const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
     const markup=leg?buildAlertReplyMarkup(leg.number,airports,rawTok,PUBLIC_BASE,r.lang==='en'):undefined
     return sendFn(env,r.chat,formatAlertText(changes,legs,r.lang==='en'),markup)
   }))
@@ -644,23 +644,23 @@ export async function clientBot(request,env){
       await telegramSend(env,id,t('Подписки на рейсы отключены.','Flight notifications are off.'))
     }else if(text==='/start'||text==='/help'){
       await telegramSend(env,id,t(
-        '✈️ SkyObs — личный трекер рейсов и пересадок\n\n'+
+        '✈️ SkyObs — трекер рейсов, посадочных талонов и статистики полётов\n\n'+
         '• Статус, выходы, стойки, терминалы и багаж\n'+
-        '• Живая позиция борта (Ту-204), телеметрия и отсчёт до прилёта\n'+
-        '• Погода в аэропортах и прогноз на 5 дней\n'+
-        '• Пересадки (MCT), история полётов и статистика\n'+
-        '• Уведомления об изменениях и фактической посадке\n\n'+
-        'Чтобы включить уведомления по рейсу, откройте ссылку отслеживания SkyObs и нажмите «Включить уведомления Telegram» (если код не отправился автоматически — вставьте /start <код>).\n\n'+
-        'Открыть веб-приложение — кнопка «Открыть SkyObs» внизу экрана.\n'+
+        '• Позиция борта, погода и пересадки (MCT)\n'+
+        '• Уникальная статистика по CSV из myFR24 / Flightradar24\n'+
+        '• Личные API-ключи (инструкции внутри приложения), без рекламы и подписок\n\n'+
+        'Чтобы включить уведомления по рейсу, откройте ссылку отслеживания SkyObs и нажмите «Включить уведомления Telegram».\n\n'+
+        'Сайт: https://skyobs.fly\n'+
+        'Поддержка: support@skyobs.fly\n'+
         'Отключить все уведомления — /stop',
-        '✈️ SkyObs is a personal tracker of flights and connections\n\n'+
+        '✈️ SkyObs — flight tracker, boarding pass wallet & flight stats\n\n'+
         '• Status, gates, check-in desks, terminals and baggage\n'+
-        '• Live aircraft position, telemetry and a countdown to arrival\n'+
-        '• Airport weather and a 5-day forecast\n'+
-        '• Connections (MCT), flight history and statistics\n'+
-        '• Notifications about changes and the actual landing\n\n'+
-        'To turn on notifications for a flight, open its SkyObs tracking link and press “Enable Telegram alerts” (if the code is not sent automatically, paste /start <code>).\n\n'+
-        'To open the web app, use the SkyObs button at the bottom of the screen.\n'+
+        '• Aircraft position, airport weather & connections (MCT)\n'+
+        '• Personal stats from myFR24 / Flightradar24 CSV import\n'+
+        '• Personal API keys (guides inside the app), no ads or subscriptions\n\n'+
+        'To turn on notifications for a flight, open its SkyObs tracking link and press “Enable Telegram alerts”.\n\n'+
+        'Web: https://skyobs.fly\n'+
+        'Support: support@skyobs.fly\n'+
         'To turn off all notifications, send /stop'))
     }else{
       const ticket=/^\/start ([a-f0-9]{32})$/.exec(text)

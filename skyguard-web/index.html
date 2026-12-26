@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#F2F5FA"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg">
+<meta name="theme-color" content="#F2F5FA"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="SkyObs">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <script src="/theme.js"></script><link rel="stylesheet" href="/style.css"><title>SkyObs · Рейсы</title>
 <script type="module" src="/app.mjs"></script></head>
 <body data-tab="flights"><main>
@@ -114,7 +114,7 @@
 </section><details id="fixAirports" hidden><summary>Аэропорты без координат</summary><div id="fixFields"></div></details><div id="statsData"></div><div id="personalList"></div></div>
 <p id="journalMessage" role="status"></p></section>
 <dialog id="builder" aria-labelledby="buildTitle">
-<div class="bar"><h2 id="buildTitle">Мой SkyObs</h2><small id="count"></small></div>
+<div class="bar keyTitle"><h2 id="buildTitle">Мой SkyObs</h2><small id="count"></small><button type="button" class="quiet" aria-label="Закрыть" data-close-dialog>×</button></div>
 <p>Всегда доступны ручное добавление рейсов, местное время, пересадки короче суток, личный профиль и импорт CSV. Выберите, чем дополнить карточку. Инструкции и условия подключения — ниже.</p>
 <div class="actions" id="sets"></div><div id="tiles"></div>
 <section id="sample" aria-label="Пример карточки">
@@ -151,6 +151,16 @@
 <dialog id="dataHub" aria-labelledby="dataHubTitle">
 <div class="bar keyTitle"><h2 id="dataHubTitle">Данные и копии</h2><button type="button" id="closeDataHub" class="quiet" aria-label="Закрыть">×</button></div>
 <p class="muted">Единый центр резервных копий. Все файлы шифруются AES-256-GCM прямо в браузере и совместимы с Android APK.</p>
+<details class="walletTextFold" open>
+  <summary>Какой файл за что отвечает?</summary>
+  <small class="muted" style="display:block;line-height:1.5;padding:4px 0">
+    • <code>.skyobs</code> / <code>.json</code> — полная копия: рейсы, архив, талоны, багаж → <b>Данные и копии</b><br>
+    • <code>.skyobs-wallet</code> — только кошелёк (талоны, багаж, лаунж-карты, с паролем) → <b>Кошелёк</b><br>
+    • <code>.skyobs-keys</code> — только личные API-ключи → <b>Мои API</b><br>
+    • <code>.csv</code> — таблица истории (в т.ч. myFR24 / Flightradar24) → <b>Итоги → CSV</b><br>
+    • <code>.pkpass</code> / PDF — посадочный талон → <b>Кошелёк</b>
+  </small>
+</details>
 <div class="dataHubCard">
   <strong>Журнал перелётов (<code>.skyobs</code>)</strong>
   <small id="dhJournalCount" class="muted"></small>
@@ -184,21 +194,20 @@
 </div>
 <p id="dataHubStatus" class="walletStatus" role="status" hidden></p>
 </dialog>
-<dialog id="finder"><form id="find"><h2>Поиск и табло</h2>
+<dialog id="finder"><form id="find"><div class="bar keyTitle"><h2>Поиск и табло</h2><button type="button" class="quiet" aria-label="Закрыть" data-close-dialog>×</button></div>
 <label>Источник<select id="findProvider" autocomplete="off"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="variflight">VariFlight MCP</option><option value="yandex">Яндекс Расписания · табло</option></select></label>
 <div class="providerState"><span id="findStatus"></span><button type="button" id="findKeys" class="quiet">Мои API</button></div>
 <p id="findHelp"></p>
 <label>Дата по местному времени<input name="date" type="date" required></label>
 <label id="numberField">Номер рейса<input name="number" placeholder="AF188" maxlength="9"></label>
 <div class="fields" id="airportFields"><label>Откуда<input name="from" list="ports" maxlength="60"></label><label>Куда<input name="to" list="ports" maxlength="60"></label></div>
-<div class="actions"><button id="submitSearch">Найти</button><button type="button" class="quiet" id="manualAdd">Ввести вручную</button><button type="button" class="quiet" id="closeFind">Закрыть</button></div></form>
+<div class="actions"><button id="submitSearch">Найти</button><button type="button" class="quiet" id="manualAdd">Ввести вручную</button></div></form>
 <label id="jsonLabel">Или открыть ответ OAG · JSON до 2 МБ<input type="file" id="file" accept=".json,application/json"></label><p id="result" role="status"></p><div id="options"></div><div id="boardCredit" hidden></div></dialog>
 <datalist id="ports"></datalist>
 <section id="cards"></section>
 <section id="intro" hidden><h2>Ваш первый маршрут</h2><p>Введите данные билета или откройте пример. Рейсы сохраняются в этом браузере.</p>
 <button id="demo" class="quiet">Посмотреть пример</button></section>
-<dialog id="directory" aria-labelledby="dirTitle"><form method="dialog"><button class="quiet">Закрыть</button></form>
-<h2 id="dirTitle">Справочник источников</h2><p>Для ручного ввода, импорта и статистики ключи не нужны. Для подключения откройте «Мой SkyObs», включите функцию и нажмите «Применить». Затем откройте «Мои API».</p>
+<dialog id="directory" aria-labelledby="dirTitle"><form method="dialog"><div class="bar keyTitle"><h2 id="dirTitle">Справочник источников</h2><button class="quiet" aria-label="Закрыть">×</button></div></form><p>Для ручного ввода, импорта и статистики ключи не нужны. Для подключения откройте «Мой SkyObs», включите функцию и нажмите «Применить». Затем откройте «Мои API».</p>
 <input type="search" id="findSource" aria-label="Фильтр источников" placeholder="Например, погода или OAG">
 <details id="guide-oag"><summary>Статус рейса · OAG Flight Info<small>Ключ подписки</small></summary><p>Вылет, прилёт, прогноз и гейт при наличии данных.</p><ol><li>Откройте портал OAG, зарегистрируйтесь или войдите. Запросите доступ к Flight Info с Flight Instances v2 и Status. Проверьте стоимость и квоту.</li><li>В подписках найдите Subscription Key. Скопируйте один действующий ключ. Ключи Connections и Master Data относятся к другим продуктам.</li><li>В «Мои API» выберите OAG Flight Info, вставьте ключ и нажмите «Применить». В «Поиск и табло» укажите номер и местную дату вылета, нажмите «Найти». Каждый запрос может расходовать квоту.</li><li>Режим «Через SkyObs» передаёт запрос вашему поставщику через обработчик сайта. В поле проверки можно сразу найти рейс. При отсутствии доступа откройте ответ OAG JSON.</li></ol><a href="https://developers.oag.com/" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a></details>
 <details id="guide-yandex"><summary>Табло аэропорта · Яндекс Расписания<small>API-ключ</small></summary><p>В вебе можно проверить расписание станции. Факт вылета требует отдельного подтверждения.</p><ol><li>Войдите с Яндекс ID в кабинет разработчика. Откройте «Все продукты», при необходимости нажмите «Ещё», выберите «API Яндекс Расписаний».</li><li>Заполните заявку, примите условия только после ознакомления. После подключения скопируйте ключ из кабинета.</li><li>В «Мои API» выберите Яндекс Расписания, вставьте ключ и нажмите «Применить». Введите код IATA, например LED, выберите дату и нажмите «Проверить вылеты». Используйте «Через SkyObs». На табло доступны вылеты или прилёты по коду аэропорта. Данные предоставлены сервисом <a href="https://rasp.yandex.ru/" target="_blank" rel="noreferrer">Яндекс.Расписания</a>.</li></ol><a href="https://yandex.ru/dev/rasp/doc/ru/concepts/access" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a> · <a href="https://developer.tech.yandex.ru/" target="_blank" rel="noopener noreferrer">Кабинет ↗</a></details>
@@ -216,7 +225,7 @@
 <p hidden id="noSource">Совпадений нет. Попробуйте название сервиса.</p></dialog>
 <footer><button id="allSources" class="quiet">Справочник источников</button></footer>
 <dialog id="editor"><form id="form">
-<h2 id="title">Добавить рейс</h2><p id="formZone"></p>
+<div class="bar keyTitle"><h2 id="title">Добавить рейс</h2><button type="button" class="quiet" aria-label="Закрыть" data-close-dialog>×</button></div><p id="formZone"></p>
 <label>Номер рейса<input name="number" placeholder="TK355" required maxlength="9"></label>
 <div class="fields"><label>Откуда · IATA<input name="from" list="ports" placeholder="NQZ" required maxlength="60"></label>
 <label>Куда · IATA<input name="to" list="ports" placeholder="IST" required maxlength="60"></label></div>
@@ -269,13 +278,12 @@
 <div class="actions"><button type="submit">Сохранить и найти</button><button type="button" id="clearSkyOverride" class="quiet">Сбросить</button></div>
 </form></dialog>
 <dialog id="share" aria-labelledby="shareTitle">
-<h2 id="shareTitle">Поделиться рейсом</h2>
+<div class="bar keyTitle"><h2 id="shareTitle">Поделиться рейсом</h2><button type="button" class="quiet" aria-label="Закрыть" data-close-dialog>×</button></div>
 <p>Проверьте время и часовой пояс. Получатель увидит текст без автоматических обновлений.</p>
 <pre id="summary"></pre>
 <div class="actions">
 <button id="send" hidden>Поделиться…</button>
 <button id="copy" class="quiet">Копировать</button>
-<button id="dismiss" class="quiet">Закрыть</button>
 </div><p role="status" id="copied"></p>
 </dialog>
 <template id="card"><article>
@@ -289,6 +297,9 @@
 <div class="bar keyTitle"><h2 id="passViewerTitle">Посадочный талон</h2><button type="button" id="closePassViewer" class="quiet" aria-label="Закрыть">×</button></div>
 <div id="passViewerBody" class="passViewerBright"></div>
 </dialog>
+<footer class="siteFooter" style="text-align:center;font-size:12px;opacity:.7;padding:12px 16px 84px">
+<a href="/privacy">Политика конфиденциальности</a> · <a href="mailto:support@skyobs.fly">support@skyobs.fly</a>
+</footer>
 <nav id="mainTabs" aria-label="Разделы">
 <button id="flightPage" data-tab-btn="flights" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg><span>Рейсы</span></button>
 <button id="searchTab" data-tab-btn="search" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 5 1.5-1.5-5-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg><span>Поиск</span></button>
