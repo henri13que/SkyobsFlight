@@ -773,7 +773,9 @@ class SkyGuardRepository(context: Context) {
     /** Рейс из Яндекс.Расписаний (если полный запрос по номеру не удался). */
     fun yandexToTracked(seg: YandexSegmentDto): TrackedFlight? {
         val rawNumber = seg.thread?.number.orEmpty()
-        val num = flightNumberFromSearch(rawNumber).ifBlank { return null }
+        val num = flightNumberFromSearch(rawNumber).ifBlank {
+            rawNumber.trim().uppercase().replace(" ", "").ifBlank { return null }
+        }
         val fromIdentity = yandexAirportIdentity(seg.from) ?: return null
         val toIdentity = yandexAirportIdentity(seg.to) ?: return null
         val depAirport = fromIdentity.airport ?: return null
