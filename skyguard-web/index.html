@@ -114,7 +114,7 @@
 </section><details id="fixAirports" hidden><summary>Аэропорты без координат</summary><div id="fixFields"></div></details><div id="statsData"></div><div id="personalList"></div></div>
 <p id="journalMessage" role="status"></p></section>
 <dialog id="builder" aria-labelledby="buildTitle">
-<div class="bar keyTitle"><h2 id="buildTitle">Мой SkyObs</h2><small id="count"></small><button type="button" class="quiet" aria-label="Закрыть" onclick="this.closest('dialog').close()">×</button></div>
+<div class="bar keyTitle"><h2 id="buildTitle">Мой SkyObs</h2><small id="count"></small><button type="button" class="quiet" aria-label="Закрыть" data-close-dialog>×</button></div>
 <p>Всегда доступны ручное добавление рейсов, местное время, пересадки короче суток, личный профиль и импорт CSV. Выберите, чем дополнить карточку. Инструкции и условия подключения — ниже.</p>
 <div class="actions" id="sets"></div><div id="tiles"></div>
 <section id="sample" aria-label="Пример карточки">
@@ -194,14 +194,14 @@
 </div>
 <p id="dataHubStatus" class="walletStatus" role="status" hidden></p>
 </dialog>
-<dialog id="finder"><form id="find"><div class="bar keyTitle"><h2>Поиск и табло</h2><button type="button" class="quiet" aria-label="Закрыть" onclick="this.closest('dialog').close()">×</button></div>
+<dialog id="finder"><form id="find"><div class="bar keyTitle"><h2>Поиск и табло</h2><button type="button" class="quiet" aria-label="Закрыть" data-close-dialog>×</button></div>
 <label>Источник<select id="findProvider" autocomplete="off"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="variflight">VariFlight MCP</option><option value="yandex">Яндекс Расписания · табло</option></select></label>
 <div class="providerState"><span id="findStatus"></span><button type="button" id="findKeys" class="quiet">Мои API</button></div>
 <p id="findHelp"></p>
 <label>Дата по местному времени<input name="date" type="date" required></label>
 <label id="numberField">Номер рейса<input name="number" placeholder="AF188" maxlength="9"></label>
 <div class="fields" id="airportFields"><label>Откуда<input name="from" list="ports" maxlength="60"></label><label>Куда<input name="to" list="ports" maxlength="60"></label></div>
-<div class="actions"><button id="submitSearch">Найти</button><button type="button" class="quiet" id="manualAdd">Ввести вручную</button><button type="button" class="quiet" id="closeFind">Закрыть</button></div></form>
+<div class="actions"><button id="submitSearch">Найти</button><button type="button" class="quiet" id="manualAdd">Ввести вручную</button></div></form>
 <label id="jsonLabel">Или открыть ответ OAG · JSON до 2 МБ<input type="file" id="file" accept=".json,application/json"></label><p id="result" role="status"></p><div id="options"></div><div id="boardCredit" hidden></div></dialog>
 <datalist id="ports"></datalist>
 <section id="cards"></section>
@@ -225,7 +225,7 @@
 <p hidden id="noSource">Совпадений нет. Попробуйте название сервиса.</p></dialog>
 <footer><button id="allSources" class="quiet">Справочник источников</button></footer>
 <dialog id="editor"><form id="form">
-<div class="bar keyTitle"><h2 id="title">Добавить рейс</h2><button type="button" class="quiet" aria-label="Закрыть" onclick="this.closest('dialog').close()">×</button></div><p id="formZone"></p>
+<div class="bar keyTitle"><h2 id="title">Добавить рейс</h2><button type="button" class="quiet" aria-label="Закрыть" data-close-dialog>×</button></div><p id="formZone"></p>
 <label>Номер рейса<input name="number" placeholder="TK355" required maxlength="9"></label>
 <div class="fields"><label>Откуда · IATA<input name="from" list="ports" placeholder="NQZ" required maxlength="60"></label>
 <label>Куда · IATA<input name="to" list="ports" placeholder="IST" required maxlength="60"></label></div>
@@ -278,7 +278,7 @@
 <div class="actions"><button type="submit">Сохранить и найти</button><button type="button" id="clearSkyOverride" class="quiet">Сбросить</button></div>
 </form></dialog>
 <dialog id="share" aria-labelledby="shareTitle">
-<div class="bar keyTitle"><h2 id="shareTitle">Поделиться рейсом</h2><button type="button" class="quiet" aria-label="Закрыть" onclick="this.closest('dialog').close()">×</button></div>
+<div class="bar keyTitle"><h2 id="shareTitle">Поделиться рейсом</h2><button type="button" class="quiet" aria-label="Закрыть" data-close-dialog>×</button></div>
 <p>Проверьте время и часовой пояс. Получатель увидит текст без автоматических обновлений.</p>
 <pre id="summary"></pre>
 <div class="actions">

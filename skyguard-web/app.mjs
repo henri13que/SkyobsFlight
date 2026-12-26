@@ -1,4 +1,5 @@
 import {airlineBrand,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
+document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
 const canPublish=location.origin==='https://skyobs.pages.dev'
 const checksByFlight=new Map()
 import {chains,estimateMct} from './routes.mjs'
