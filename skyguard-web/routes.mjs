@@ -221,7 +221,7 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     const ch=canvas.height||240
     for(const lbl of labelSpecs){
       const tag=document.createElement('span')
-      tag.className='routeMapLabel '+(lbl.first?'from':'to')
+      tag.className='routeMapLabel '+(lbl.first?'is-from':'is-to')
       tag.textContent=lbl.text
       tag.style.left=(lbl.left/660*100).toFixed(2)+'%'
       tag.style.top=(lbl.y/ch*100).toFixed(2)+'%'
