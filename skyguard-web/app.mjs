@@ -185,7 +185,7 @@ function preview(row){
       $('#copied').textContent=tr('Выберите «Копировать» для выделенного текста.','Choose Copy for the selected text.')
     }
   }
-  $('#dismiss').onclick=()=>$('#share').close()
+  const dismissBtn=$('#dismiss');if(dismissBtn)dismissBtn.onclick=()=>$('#share').close()
   $('#share').showModal()
 }
 function exportCalendar(items){
@@ -995,7 +995,7 @@ $('#findKeys').onclick=()=>{
 selectProvider.onchange=setProvider
 finder.onclose=()=>{requestId++}
 $('#find').oninput=ev=>{if(ev.target!==selectProvider)clearResults()}
-$('#closeFind').onclick=()=>finder.close()
+const closeFindBtn=$('#closeFind');if(closeFindBtn)closeFindBtn.onclick=()=>finder.close()
 $('#manualAdd').onclick=()=>{finder.close();edit(null)}
 function results(items){
   if(!Array.isArray(items))return
