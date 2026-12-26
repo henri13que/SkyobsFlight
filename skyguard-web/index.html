@@ -207,8 +207,7 @@
 <section id="cards"></section>
 <section id="intro" hidden><h2>Ваш первый маршрут</h2><p>Введите данные билета или откройте пример. Рейсы сохраняются в этом браузере.</p>
 <button id="demo" class="quiet">Посмотреть пример</button></section>
-<dialog id="directory" aria-labelledby="dirTitle"><form method="dialog"><button class="quiet">Закрыть</button></form>
-<h2 id="dirTitle">Справочник источников</h2><p>Для ручного ввода, импорта и статистики ключи не нужны. Для подключения откройте «Мой SkyObs», включите функцию и нажмите «Применить». Затем откройте «Мои API».</p>
+<dialog id="directory" aria-labelledby="dirTitle"><form method="dialog"><div class="bar keyTitle"><h2 id="dirTitle">Справочник источников</h2><button class="quiet" aria-label="Закрыть">×</button></div></form><p>Для ручного ввода, импорта и статистики ключи не нужны. Для подключения откройте «Мой SkyObs», включите функцию и нажмите «Применить». Затем откройте «Мои API».</p>
 <input type="search" id="findSource" aria-label="Фильтр источников" placeholder="Например, погода или OAG">
 <details id="guide-oag"><summary>Статус рейса · OAG Flight Info<small>Ключ подписки</small></summary><p>Вылет, прилёт, прогноз и гейт при наличии данных.</p><ol><li>Откройте портал OAG, зарегистрируйтесь или войдите. Запросите доступ к Flight Info с Flight Instances v2 и Status. Проверьте стоимость и квоту.</li><li>В подписках найдите Subscription Key. Скопируйте один действующий ключ. Ключи Connections и Master Data относятся к другим продуктам.</li><li>В «Мои API» выберите OAG Flight Info, вставьте ключ и нажмите «Применить». В «Поиск и табло» укажите номер и местную дату вылета, нажмите «Найти». Каждый запрос может расходовать квоту.</li><li>Режим «Через SkyObs» передаёт запрос вашему поставщику через обработчик сайта. В поле проверки можно сразу найти рейс. При отсутствии доступа откройте ответ OAG JSON.</li></ol><a href="https://developers.oag.com/" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a></details>
 <details id="guide-yandex"><summary>Табло аэропорта · Яндекс Расписания<small>API-ключ</small></summary><p>В вебе можно проверить расписание станции. Факт вылета требует отдельного подтверждения.</p><ol><li>Войдите с Яндекс ID в кабинет разработчика. Откройте «Все продукты», при необходимости нажмите «Ещё», выберите «API Яндекс Расписаний».</li><li>Заполните заявку, примите условия только после ознакомления. После подключения скопируйте ключ из кабинета.</li><li>В «Мои API» выберите Яндекс Расписания, вставьте ключ и нажмите «Применить». Введите код IATA, например LED, выберите дату и нажмите «Проверить вылеты». Используйте «Через SkyObs». На табло доступны вылеты или прилёты по коду аэропорта. Данные предоставлены сервисом <a href="https://rasp.yandex.ru/" target="_blank" rel="noreferrer">Яндекс.Расписания</a>.</li></ol><a href="https://yandex.ru/dev/rasp/doc/ru/concepts/access" target="_blank" rel="noopener noreferrer">Инструкция и доступ ↗</a> · <a href="https://developer.tech.yandex.ru/" target="_blank" rel="noopener noreferrer">Кабинет ↗</a></details>
@@ -285,7 +284,6 @@
 <div class="actions">
 <button id="send" hidden>Поделиться…</button>
 <button id="copy" class="quiet">Копировать</button>
-<button id="dismiss" class="quiet">Закрыть</button>
 </div><p role="status" id="copied"></p>
 </dialog>
 <template id="card"><article>
