@@ -577,7 +577,7 @@ final class OpenSkyProxy {
         proxy.boards = BoardCache.fromEnvironment(client);
         proxy.oagClient = client;
         proxy.oagKey = System.getenv("OAG_FLIGHT_INFO_KEY");
-        proxy.variFlight = VariFlight.connect(System.getenv("VARIFLIGHT_API_KEY"), Path.of("/data/variflight"), client);
+        proxy.variFlight = VariFlight.connectFromEnvironment(Path.of("/data/variflight"), client);
         var server = HttpServer.create(new InetSocketAddress(8080), 32);
         server.createContext("/", proxy::serve);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
