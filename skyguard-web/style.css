@@ -781,3 +781,11 @@ article:first-child{border-top:2px solid var(--blue)}
 #mainTabs button[data-tab-btn=wallet] svg{outline:1.5px solid var(--blue);outline-offset:4px;padding:1px}
 #mainTabs button[data-tab-btn=wallet][aria-pressed=true]{color:var(--gold)}
 #mainTabs button[data-tab-btn=wallet][aria-pressed=true] svg{outline-color:var(--gold)}
+
+/* Stage 2 flight card parity: crisp airline header bar, prominent IATA codes, clean 12px+ action sections. */
+article .route b{font-family:'Mulish','Segoe UI',Arial,sans-serif;font-weight:700;font-size:clamp(28px,7vw,38px);letter-spacing:.01em}
+article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px)) calc(-1 * clamp(14px,4vw,24px)) 12px;padding:11px 16px;background:var(--tint);border-bottom:1px solid var(--line)}
+.cardBrandBar{border-bottom:1px solid rgba(255,255,255,.16);padding:12px 16px}
+.actionSection{border-top:1px solid var(--line);padding-top:8px}
+.actionLabel{font-size:12px;font-weight:600;letter-spacing:.04em}
+#cards article canvas{border:1px solid var(--line);margin:8px 0 12px}
