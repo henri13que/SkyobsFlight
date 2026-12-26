@@ -308,9 +308,9 @@ internal fun DocsProfileSection(showSwitch: Boolean = true) {
                         checkedThumbColor = sky.onAccent,
                         checkedTrackColor = sky.good,
                         checkedBorderColor = sky.good,
-                        uncheckedThumbColor = sky.muted,
+                        uncheckedThumbColor = sky.body,
                         uncheckedTrackColor = sky.track,
-                        uncheckedBorderColor = sky.muted,
+                        uncheckedBorderColor = sky.outline,
                     ),
                 )
             }

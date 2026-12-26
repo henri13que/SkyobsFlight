@@ -171,7 +171,7 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   const ratio=Math.max(.23,Math.cos(lat*Math.PI/180))
   const scale=Math.min(25,545/Math.max(.1,point?2*Math.abs(wrap(point[4]-mid))*ratio:0,Math.abs(wrap(a[4]-b[4]))*ratio),119/Math.max(.1,point?2*Math.abs(point[3]-lat):0,Math.abs(a[3]-b[3])))
   const xy=([x,y])=>[330+wrap(x-mid)*scale*ratio,103+(lat-y)*scale]
-  ctx.strokeStyle=colors.land;ctx.lineWidth=1.7
+  ctx.strokeStyle=colors.land;ctx.lineWidth=2.0
   ctx.beginPath()
   for(const line of lines){
     let prev
@@ -188,22 +188,45 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     ctx.beginPath();ctx.moveTo(...start);ctx.lineTo(...end);ctx.lineWidth=4
     ctx.setLineDash([12,8]);ctx.strokeStyle=colors.route;ctx.stroke();ctx.setLineDash([])
   }
+  const labelSpecs=[]
   for(const pt of [start,end]){
     ctx.beginPath();ctx.arc(...pt,10,0,2*Math.PI);ctx.fillStyle=pt===start?colors.from:colors.to;ctx.fill()
     const first=pt===start
-    ctx.font='bold 20px "Segoe UI", Arial, sans-serif'
+    ctx.font='700 20px "Mulish", "Segoe UI", Arial, sans-serif'
     ctx.textAlign='left'
     ctx.textBaseline='alphabetic'
     const text=(first?(english?'From · ':'Вылет · '):(english?'To · ':'Прилёт · '))+(first?a:b)[0]
     const measured=ctx.measureText(text).width
-    const w=Math.min(290,(measured>0?measured:text.length*11)+20)
+    const w=Math.min(290,(measured>0?measured:text.length*11)+22)
     const left=Math.max(4,Math.min(656-w,pt[0]-w/2))
-    const y=Math.max(4,Math.min(169,pt[1]+(first?-45:14)))
-    ctx.fillStyle=colors.label;ctx.fillRect(left,y,w,32)
-    ctx.strokeStyle=first?colors.from:colors.to;ctx.lineWidth=1.5;ctx.strokeRect(left,y,w,32)
-    ctx.fillStyle=colors.plane
-    if(measured>270)ctx.fillText(text,left+10,y+23,w-20)
-    else ctx.fillText(text,left+10,y+23)
+    const y=Math.max(4,Math.min(canvas.height-36,pt[1]+(first?-45:14)))
+    labelSpecs.push({first,text,left,y,w})
+    if(typeof document==='undefined'||!canvas.parentElement){
+      ctx.fillStyle=colors.label;ctx.fillRect(left,y,w,32)
+      ctx.strokeStyle=first?colors.from:colors.to;ctx.lineWidth=1.5;ctx.strokeRect(left,y,w,32)
+      ctx.fillStyle=first?colors.from:colors.to
+      if(measured>270)ctx.fillText(text,left+11,y+22,w-22)
+      else ctx.fillText(text,left+11,y+22)
+    }
+  }
+  if(typeof document!=='undefined'&&canvas.parentElement){
+    let wrap=canvas.parentElement
+    if(!wrap.classList?.contains('routeMapWrap')){
+      wrap=document.createElement('div')
+      wrap.className='routeMapWrap'
+      canvas.parentElement.insertBefore(wrap,canvas)
+      wrap.append(canvas)
+    }
+    wrap.querySelectorAll('.routeMapLabel').forEach(el=>el.remove())
+    const ch=canvas.height||240
+    for(const lbl of labelSpecs){
+      const tag=document.createElement('span')
+      tag.className='routeMapLabel '+(lbl.first?'is-from':'is-to')
+      tag.textContent=lbl.text
+      tag.style.left=(lbl.left/660*100).toFixed(2)+'%'
+      tag.style.top=(lbl.y/ch*100).toFixed(2)+'%'
+      wrap.append(tag)
+    }
   }
   if(point){
     const [x,y]=xy([point[4],point[3]])

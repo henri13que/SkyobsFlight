@@ -413,6 +413,7 @@ export const EXTRA_EN = {
   'Экспорт и импорт кошелька (skyobs-wallet.skyobs-wallet)': 'Export and import wallet (skyobs-wallet.skyobs-wallet)',
   'Ожидаемый файл: skyobs-wallet.skyobs-wallet (или любой *.skyobs-wallet). Шифруется AES-256-GCM прямо в браузере (багаж, лаунж-карты, 6 категорий). Пароль от 12 символов.': 'Expected file: skyobs-wallet.skyobs-wallet (or any *.skyobs-wallet). Encrypted with AES-256-GCM in your browser (baggage, lounge cards, 6 categories). Password of at least 12 characters.',
   'Политика конфиденциальности': 'Privacy Policy',
+  'Нет карточек в этой категории': 'No cards in this category',
 }
 
 /** Texts with values inside. `t` translates a part that is a text of its own. */

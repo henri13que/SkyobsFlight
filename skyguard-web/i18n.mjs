@@ -8,7 +8,7 @@ export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
 export const WEB_DICT = {
   // Bottom nav
   'nav.flights': ['Рейсы', 'Flights'],
-  'nav.boards': ['Табло', 'Boards'],
+  'nav.boards': ['Аэропорты', 'Airports'],
   'nav.wallet': ['Кошелёк', 'Wallet'],
   'nav.search': ['Поиск', 'Search'],
   'nav.stats': ['Итоги', 'Stats'],
@@ -573,6 +573,7 @@ function syncObserver(doc, lang) {
 // title / placeholder / aria-label attributes are matched after whitespace is collapsed.
 // The settings dialogs (UNTRANSLATED_DIALOGS) are translated by translateTree instead.
 export const STATIC_EN = {
+  'Аэропорты': 'Airports',
   'Политика конфиденциальности': 'Privacy Policy',
   // Header, footer, navigation
   'Настройки': 'Settings',

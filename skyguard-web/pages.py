@@ -7,6 +7,7 @@ web = Path(__file__).resolve().parent
 output = web.parent / "build" / "skyobs-pages.zip"
 output.parent.mkdir(exist_ok=True)
 assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "theme.js", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","airport-zones.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","favt.mjs","boarding-rules.mjs","baggage.mjs","i18n.mjs","i18n-texts.mjs","terms.mjs","wallet.mjs","mrz.mjs","visa.mjs","visa-rules.json","pass-enrich.mjs","qr.mjs","pdf417.mjs","pass-code.mjs","barcode-scan.mjs","jsqr.js","zxing.js","country-info.mjs","airport-card.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
+binary_assets = ("apple-touch-icon.png", "mulish_regular.ttf", "mulish_semibold.ttf", "mulish_bold.ttf", "source_serif_semibold.ttf")
 assert (web / 'normalize.mjs').read_bytes() == (web.parent / 'backend/flight/normalize.mjs').read_bytes()
 assert (web / 'visa-rules.json').read_bytes() == (web.parent / 'data/visa-rules.json').read_bytes()
 assert '1.0.2' in (web / 'index.html').read_text('utf8')
@@ -32,6 +33,8 @@ with ZipFile(output, "w", ZIP_DEFLATED) as archive:
             data = data.replace("<footer>", "<footer>Рейсы хранятся только в этом браузере. ")
             assert "Рейсы хранятся" in data
         archive.writestr(name, data)
+    for name in binary_assets:
+        archive.write(web / name, name)
     archive.writestr("privacy.html", (web.parent / "docs/play/privacy.html").read_text(encoding="utf8"))
     archive.writestr("_headers", """/*
   Referrer-Policy: no-referrer
@@ -45,7 +48,7 @@ print(output)
 # Keep the file list explicit. Neither provider secrets nor bot configuration are included.
 portable = output.with_name("SkyObs-Web-1.0.2-local.zip")
 with ZipFile(output) as site, ZipFile(portable, "w", ZIP_DEFLATED) as archive:
-    for name in assets:
+    for name in assets + binary_assets:
         archive.writestr(name, site.read(name))
     for name in ("server.mjs", "gateway.mjs", "agent-api.mjs", "Start-SkyGuard.cmd", "Node.cmd", "setup.mjs"):
         archive.write(web / name, name)
