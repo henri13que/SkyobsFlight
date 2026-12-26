@@ -32,6 +32,7 @@ with ZipFile(output, "w", ZIP_DEFLATED) as archive:
             data = data.replace("<footer>", "<footer>Рейсы хранятся только в этом браузере. ")
             assert "Рейсы хранятся" in data
         archive.writestr(name, data)
+    archive.writestr("privacy.html", (web.parent / "docs/play/privacy.html").read_text(encoding="utf8"))
     archive.writestr("_headers", """/*
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
