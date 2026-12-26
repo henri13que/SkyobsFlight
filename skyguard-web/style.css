@@ -825,3 +825,8 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
 .cardActionFold{border-top:1px solid var(--line);padding:6px 0 0;margin:0}
 .cardActionFold summary{cursor:pointer;list-style:revert;padding:4px 2px;user-select:none}
 .cardActionFold[open] .actionGroup{margin-top:6px}
+
+/* Sticky SettingsHub tabs bar & full-screen Telegram Mini App comfort */
+.settingsHubTabs{position:sticky;top:0;z-index:5;background:var(--surface);padding-top:4px;margin-top:-4px}
+:root[data-tg] body{padding-bottom:env(safe-area-inset-bottom,0px)}
+:root[data-tg] dialog{width:min(98%,560px);max-height:94dvh}
