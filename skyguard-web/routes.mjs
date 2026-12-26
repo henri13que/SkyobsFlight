@@ -188,6 +188,7 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     ctx.beginPath();ctx.moveTo(...start);ctx.lineTo(...end);ctx.lineWidth=4
     ctx.setLineDash([12,8]);ctx.strokeStyle=colors.route;ctx.stroke();ctx.setLineDash([])
   }
+  const labelSpecs=[]
   for(const pt of [start,end]){
     ctx.beginPath();ctx.arc(...pt,10,0,2*Math.PI);ctx.fillStyle=pt===start?colors.from:colors.to;ctx.fill()
     const first=pt===start
@@ -199,11 +200,33 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     const w=Math.min(290,(measured>0?measured:text.length*11)+22)
     const left=Math.max(4,Math.min(656-w,pt[0]-w/2))
     const y=Math.max(4,Math.min(canvas.height-36,pt[1]+(first?-45:14)))
-    ctx.fillStyle=colors.label;ctx.fillRect(left,y,w,32)
-    ctx.strokeStyle=first?colors.from:colors.to;ctx.lineWidth=1.5;ctx.strokeRect(left,y,w,32)
-    ctx.fillStyle=first?colors.from:colors.to
-    if(measured>270)ctx.fillText(text,left+11,y+22,w-22)
-    else ctx.fillText(text,left+11,y+22)
+    labelSpecs.push({first,text,left,y,w})
+    if(typeof document==='undefined'||!canvas.parentElement){
+      ctx.fillStyle=colors.label;ctx.fillRect(left,y,w,32)
+      ctx.strokeStyle=first?colors.from:colors.to;ctx.lineWidth=1.5;ctx.strokeRect(left,y,w,32)
+      ctx.fillStyle=first?colors.from:colors.to
+      if(measured>270)ctx.fillText(text,left+11,y+22,w-22)
+      else ctx.fillText(text,left+11,y+22)
+    }
+  }
+  if(typeof document!=='undefined'&&canvas.parentElement){
+    let wrap=canvas.parentElement
+    if(!wrap.classList?.contains('routeMapWrap')){
+      wrap=document.createElement('div')
+      wrap.className='routeMapWrap'
+      canvas.parentElement.insertBefore(wrap,canvas)
+      wrap.append(canvas)
+    }
+    wrap.querySelectorAll('.routeMapLabel').forEach(el=>el.remove())
+    const ch=canvas.height||240
+    for(const lbl of labelSpecs){
+      const tag=document.createElement('span')
+      tag.className='routeMapLabel '+(lbl.first?'from':'to')
+      tag.textContent=lbl.text
+      tag.style.left=(lbl.left/660*100).toFixed(2)+'%'
+      tag.style.top=(lbl.y/ch*100).toFixed(2)+'%'
+      wrap.append(tag)
+    }
   }
   if(point){
     const [x,y]=xy([point[4],point[3]])

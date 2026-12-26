@@ -8,7 +8,7 @@ export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
 export const WEB_DICT = {
   // Bottom nav
   'nav.flights': ['Рейсы', 'Flights'],
-  'nav.boards': ['Табло', 'Boards'],
+  'nav.boards': ['Аэропорты', 'Airports'],
   'nav.wallet': ['Кошелёк', 'Wallet'],
   'nav.search': ['Поиск', 'Search'],
   'nav.stats': ['Итоги', 'Stats'],
