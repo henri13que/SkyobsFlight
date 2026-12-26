@@ -37,7 +37,13 @@ const dateLocale=()=>en()?'en-GB':'ru'
 const dateFormats=Object.fromEntries(['ru','en-GB'].map(l=>[l,new Intl.DateTimeFormat(l,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})]))
 const format=t=>dateFormats[dateLocale()].format(t)
 const cityName=code=>tr(catalog.ru?.[code]?.[0],'')||port(code)?.[0]||''
-const notice=text=>$('#notice').textContent=text
+let noticeTimer=0
+const notice=text=>{
+  const el=$('#notice');if(!el)return
+  el.textContent=text
+  clearTimeout(noticeTimer)
+  if(text)noticeTimer=setTimeout(()=>{el.textContent=''},4500)
+}
 let catalog={airports:{},airlines:{},lines:[]}
 const port=code=>catalog.airports[code]
 const tz=code=>port(code)?.[2]||'UTC'
@@ -413,8 +419,14 @@ function show(row){
 function checkKey(r){return [r.number,r.from,r.to,r.departure].join("/")}
 // Values are functions, so that a language switch also translates earlier checks.
 function lastCheckText(r){return checksByFlight.get(checkKey(r))?.()}
+const openCardFolds=new Set()
 function render(){
-  $('#cards').replaceChildren()
+  const host=$('#cards')
+  for(const d of host.querySelectorAll('details')){
+    const key=d.querySelector('summary')?.textContent?.trim()?.slice(0,36)
+    if(key){if(d.open)openCardFolds.add(key);else openCardFolds.delete(key)}
+  }
+  host.replaceChildren()
   $('#intro').hidden=!!viewKey||rows.length>0
   if(viewKey){if(shared && shared.expires>Date.now())show(shared);return}
   const now=Date.now()
@@ -474,6 +486,10 @@ function render(){
     fold.append(sum)
     for(const group of archivedGroups)paintGroup(group,fold)
     $('#cards').append(fold)
+  }
+  for(const d of host.querySelectorAll('details')){
+    const key=d.querySelector('summary')?.textContent?.trim()?.slice(0,36)
+    if(key&&openCardFolds.has(key))d.open=true
   }
 }
 const icsInput=$('#icsFile')
@@ -631,6 +647,9 @@ function setupDocsProfile(){
       }
       citWrap.append(b)
     }
+    const showRuType=draft.citizenships.includes('RU')
+    typeWrap.hidden=!showRuType
+    if(typeWrap.previousElementSibling)typeWrap.previousElementSibling.hidden=!showRuType
     typeWrap.replaceChildren()
     for(const [val,label] of TYPES){
       const b=document.createElement('button')

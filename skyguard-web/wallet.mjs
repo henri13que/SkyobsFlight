@@ -1312,10 +1312,14 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
       twListHost.replaceChildren()
       const visible = twFilter ? twItems.filter(x => x.kind === twFilter) : twItems
-      if (!visible.length) return
+      if (!visible.length) {
+        const empty = el(twListHost, 'div', '', 'emptyTab')
+        el(empty, 'p', 'Нет карточек в этой категории')
+        return
+      }
       const twList = el(twListHost, 'div', '', 'passList')
       for (const item of visible) {
-        const card = el(twList, 'article', '', 'passCard')
+        const card = el(twList, 'article', '', 'passCard twCard')
         const kLbl = (TW_KINDS.find(x => x[0] === item.kind) || ['', item.kind])[1]
         el(card, 'small', kLbl, 'muted')
         el(card, 'strong', item.title)

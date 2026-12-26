@@ -416,6 +416,11 @@ export function setupJournal(catalog,flights,save,zone){
     const selected=group.filter(r=>r.day.startsWith(period.value)&&(!q||[label(r),r.registration,r.model,r.airline].some(s=>s?.toUpperCase().includes(q)))).sort((a,b)=>a.day.localeCompare(b.day)*(future?1:-1))
     const panel=$('statsData'),list=$('personalList')
     panel.replaceChildren();list.replaceChildren()
+    if(q){
+      const pill=line(panel,'button',tr('Фильтр: ','Filter: ')+q+' ×')
+      pill.type='button';pill.className='statsFilterPill'
+      pill.onclick=()=>{$('statsSearch').value='';refresh()}
+    }
     const data=totals(selected,ports())
     if(!selected.length)line(panel,'p',q?tr('Совпадений нет. Измените запрос или год.','No matches. Change the search or the year.'):future?tr('Будущие рейсы появятся после подтверждения планов.','Upcoming flights will appear once you confirm your plans.'):tr('Загрузите CSV или добавьте свой первый перелёт через «Данные».','Load a CSV file or add your first flight under Data.'))
     if(selected.length){

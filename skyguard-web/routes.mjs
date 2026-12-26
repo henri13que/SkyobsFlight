@@ -171,7 +171,7 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   const ratio=Math.max(.23,Math.cos(lat*Math.PI/180))
   const scale=Math.min(25,545/Math.max(.1,point?2*Math.abs(wrap(point[4]-mid))*ratio:0,Math.abs(wrap(a[4]-b[4]))*ratio),119/Math.max(.1,point?2*Math.abs(point[3]-lat):0,Math.abs(a[3]-b[3])))
   const xy=([x,y])=>[330+wrap(x-mid)*scale*ratio,103+(lat-y)*scale]
-  ctx.strokeStyle=colors.land;ctx.lineWidth=1.7
+  ctx.strokeStyle=colors.land;ctx.lineWidth=2.0
   ctx.beginPath()
   for(const line of lines){
     let prev
