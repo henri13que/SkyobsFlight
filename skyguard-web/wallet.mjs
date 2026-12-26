@@ -1351,7 +1351,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const wbRow = el(wbFold, 'div', '', 'actions')
     const wbExp = el(wbRow, 'button', 'Экспортировать кошелёк', 'quiet miniBtn'); wbExp.type = 'button'
     const wbImpLbl = el(wbRow, 'label', 'Импортировать кошелёк', 'quiet miniBtn')
-    const wbImp = el(wbImpLbl, 'input'); wbImp.type = 'file'; wbImp.accept = '.skyobs-wallet,application/octet-stream'; wbImp.hidden = true
+    const wbImp = el(wbImpLbl, 'input'); wbImp.type = 'file'; wbImp.accept = '.skyobs-wallet,application/octet-stream,*/*'; wbImp.hidden = true
+    const wbStatus = el(wbFold, 'p', '', 'passHintLine'); wbStatus.setAttribute('role', 'status')
+    const showWb = (msg, kind) => { wbStatus.textContent = msg; wbStatus.style.color = kind === 'error' ? '#e55353' : ''; report(msg, kind) }
     wbExp.onclick = async () => {
       try {
         const bundle = {
@@ -1363,23 +1365,28 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
         const a = document.createElement('a'); a.href = url; a.download = 'skyobs-wallet.skyobs-wallet'; a.click()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
-        report('Копия кошелька зашифрована и сохранена', 'ok')
+        showWb('Копия кошелька зашифрована и сохранена', 'ok')
       } catch (e) {
-        report(e?.message === 'password' ? 'Пароль должен быть не короче 12 символов' : 'Не удалось создать копию', 'error')
+        showWb(e?.message === 'password' ? 'Пароль должен быть не короче 12 символов' : 'Не удалось создать копию', 'error')
       }
     }
     wbImp.onchange = async () => {
       const file = wbImp.files?.[0]; wbImp.value = ''
       if (!file) return
+      let pwd = wbPwd.value
+      if (!pwd) {
+        pwd = prompt('Введите пароль от резервной копии кошелька (.skyobs-wallet):') || ''
+        if (!pwd) { showWb('Импорт отменён: пароль не введён', 'error'); return }
+      }
       try {
-        const decoded = await decodeWalletBackup(new Uint8Array(await file.arrayBuffer()), wbPwd.value)
+        const decoded = await decodeWalletBackup(new Uint8Array(await file.arrayBuffer()), pwd)
         saveBaggageItems(decoded.baggageItems)
         saveLounges(decoded.loungeCards)
         saveTw(decoded.travelWalletItems)
-        report(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`, 'ok')
+        showWb(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`, 'ok')
         paint()
       } catch {
-        report('Неверный пароль или повреждённый файл', 'error')
+        showWb('Неверный пароль или повреждённый файл', 'error')
       }
     }
   }
