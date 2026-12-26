@@ -822,3 +822,6 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
 .twCard small,.twCard strong{display:block;overflow-wrap:anywhere}
 .twCard .actions{margin-top:6px}
 .statsFilterPill{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;margin:0 0 10px;font-size:12px;font-weight:700;background:var(--tint);color:var(--accent);border:1px solid var(--accent);cursor:pointer}
+.cardActionFold{border-top:1px solid var(--line);padding:6px 0 0;margin:0}
+.cardActionFold summary{cursor:pointer;list-style:revert;padding:4px 2px;user-select:none}
+.cardActionFold[open] .actionGroup{margin-top:6px}

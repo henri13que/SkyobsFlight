@@ -46,6 +46,32 @@ const notice=text=>{
 }
 let catalog={airports:{},airlines:{},lines:[]}
 const port=code=>catalog.airports[code]
+function resolvePortCode(raw){
+  const q=String(raw||'').trim()
+  if(!q)return ''
+  const up=q.toUpperCase()
+  if(catalog.airports?.[up])return up
+  for(const [code,p] of Object.entries(catalog.airports||{})){
+    if(p?.[5]?.toUpperCase()===up)return code
+  }
+  const low=q.toLowerCase()
+  const ru=catalog.ru||{}
+  for(const [code,arr] of Object.entries(ru)){
+    const city=(arr?.[0]||'').toLowerCase()
+    const name=(arr?.[1]||'').toLowerCase()
+    if(city===low||name===low)return code
+  }
+  for(const [code,p] of Object.entries(catalog.airports||{})){
+    if((p?.[0]||'').toLowerCase()===low)return code
+  }
+  for(const [code,arr] of Object.entries(ru)){
+    if((arr?.[0]||'').toLowerCase().startsWith(low))return code
+  }
+  for(const [code,p] of Object.entries(catalog.airports||{})){
+    if((p?.[0]||'').toLowerCase().startsWith(low))return code
+  }
+  return up
+}
 const tz=code=>port(code)?.[2]||'UTC'
 const local=(t,code)=>wall(t,tz(code)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2.$1 ')+'\n'+friendlyTimeZone(tz(code),t,en())
 function describeZones(){
@@ -389,17 +415,21 @@ function show(row){
     }
     btnTo(gManage,tr('Удалить','Delete'),()=>{if(row.demo||confirm(tr('Удалить рейс ','Delete flight ')+row.number+'?'))save(rows.filter(r=>r!==row))},'quiet danger')
   }
-  const addGroup=(g,title)=>{
+  const addGroup=(g,title,collapsible=false)=>{
     if(!g.children.length)return
-    if(title){
+    if(collapsible){
+      const fold=document.createElement('details');fold.className='actionSection cardActionFold'
+      const sum=document.createElement('summary');sum.className='actionLabel';sum.textContent=title
+      fold.append(sum,g);actionWrap.append(fold)
+    }else if(title){
       const wrap=document.createElement('div');wrap.className='actionSection'
       const lbl=document.createElement('small');lbl.className='actionLabel';lbl.textContent=title
       wrap.append(lbl,g);actionWrap.append(wrap)
     }else actionWrap.append(g)
   }
-  addGroup(gPrimary,tr('Отслеживание и обновление','Tracking and updates'))
-  addGroup(gShare,tr('Поделиться и инструменты','Share and tools'))
-  addGroup(gManage,tr('Управление','Manage'))
+  addGroup(gPrimary,tr('Отслеживание и обновление','Tracking and updates'),false)
+  addGroup(gShare,tr('Поделиться и инструменты','Share and tools'),true)
+  addGroup(gManage,tr('Управление','Manage'),true)
   actions.replaceChildren(actionWrap)
   if(!viewKey&&!row.demo){
     const meta=card.querySelector('.meta')
@@ -1065,6 +1095,8 @@ $('#find').onsubmit=async e=>{
   if(!active(k))return
   const input=Object.fromEntries(new FormData(e.target))
   for(const key in input)input[key]=input[key].trim().toUpperCase()
+  if(input.from)input.from=resolvePortCode(input.from)
+  if(input.to)input.to=resolvePortCode(input.to)
   clearResults()
   const rev=requestId
   const message=text=>{$('#result').textContent=text}
@@ -1536,7 +1568,15 @@ function renderInlineSearchState(){
   const form=$('#inlineFind'),prov=$('#inlineProvider')
   if(!form||!prov)return
   if(!form.elements.date.value)form.elements.date.value=wall(Date.now(),zone).slice(0,10)
-  for(const opt of prov.options)opt.disabled=!active(opt.value)
+  for(const opt of prov.options){
+    const hideYandex=inlineSearchMode!=='board'&&opt.value==='yandex'
+    opt.hidden=hideYandex
+    opt.disabled=!active(opt.value)||hideYandex
+  }
+  if(prov.options[prov.selectedIndex]?.disabled){
+    const fallback=[...prov.options].find(o=>!o.disabled)
+    if(fallback)prov.value=fallback.value
+  }
   const k=prov.value
   const isBoard=inlineSearchMode==='board'||k==='yandex'
   const showNum=!isBoard&&inlineSearchMode==='number'
@@ -1762,6 +1802,9 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   if(!active(k))return
   const input=Object.fromEntries(new FormData(e.target))
   for(const key in input)input[key]=String(input[key]).trim().toUpperCase()
+  if(input.station)input.station=resolvePortCode(input.station)
+  if(input.from)input.from=resolvePortCode(input.from)
+  if(input.to)input.to=resolvePortCode(input.to)
   const list=$('#inlineOptions'),resEl=$('#inlineResult')
   list.replaceChildren();list.classList.remove('board');attribution($('#inlineCredit'),null)
   if($('#inlineBoardFilterWrap'))$('#inlineBoardFilterWrap').hidden=true
