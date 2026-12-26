@@ -151,6 +151,16 @@
 <dialog id="dataHub" aria-labelledby="dataHubTitle">
 <div class="bar keyTitle"><h2 id="dataHubTitle">Данные и копии</h2><button type="button" id="closeDataHub" class="quiet" aria-label="Закрыть">×</button></div>
 <p class="muted">Единый центр резервных копий. Все файлы шифруются AES-256-GCM прямо в браузере и совместимы с Android APK.</p>
+<details class="walletTextFold" open>
+  <summary>Какой файл за что отвечает?</summary>
+  <small class="muted" style="display:block;line-height:1.5;padding:4px 0">
+    • <code>.skyobs</code> / <code>.json</code> — полная копия: рейсы, архив, талоны, багаж → <b>Данные и копии</b><br>
+    • <code>.skyobs-wallet</code> — только кошелёк (талоны, багаж, лаунж-карты, с паролем) → <b>Кошелёк</b><br>
+    • <code>.skyobs-keys</code> — только личные API-ключи → <b>Мои API</b><br>
+    • <code>.csv</code> — таблица истории (в т.ч. myFR24 / Flightradar24) → <b>Итоги → CSV</b><br>
+    • <code>.pkpass</code> / PDF — посадочный талон → <b>Кошелёк</b>
+  </small>
+</details>
 <div class="dataHubCard">
   <strong>Журнал перелётов (<code>.skyobs</code>)</strong>
   <small id="dhJournalCount" class="muted"></small>
