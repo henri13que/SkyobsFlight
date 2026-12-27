@@ -887,3 +887,40 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-
 .autoLink{border:1px solid var(--warn-line);border-left:4px solid var(--warn-line);background:var(--warn-bg);color:var(--warn);padding:8px 12px}
 .autoLink.risky{border-color:var(--err-line);border-left-color:var(--err-line);background:var(--err-bg);color:var(--err)}
 
+/* Small screens (320px-390px) and large system font scaling safeguards */
+html,body{max-width:100%;overflow-x:clip}
+h1{font-size:clamp(26px,8vw,40px);line-height:1.12}
+#sample .route b,#cards article .route b{font-size:clamp(22px,7.2vw,32px);line-height:1.1}
+h1,h2,h3,strong,p,summary,.boardBadge,.sourceChip,.tripGroupHeader,.passCard{overflow-wrap:anywhere}
+header{flex-wrap:wrap;gap:6px 8px}
+.times{flex-wrap:wrap;gap:4px 10px}
+.times span{max-width:none;min-width:0;flex:1 1 44%}
+.bar,.actions{flex-wrap:wrap}
+#mainTabs button{min-width:0;padding:6px 2px;font-size:clamp(10px,2.8vw,12px);line-height:1.15;white-space:normal;overflow-wrap:anywhere;text-align:center}
+#mainTabs button span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.subTabs button{min-width:0;font-size:clamp(11px,3vw,14px);line-height:1.2;padding:8px 4px;white-space:normal;overflow-wrap:anywhere}
+dialog{max-width:calc(100vw - 12px);max-height:calc(100dvh - 16px);overflow-y:auto}
+.sourceChip{max-width:100%;white-space:normal;text-align:left;line-height:1.2}
+@media(max-width:380px){
+  main{padding-inline:10px}
+  #cards article{padding:12px}
+  .tripGroup{padding:8px}
+  .tripGroupHeader{margin:-8px -8px 0;padding:6px 8px;flex-wrap:wrap;gap:2px 8px}
+  .boardRow .bTitle{white-space:normal}
+  .routeMapLabel{font-size:11px;padding:1px 6px;max-width:48%}
+  .utilBtn.settingsPill{padding:0 9px}
+  .fidsDateRow input[type=date]{min-width:0;width:100%}
+}
+@media(max-width:360px){
+  .fields{grid-template-columns:1fr;gap:8px}
+  .routePickRow{grid-template-columns:1fr;gap:6px}
+  .swapBtn{width:100%;min-height:38px}
+  .subTabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:340px){
+  .metrics{grid-template-columns:1fr}
+  .passTiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mainTabs button svg{width:19px;height:19px}
+  #mainTabs button{font-size:10px}
+}
+
