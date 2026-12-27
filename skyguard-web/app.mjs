@@ -519,7 +519,10 @@ function render(){
           tr('Вылет · ','Departure · ')+value(departure,r.dep,r.from)]
         if(mct)parts.push('MCT ≈ '+mct.minutes+tr(' мин · ',' min · ')+mct.reason+' ('+mct.source+')')
         if(r.departure>=a.arrival&&r.departure-a.arrival!==departure-arrival)parts.push(tr('По плану · ','Scheduled · ')+duration(r.departure-a.arrival,en()))
-        if(departure>now&&departure>arrival)parts.push(tr('С учётом прилёта осталось · ','Time left after arrival · ')+duration(departure-Math.max(now,arrival),en()))
+        const sameAp=a.to&&r.from&&a.to===r.from
+        const diffTerm=sameAp&&a.arrivalTerminal&&r.departureTerminal&&a.arrivalTerminal!==r.departureTerminal
+        const transferLbl=!sameAp?tr('Пересадка со сменой аэропорта · ','Transfer with airport change · '):diffTerm?tr('Пересадка со сменой терминала · ','Transfer with terminal change · '):tr('Пересадка · ','Transfer · ')
+        if(departure>now&&departure>arrival)parts.push(transferLbl+duration(departure-Math.max(now,arrival),en()))
         if(r.gate)parts.push(tr('Выход · ','Gate · ')+r.gate)
         parts.push(tr('Время на багаж, контроль и дорогу не вычтено.','Time for baggage, security and walking is not deducted.'))
         for(const part of parts){

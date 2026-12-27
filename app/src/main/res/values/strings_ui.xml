@@ -409,9 +409,9 @@
     <string name="fl_track_archive">Архив · %1$s · OpenSky · %2$d точек</string>
     <string name="fl_conn_risk">Риск пропустить пересадку</string>
     <string name="fl_conn_below_mct">Ниже MCT</string>
-    <string name="fl_conn_airport_change">Смена аэропорта</string>
+    <string name="fl_conn_airport_change">Пересадка со сменой аэропорта</string>
     <string name="fl_conn_to_gate">До закрытия выхода</string>
-    <string name="fl_conn_to_dep">До вылета с учётом прилёта</string>
+    <string name="fl_conn_to_dep">Пересадка</string>
     <string name="fl_mct_line">MCT ≈ %1$d мин · %2$s (%3$s)</string>
     <string name="fl_dur_hm">%1$d ч %2$d мин</string>
     <string name="fl_dur_m">%1$d мин</string>

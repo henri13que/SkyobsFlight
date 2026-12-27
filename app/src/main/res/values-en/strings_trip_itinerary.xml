@@ -26,7 +26,7 @@
     <string name="trip_gate_time_label">Time (HH:mm)</string>
     <string name="trip_gate_cutoff_invalid">Check the time. A clock change can make it ambiguous.</string>
     <string name="trip_connection_planned">Scheduled connection</string>
-    <string name="trip_connection_to_departure">Time until departure accounting for arrival</string>
+    <string name="trip_connection_to_departure">Transfer</string>
     <string name="trip_connection_to_gate">Time until gate closure accounting for arrival</string>
     <string name="trip_connection_time_shortfall">%1$s short</string>
     <string name="trip_connection_arrival">Arrival · %1$s</string>
