@@ -392,6 +392,26 @@ class SkyGuardRepository(context: Context) {
                     listOfNotNull(found.first().flight?.trim(), found.first().r).filter(String::isNotBlank).joinToString(" · ").ifBlank { hex.uppercase() }
             }
         }
+        if (source == TrialSource.YANDEX) {
+            if (runCatching { LocalDate.parse(date) }.isFailure) return@withContext tr("Укажите корректную дату.", "Select a valid date.")
+            val routeMatch = Regex("""^\s*([A-Za-z]{3})\s*[-–—\s/→>]+\s*([A-Za-z]{3})\s*$""").matchEntire(rawInput)
+            if (routeMatch != null) {
+                val from = routeMatch.groupValues[1].uppercase()
+                val to = routeMatch.groupValues[2].uppercase()
+                val response = schedules.route(from, to, date)
+                if (response.value == null) return@withContext trialFailure(null, response.error)
+                val flights = response.value.mapNotNull { yandexToTracked(it) }.distinctBy(TrackedFlight::movementKey)
+                return@withContext if (flights.isEmpty()) {
+                    tr("Яндекс Расписания ответили, но прямых рейсов по маршруту $from → $to на эту дату нет.", "Yandex Schedules responded, but there are no direct flights on $from → $to for this date.")
+                } else tr("Найдено рейсов: ${flights.size}", "Flights found: ${flights.size}") + "\n" + flights.take(5).joinToString("\n") { flight ->
+                    listOfNotNull(
+                        flight.flightNumber,
+                        "${flight.departure?.iata ?: "?"} → ${flight.arrival?.iata ?: "?"}",
+                        listOfNotNull(flight.departure?.departureClock(), flight.arrival?.departureClock()).joinToString(" → ").ifBlank { null },
+                    ).joinToString(" · ")
+                }
+            }
+        }
         val number = flightNumberFromSearch(rawInput)
         if (number.isBlank()) return@withContext appContext.getString(R.string.flight_number_format)
         if (runCatching { LocalDate.parse(date) }.isFailure) return@withContext tr("Укажите дату в виде 2026-12-24.", "Enter the date as 2026-12-24.")
@@ -404,6 +424,7 @@ class SkyGuardRepository(context: Context) {
         val flights = result.value ?: return@withContext trialFailure(result.statusCode, result.error)
         if (flights.isEmpty()) {
             if (result.error != null) trialFailure(result.statusCode, result.error)
+            else if (source == TrialSource.YANDEX) tr("Рейс не найден в расписании хабов авиакомпании. Яндекс ищет по аэропортам — попробуйте маршрут, например SVO-LED.", "Flight not found in the airline hub schedule. Yandex searches by airports — try a route like SVO-LED.")
             else tr("Источник ответил, но рейса с таким номером на эту дату нет.", "The source responded, but it has no flight with this number on this date.")
         } else tr("Найдено рейсов: ${flights.size}", "Flights found: ${flights.size}") + "\n" + flights.take(5).joinToString("\n") { flight ->
             listOfNotNull(
@@ -582,10 +603,16 @@ class SkyGuardRepository(context: Context) {
         val hubs = carrierHubs(carrierCode)
         val matchedSegments = mutableListOf<YandexSegmentDto>()
 
+        var lastError: String? = null
+        var lastStatus: Int? = null
         for (hub in hubs) {
             if (!AviationRegistry.isValidIata(hub)) continue
             val response = call("Яндекс.Расписания") {
                 yandexApi.schedule(apiKey, hub, date, "departure")
+            }
+            if (response.value == null && response.error != null) {
+                lastError = response.error
+                lastStatus = response.statusCode
             }
             val segments = response.value?.schedule ?: response.value?.segments.orEmpty()
             segments.filterNotNull().forEach { seg ->
@@ -603,7 +630,8 @@ class SkyGuardRepository(context: Context) {
             .filter { it.matchesSearchRoute(route) }
             .distinctBy(TrackedFlight::movementKey)
 
-        return Fetch(flights, null, if (flights.isNotEmpty()) 200 else 404)
+        return if (flights.isNotEmpty()) Fetch(flights, null, 200)
+        else Fetch(emptyList(), lastError, lastStatus ?: 404)
     }
 
     private val airlinePrimaryHubs = mapOf(
