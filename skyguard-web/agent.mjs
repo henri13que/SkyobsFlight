@@ -162,8 +162,10 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       const path=document.createElementNS(ns,'path')
       path.setAttribute('d',markPath);svg.append(path);h.prepend(svg)
     }else{
-      const img=new Image();img.alt='';img.className='carrierLogo';img.referrerPolicy='no-referrer';img.onerror=()=>img.remove()
-      img.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+r.number.slice(0,2)+'.png';h.prepend(img)
+      const img=new Image();img.alt='';img.className='carrierLogo';img.referrerPolicy='no-referrer'
+      const code=r.number.slice(0,2)
+      img.onerror=()=>{if(!img.dataset.fb){img.dataset.fb='1';img.src='https://pics.avs.io/200/200/'+code+'.png'}else img.remove()}
+      img.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+code+'.png';h.prepend(img)
     }
   }
   if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')

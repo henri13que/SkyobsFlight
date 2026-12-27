@@ -809,7 +809,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         img.alt = opCode
         img.referrerPolicy = 'no-referrer'
         img.className = 'passPkLogo'
-        img.onerror = () => img.remove()
+        img.onerror = () => { if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = `https://pics.avs.io/200/200/${opCode}.png` } else img.remove() }
         left.append(img)
       }
       const leftText = el(left, 'div', '')

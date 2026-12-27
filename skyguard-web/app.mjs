@@ -309,7 +309,8 @@ function show(row){
   }
   if(!viewKey&&/^[A-Z0-9]{2}$/.test(carrier)){
     const logo=new Image()
-    logo.alt=carrier;logo.referrerPolicy='no-referrer';logo.onerror=()=>logo.remove()
+    logo.alt=carrier;logo.referrerPolicy='no-referrer'
+    logo.onerror=()=>{if(!logo.dataset.fb){logo.dataset.fb='1';logo.src='https://pics.avs.io/200/200/'+carrier+'.png'}else logo.remove()}
     logo.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+carrier+'.png'
     card.querySelector('.number').prepend(logo)
   }
