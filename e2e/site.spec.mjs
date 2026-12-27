@@ -45,7 +45,7 @@ test('посадочный талон добавляется из строки �
   await page.getByRole('button',{name:'Добавить из BCBP'}).click()
   await page.reload()
   await tab(page,'wallet').click()
-  const pass=page.locator('#walletSection .passCard').filter({hasText:'TK414'})
+  const pass=page.locator('#walletSection .passFace').filter({hasText:'TK414'})
   await expect(pass).toHaveCount(1)
   await expect(pass).toContainText('14A')
   await expect(pass.locator('canvas, svg, img').first()).toBeVisible()
