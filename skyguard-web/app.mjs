@@ -565,7 +565,7 @@ function render(){
 const icsInput=$('#icsFile')
 const openBookingEntry=()=>{
   if($('#finder')?.open)$('#finder').close()
-  setTab('wallet')
+  switchTab('wallet')
   setTimeout(()=>{
     const fold=document.getElementById('ticketsAddFold')
     if(fold)fold.open=true

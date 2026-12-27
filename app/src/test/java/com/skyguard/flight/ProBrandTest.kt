@@ -42,9 +42,10 @@ class ProBrandTest {
     }
 
     @Test fun `the personal icon has its own background and keeps its colour`() {
-        val background = "res/drawable/ic_launcher_background.xml"
-        assertTrue("#FF3B6B" in File("src/debug/$background").readText())
-        assertFalse("#FF3B6B" in File("src/main/$background").readText())
+        val symbol = "res/drawable/ic_skyguard_symbol.xml"
+        assertTrue("#FF2A54" in File("src/debug/$symbol").readText())
+        assertFalse("#FF2A54" in File("src/main/$symbol").readText())
+        assertTrue("transparent" in File("src/debug/res/drawable/ic_launcher_background.xml").readText())
         listOf("ic_launcher", "ic_launcher_round").forEach {
             assertFalse("<monochrome" in File("src/debug/res/mipmap-anydpi/$it.xml").readText())
         }
