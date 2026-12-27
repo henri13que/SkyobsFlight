@@ -101,13 +101,21 @@ internal fun ManualFlightDialog(
                 item { PassengerInput(R.string.flight_manual_departure_airport, from, { from = it }, caps = true) }
                 item { PassengerInput(R.string.flight_manual_arrival_airport, to, { to = it }, caps = true) }
                 item {
-                    PassengerInput(R.string.flight_manual_departure_date, date, {
-                        if (arrivalDate == date) arrivalDate = it
-                        date = it
-                    }, "YYYY-MM-DD")
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.flight_manual_departure_date), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        DateSelector(date, { newDate ->
+                            if (arrivalDate == date) arrivalDate = newDate
+                            date = newDate
+                        })
+                    }
                 }
                 item { PassengerInput(R.string.flight_manual_departure_time, departure, { departure = it }, "HH:mm") }
-                item { PassengerInput(R.string.flight_manual_arrival_date, arrivalDate, { arrivalDate = it }, "YYYY-MM-DD") }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.flight_manual_arrival_date), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        DateSelector(arrivalDate, { arrivalDate = it })
+                    }
+                }
                 item { PassengerInput(R.string.flight_manual_arrival_time, arrival, { arrival = it }, "HH:mm") }
                 if (error) item { Text(stringResource(R.string.flight_manual_invalid), color = MaterialTheme.colorScheme.error) }
                 item {

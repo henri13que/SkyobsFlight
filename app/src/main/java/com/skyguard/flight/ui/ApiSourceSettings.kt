@@ -6,8 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -132,19 +134,36 @@ internal fun ApiSourceSettings(
     }
     var chosen by rememberSaveable { mutableStateOf(available.first()) }
     val source = chosen.takeIf { it in available } ?: available.first()
-    var menu by remember { mutableStateOf(false) }
     var guide by rememberSaveable(source) { mutableStateOf(false) }
+    val sky = SkyTheme.colors
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(tr("Источник", "Source"), style = MaterialTheme.typography.labelLarge, color = SkyTheme.colors.muted)
-        Box {
-            OutlinedButton(onClick = { menu = true }, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
-                Text(source.title, Modifier.weight(1f), color = SkyTheme.colors.heading)
-                Icon(Icons.Default.ExpandMore, null, tint = SkyTheme.colors.accent)
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                available.forEach { item ->
-                    DropdownMenuItem(text = { Text(item.title) }, onClick = { chosen = item; menu = false })
+        Text(tr("Источник (зелёная галочка — ключ добавлен или не нужен)", "Source (green check — key saved or not required)"), style = MaterialTheme.typography.labelLarge, color = sky.muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            available.forEach { item ->
+                val selected = item == source
+                val ready = item == ApiSource.ADSB || item.secret(saved).isNotBlank()
+                Row(
+                    Modifier.background(if (selected) sky.accent else sky.card)
+                        .border(1.dp, if (selected) sky.accent else if (ready) sky.good else sky.outline)
+                        .selectable(selected, role = Role.Tab) { chosen = item }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (ready) {
+                        Icon(
+                            Icons.Default.CheckCircle,
+                            contentDescription = tr("Подключён", "Connected"),
+                            tint = if (selected) sky.onAccent else sky.good,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Text(
+                        item.title.substringBefore(" · "),
+                        color = if (selected) sky.onAccent else sky.body,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }
@@ -189,12 +208,18 @@ private fun SourceBadge(source: ApiSource, saved: ApiKeys, draft: ApiKeys) {
         stored -> tr("Ключ сохранён на этом устройстве", "Key saved on this device") to tr("Проверьте его пробным запросом ниже", "Check it with a trial request below")
         else -> tr("Ключ не введён", "No key entered") to tr("Ключ сохранится после «Применить»", "The key is saved after you tap Apply")
     }
-    Column(
-        Modifier.fillMaxWidth().background(if (stored) sky.goodBg else sky.infoBg).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+    Row(
+        Modifier.fillMaxWidth().background(if (stored || source == ApiSource.ADSB) sky.goodBg else sky.infoBg).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, fontWeight = FontWeight.SemiBold, color = if (stored) sky.onGoodBg else sky.onInfoBg)
-        Text(detail, style = MaterialTheme.typography.bodySmall, color = if (stored) sky.onGoodBg else sky.onInfoBg)
+        if (stored || source == ApiSource.ADSB) {
+            Icon(Icons.Default.CheckCircle, null, tint = sky.onGoodBg, modifier = Modifier.size(20.dp))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, color = if (stored || source == ApiSource.ADSB) sky.onGoodBg else sky.onInfoBg)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = if (stored || source == ApiSource.ADSB) sky.onGoodBg else sky.onInfoBg)
+        }
     }
 }
 
@@ -207,6 +232,7 @@ private fun TrialSearch(
 ) {
     val scope = rememberCoroutineScope()
     val hex = trial == TrialSource.ADSB
+    val yandex = trial == TrialSource.YANDEX
     var input by rememberSaveable(source) { mutableStateOf("") }
     var date by rememberSaveable { mutableStateOf(today()) }
     var result by remember(source) { mutableStateOf("") }
@@ -214,18 +240,24 @@ private fun TrialSearch(
     Column(Modifier.fillMaxWidth().border(1.dp, SkyTheme.colors.line).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(tr("Пробный поиск", "Trial search"), style = MaterialTheme.typography.titleSmall)
         Text(
-            if (hex) tr("Поиск по адресу борта, а не по номеру рейса.", "Searches by aircraft address, not by flight number.")
-            else tr("Один запрос расходует квоту вашего тарифа. Рейс в список не добавляется.", "One request uses your plan's quota. The flight is not added to your list."),
+            when {
+                hex -> tr("Поиск по адресу борта, а не по номеру рейса.", "Searches by aircraft address, not by flight number.")
+                yandex -> tr("Яндекс ищет по расписанию аэропортов: введите маршрут (SVO-LED) или номер рейса от хаба. Один запрос расходует квоту.", "Yandex searches airport schedules: enter a route (SVO-LED) or a flight number departing a hub. One request uses quota.")
+                else -> tr("Один запрос расходует квоту вашего тарифа. Рейс в список не добавляется.", "One request uses your plan's quota. The flight is not added to your list.")
+            },
             style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
         )
         OutlinedTextField(
-            value = input, onValueChange = { input = it.take(10) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            label = { Text(if (hex) "ICAO24 · 406531" else tr("Номер рейса · TK2", "Flight number · TK2")) },
+            value = input, onValueChange = { input = it.take(16) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = {
+                Text(when {
+                    hex -> "ICAO24 · 406531"
+                    yandex -> tr("Маршрут или рейс · SVO-LED / SU18", "Route or flight · SVO-LED / SU18")
+                    else -> tr("Номер рейса · TK2", "Flight number · TK2")
+                })
+            },
         )
-        if (!hex) OutlinedTextField(
-            value = date, onValueChange = { date = it.take(10) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            label = { Text(tr("Дата вылета, ГГГГ-ММ-ДД", "Departure date, YYYY-MM-DD")) },
-        )
+        if (!hex) DateSelector(date, { date = it })
         Button(
             onClick = {
                 running = true

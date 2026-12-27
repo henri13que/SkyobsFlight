@@ -172,6 +172,10 @@ internal fun SettingsHub(
                             HubSection.LICENCES -> LicencesSection()
                         }
                         Text(stringResource(R.string.text_version, BuildConfigInfo.versionName), style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+                        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                        TextButton(onClick = { uriHandler.openUri("https://github.com/henri13que/SkyobsFlight/issues") }, shape = MaterialTheme.shapes.small) {
+                            Text(tr("Сообщить об ошибке (GitHub Issues)", "Report an issue (GitHub Issues)"))
+                        }
                     }
                 }
                 if (section == HubSection.MODULES || section == HubSection.KEYS || section == HubSection.AGENT) {
