@@ -107,7 +107,7 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
                         requireNotNull(resolver.openOutputStream(uri,"wt")).use { it.write(data) }
                         null
                     } else {
-                        val data=requireNotNull(resolver.openInputStream(uri)).use { it.readNBytes(16777217) }
+                        val data=requireNotNull(resolver.openInputStream(uri)).use { it.readUpTo(16777217) }
                         JournalBackup.decode(data,secret)
                     }
                 }

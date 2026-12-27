@@ -25,7 +25,9 @@ internal enum class AppTheme(val mode: Int) {
          */
         fun select(context: Context, theme: AppTheme) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, theme.name).apply()
-            context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(theme.mode)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(theme.mode)
+            }
         }
 
         fun isDark(context: Context): Boolean = when (current(context)) {

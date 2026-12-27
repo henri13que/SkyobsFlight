@@ -47,12 +47,19 @@ class MainActivity : ComponentActivity() {
         )
 
         BuildConfigInfo.versionName = runCatching {
-            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L)).versionName
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L)).versionName
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0).versionName
+            }
         }.getOrNull().orEmpty()
 
         SkyGuardNotifications.ensureChannels(this)
         lifecycleScope.launch { updateSkyWidgets(applicationContext) }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
@@ -96,7 +103,7 @@ class MainActivity : ComponentActivity() {
     private fun sharedBoardingPassInput(intent: Intent): Pair<Uri, Boolean>? {
         val uri = runCatching {
             if (intent.action == Intent.ACTION_VIEW) intent.data
-            else intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 ?: intent.clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.uri
         }.getOrNull() ?: return null
         val readable = uri.scheme == "content" && !uri.authority.isNullOrBlank() &&

@@ -301,14 +301,18 @@ private fun ModuleTile(text: ModuleText, on: Boolean, modifier: Modifier, onChan
 @Composable
 private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
     val context = LocalContext.current
-    val locales = context.getSystemService(android.app.LocaleManager::class.java)
-    val language = locales?.applicationLocales?.toLanguageTags()?.substringBefore(',')?.substringBefore('-').orEmpty()
+    val locales = if (android.os.Build.VERSION.SDK_INT >= 33) context.getSystemService(android.app.LocaleManager::class.java) else null
+    val language = if (android.os.Build.VERSION.SDK_INT >= 33) {
+        locales?.applicationLocales?.toLanguageTags()?.substringBefore(',')?.substringBefore('-').orEmpty()
+    } else ""
     var theme by remember { mutableStateOf(AppTheme.current(context)) }
     HubCard {
-        Text(stringResource(R.string.language), style = MaterialTheme.typography.titleSmall)
-        ChoiceRow(listOf("" to stringResource(R.string.language_system), "ru" to stringResource(R.string.language_russian),
-            "en" to stringResource(R.string.language_english)), language) { tag ->
-            if (tag != language) locales?.applicationLocales = android.os.LocaleList.forLanguageTags(tag)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            Text(stringResource(R.string.language), style = MaterialTheme.typography.titleSmall)
+            ChoiceRow(listOf("" to stringResource(R.string.language_system), "ru" to stringResource(R.string.language_russian),
+                "en" to stringResource(R.string.language_english)), language) { tag ->
+                if (tag != language) locales?.applicationLocales = android.os.LocaleList.forLanguageTags(tag)
+            }
         }
         Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall)
         ChoiceRow(listOf(AppTheme.SYSTEM to stringResource(R.string.theme_system), AppTheme.LIGHT to stringResource(R.string.theme_light),
