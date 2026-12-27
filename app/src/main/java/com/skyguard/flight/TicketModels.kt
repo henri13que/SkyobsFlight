@@ -103,6 +103,7 @@ internal fun TicketsSection() {
     var vendor by rememberSaveable { mutableStateOf("") }
     var baggageFare by rememberSaveable { mutableStateOf("") }
     var price by rememberSaveable { mutableStateOf("") }
+    var rawBooking by rememberSaveable { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
 
     Surface(
@@ -127,6 +128,30 @@ internal fun TicketsSection() {
                 }
             }
             if (formOpen) {
+                OutlinedTextField(
+                    rawBooking,
+                    { rawBooking = it.take(4000) },
+                    label = { Text(tr("Вставить текст подтверждения (необязательно)", "Paste booking confirmation text (optional)")) },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(
+                    onClick = {
+                        val parsed = BookingTextParser.parse(rawBooking)
+                        if (parsed.hasAny) {
+                            parsed.pnr?.let { pnr = it }
+                            parsed.ticketNumber?.let { ticketNo = it }
+                            parsed.route?.let { route = it }
+                            parsed.price?.let { price = it }
+                            notice = tr("Поля заполнены из текста. Проверьте перед сохранением.", "Fields filled from text. Review before saving.")
+                        } else {
+                            notice = tr("Не удалось распознать PNR, билет или маршрут.", "Could not detect PNR, ticket number or route.")
+                        }
+                    },
+                    enabled = rawBooking.isNotBlank(),
+                    shape = RoundedCornerShape(0.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(tr("Распознать текст брони", "Parse booking text")) }
                 OutlinedTextField(pnr, { pnr = it.uppercase().take(12) }, label = { Text(tr("PNR / код брони · ABC123", "PNR / booking code · ABC123")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(ticketNo, { ticketNo = it.take(24) }, label = { Text(tr("Номер эл. билета (13 цифр)", "E-ticket number (13 digits)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(route, { route = it.take(64) }, label = { Text(tr("Маршрут или поездка · SVO → FCO", "Route or trip · SVO → FCO")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
