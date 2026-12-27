@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Билеты и брони / Tickets & bookings (ready for multi-language translation) -->
+    <string name="tickets_title">Билеты и брони</string>
+    <string name="tickets_subtitle">PNR, номер билета, багаж и цена — хранятся только на этом устройстве.</string>
+    <string name="tickets_parse_label">Вставить текст подтверждения (необязательно)</string>
+    <string name="tickets_parse_button">Распознать текст брони</string>
+    <string name="tickets_parse_ok">Поля заполнены из текста. Проверьте перед сохранением.</string>
+    <string name="tickets_parse_empty">Не удалось распознать PNR, билет или маршрут.</string>
+    <string name="tickets_pnr_label">PNR / код брони · ABC123</string>
+    <string name="tickets_number_label">Номер эл. билета (13 цифр)</string>
+    <string name="tickets_route_label">Маршрут или поездка · SVO → FCO</string>
+    <string name="tickets_vendor_label">Авиакомпания или агентство</string>
+    <string name="tickets_baggage_label">Тариф и багаж</string>
+    <string name="tickets_price_label">Цена и валюта (необязательно)</string>
+    <string name="tickets_save">Сохранить билет</string>
+    <string name="tickets_saved">Билет сохранён локально.</string>
+    <string name="tickets_copy_pnr">Скопировать PNR</string>
+    <string name="tickets_pnr_copied">PNR скопирован.</string>
+
+    <!-- PDF для визы и гостевой талон / Visa PDF & guest pass -->
+    <string name="visa_pdf_button">Собрать PDF для визы</string>
+    <string name="visa_pdf_title">PDF для визы</string>
+    <string name="visa_pdf_hint">Выберите период и талоны. Файл формируется на устройстве и никуда не отправляется.</string>
+    <string name="visa_pdf_no_date">Без даты</string>
+    <string name="guest_pass_mark">Пометить как чужой</string>
+    <string name="guest_pass_marked">Чужой талон ✓</string>
+</resources>
