@@ -1374,6 +1374,64 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
     }
 
+    // Persistent local trip notes & packing checklist
+    const NOTES_KEY = 'skyobs.tripNotes.v1'
+    const loadTripNotes = () => { try { const r = JSON.parse(localStorage.getItem(NOTES_KEY) || '{}'); return { note: String(r?.note || ''), items: Array.isArray(r?.items) ? r.items : [] } } catch { return { note: '', items: [] } } }
+    const saveTripNotes = (obj) => { try { localStorage.setItem(NOTES_KEY, JSON.stringify(obj)); return true } catch { return false } }
+    const tripData = loadTripNotes()
+    const tnWrap = el(container, 'section', '', 'walletTravelSection')
+    el(tnWrap, 'h2', tr('Заметки и чек-лист вещей', 'Trip notes & packing list'))
+    const doneCnt = tripData.items.filter(x => x.done).length
+    el(tnWrap, 'small', tripData.items.length ? tr(`Собрано: ${doneCnt} из ${tripData.items.length}`, `Packed: ${doneCnt} of ${tripData.items.length}`) : tr('Трансфер, отель, паспорт, зарядка · хранятся локально.', 'Transfer, hotel, passport, charger · stored locally.'), 'muted')
+    const tnFold = el(tnWrap, 'details', '', 'walletTextFold')
+    el(tnFold, 'summary', tr('Открыть заметки и список вещей', 'Open notes and packing list'))
+    const tnBody = el(tnFold, 'div', '', 'walletBcbp')
+    const tnArea = document.createElement('textarea')
+    tnArea.rows = 3
+    tnArea.value = tripData.note
+    tnArea.placeholder = tr('Встреча у выхода B, адрес отеля…', 'Meeting at exit B, hotel address…')
+    tnArea.oninput = () => saveTripNotes({ ...loadTripNotes(), note: tnArea.value.slice(0, 2000) })
+    const tnRow = el(tnBody, 'div', '', 'actions')
+    const tnItemIn = document.createElement('input')
+    tnItemIn.type = 'text'
+    tnItemIn.placeholder = tr('Добавить пункт', 'Add item')
+    tnItemIn.style.flex = '1'
+    const tnAddBtn = document.createElement('button')
+    tnAddBtn.type = 'button'
+    tnAddBtn.textContent = '＋'
+    tnAddBtn.onclick = () => {
+      const clean = tnItemIn.value.trim()
+      if (!clean) return
+      const cur = loadTripNotes()
+      saveTripNotes({ ...cur, items: [...cur.items, { id: 'cl-' + Date.now(), text: clean.slice(0, 100), done: false }] })
+      paint()
+    }
+    tnRow.append(tnItemIn, tnAddBtn)
+    tnBody.prepend(tnArea)
+    for (const entry of tripData.items) {
+      const line = el(tnBody, 'label', '', 'visaPdfItem')
+      const cb = document.createElement('input')
+      cb.type = 'checkbox'
+      cb.checked = Boolean(entry.done)
+      cb.onchange = () => {
+        const cur = loadTripNotes()
+        saveTripNotes({ ...cur, items: cur.items.map(x => x.id === entry.id ? { ...x, done: cb.checked } : x) })
+        paint()
+      }
+      const sp = el(line, 'span', entry.text)
+      sp.style.flex = '1'
+      if (entry.done) sp.style.textDecoration = 'line-through'
+      const del = el(line, 'button', '×', 'quiet')
+      del.type = 'button'
+      del.onclick = (e) => {
+        e.preventDefault()
+        const cur = loadTripNotes()
+        saveTripNotes({ ...cur, items: cur.items.filter(x => x.id !== entry.id) })
+        paint()
+      }
+      line.prepend(cb)
+    }
+
     // Persistent lounge cards (LoungeKey / Visa Airport Companion / Priority Pass)
     const LOUNGE_KEY = 'skyobs.loungeCards.v1'
     const loadLounges = () => { try { const r = JSON.parse(localStorage.getItem(LOUNGE_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }

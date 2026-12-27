@@ -694,6 +694,9 @@ fun WalletTab(
                 item(key = "tickets_section") {
                     com.skyguard.flight.TicketsSection()
                 }
+                item(key = "trip_notes_section") {
+                    com.skyguard.flight.TripNotesSection()
+                }
                 item(key = "travel_wallet_cards") {
                     TravelWalletSection()
                 }
