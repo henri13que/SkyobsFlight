@@ -6,7 +6,7 @@
 <script src="/theme.js"></script><link rel="stylesheet" href="/style.css"><title>SkyObs · Рейсы</title>
 <script type="module" src="/app.mjs"></script></head>
 <body data-tab="flights"><main>
-<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">1.0.2</small><small id="host">WEB</small><div class="utilIcons" aria-label="Настройки"><button id="langToggleBtn" class="utilBtn langPill" title="RU / EN" aria-label="RU / EN">EN</button><button id="custom" class="utilBtn settingsPill" title="Настройки" aria-label="Настройки">⚙ Настройки</button><button id="agentPanel" class="utilHook" hidden tabindex="-1" aria-hidden="true">🔗</button><button id="dataHubBtn" class="utilHook" tabindex="-1" aria-hidden="true">💾</button><button id="settings" class="utilHook" tabindex="-1" aria-hidden="true">🔑</button><button id="guideOpen" class="utilHook" tabindex="-1" aria-hidden="true">?</button></div></header>
+<header><img src="/icon.svg" width="34" height="34" alt=""> SKYOBS <small class="test">1.0.2</small><small id="host">WEB</small><div class="utilIcons" aria-label="Настройки"><button id="custom" class="utilBtn settingsPill" title="Настройки" aria-label="Настройки">⚙ Настройки</button><button id="agentPanel" class="utilHook" hidden tabindex="-1" aria-hidden="true">🔗</button><button id="dataHubBtn" class="utilHook" tabindex="-1" aria-hidden="true">💾</button><button id="settings" class="utilHook" tabindex="-1" aria-hidden="true">🔑</button><button id="guideOpen" class="utilHook" tabindex="-1" aria-hidden="true">?</button></div></header>
 <div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
 <p id="zone"></p><p role="status" id="notice"></p>
 <section id="tools">
@@ -115,6 +115,7 @@
 <p id="journalMessage" role="status"></p></section>
 <dialog id="builder" aria-labelledby="buildTitle">
 <div class="bar keyTitle"><h2 id="buildTitle">Мой SkyObs</h2><small id="count"></small><button type="button" class="quiet" aria-label="Закрыть" data-close-dialog>×</button></div>
+<label class="langSelectRow">Язык<select id="langSelect" autocomplete="off"><option value="ru">Русский</option><option value="en">English</option></select></label>
 <p>Всегда доступны ручное добавление рейсов, местное время, пересадки короче суток, личный профиль и импорт CSV. Выберите, чем дополнить карточку. Инструкции и условия подключения — ниже.</p>
 <div class="actions" id="sets"></div><div id="tiles"></div>
 <section id="sample" aria-label="Пример карточки">

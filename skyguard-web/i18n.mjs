@@ -4,6 +4,8 @@ import { EXTRA_EN, extraPatterns } from './i18n-texts.mjs'
 import { statusEn, weatherEn } from './terms.mjs'
 
 export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
+export const SUPPORTED_LANGS = ['ru', 'en']
+export const PLANNED_LANGS = ['hr', 'bs', 'sr', 'sr-Latn', 'de', 'es']
 
 export const WEB_DICT = {
   // Bottom nav

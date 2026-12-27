@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tickets & bookings -->
+    <string name="tickets_title">Tickets &amp; bookings</string>
+    <string name="tickets_subtitle">PNR, e-ticket number, baggage and price — stored locally only.</string>
+    <string name="tickets_parse_label">Paste booking confirmation text (optional)</string>
+    <string name="tickets_parse_button">Parse booking text</string>
+    <string name="tickets_parse_ok">Fields filled from text. Review before saving.</string>
+    <string name="tickets_parse_empty">Could not detect PNR, ticket number or route.</string>
+    <string name="tickets_pnr_label">PNR / booking code · ABC123</string>
+    <string name="tickets_number_label">E-ticket number (13 digits)</string>
+    <string name="tickets_route_label">Route or trip · SVO → FCO</string>
+    <string name="tickets_vendor_label">Airline or agency</string>
+    <string name="tickets_baggage_label">Fare &amp; baggage</string>
+    <string name="tickets_price_label">Price &amp; currency (optional)</string>
+    <string name="tickets_save">Save ticket</string>
+    <string name="tickets_saved">Ticket saved locally.</string>
+    <string name="tickets_copy_pnr">Copy PNR</string>
+    <string name="tickets_pnr_copied">PNR copied.</string>
+
+    <!-- Visa PDF & guest pass -->
+    <string name="visa_pdf_button">Export Visa PDF</string>
+    <string name="visa_pdf_title">Visa PDF export</string>
+    <string name="visa_pdf_hint">Choose a period and boarding passes. The PDF is generated offline on your device.</string>
+    <string name="visa_pdf_no_date">No date</string>
+    <string name="guest_pass_mark">Mark as guest</string>
+    <string name="guest_pass_marked">Guest pass ✓</string>
+</resources>

@@ -2071,11 +2071,12 @@ window.skyobsApplyLang=(lang=getWebLang())=>{
   renderInlineSearchState()
   render()
   relabelJournal?.()
+  if($('#langSelect'))$('#langSelect').value=lang
   if(currentTab==='boards')renderBoards()
   if(currentTab==='wallet')renderWallet()
 }
-if($('#langToggleBtn'))$('#langToggleBtn').onclick=()=>{
-  const next=setWebLang(getWebLang()==='en'?'ru':'en')
+if($('#langSelect'))$('#langSelect').onchange=e=>{
+  const next=setWebLang(e.target.value)
   window.skyobsApplyLang(next)
 }
 if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just created
