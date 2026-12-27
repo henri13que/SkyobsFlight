@@ -733,13 +733,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       return
     }
 
+    const isLegPast = leg => {
+      const m = rows.find(r => normNum(r.number) === normNum(leg.number) && (!leg.from || r.from === leg.from) && (!leg.to || r.to === leg.to) && (!leg.date || wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10) === leg.date))
+      if (m) {
+        const arrMs = m.arr?.actual ? m.arr.time : (m.arr?.time ?? m.arrival)
+        const finished = Boolean(m.arr?.actual || /прибыл|приземлился|отмен|arrived|landed|cancel/i.test(m.status || ''))
+        if (finished && Number.isFinite(arrMs) && Date.now() - arrMs >= 3600000) return true
+        return false
+      }
+      if (!leg.date) return false
+      const depTz = catalog?.airports?.[leg.from]?.[2] || 'UTC'
+      const localToday = wall(Date.now(), depTz).slice(0, 10)
+      return leg.date < localToday
+    }
     const isCompletedPass = p => {
       if (p.archivedAt) return true
-      const m = rows.find(r => normNum(r.number) === normNum(p.number) && (!p.from || r.from === p.from) && (!p.to || r.to === p.to) && (!p.date || wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10) === p.date))
-      if (!m) return false
-      const arrMs = m.arr?.actual ? m.arr.time : (m.arr?.time ?? m.arrival)
-      const finished = Boolean(m.arr?.actual || /прибыл|приземлился|отмен|arrived|landed|cancel/i.test(m.status || ''))
-      return finished && Number.isFinite(arrMs) && Date.now() - arrMs >= 3600000
+      const legs = Array.isArray(p.segments) && p.segments.length ? p.segments : [p]
+      return legs.every(isLegPast)
     }
     const activePasses = passes.filter(p => !isCompletedPass(p))
     const archivedPasses = passes.filter(p => isCompletedPass(p))
