@@ -107,6 +107,29 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   let pending=false
   const show=msg=>{state.textContent=msg}
   const isFlight=k=>k==='oag'||k==='rapid'||k==='variflight'
+  const shortNames={oag:'OAG',rapid:'AeroDataBox',variflight:'VariFlight',yandex:'Яндекс Расписания',adsb:'ADSB.lol',sky:'OpenSky'}
+  function renderSourceChips(){
+    const host=$('#sourceChips')
+    if(!host)return
+    host.replaceChildren()
+    for(const opt of picker.options){
+      if(opt.disabled)continue
+      const k=opt.value
+      const ready=k==='adsb'||client.has(k)||Boolean(readLocalKeys()[k]?.key)
+      const btn=document.createElement('button')
+      btn.type='button'
+      btn.className='sourceChip'+(k===picker.value?' is-active':'')+(ready?' is-ready':'')
+      btn.setAttribute('role','tab')
+      btn.setAttribute('aria-selected',String(k===picker.value))
+      btn.textContent=(ready?'✓ ':'')+(shortNames[k]||opt.textContent)
+      btn.onclick=()=>{
+        if(picker.value===k)return
+        picker.value=k
+        display()
+      }
+      host.append(btn)
+    }
+  }
   function badge(){
     const k=picker.value,has=client.has(k),secure=k==='adsb'?null:store(),rev=generation
     const label=k==='sky'?'Токен':'Ключ'
@@ -140,12 +163,13 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     describe()
     if(!position||!['sky','adsb'].includes(previousSource))$('#probeCode').value=''
     previousSource=k
-    $('#probeCode').maxLength=position?6:isFlight(k)?9:3
-    $('#probeCode').placeholder=position?'ICAO24 · 406531':isFlight(k)?'Номер рейса · TK2':'IATA · LED'
+    $('#probeCode').maxLength=position?6:isFlight(k)?9:9
+    $('#probeCode').placeholder=position?'ICAO24 · 406531':isFlight(k)?'Номер рейса · TK2':'IATA или маршрут · LED / SVO-LED'
     $('#probeDate').hidden=position
     $('#probeDate').value=today()
     $('#checkSource').textContent=isFlight(k)?'Проверить и найти рейс':position?'Проверить HEX':'Проверить вылеты'
-    $('#cost').textContent=isFlight(k)?'Один поиск расходует квоту вашего тарифа.':k==='yandex'?'При наличии рейсов также запрашивается баннер Яндекса.':'Поиск по бортовому адресу, а не по номеру рейса.'
+    $('#cost').textContent=isFlight(k)?'Один поиск расходует квоту вашего тарифа.':k==='yandex'?'Яндекс ищет по расписанию аэропортов (например, LED или SVO-LED). При наличии рейсов запрашивается баннер Яндекса.':'Поиск по бортовому адресу, а не по номеру рейса.'
+    renderSourceChips()
     const guide=$('#guide-'+(k==='variflight'?'var':k)).cloneNode(true)
     guide.removeAttribute('id')
     guide.querySelector('summary').textContent='Как подключить и проверить'
@@ -211,6 +235,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       removeLocalKey(k)
     }
     onChange(k)
+    renderSourceChips()
     report(savedMsg+' Проверка выполняется по отдельной кнопке.')
     return true
   }
@@ -342,9 +367,11 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     if(k==='sky'&&!$('#skyRights').checked)return report('Проверьте условия использования OpenSky. Для публичного наблюдения выберите ADSB.lol.')
     if(field.value&&!accept(k,report))return
     const id=$('#probeCode').value.trim().toUpperCase(),date=$('#probeDate').value
-    if(!id)return report(isFlight(k)?'Укажите номер рейса.':k==='yandex'?'Введите код аэропорта.':'Введите шестизначный HEX.')
+    if(!id)return report(isFlight(k)?'Укажите номер рейса.':k==='yandex'?'Введите код аэропорта (LED) или маршрут (SVO-LED).':'Введите шестизначный HEX.')
     report('Проверяю '+providerLabels[k]+'…')
-    const args=isFlight(k)?{date,number:id}:k==='yandex'?{station:id,date,event:'departure'}:{hex:id.toLowerCase()}
+    const routeMatch=k==='yandex'?id.match(/^([A-Z]{3})\s*[-–—/\s→>]+\s*([A-Z]{3})$/):null
+    const yandexStation=routeMatch?routeMatch[1]:id
+    const args=isFlight(k)?{date,number:id}:k==='yandex'?{station:yandexStation,date,event:'departure'}:{hex:id.toLowerCase()}
     const result=await client.run(k,args)
     if(!valid())return
     if(result.error)return report(explain(k,result,client.mode(k)))
@@ -354,7 +381,13 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       dialog.close()
       onFlights(k,args,data.rows)
     }else if(k==='yandex'){
-      report(boardText(data,id));attribution($('#probeCredit'),data.list.length?data:null)
+      if(routeMatch){
+        const filtered=(data.list||[]).filter(item=>String(item.to||'').toUpperCase()===routeMatch[2]||String(item.title||'').toUpperCase().includes(routeMatch[2]))
+        report(boardText({...data,list:filtered},routeMatch[1]+' → '+routeMatch[2]))
+        attribution($('#probeCredit'),filtered.length?data:null)
+      }else{
+        report(boardText(data,id));attribution($('#probeCredit'),data.list.length?data:null)
+      }
     }else report(positionText(k,data))
   })
   // Auto-load saved keys once on page startup (localStorage first, then Telegram SecureStorage).

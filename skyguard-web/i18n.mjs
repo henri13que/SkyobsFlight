@@ -575,6 +575,8 @@ function syncObserver(doc, lang) {
 export const STATIC_EN = {
   'Аэропорты': 'Airports',
   'Политика конфиденциальности': 'Privacy Policy',
+  'Сообщить об ошибке': 'Report an issue',
+  'Состав списка меняется в «Мой SkyObs». Зелёная галочка — ключ добавлен или не нужен.': 'The list changes in My SkyObs. Green check — key saved or not required.',
   // Header, footer, navigation
   'Настройки': 'Settings',
   'Разделы': 'Sections',
