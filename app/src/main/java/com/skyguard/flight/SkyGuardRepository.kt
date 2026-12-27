@@ -3347,7 +3347,7 @@ class SkyGuardRepository(context: Context) {
         val airportIatas = when {
             subscribedRussianOnly -> (getSubscribedAirports() + getSavedFlights()
                 .filter {
-                    val depMs = it.departureBestInstant()?.toEpochMilli()
+                    val depMs = it.departure?.bestInstant?.toEpochMilli()
                     it.status != FlightStatus.CANCELED &&
                         !it.hasDeparted(now) &&
                         !it.hasLandedAtDestination(now) &&
