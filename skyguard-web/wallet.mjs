@@ -777,6 +777,14 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         img.alt = ''
         img.className = 'passPkLogo'
         left.append(img)
+      } else if (/^[A-Z0-9]{2}$/.test(opCode)) {
+        const img = document.createElement('img')
+        img.src = `https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/${opCode}.png`
+        img.alt = opCode
+        img.referrerPolicy = 'no-referrer'
+        img.className = 'passPkLogo'
+        img.onerror = () => img.remove()
+        left.append(img)
       }
       const leftText = el(left, 'div', '')
       el(leftText, 'strong', view.number)

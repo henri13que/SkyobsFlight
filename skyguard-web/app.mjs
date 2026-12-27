@@ -302,7 +302,7 @@ function show(row){
       topBar.classList.add('hasAccent')
     }
   }
-  if(!viewKey&&!row.demo&&enabled.has('logos')&&/^[A-Z0-9]{2}$/.test(carrier)){
+  if(!viewKey&&/^[A-Z0-9]{2}$/.test(carrier)){
     const logo=new Image()
     logo.alt=carrier;logo.referrerPolicy='no-referrer';logo.onerror=()=>logo.remove()
     logo.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+carrier+'.png'
