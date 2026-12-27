@@ -43,8 +43,8 @@ class ProBrandTest {
 
     @Test fun `the personal icon has its own background and keeps its colour`() {
         val background = "res/drawable/ic_launcher_background.xml"
-        assertTrue("#E53935" in File("src/debug/$background").readText())
-        assertFalse("#E53935" in File("src/main/$background").readText())
+        assertTrue("#FF3B6B" in File("src/debug/$background").readText())
+        assertFalse("#FF3B6B" in File("src/main/$background").readText())
         listOf("ic_launcher", "ic_launcher_round").forEach {
             assertFalse("<monochrome" in File("src/debug/res/mipmap-anydpi/$it.xml").readText())
         }
