@@ -1,6 +1,7 @@
 // English texts of the settings dialogs and the Wallet, keyed by the Russian source text.
 // i18n.mjs looks them up when it translates the page, so the Russian text stays the only one in the views.
 export const EXTRA_EN = {
+  'Состав списка меняется в «Мой SkyObs». Зелёная галочка — ключ добавлен или не нужен.': 'The list changes in My SkyObs. Green check — key saved or not required.',
   // My SkyObs: modules
   'Разделы настроек': 'Settings sections',
   'Минимум': 'Minimum',

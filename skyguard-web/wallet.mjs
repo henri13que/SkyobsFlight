@@ -1153,27 +1153,147 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
 
     if (archivedPasses.length) {
       const archFold = el(container, 'details', '', 'walletTextFold')
-      el(archFold, 'summary', `Архив талонов (${archivedPasses.length})`)
-      const archList = el(archFold, 'div', '', 'passList')
-      for (const ap of archivedPasses) {
-        const ac = el(archList, 'article', '', 'passCard')
-        el(ac, 'strong', [ap.number, ap.from && ap.to ? `${ap.from} → ${ap.to}` : ''].filter(Boolean).join(' · '))
-        const meta = [ap.date, ap.passenger].filter(Boolean).join(' · ')
-        if (meta) el(ac, 'small', meta, 'muted')
-        const aFoot = el(ac, 'div', '', 'actions')
-        const restBtn = el(aFoot, 'button', 'Вернуть в кошелёк', 'quiet')
-        restBtn.type = 'button'
-        restBtn.onclick = () => {
-          const next = passes.map(p => p.id === ap.id ? { ...p, archivedAt: 0 } : p)
-          if (savePasses(next)) { passes = next; paint() }
-        }
-        const rmBtn = el(aFoot, 'button', 'Удалить', 'quiet danger')
-        rmBtn.type = 'button'
-        rmBtn.onclick = () => {
-          const next = passes.filter(p => p.id !== ap.id)
-          if (savePasses(next)) { passes = next; paint() }
+      el(archFold, 'summary', tr(`Архив талонов (${archivedPasses.length})`, `Boarding pass archive (${archivedPasses.length})`))
+      const visaBtn = el(archFold, 'button', tr('Собрать PDF для визы', 'Export Visa PDF'), 'quiet miniBtn')
+      visaBtn.type = 'button'
+      visaBtn.style.margin = '6px 0'
+      visaBtn.onclick = () => openVisaPdfDialog(archivedPasses)
+
+      const sortedArch = [...archivedPasses].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+      const byYear = new Map()
+      for (const ap of sortedArch) {
+        const y = /^\d{4}/.test(String(ap.date || '')) ? String(ap.date).slice(0, 4) : ''
+        if (!byYear.has(y)) byYear.set(y, [])
+        byYear.get(y).push(ap)
+      }
+      for (const [year, list] of byYear.entries()) {
+        el(archFold, 'div', year || tr('Без даты', 'No date'), 'archiveYearHeading')
+        const archList = el(archFold, 'div', '', 'passList')
+        for (const ap of list) {
+          const ac = el(archList, 'article', '', 'passCard')
+          el(ac, 'strong', [ap.number, ap.from && ap.to ? `${ap.from} → ${ap.to}` : ''].filter(Boolean).join(' · '))
+          const meta = [ap.date, ap.passenger].filter(Boolean).join(' · ')
+          if (meta) el(ac, 'small', meta, 'muted')
+          const aFoot = el(ac, 'div', '', 'actions')
+          const restBtn = el(aFoot, 'button', 'Вернуть в кошелёк', 'quiet')
+          restBtn.type = 'button'
+          restBtn.onclick = () => {
+            const next = passes.map(p => p.id === ap.id ? { ...p, archivedAt: 0 } : p)
+            if (savePasses(next)) { passes = next; paint() }
+          }
+          const rmBtn = el(aFoot, 'button', 'Удалить', 'quiet danger')
+          rmBtn.type = 'button'
+          rmBtn.onclick = () => {
+            const next = passes.filter(p => p.id !== ap.id)
+            if (savePasses(next)) { passes = next; paint() }
+          }
         }
       }
+    }
+
+    function openVisaPdfDialog(list) {
+      const sorted = [...list].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+      const years = [...new Set(sorted.map(p => /^\d{4}/.test(String(p.date || '')) ? String(p.date).slice(0, 4) : '').filter(Boolean))].sort().reverse()
+      let selectedYear = ''
+      const excluded = new Set()
+
+      const dlg = document.createElement('dialog')
+      dlg.className = 'visaPdfDialog'
+      const bar = el(dlg, 'div', '', 'bar keyTitle')
+      el(bar, 'h3', tr('PDF для визы', 'Visa PDF export'))
+      const xBtn = el(bar, 'button', '×', 'quiet')
+      xBtn.type = 'button'
+      xBtn.setAttribute('aria-label', tr('Закрыть', 'Close'))
+      xBtn.onclick = () => dlg.close()
+      el(dlg, 'p', tr('Выберите период и талоны. PDF формируется локально через печать браузера и никуда не отправляется.', 'Choose a period and passes. The PDF is created locally via browser print and never uploaded.'), 'muted')
+
+      const chipsHost = el(dlg, 'div', '', 'visaPdfChips')
+      const listHost = el(dlg, 'div', '', 'visaPdfList')
+      const saveBtn = el(dlg, 'button', '', '')
+      saveBtn.type = 'button'
+
+      const getVisible = () => selectedYear ? sorted.filter(p => String(p.date || '').startsWith(selectedYear)) : sorted
+      const paintDlg = () => {
+        chipsHost.replaceChildren()
+        const mkChip = (val, label) => {
+          const b = el(chipsHost, 'button', label, 'sourceChip' + (selectedYear === val ? ' is-active' : ''))
+          b.type = 'button'
+          b.onclick = () => { selectedYear = val; paintDlg() }
+        }
+        mkChip('', tr(`Все (${sorted.length})`, `All (${sorted.length})`))
+        for (const y of years) mkChip(y, `${y} (${sorted.filter(p => String(p.date || '').startsWith(y)).length})`)
+
+        listHost.replaceChildren()
+        const vis = getVisible()
+        for (const p of vis) {
+          const row = el(listHost, 'label', '', 'visaPdfItem')
+          const cb = document.createElement('input')
+          cb.type = 'checkbox'
+          cb.checked = !excluded.has(p.id)
+          cb.onchange = () => {
+            if (cb.checked) excluded.delete(p.id)
+            else excluded.add(p.id)
+            const n = getVisible().filter(x => !excluded.has(x.id)).length
+            saveBtn.disabled = n === 0
+            saveBtn.textContent = tr(`Печать / PDF (${n})`, `Print / PDF (${n})`)
+          }
+          row.append(cb)
+          const txt = el(row, 'span', [p.from && p.to ? `${p.from} → ${p.to}` : '—', p.number, p.date].filter(Boolean).join(' · '))
+          void txt
+        }
+        const n = vis.filter(x => !excluded.has(x.id)).length
+        saveBtn.disabled = n === 0
+        saveBtn.textContent = tr(`Печать / PDF (${n})`, `Print / PDF (${n})`)
+      }
+
+      saveBtn.onclick = () => {
+        const chosen = getVisible().filter(x => !excluded.has(x.id)).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))
+        if (!chosen.length) return
+        dlg.close()
+        let printHost = document.getElementById('visaPrintArea')
+        if (!printHost) {
+          printHost = document.createElement('div')
+          printHost.id = 'visaPrintArea'
+          document.body.append(printHost)
+        }
+        printHost.replaceChildren()
+        const head = el(printHost, 'div', '', 'vpHead')
+        el(head, 'h1', tr('SkyObs · Архив посадочных талонов', 'SkyObs · Boarding Pass Archive'))
+        el(head, 'p', tr(`Перелётов: ${chosen.length} · Сформировано: ${new Date().toLocaleDateString('ru-RU')} · Локальный экспорт`, `Flights: ${chosen.length} · Generated: ${new Date().toLocaleDateString('en-US')} · Local offline export`))
+        for (const p of chosen) {
+          const card = el(printHost, 'div', '', 'vpCard')
+          const left = el(card, 'div', '')
+          el(left, 'div', p.from && p.to ? `${p.from} → ${p.to}` : '—', 'vpRoute')
+          const grid = el(left, 'div', '', 'vpGrid')
+          const addCell = (lbl, val) => {
+            const c = el(grid, 'div', '')
+            el(c, 'small', lbl)
+            el(c, 'strong', String(val || '—'))
+          }
+          addCell(tr('Рейс', 'Flight'), p.number)
+          addCell(tr('Дата', 'Date'), p.date)
+          addCell(tr('Пассажир', 'Passenger'), p.passenger)
+          addCell('PNR', p.pnr)
+          addCell(tr('Место', 'Seat'), p.seat)
+          addCell(tr('Рег.', 'Seq'), p.seq)
+          const right = el(card, 'div', '', 'vpBarcode')
+          if (p.raw) {
+            try { placeCode(right, p.raw, p.format || 'qr') } catch {}
+          }
+          el(right, 'small', String(p.format || 'qr').toUpperCase())
+        }
+        window.print()
+      }
+
+      const actions = el(dlg, 'div', '', 'actions')
+      const cancelBtn = el(actions, 'button', tr('Отмена', 'Cancel'), 'quiet')
+      cancelBtn.type = 'button'
+      cancelBtn.onclick = () => dlg.close()
+      actions.prepend(saveBtn)
+      dlg.onclose = () => dlg.remove()
+      document.body.append(dlg)
+      paintDlg()
+      dlg.showModal()
     }
 
     // Persistent lounge cards (LoungeKey / Visa Airport Companion / Priority Pass)

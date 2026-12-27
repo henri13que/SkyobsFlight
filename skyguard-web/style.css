@@ -830,3 +830,34 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
 .settingsHubTabs{position:sticky;top:0;z-index:5;background:var(--surface);padding-top:4px;margin-top:-4px}
 :root[data-tg] body{padding-bottom:env(safe-area-inset-bottom,0px)}
 :root[data-tg] dialog{width:min(98%,560px);max-height:94dvh}
+
+/* API source status chips (Web parity with Android 4.0.25) */
+.sourceChips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px}
+.sourceChip{min-height:34px;padding:6px 10px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text);font-size:12px;font-weight:700;cursor:pointer}
+.sourceChip.is-ready{border-color:var(--ok);color:var(--ok)}
+.sourceChip.is-active{background:var(--accent);border-color:var(--accent);color:var(--on-accent,#fff)}
+.sourceChip.is-active.is-ready{background:var(--accent);border-color:var(--accent);color:var(--on-accent,#fff)}
+.srOnlyLabel{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* Archive year headers & Visa PDF print layout (Web parity with Android 4.0.26) */
+.archiveYearHeading{margin:10px 0 4px;font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.04em}
+.visaPdfDialog{width:min(94%,520px);border:1px solid var(--line-strong);background:var(--surface);color:var(--text);padding:16px}
+.visaPdfList{max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.visaPdfItem{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);background:var(--surface-2);cursor:pointer;font-size:13px}
+.visaPdfChips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#visaPrintArea{display:none}
+@media print{
+  body>*:not(#visaPrintArea){display:none!important}
+  #visaPrintArea{display:block!important;padding:12mm;font-family:Arial,sans-serif;color:#102a43;background:#fff}
+  .vpHead{border-bottom:2px solid #0077b6;padding-bottom:6px;margin-bottom:12px}
+  .vpHead h1{margin:0;font-size:16pt;color:#102a43}
+  .vpHead p{margin:4px 0 0;font-size:9pt;color:#52606d}
+  .vpCard{display:flex;justify-content:space-between;gap:12px;border:1px solid #bcccdc;border-top:4px solid #0077b6;background:#f8fafc;padding:12px;margin-bottom:12px;page-break-inside:avoid;break-inside:avoid}
+  .vpRoute{font-size:18pt;font-weight:700;margin:0 0 6px}
+  .vpGrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;font-size:9.5pt}
+  .vpGrid small{display:block;font-size:7pt;color:#788694;text-transform:uppercase}
+  .vpBarcode{flex:0 0 130px;background:#fff;border:1px solid #d9e2ec;padding:6px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .vpBarcode canvas,.vpBarcode svg,.vpBarcode img{max-width:116px;max-height:116px;width:auto;height:auto}
+  .vpBarcode small{font-size:7pt;color:#52606d;margin-top:4px}
+}
+
