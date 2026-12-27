@@ -24,7 +24,7 @@ internal object PkPassImport {
     class Invalid : IOException()
 
     fun read(input: InputStream): BoardingPass {
-        val archive = input.readNBytes(MAX_PACKAGE + 1)
+        val archive = input.readUpTo(MAX_PACKAGE + 1)
         if (archive.size > MAX_PACKAGE) throw Invalid()
         val digests = mutableMapOf<String, String>()
         val documents = mutableMapOf<String, ByteArray>()

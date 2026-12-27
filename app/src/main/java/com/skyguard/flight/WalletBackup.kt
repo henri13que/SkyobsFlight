@@ -290,7 +290,7 @@ internal fun WalletBackupPanel(
                         requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
                         null
                     } else {
-                        val data = requireNotNull(resolver.openInputStream(uri)).use { it.readNBytes(16_777_217) }
+                        val data = requireNotNull(resolver.openInputStream(uri)).use { it.readUpTo(16_777_217) }
                         WalletBackup.decode(data, secret)
                     }
                 }

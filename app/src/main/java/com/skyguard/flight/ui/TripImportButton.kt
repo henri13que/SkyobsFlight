@@ -85,7 +85,7 @@ internal fun TripImportButton(
                 } else present(lines(flights))
             } else {
                 val parsed = withContext(Dispatchers.IO) {
-                    val bytes = requireNotNull(resolver.openInputStream(uri)).use { it.readNBytes(TRIP_LIMIT + 1) }
+                    val bytes = requireNotNull(resolver.openInputStream(uri)).use { it.readUpTo(TRIP_LIMIT + 1) }
                     require(bytes.size <= TRIP_LIMIT)
                     parseTrip(bytes.decodeToString(throwOnInvalidSequence = true))
                 }

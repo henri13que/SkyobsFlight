@@ -30,7 +30,7 @@ android {
 
     defaultConfig {
         applicationId = "com.skyguard.flight"
-        minSdk = 35
+        minSdk = 29
         targetSdk = 37
         buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"\"")
         buildConfigField("boolean", "PLAY", "false")

@@ -175,7 +175,8 @@ internal object FlightLiveNotifications {
                 context.getString(R.string.live_open_pass),
                 flightPendingIntent(context, flight.id, pass),
             )
-            builder.addAction(action.setAuthenticationRequired(true).build())
+            if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true)
+            builder.addAction(action.build())
         }
         val refreshIntent = PendingIntent.getBroadcast(
             context,

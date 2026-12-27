@@ -237,9 +237,11 @@ fun WalletTab(
             }
         }
     }
+    var guestPassIds by remember { mutableStateOf(com.skyguard.flight.GuestPassStore.load(context)) }
     if (showVisaPdfDialog && archivedPasses.isNotEmpty()) {
         VisaPdfExportDialog(
             passes = archivedPasses,
+            guestIds = guestPassIds,
             onDismiss = { showVisaPdfDialog = false },
             onExport = { chosen ->
                 visaPdfSelection = chosen
@@ -739,8 +741,10 @@ fun WalletTab(
                                 item(key = pass.id) {
                                     ArchivedBoardingPassCard(
                                         pass,
+                                        isGuest = pass.id in guestPassIds,
                                         canRestore = pass.archivedAt != null && !pass.isCompletedForWallet(trackedFlights, now),
                                         onOpen = { inlineCodePassId = null; onOpenFullScreen(pass, 0) },
+                                        onToggleGuest = { guestPassIds = com.skyguard.flight.GuestPassStore.toggle(context, pass.id) },
                                         onRestore = { onSetArchived(pass, false) },
                                         onDelete = { onDelete(pass) },
                                     )
@@ -970,6 +974,7 @@ private fun routeWeather(
 @Composable
 private fun VisaPdfExportDialog(
     passes: List<BoardingPass>,
+    guestIds: Set<String> = emptySet(),
     onDismiss: () -> Unit,
     onExport: (List<BoardingPass>) -> Unit,
 ) {
@@ -983,7 +988,7 @@ private fun VisaPdfExportDialog(
     val visible = remember(sorted, selectedYear) {
         if (selectedYear.isBlank()) sorted else sorted.filter { it.flightDateIso?.startsWith(selectedYear) == true }
     }
-    var excludedIds by remember(selectedYear) { mutableStateOf(emptySet<String>()) }
+    var excludedIds by remember(selectedYear, guestIds) { mutableStateOf(guestIds) }
     val chosen = remember(visible, excludedIds) { visible.filterNot { it.id in excludedIds } }
 
     AlertDialog(
@@ -1074,8 +1079,10 @@ private fun VisaPdfExportDialog(
 @Composable
 private fun ArchivedBoardingPassCard(
     pass: BoardingPass,
+    isGuest: Boolean = false,
     canRestore: Boolean,
     onOpen: () -> Unit,
+    onToggleGuest: () -> Unit = {},
     onRestore: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -1099,12 +1106,25 @@ private fun ArchivedBoardingPassCard(
                 )
                 if (cities.isNotBlank()) Text(cities, style = MaterialTheme.typography.bodyMedium)
                 pass.passengerName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (canRestore) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
-                        onClick = onRestore,
+                        onClick = onToggleGuest,
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
                         shape = MaterialTheme.shapes.small,
-                    ) { Text(stringResource(R.string.wallet_restore_pass)) }
+                    ) {
+                        Text(
+                            if (isGuest) com.skyguard.flight.tr("Чужой талон ✓", "Guest pass ✓")
+                            else com.skyguard.flight.tr("Пометить как чужой", "Mark as guest"),
+                            color = if (isGuest) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (canRestore) {
+                        TextButton(
+                            onClick = onRestore,
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                            shape = MaterialTheme.shapes.small,
+                        ) { Text(stringResource(R.string.wallet_restore_pass)) }
+                    }
                 }
             }
             IconButton(onClick = onDelete) {

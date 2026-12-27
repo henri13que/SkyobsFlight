@@ -1159,6 +1159,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       visaBtn.style.margin = '6px 0'
       visaBtn.onclick = () => openVisaPdfDialog(archivedPasses)
 
+      const GUEST_KEY = 'skyobs.guestPasses.v1'
+      const loadGuests = () => { try { const r = JSON.parse(localStorage.getItem(GUEST_KEY) || '[]'); return new Set(Array.isArray(r) ? r : []) } catch { return new Set() } }
+      const saveGuests = (set) => { try { localStorage.setItem(GUEST_KEY, JSON.stringify([...set])) } catch {} }
+      const guestSet = loadGuests()
       const sortedArch = [...archivedPasses].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
       const byYear = new Map()
       for (const ap of sortedArch) {
@@ -1175,6 +1179,16 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           const meta = [ap.date, ap.passenger].filter(Boolean).join(' · ')
           if (meta) el(ac, 'small', meta, 'muted')
           const aFoot = el(ac, 'div', '', 'actions')
+          const isG = guestSet.has(ap.id)
+          const gBtn = el(aFoot, 'button', isG ? tr('Чужой талон ✓', 'Guest pass ✓') : tr('Пометить как чужой', 'Mark as guest'), 'quiet')
+          gBtn.type = 'button'
+          gBtn.onclick = () => {
+            const next = loadGuests()
+            if (next.has(ap.id)) next.delete(ap.id)
+            else next.add(ap.id)
+            saveGuests(next)
+            paint()
+          }
           const restBtn = el(aFoot, 'button', 'Вернуть в кошелёк', 'quiet')
           restBtn.type = 'button'
           restBtn.onclick = () => {
@@ -1196,6 +1210,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const years = [...new Set(sorted.map(p => /^\d{4}/.test(String(p.date || '')) ? String(p.date).slice(0, 4) : '').filter(Boolean))].sort().reverse()
       let selectedYear = ''
       const excluded = new Set()
+      try {
+        const g = JSON.parse(localStorage.getItem('skyobs.guestPasses.v1') || '[]')
+        if (Array.isArray(g)) for (const id of g) excluded.add(id)
+      } catch {}
 
       const dlg = document.createElement('dialog')
       dlg.className = 'visaPdfDialog'

@@ -58,7 +58,9 @@ internal fun ContentResolver.pdfFlights(uri: Uri): List<TrackedFlight> = buildLi
         PdfRenderer(fd).use { pdf ->
             repeat(minOf(24, pdf.pageCount)) { index ->
                 pdf.openPage(index).use { page ->
-                    val text = page.textContents.joinToString("\n") { it.text }.take(100000)
+                    val text = if (android.os.Build.VERSION.SDK_INT >= 35) {
+                        page.textContents.joinToString("\n") { it.text }.take(100000)
+                    } else ""
                     val rows = text.lineSequence().mapNotNull(::pdfFlight).toList()
                     if (rows.isEmpty()) pdfFlight(text.replace('\n',' '))?.let { add(it) }
                     else addAll(rows)
