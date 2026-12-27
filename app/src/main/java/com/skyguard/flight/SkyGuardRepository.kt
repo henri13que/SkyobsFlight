@@ -3346,7 +3346,13 @@ class SkyGuardRepository(context: Context) {
         val now = System.currentTimeMillis()
         val airportIatas = when {
             subscribedRussianOnly -> (getSubscribedAirports() + getSavedFlights()
-                .filter { it.status != FlightStatus.CANCELED && !it.hasDeparted(now) && !it.hasLandedAtDestination(now) }
+                .filter {
+                    val depMs = it.departure?.bestInstant?.toEpochMilli()
+                    it.status != FlightStatus.CANCELED &&
+                        !it.hasDeparted(now) &&
+                        !it.hasLandedAtDestination(now) &&
+                        depMs != null && depMs in now..(now + 24L * 3_600_000L)
+                }
                 .mapNotNull { it.departure?.iata?.trim()?.uppercase() }
                 ).toList()
             onlyIata != null -> listOf(onlyIata.trim().uppercase())
@@ -3569,7 +3575,7 @@ class SkyGuardRepository(context: Context) {
         const val SOURCE_ADSB = "airplanes.live (ADS-B)"
 
 
-        private val DEFAULT_SUBSCRIPTIONS = setOf("SVO", "LED", "AER")
+        private val DEFAULT_SUBSCRIPTIONS = emptySet<String>()
         private val storeMutex = Mutex()
         private val aeroMutex = Mutex()
         private val aircraftMetaMutex = Mutex()
