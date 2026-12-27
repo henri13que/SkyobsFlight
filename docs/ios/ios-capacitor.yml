@@ -1,0 +1,32 @@
+# Sample GitHub Actions workflow for building SkyObs iOS (.ipa) without a local Mac.
+# Move to .github/workflows/ios-capacitor.yml once Apple Developer credentials are stored in repo secrets.
+name: iOS Capacitor Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Package SkyObs Web assets
+        run: |
+          python skyguard-web/pages.py
+          mkdir -p build/skyobs-ios-web
+          python -c "import zipfile; zipfile.ZipFile('build/skyobs-pages.zip').extractall('build/skyobs-ios-web')"
+      - name: Sync Capacitor iOS project
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
+          cp docs/ios/capacitor.config.json capacitor.config.json
+          npx cap add ios || true
+          npx cap sync ios
+      - name: Build unsigned simulator archive (verify compilation)
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphonesimulator -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO build
