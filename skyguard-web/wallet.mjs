@@ -492,12 +492,13 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const statusBox = el(container, 'p', statusMessage, 'walletStatus ' + statusKind)
     statusBox.hidden = !statusMessage
     const report = (msg, kind = 'info') => {
-      statusMessage = msg
+      const display = msg && kind === 'ok' && !String(msg).startsWith('✓') ? `✓ ${msg}` : msg
+      statusMessage = display
       statusKind = kind
-      statusBox.textContent = msg
+      statusBox.textContent = display
       statusBox.className = 'walletStatus ' + kind
-      statusBox.hidden = !msg
-      onNotice?.(msg)
+      statusBox.hidden = !display
+      onNotice?.(display)
     }
 
     const formWrap = el(container, 'details', '', 'walletFormFold walletImportCard')
@@ -1619,7 +1620,12 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const wbImpLbl = el(wbRow, 'label', 'Импортировать кошелёк', 'quiet miniBtn')
     const wbImp = el(wbImpLbl, 'input'); wbImp.type = 'file'; wbImp.accept = '.skyobs-wallet,application/octet-stream,*/*'; wbImp.hidden = true
     const wbStatus = el(wbFold, 'p', '', 'passHintLine'); wbStatus.setAttribute('role', 'status')
-    const showWb = (msg, kind) => { wbStatus.textContent = msg; wbStatus.style.color = kind === 'error' ? '#e55353' : ''; report(msg, kind) }
+    const showWb = (msg, kind) => {
+      const display = msg && kind === 'ok' && !String(msg).startsWith('✓') ? `✓ ${msg}` : msg
+      wbStatus.textContent = display
+      wbStatus.style.color = kind === 'error' ? 'var(--err)' : kind === 'ok' ? 'var(--ok)' : ''
+      report(display, kind)
+    }
     wbExp.onclick = async () => {
       try {
         const bundle = {

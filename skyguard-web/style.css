@@ -777,6 +777,7 @@ h1,h2,h3,#buildTitle,#title,#dataHubTitle,#dirTitle,#airportTitle,#shareTitle,#p
 button,input,select,article,#intro,dialog,.boardCard,.passCard,.passTiles>div,.walletStatus,.favtFeed,.walletFormFold,.emptyTab,.utilBtn,.utilBtn.langPill,.utilBtn.settingsPill,.boardBadge,.metrics div,.dataHubCard{border-radius:0!important}
 article,#intro,dialog,.boardCard,.passCard,.dataHubCard{border:1px solid var(--line);box-shadow:none}
 article:first-child{border-top:2px solid var(--blue)}
+#notice.noticeOk{color:var(--ok);font-weight:600}
 #mainTabs button[data-tab-btn=wallet]{font-weight:700;color:var(--blue)}
 #mainTabs button[data-tab-btn=wallet] svg{outline:1.5px solid var(--blue);outline-offset:4px;padding:1px}
 #mainTabs button[data-tab-btn=wallet][aria-pressed=true]{color:var(--gold)}

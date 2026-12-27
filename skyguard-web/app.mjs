@@ -60,11 +60,16 @@ const dateFormats=Object.fromEntries(['ru','en-GB'].map(l=>[l,new Intl.DateTimeF
 const format=t=>dateFormats[dateLocale()].format(t)
 const cityName=code=>tr(catalog.ru?.[code]?.[0],'')||port(code)?.[0]||''
 let noticeTimer=0
+const OK_NOTICE_RE=/^(✓|Добавлен|Сохранен|Сохранён|Автоматически добавлен|Экспорт|Импорт|Восстановлен|Обновл|Профиль документов сохран|Копия |Added |Saved |Export|Import|Restored |Updated )/i
+const ERR_NOTICE_RE=/(ошибк|недоступн|не сохранен|не сохранён|не найден|не удалось|отменён|error|fail|could not|not available|not found)/i
 const notice=text=>{
   const el=$('#notice');if(!el)return
-  el.textContent=text
+  const isOk=Boolean(text&&OK_NOTICE_RE.test(text)&&!ERR_NOTICE_RE.test(text))
+  const display=isOk&&!text.startsWith('✓')?'✓ '+text:text
+  el.textContent=display
+  el.classList.toggle('noticeOk',isOk)
   clearTimeout(noticeTimer)
-  if(text)noticeTimer=setTimeout(()=>{el.textContent=''},4500)
+  if(display)noticeTimer=setTimeout(()=>{el.textContent='';el.classList.remove('noticeOk')},4500)
 }
 let catalog={airports:{},airlines:{},lines:[]}
 const port=code=>catalog.airports[code]
@@ -1968,9 +1973,10 @@ function setupSettingsHub(){
   const dlg=$('#dataHub'),st=$('#dataHubStatus'),pwd=$('#dhWalletPwd')
   const showHubStatus=(text,kind='info')=>{
     if(!st)return
-    st.textContent=text
+    const display=text&&kind==='ok'&&!String(text).startsWith('✓')?'✓ '+text:text
+    st.textContent=display
     st.className='walletStatus '+kind
-    st.hidden=!text
+    st.hidden=!display
   }
   const readArr=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[]}catch{return []}}
   const damagedKeys=[store,'skyobs-history-1',PASS_STORE,BAGGAGE_STORAGE_KEY]
