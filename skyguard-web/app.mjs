@@ -465,7 +465,7 @@ function show(row){
     const host=showTarget||$('#cards')
     host.append(card)
     const data=forClient(clientRow(row),catalog)
-    showTracking(card,data,catalog,'',false,{en:en(),map:enabled.has('map'),logos:enabled.has('logos'),zone:'local',history:Array.isArray(row.history)?row.history:[],favt:favtState,onAirport:openAirportInfo})
+    showTracking(card,data,catalog,'',false,{en:en(),map:enabled.has('map'),logos:true,zone:'local',history:Array.isArray(row.history)?row.history:[],favt:favtState,onAirport:openAirportInfo})
     if(active('weather'))queueWeather(row)
     queueAircraftPhoto(row)
     card.append(detail,actions,meta)
