@@ -576,6 +576,7 @@ export const STATIC_EN = {
   'Аэропорты': 'Airports',
   'Политика конфиденциальности': 'Privacy Policy',
   'Сообщить об ошибке': 'Report an issue',
+  'Из брони': 'From booking',
   'Дневник полётов: рейсы, посадочные и статистика в одном месте. Без аккаунта и рекламы. Живой статус — по желанию.': 'Flight logbook: flights, boarding passes and stats in one place. No account, no ads. Live status is optional.',
   'Состав списка меняется в «Мой SkyObs». Зелёная галочка — ключ добавлен или не нужен.': 'The list changes in My SkyObs. Green check — key saved or not required.',
   // Header, footer, navigation

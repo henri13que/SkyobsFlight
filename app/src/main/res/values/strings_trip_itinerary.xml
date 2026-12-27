@@ -26,7 +26,7 @@
     <string name="trip_gate_time_label">Время (ЧЧ:ММ)</string>
     <string name="trip_gate_cutoff_invalid">Проверьте время. При переводе часов оно может быть неоднозначным.</string>
     <string name="trip_connection_planned">Интервал по расписанию</string>
-    <string name="trip_connection_to_departure">До вылета с учётом прилёта</string>
+    <string name="trip_connection_to_departure">Пересадка</string>
     <string name="trip_connection_to_gate">До закрытия с учётом прилёта</string>
     <string name="trip_connection_time_shortfall">Не хватает %1$s</string>
     <string name="trip_connection_arrival">Прилёт · %1$s</string>

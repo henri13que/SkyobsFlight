@@ -1302,18 +1302,41 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const saveTickets = arr => { try { localStorage.setItem(TICKETS_KEY, JSON.stringify(arr)); return true } catch { return false } }
     const tickets = loadTickets()
     const tkWrap = el(container, 'section', '', 'walletTravelSection')
+    tkWrap.id = 'ticketsSection'
     el(tkWrap, 'h2', tr('Билеты и брони', 'Tickets & bookings'))
     el(tkWrap, 'small', tr('PNR, номер электронного билета, багаж и цена · хранятся локально.', 'PNR, e-ticket number, baggage and price · stored locally.'), 'muted')
     const tkFold = el(tkWrap, 'details', '', 'walletTextFold')
+    tkFold.id = 'ticketsAddFold'
     el(tkFold, 'summary', tr('＋ Добавить билет или бронь', '＋ Add ticket or booking'))
     const tkForm = el(tkFold, 'div', '', 'walletBcbp')
     const mkInput = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }
+    const tkRaw = document.createElement('textarea')
+    tkRaw.rows = 3
+    tkRaw.placeholder = tr('Вставьте текст подтверждения брони (PNR, билет, маршрут, цена)…', 'Paste booking confirmation text (PNR, e-ticket, route, price)…')
+    const tkParseBtn = document.createElement('button')
+    tkParseBtn.type = 'button'
+    tkParseBtn.className = 'quiet'
+    tkParseBtn.textContent = tr('Распознать текст брони', 'Parse booking text')
     const tkPnr = mkInput(tr('PNR / код брони · ABC123', 'PNR / booking code · ABC123'))
     const tkNo = mkInput(tr('Номер эл. билета (13 цифр)', 'E-ticket number (13 digits)'))
     const tkRoute = mkInput(tr('Маршрут или поездка · SVO → FCO', 'Route or trip · SVO → FCO'))
     const tkVendor = mkInput(tr('Авиакомпания или агентство', 'Airline or agency'))
     const tkBag = mkInput(tr('Тариф и багаж', 'Fare & baggage'))
     const tkPrice = mkInput(tr('Цена и валюта (необязательно)', 'Price & currency (optional)'))
+    tkParseBtn.onclick = () => {
+      const txt = tkRaw.value.trim()
+      if (!txt) return
+      const pnrM = txt.match(/(?:pnr|booking\s*(?:ref(?:erence)?|code)|record\s*locator|confirmation(?:\s*code)?|код\s*брони(?:рования)?|номер\s*брони(?:рования)?|бронь)\s*[:#\-]?\s*([A-Z0-9]{6})\b/i)
+      const tkM = txt.match(/(?:e-?ticket|ticket\s*(?:no|number|#)|электронн\w*\s*билет|номер\s*билета)\s*[:#№\-]?\s*(\d{3}[-\s]?\d{10})\b/i) || txt.match(/\b(\d{3}-\d{10})\b/)
+      const rtM = txt.toUpperCase().match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
+      const prM = txt.match(/(?:€|₽|\$|£)\s?\d[\d\s.,]{0,12}|\d[\d\s.,]{0,12}\s?(?:₽|€|\$|£|RUB|EUR|USD|GBP|руб\.?)/i)
+      let found = false
+      if (pnrM) { tkPnr.value = pnrM[1].toUpperCase(); found = true }
+      if (tkM) { tkNo.value = tkM[1].replace(/\s+/g, ''); found = true }
+      if (rtM && rtM[1] !== rtM[2]) { tkRoute.value = `${rtM[1]} → ${rtM[2]}`; found = true }
+      if (prM) { tkPrice.value = prM[0].trim().replace(/\s+/g, ' '); found = true }
+      report(found ? tr('Поля заполнены из текста. Проверьте перед сохранением.', 'Fields filled from text. Review before saving.') : tr('Не удалось распознать PNR, билет или маршрут.', 'Could not detect PNR, ticket number or route.'), found ? 'ok' : 'warn')
+    }
     const tkBtn = el(tkForm, 'button', tr('Сохранить билет', 'Save ticket'), ''); tkBtn.type = 'button'
     tkBtn.onclick = () => {
       if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim()) return
@@ -1329,7 +1352,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }, ...loadTickets()]
       if (saveTickets(next)) { report(tr('Билет сохранён локально.', 'Ticket saved locally.'), 'ok'); paint() }
     }
-    tkForm.append(tkPnr, tkNo, tkRoute, tkVendor, tkBag, tkPrice, tkBtn)
+    tkForm.append(tkRaw, tkParseBtn, tkPnr, tkNo, tkRoute, tkVendor, tkBag, tkPrice, tkBtn)
     if (tickets.length) {
       const tkList = el(tkWrap, 'div', '', 'passList')
       for (const tk of tickets) {

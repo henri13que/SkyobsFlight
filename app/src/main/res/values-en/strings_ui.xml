@@ -84,6 +84,8 @@
     <string name="ui_no_results">No results</string>
     <string name="ui_already_tracking">Already tracked</string>
     <string name="ui_track">Track</string>
+    <string name="add_booking">From booking / ticket</string>
+    <string name="add_booking_hint">PNR, 13-digit e-ticket or confirmation text</string>
     <string name="ui_track_yandex">Track with Yandex</string>
     <string name="ui_flight_search_sources">By number: VariFlight (when enabled), AeroDataBox, and AviationStack. Yandex is used for route schedules and airport boards.</string>
     <string name="ui_airport_search">Search airports</string>
@@ -409,9 +411,9 @@
     <string name="fl_track_archive">Archive · %1$s · OpenSky · %2$d pts</string>
     <string name="fl_conn_risk">Risk of missed connection</string>
     <string name="fl_conn_below_mct">Below MCT</string>
-    <string name="fl_conn_airport_change">Airport change</string>
+    <string name="fl_conn_airport_change">Transfer with airport change</string>
     <string name="fl_conn_to_gate">Until gate closes</string>
-    <string name="fl_conn_to_dep">Until departure</string>
+    <string name="fl_conn_to_dep">Transfer</string>
     <string name="fl_mct_line">MCT ≈ %1$d min · %2$s (%3$s)</string>
     <string name="fl_dur_hm">%1$d h %2$d min</string>
     <string name="fl_dur_m">%1$d min</string>

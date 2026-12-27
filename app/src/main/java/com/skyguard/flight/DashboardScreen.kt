@@ -87,6 +87,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     if (adding) AddFlightSheet({ adding = false }) { choice ->
         adding = false
         when (choice) {
+            AddSource.BOOKING -> viewModel.selectTab(AppTab.WALLET)
             AddSource.NUMBER -> viewModel.openSearch()
             AddSource.ROUTE -> {
                 viewModel.updateSchedule(mode = ScheduleSearchMode.ROUTE)
@@ -380,7 +381,13 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             onPastTrack = viewModel::archivedPath,
             onRefreshPhoto = { viewModel.loadPhoto(flight.id) },
             onOpenAirportInfo = viewModel::openAirportFromFlight,
-            onBoostFlight = if (flight.isDemo) null else viewModel::boostFlightData,
+            onBoostFlight = if (
+                flight.isDemo || (
+                    state.keys.rapidApi.isBlank() &&
+                        state.keys.variFlightKey.isBlank() &&
+                        !(state.keys.variFlightUseProxy && state.keys.variFlightProxy != null)
+                    )
+            ) null else viewModel::boostFlightData,
             passes = state.boardingPasses,
             onPass = { id, seg ->
                 viewModel.selectFlight(null)

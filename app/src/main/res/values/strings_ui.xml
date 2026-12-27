@@ -84,6 +84,8 @@
     <string name="ui_no_results">Ничего не найдено</string>
     <string name="ui_already_tracking">Уже отслеживается</string>
     <string name="ui_track">Отслеживать</string>
+    <string name="add_booking">Из брони / билета</string>
+    <string name="add_booking_hint">PNR, 13-значный № билета или текст подтверждения</string>
     <string name="ui_track_yandex">Отслеживать по Яндексу</string>
     <string name="ui_flight_search_sources">По номеру: VariFlight (если включён), AeroDataBox и AviationStack. Яндекс используется для расписания по маршруту и табло аэропорта.</string>
     <string name="ui_airport_search">Поиск аэропорта</string>
@@ -409,9 +411,9 @@
     <string name="fl_track_archive">Архив · %1$s · OpenSky · %2$d точек</string>
     <string name="fl_conn_risk">Риск пропустить пересадку</string>
     <string name="fl_conn_below_mct">Ниже MCT</string>
-    <string name="fl_conn_airport_change">Смена аэропорта</string>
+    <string name="fl_conn_airport_change">Пересадка со сменой аэропорта</string>
     <string name="fl_conn_to_gate">До закрытия выхода</string>
-    <string name="fl_conn_to_dep">До вылета с учётом прилёта</string>
+    <string name="fl_conn_to_dep">Пересадка</string>
     <string name="fl_mct_line">MCT ≈ %1$d мин · %2$s (%3$s)</string>
     <string name="fl_dur_hm">%1$d ч %2$d мин</string>
     <string name="fl_dur_m">%1$d мин</string>
