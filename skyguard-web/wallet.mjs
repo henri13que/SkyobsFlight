@@ -756,8 +756,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const btn = el(spineBox, 'button', '', 'walletSpine')
         btn.type = 'button'
         if (rep.passBg) { btn.style.setProperty('--brand-bg', rep.passBg); btn.style.setProperty('--brand-fg', rep.passFg || '#fff') }
-        else if (repBrand) { btn.style.setProperty('--brand-bg', repBrand.background || repBrand.primary); btn.style.setProperty('--brand-fg', repBrand.foreground) }
-        el(btn, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
+        else if (repBrand) {
+          btn.style.setProperty('--brand-bg', repBrand.background || repBrand.primary)
+          btn.style.setProperty('--brand-fg', repBrand.foreground)
+          if (repBrand.accent) btn.style.setProperty('--brand-accent', repBrand.accent)
+        }
+        const spineLeft = el(btn, 'span', '', 'walletSpineLeft')
+        const repLogoCode = String(rep.carrier || repCode || '').trim().toUpperCase()
+        if (/^[A-Z0-9]{2}$/.test(repLogoCode)) {
+          const sImg = document.createElement('img')
+          sImg.src = `https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/${repLogoCode}.png`
+          sImg.alt = repLogoCode
+          sImg.referrerPolicy = 'no-referrer'
+          sImg.className = 'walletSpineLogo'
+          sImg.onerror = () => { if (!sImg.dataset.fb) { sImg.dataset.fb = '1'; sImg.src = `https://pics.avs.io/200/200/${repLogoCode}.png` } else sImg.remove() }
+          spineLeft.append(sImg)
+        }
+        el(spineLeft, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
         if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
         else if (rep.date) el(btn, 'small', rep.date.split('-').reverse().join('.'))
         btn.onclick = () => { activeGroupKey = grp.key; paint() }
@@ -797,19 +812,20 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
       }
       const left = el(top, 'div', '', 'passBrandLeft')
+      const passLogoCode = String(view.carrier || opCode || '').trim().toUpperCase()
       if (pass.passLogo) {
         const img = document.createElement('img')
         img.src = pass.passLogo
         img.alt = ''
         img.className = 'passPkLogo'
         left.append(img)
-      } else if (/^[A-Z0-9]{2}$/.test(opCode)) {
+      } else if (/^[A-Z0-9]{2}$/.test(passLogoCode)) {
         const img = document.createElement('img')
-        img.src = `https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/${opCode}.png`
-        img.alt = opCode
+        img.src = `https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/${passLogoCode}.png`
+        img.alt = passLogoCode
         img.referrerPolicy = 'no-referrer'
         img.className = 'passPkLogo'
-        img.onerror = () => { if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = `https://pics.avs.io/200/200/${opCode}.png` } else img.remove() }
+        img.onerror = () => { if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = `https://pics.avs.io/200/200/${passLogoCode}.png` } else img.remove() }
         left.append(img)
       }
       const leftText = el(left, 'div', '')
