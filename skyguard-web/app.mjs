@@ -1376,7 +1376,8 @@ function ensureFlightsForPass(pass){
     const fromTz=tz(from),toTz=tz(to)
     const exists=nextRows.some(r=>canonical(r.number)===num&&r.from===from&&r.to===to&&wall(r.departure,fromTz).slice(0,10)===dateIso)
     if(exists)continue
-    const depClock=s.boarding&&/^\d{2}:\d{2}$/.test(s.boarding)?s.boarding:'12:00'
+    const hasTime=Boolean(s.boarding&&/^\d{2}:\d{2}$/.test(s.boarding))
+    const depClock=hasTime?s.boarding:'12:00'
     let depMs=null
     try{depMs=instant(dateIso+'T'+depClock,fromTz)}catch{depMs=Date.parse(dateIso+'T12:00:00Z')}
     if(!Number.isFinite(depMs))continue
@@ -1387,17 +1388,21 @@ function ensureFlightsForPass(pass){
       to,
       departure:depMs,
       arrival:arrMs,
-      status:'По расписанию',
+      status:hasTime?'Из посадочного · статус не проверялся':'Время не указано · уточните из билета',
       source:'BoardingPass',
       gate:s.gate||undefined,
       departureTerminal:s.terminal||undefined,
     })
+    row.timeUnknown=!hasTime
     nextRows.push(row)
     added.push(row)
   }
   if(added.length){
     save(nextRows)
-    notice(tr('Автоматически добавлено в «Рейсы»: ','Added to Flights automatically: ')+added.map(r=>r.number).join(', '))
+    const missingTime=added.some(r=>r.timeUnknown)
+    notice(missingTime
+      ? tr('Добавлено в «Рейсы». Впишите время вылета из билета: ','Added to Flights. Enter departure time from your ticket: ')+added.map(r=>r.number).join(', ')
+      : tr('Автоматически добавлено в «Рейсы»: ','Added to Flights automatically: ')+added.map(r=>r.number).join(', '))
     if(client.has('oag')||client.has('rapid')){
       for(const r of added)update(r).catch(()=>{})
     }

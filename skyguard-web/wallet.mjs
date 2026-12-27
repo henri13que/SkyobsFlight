@@ -1296,6 +1296,63 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       dlg.showModal()
     }
 
+    // Persistent local tickets & bookings (PNR, e-ticket number, baggage/fare, optional price)
+    const TICKETS_KEY = 'skyobs.tickets.v1'
+    const loadTickets = () => { try { const r = JSON.parse(localStorage.getItem(TICKETS_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
+    const saveTickets = arr => { try { localStorage.setItem(TICKETS_KEY, JSON.stringify(arr)); return true } catch { return false } }
+    const tickets = loadTickets()
+    const tkWrap = el(container, 'section', '', 'walletTravelSection')
+    el(tkWrap, 'h2', tr('Билеты и брони', 'Tickets & bookings'))
+    el(tkWrap, 'small', tr('PNR, номер электронного билета, багаж и цена · хранятся локально.', 'PNR, e-ticket number, baggage and price · stored locally.'), 'muted')
+    const tkFold = el(tkWrap, 'details', '', 'walletTextFold')
+    el(tkFold, 'summary', tr('＋ Добавить билет или бронь', '＋ Add ticket or booking'))
+    const tkForm = el(tkFold, 'div', '', 'walletBcbp')
+    const mkInput = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }
+    const tkPnr = mkInput(tr('PNR / код брони · ABC123', 'PNR / booking code · ABC123'))
+    const tkNo = mkInput(tr('Номер эл. билета (13 цифр)', 'E-ticket number (13 digits)'))
+    const tkRoute = mkInput(tr('Маршрут или поездка · SVO → FCO', 'Route or trip · SVO → FCO'))
+    const tkVendor = mkInput(tr('Авиакомпания или агентство', 'Airline or agency'))
+    const tkBag = mkInput(tr('Тариф и багаж', 'Fare & baggage'))
+    const tkPrice = mkInput(tr('Цена и валюта (необязательно)', 'Price & currency (optional)'))
+    const tkBtn = el(tkForm, 'button', tr('Сохранить билет', 'Save ticket'), ''); tkBtn.type = 'button'
+    tkBtn.onclick = () => {
+      if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim()) return
+      const next = [{
+        id: 'tk-' + Date.now(),
+        pnr: tkPnr.value.trim().toUpperCase().slice(0, 12),
+        ticketNumber: tkNo.value.trim().slice(0, 24),
+        route: tkRoute.value.trim().slice(0, 64),
+        vendor: tkVendor.value.trim().slice(0, 64),
+        baggageFare: tkBag.value.trim().slice(0, 120),
+        price: tkPrice.value.trim().slice(0, 32),
+        addedAt: Date.now(),
+      }, ...loadTickets()]
+      if (saveTickets(next)) { report(tr('Билет сохранён локально.', 'Ticket saved locally.'), 'ok'); paint() }
+    }
+    tkForm.append(tkPnr, tkNo, tkRoute, tkVendor, tkBag, tkPrice, tkBtn)
+    if (tickets.length) {
+      const tkList = el(tkWrap, 'div', '', 'passList')
+      for (const tk of tickets) {
+        const tc = el(tkList, 'article', '', 'passCard')
+        el(tc, 'strong', [tk.route, tk.pnr].filter(Boolean).join(' · ') || tr('Билет', 'Ticket'))
+        const meta = [tk.ticketNumber ? '№ ' + tk.ticketNumber : '', tk.vendor, tk.price].filter(Boolean).join(' · ')
+        if (meta) el(tc, 'small', meta, 'muted')
+        if (tk.baggageFare) el(tc, 'small', tk.baggageFare, 'muted')
+        const tFoot = el(tc, 'div', '', 'actions')
+        if (tk.pnr) {
+          const cpBtn = el(tFoot, 'button', tr('Скопировать PNR', 'Copy PNR'), 'quiet')
+          cpBtn.type = 'button'
+          cpBtn.onclick = async () => { try { await navigator.clipboard?.writeText(tk.pnr); report(tr('PNR скопирован.', 'PNR copied.'), 'ok') } catch {} }
+        }
+        const rmTk = el(tFoot, 'button', tr('Удалить', 'Delete'), 'quiet danger')
+        rmTk.type = 'button'
+        rmTk.onclick = () => {
+          const next = loadTickets().filter(x => x.id !== tk.id)
+          if (saveTickets(next)) paint()
+        }
+      }
+    }
+
     // Persistent lounge cards (LoungeKey / Visa Airport Companion / Priority Pass)
     const LOUNGE_KEY = 'skyobs.loungeCards.v1'
     const loadLounges = () => { try { const r = JSON.parse(localStorage.getItem(LOUNGE_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }

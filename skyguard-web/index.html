@@ -146,7 +146,7 @@
 <p id="cost"></p><button id="checkSource">Проверить</button></section>
 <p id="keyState" role="status"></p><div id="probeCredit" hidden></div>
 <p id="adsbCredit" hidden>Данные <a href="https://www.adsb.lol/docs/open-data/api/" rel="noreferrer" target="_blank">ADSB.lol</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noreferrer" target="_blank">ODbL 1.0</a></p>
-<section id="keyBackup"><p>Зашифрованный перенос ключей (.skyobs-keys) — один файл можно загружать сколько угодно раз в браузер и Telegram.</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><label class="quiet fileBtn">Загрузить из файла<input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden></label></div><details class="plainKeyFold"><summary>Выдать клиенту (JSON без пароля)</summary><p class="plainWarn">Внимание: файл сохраняется <strong>без шифрования</strong>! Не отправляйте в открытых чатах и удалите после импорта. Для личного хранения используйте <code>.skyobs-keys</code>.</p><div class="actions"><button id="exportKeysPlain" type="button" class="quiet danger">Экспорт JSON (открытый)</button><label class="quiet fileBtn">Импорт JSON<input id="keysPlainFile" type="file" accept=".json,application/json" hidden></label></div></details></section>
+<section id="keyBackup"><p>Зашифрованный перенос личных ключей (.skyobs-keys) — один файл можно загружать между своими устройствами (браузер, Telegram, Android).</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><label class="quiet fileBtn">Загрузить из файла<input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden></label></div></section>
 <button id="closeKeys">Применить и закрыть</button><p class="keysIssuesRow"><a href="https://github.com/henri13que/SkyobsFlight/issues" target="_blank" rel="noopener noreferrer">Сообщить об ошибке (GitHub Issues) ↗</a></p></dialog>
 <dialog id="dataHub" aria-labelledby="dataHubTitle">
 <div class="bar keyTitle"><h2 id="dataHubTitle">Данные и копии</h2><button type="button" id="closeDataHub" class="quiet" aria-label="Закрыть">×</button></div>
@@ -205,7 +205,7 @@
 <label id="jsonLabel">Или открыть ответ OAG · JSON до 2 МБ<input type="file" id="file" accept=".json,application/json"></label><p id="result" role="status"></p><div id="options"></div><div id="boardCredit" hidden></div></dialog>
 <datalist id="ports"></datalist>
 <section id="cards"></section>
-<section id="intro" hidden><h2>Ваш первый маршрут</h2><p>Введите данные билета или откройте пример. Рейсы сохраняются в этом браузере.</p>
+<section id="intro" hidden><h2>Ваш первый маршрут</h2><p>Дневник полётов: рейсы, посадочные и статистика в одном месте. Без аккаунта и рекламы. Живой статус — по желанию.</p>
 <button id="demo" class="quiet">Посмотреть пример</button></section>
 <dialog id="directory" aria-labelledby="dirTitle"><form method="dialog"><div class="bar keyTitle"><h2 id="dirTitle">Справочник источников</h2><button class="quiet" aria-label="Закрыть">×</button></div></form><p>Для ручного ввода, импорта и статистики ключи не нужны. Для подключения откройте «Мой SkyObs», включите функцию и нажмите «Применить». Затем откройте «Мои API».</p>
 <input type="search" id="findSource" aria-label="Фильтр источников" placeholder="Например, погода или OAG">
