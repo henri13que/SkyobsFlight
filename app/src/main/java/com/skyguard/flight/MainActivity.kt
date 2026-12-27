@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
-            SkyGuardFlightTheme {
+            SkyGuardFlightTheme(dark = AppTheme.isDark(this)) {
                 DashboardScreen(viewModel = viewModel)
             }
         }

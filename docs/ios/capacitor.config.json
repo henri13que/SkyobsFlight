@@ -1,0 +1,15 @@
+{
+  "appId": "com.skyobs.flight",
+  "appName": "SkyObs Flight",
+  "webDir": "../../build/skyobs-ios-web",
+  "bundledWebRuntime": false,
+  "server": {
+    "hostname": "skyobs.fly",
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#0B101C"
+  }
+}
