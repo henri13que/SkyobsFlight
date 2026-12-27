@@ -533,6 +533,29 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     bcbpInput.autocomplete = 'off'
     bcbpLabel.append(bcbpInput)
 
+    const bcbpPreview = el(bcbpRow, 'small', '', 'bcbpLiveCheck')
+    bcbpPreview.hidden = true
+    const updateBcbpPreview = () => {
+      const val = bcbpInput.value.trim()
+      if (!val) { bcbpPreview.hidden = true; bcbpPreview.textContent = ''; return }
+      const p = parseBcbp(val)
+      if (!p) {
+        bcbpPreview.hidden = false
+        bcbpPreview.textContent = 'Строка не распознана как IATA BCBP (должна начинаться с M1… / M2…)'
+        bcbpPreview.style.color = 'var(--err)'
+        return
+      }
+      const route = p.from && p.to ? ` · ${p.from} → ${p.to}` : ''
+      const dt = p.date ? ` · ${p.date}` : ''
+      const segs = p.segments?.length > 1 ? ` (${p.segments.length} сегм.)` : ''
+      const pastNote = p.date && p.date < new Date().toISOString().slice(0, 10) ? ' · попадёт в Архив' : ''
+      bcbpPreview.hidden = false
+      bcbpPreview.textContent = `✓ Готово к добавлению: ${p.number}${route}${dt}${segs}${pastNote}`
+      bcbpPreview.style.color = 'var(--ok)'
+    }
+    bcbpInput.addEventListener('input', updateBcbpPreview)
+    bcbpInput.addEventListener('paste', () => setTimeout(updateBcbpPreview, 0))
+
     const addBcbpRow = el(bcbpRow, 'div', '', 'actions')
     const parseBtn = el(addBcbpRow, 'button', 'Добавить из BCBP', '')
     parseBtn.type = 'button'
@@ -563,7 +586,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       passes = next
       pendingMeta = {}
       formWrap.open = false
-      report(`${label}: ${pass.number}${pass.from && pass.to ? ' · ' + pass.from + ' → ' + pass.to : ''}${pass.segments?.length > 1 ? ` (${pass.segments.length} сегм.)` : ''}`, 'ok')
+      const isPast = pass.date && pass.date < new Date().toISOString().slice(0, 10)
+      const archiveNote = isPast ? ' · в разделе «Архив»' : ''
+      report(`✓ ${label}: ${pass.number}${pass.from && pass.to ? ' · ' + pass.from + ' → ' + pass.to : ''}${pass.segments?.length > 1 ? ` (${pass.segments.length} сегм.)` : ''}${archiveNote}`, 'ok')
       onPassAdded?.(pass)
       paint()
       return true
