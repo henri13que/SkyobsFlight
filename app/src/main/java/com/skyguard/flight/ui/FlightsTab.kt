@@ -1917,17 +1917,6 @@ internal fun LazyListScope.flightSearchResults(
                     Spacer(Modifier.width(8.dp))
                     Text(if (tracked) stringResource(R.string.ui_already_tracking) else stringResource(R.string.ui_track))
                 }
-                if (!tracked && flight.preferYandexSchedule != true &&
-                    AviationRegistry.isValidIata(flight.departure?.iata) && AviationRegistry.isValidIata(flight.arrival?.iata)
-                ) {
-                    OutlinedButton(
-                        onClick = { onTrack(flight.copy(preferYandexSchedule = true)) },
-                        shape = RoundedCornerShape(0.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.ui_track_yandex))
-                    }
-                }
             })
         }
     }
