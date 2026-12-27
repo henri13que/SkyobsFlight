@@ -1,5 +1,27 @@
 import {airlineBrand,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
 document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
+// Native Telegram Mini App integration (safe no-op outside Telegram WebView).
+;(function initTgMiniApp(){
+  const tg=typeof window!=='undefined'?window.Telegram?.WebApp:null
+  if(!tg)return
+  try{
+    tg.ready?.()
+    tg.expand?.()
+    const syncBack=()=>{
+      const openDlg=[...document.querySelectorAll('dialog[open]')].pop()
+      if(openDlg||currentTab!=='flights')tg.BackButton?.show?.()
+      else tg.BackButton?.hide?.()
+    }
+    tg.BackButton?.onClick?.(()=>{
+      const openDlg=[...document.querySelectorAll('dialog[open]')].pop()
+      if(openDlg){openDlg.close();syncBack();return}
+      if(currentTab!=='flights'){switchTab('flights');syncBack()}
+    })
+    document.addEventListener('click',()=>setTimeout(syncBack,50))
+    document.addEventListener('close',syncBack,true)
+    if(tg.themeParams?.bg_color)document.documentElement.style.setProperty('--tg-bg',tg.themeParams.bg_color)
+  }catch{}
+})()
 const canPublish=location.origin==='https://skyobs.pages.dev'
 const checksByFlight=new Map()
 import {chains,estimateMct} from './routes.mjs'
