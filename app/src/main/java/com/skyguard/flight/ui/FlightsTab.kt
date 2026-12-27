@@ -36,6 +36,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.CompositionLocalProvider
@@ -246,43 +247,96 @@ internal fun FlightsTab(
                     BackupReminderCard(missingBackups, onBackup, onBackupLater)
                 }
                 if (flights.any { it.isDemo }) item(key = "demo_notice") { DemoNotice() }
-                val activeFlights = listOfNotNull(focus)
-                activeFlights.forEach { flight ->
-                    pairs[flight.id]?.let { pair -> item { AutoTransferCard(pair,now,oag) } }
-                        item(key = flight.id) {
-                        FlightCard(
-                            flight = flight,
-                            airspace = airspace,
-                            onClick = { onOpen(flight) },
-                            onOpenAirportInfo = onAirport,
-                            detailed = true,
-                            showRoutePreview = true,
-                            trailing = { FlightOptions(flight) { onDelete(flight) } },
-                            shortcut = {
-                                if (flight.statusSource == null && flight.status == null) Text(stringResource(R.string.plan321),
-                                    style = MaterialTheme.typography.bodySmall)
-                                BeforeBoarding(flight, alerts, now)
-                                PassengerShortcuts(flight, passes, onPass)
-                            },
-                        )
+                val orderedFlights = flights.sortedBy { it.departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE }
+                val flightById = orderedFlights.associateBy { it.id }
+                val nextByInbound = pairs.values.associate { it.inbound.reference.id to it.outbound.reference.id }
+                val hasInbound = pairs.keys
+                val tripGroups = mutableListOf<List<TrackedFlight>>()
+                val visitedIds = mutableSetOf<String>()
+                for (f in orderedFlights) {
+                    if (f.id in visitedIds || f.id in hasInbound) continue
+                    val chain = mutableListOf<TrackedFlight>()
+                    var cur: TrackedFlight? = f
+                    while (cur != null && cur.id !in visitedIds) {
+                        visitedIds += cur.id
+                        chain += cur
+                        val nextId = nextByInbound[cur.id]
+                        cur = if (nextId != null) flightById[nextId] else null
+                    }
+                    if (chain.isNotEmpty()) tripGroups += chain
+                }
+                for (f in orderedFlights) {
+                    if (f.id !in visitedIds) {
+                        visitedIds += f.id
+                        tripGroups += listOf(f)
                     }
                 }
-                val activeIds = activeFlights.mapTo(mutableSetOf(), TrackedFlight::id)
-                val remaining = flights.filterNot { it.id in activeIds }
-                val (finished, upcoming) = remaining.partition { it.status?.isFinal == true || it.hasLandedAtDestination(now) }
-                listOf(R.string.sg_upcoming to upcoming.sortedBy { it.departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE },
-                    R.string.sg_finished to finished).forEach { (label, group) ->
-                    if (group.isEmpty()) return@forEach
+                val (finishedTrips, upcomingTrips) = tripGroups.partition { chain ->
+                    chain.all { it.status?.isFinal == true || it.hasLandedAtDestination(now) }
+                }
+                listOf(
+                    R.string.sg_upcoming to upcomingTrips.sortedBy { it.first().departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE },
+                    R.string.sg_finished to finishedTrips,
+                ).forEach { (label, groupList) ->
+                    if (groupList.isEmpty()) return@forEach
+                    val totalLegs = groupList.sumOf { it.size }
                     if (label == R.string.sg_finished) {
-                        item { MetroFold(stringResource(label) + " (" + group.size + ")", finishedOpen) {
-                            finishedOpen = !finishedOpen
-                        } }
+                        item(key = "finished_fold") {
+                            MetroFold(stringResource(label) + " ($totalLegs)", finishedOpen) {
+                                finishedOpen = !finishedOpen
+                            }
+                        }
                         if (!finishedOpen) return@forEach
-                    } else item { Text(stringResource(label), style = MaterialTheme.typography.titleSmall) }
-                    group.forEach { f ->
-                        pairs[f.id]?.let { pair -> item { AutoTransferCard(pair,now,oag) } }
-                        item(key = f.id) {
-                            CompactFlight(f, airspace, onOpen = { onOpen(f) }, onDelete = { onDelete(f) })
+                    } else if (groupList.size > 1) {
+                        item(key = "upcoming_label") {
+                            Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                    groupList.forEach { chain ->
+                        if (chain.size == 1) {
+                            val f = chain.first()
+                            item(key = f.id) {
+                                CompactFlight(f, airspace, onOpen = { onOpen(f) }, onDelete = { onDelete(f) })
+                            }
+                        } else {
+                            val first = chain.first()
+                            val last = chain.last()
+                            val routeTitle = listOfNotNull(
+                                first.departure?.iata?.takeIf(String::isNotBlank),
+                                last.arrival?.iata?.takeIf(String::isNotBlank),
+                            ).joinToString(" → ")
+                            item(key = "trip_${first.id}") {
+                                val dateLabel = uiDate(first.date) ?: first.date.orEmpty()
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(0.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            if (routeTitle.isNotBlank()) routeTitle else com.skyguard.flight.tr("Поездка", "Trip"),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            listOfNotNull(dateLabel.takeIf(String::isNotBlank), com.skyguard.flight.tr("${chain.size} рейса", "${chain.size} legs")).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    chain.forEach { leg ->
+                                        pairs[leg.id]?.let { pair -> AutoTransferCard(pair, now, oag) }
+                                        CompactFlight(leg, airspace, onOpen = { onOpen(leg) }, onDelete = { onDelete(leg) })
+                                    }
+                                }
+                            }
                         }
                     }
                 }
