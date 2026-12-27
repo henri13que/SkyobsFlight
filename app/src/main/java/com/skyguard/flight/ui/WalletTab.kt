@@ -691,6 +691,9 @@ fun WalletTab(
                         }
                     }
                 }
+                item(key = "tickets_section") {
+                    com.skyguard.flight.TicketsSection()
+                }
                 item(key = "travel_wallet_cards") {
                     TravelWalletSection()
                 }
