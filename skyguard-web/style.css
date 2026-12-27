@@ -40,7 +40,7 @@ canvas{display:block;width:100%;background:var(--map-bg)}
 select{display:block;color:var(--text);background:var(--field);width:100%;font:inherit;padding:12px;border:0;margin-top:4px}
 input[type=password],input[name=trip]{text-transform:none}
 #find .actions,#options button{margin-top:14px}
-#options button{width:100%;text-align:left;border-radius:6px}
+#options button{width:100%;text-align:left;border-radius:0}
 .times span{white-space:pre-line;overflow-wrap:anywhere;max-width:49%}
 .live,.link{color:var(--warn)}
 .carrier{margin:5px 0 12px}
@@ -94,7 +94,7 @@ summary{cursor:pointer}
 #statsData .rank{padding-top:8px;overflow-wrap:anywhere}
 #statsData .yearLink{width:100%;background:none;color:var(--text-soft);font-size:14px;padding:6px 0;text-align:left}
 #statsData button.quiet{margin-top:12px;font-size:14px}
-:root{background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif}
+:root{background:var(--bg);color:var(--text);font:16px/1.45 'Mulish',system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0}
 main{max-width:700px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-left)) calc(88px + env(safe-area-inset-bottom))}
 /* Telegram draws its own controls above the Mini App. Keep the normal web layout unchanged. */
@@ -863,10 +863,64 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
 
 /* Multi-leg trip grouping wrapper (Web parity with Android Issue #35 / PR #38) */
 .tripGroup{border:1.5px solid var(--accent);padding:10px;margin:0 0 14px;display:flex;flex-direction:column;gap:10px;background:var(--surface)}
-.tripGroupHeader{display:flex;align-items:center;justify-content:space-between;padding:0 2px;font-size:13px;color:var(--accent)}
-.tripGroupHeader strong{letter-spacing:.02em}
+.tripGroupHeader{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;margin:-10px -10px 0;background:var(--tint);border-bottom:1px solid var(--accent-line);font-size:13px;color:var(--accent)}
+.tripGroupHeader strong{letter-spacing:.03em;font-family:'Mulish',system-ui,sans-serif}
 .tripGroupHeader span{font-size:12px;color:var(--muted)}
 .tripGroup article{margin:0}
 .keysIssuesRow{margin:10px 0 0;text-align:center;font-size:12px}
 .keysIssuesRow a{color:var(--accent);text-decoration:none}
+
+/* APK visual parity pass: Mulish/Source Serif 4 typography, 0px Metro surfaces, tabular numerals */
+h1,h2,.keyTitle h2,#intro h2{font-family:'Source Serif 4',Georgia,serif;font-weight:600;letter-spacing:-.01em}
+.times,.route b,#cards article strong,.metrics strong,.archiveYearHeading{font-variant-numeric:tabular-nums}
+#cards article,.passCard,.dataHubCard,#builder,#keys,#dataHub,#directory,#finder,#editor,.visaPdfDialog,.sourceChip,#mainTabs button{border-radius:0!important}
+#cards article{border:1px solid var(--line);border-top:3px solid var(--accent);background:var(--surface);box-shadow:var(--card-shadow)}
+#cards article .route b{font-family:'Mulish',system-ui,sans-serif;font-weight:700;letter-spacing:.03em}
+#mainTabs{border-top:1px solid var(--line-strong);background:var(--bar);backdrop-filter:blur(12px)}
+#mainTabs button[aria-pressed=true]{color:var(--accent);box-shadow:inset 0 2px 0 var(--accent);background:var(--tint)}
+dialog{border:1px solid var(--line-strong);border-top:3px solid var(--accent);background:var(--surface);box-shadow:0 18px 48px rgba(0,0,0,.38)}
+dialog button,button{border-radius:0}
+input,select,textarea{border-radius:0;border:1px solid var(--line-strong);background:var(--field)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.passCard{border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--surface-2)}
+.dataHubCard{border:1px solid var(--line);background:var(--surface-2);padding:12px}
+.autoLink{border:1px solid var(--warn-line);border-left:4px solid var(--warn-line);background:var(--warn-bg);color:var(--warn);padding:8px 12px}
+.autoLink.risky{border-color:var(--err-line);border-left-color:var(--err-line);background:var(--err-bg);color:var(--err)}
+
+/* Small screens (320px-390px) and large system font scaling safeguards */
+html,body{max-width:100%;overflow-x:clip}
+h1{font-size:clamp(26px,8vw,40px);line-height:1.12}
+#sample .route b,#cards article .route b{font-size:clamp(22px,7.2vw,32px);line-height:1.1}
+h1,h2,h3,strong,p,summary,.boardBadge,.sourceChip,.tripGroupHeader,.passCard{overflow-wrap:anywhere}
+header{flex-wrap:wrap;gap:6px 8px}
+.times{flex-wrap:wrap;gap:4px 10px}
+.times span{max-width:none;min-width:0;flex:1 1 44%}
+.bar,.actions{flex-wrap:wrap}
+#mainTabs button{min-width:0;padding:6px 2px;font-size:clamp(10px,2.8vw,12px);line-height:1.15;white-space:normal;overflow-wrap:anywhere;text-align:center}
+#mainTabs button span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.subTabs button{min-width:0;font-size:clamp(11px,3vw,14px);line-height:1.2;padding:8px 4px;white-space:normal;overflow-wrap:anywhere}
+dialog{max-width:calc(100vw - 12px);max-height:calc(100dvh - 16px);overflow-y:auto}
+.sourceChip{max-width:100%;white-space:normal;text-align:left;line-height:1.2}
+@media(max-width:380px){
+  main{padding-inline:10px}
+  #cards article{padding:12px}
+  .tripGroup{padding:8px}
+  .tripGroupHeader{margin:-8px -8px 0;padding:6px 8px;flex-wrap:wrap;gap:2px 8px}
+  .boardRow .bTitle{white-space:normal}
+  .routeMapLabel{font-size:11px;padding:1px 6px;max-width:48%}
+  .utilBtn.settingsPill{padding:0 9px}
+  .fidsDateRow input[type=date]{min-width:0;width:100%}
+}
+@media(max-width:360px){
+  .fields{grid-template-columns:1fr;gap:8px}
+  .routePickRow{grid-template-columns:1fr;gap:6px}
+  .swapBtn{width:100%;min-height:38px}
+  .subTabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:340px){
+  .metrics{grid-template-columns:1fr}
+  .passTiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mainTabs button svg{width:19px;height:19px}
+  #mainTabs button{font-size:10px}
+}
 
