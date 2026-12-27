@@ -1302,9 +1302,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const saveTickets = arr => { try { localStorage.setItem(TICKETS_KEY, JSON.stringify(arr)); return true } catch { return false } }
     const tickets = loadTickets()
     const tkWrap = el(container, 'section', '', 'walletTravelSection')
+    tkWrap.id = 'ticketsSection'
     el(tkWrap, 'h2', tr('Билеты и брони', 'Tickets & bookings'))
     el(tkWrap, 'small', tr('PNR, номер электронного билета, багаж и цена · хранятся локально.', 'PNR, e-ticket number, baggage and price · stored locally.'), 'muted')
     const tkFold = el(tkWrap, 'details', '', 'walletTextFold')
+    tkFold.id = 'ticketsAddFold'
     el(tkFold, 'summary', tr('＋ Добавить билет или бронь', '＋ Add ticket or booking'))
     const tkForm = el(tkFold, 'div', '', 'walletBcbp')
     const mkInput = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }

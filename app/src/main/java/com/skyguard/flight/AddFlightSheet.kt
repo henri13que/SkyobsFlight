@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 internal enum class AddSource(val title: Int, val icon: ImageVector, val detail: Int? = null) {
+    BOOKING(R.string.add_booking, Icons.Outlined.ConfirmationNumber, R.string.add_booking_hint),
     NUMBER(R.string.add_number, Icons.Outlined.Flight),
     ROUTE(R.string.add_route, Icons.Outlined.Route),
     SCAN(R.string.add_scan, Icons.Outlined.QrCodeScanner),

@@ -84,6 +84,8 @@
     <string name="ui_no_results">Ничего не найдено</string>
     <string name="ui_already_tracking">Уже отслеживается</string>
     <string name="ui_track">Отслеживать</string>
+    <string name="add_booking">Из брони / билета</string>
+    <string name="add_booking_hint">PNR, 13-значный № билета или текст подтверждения</string>
     <string name="ui_track_yandex">Отслеживать по Яндексу</string>
     <string name="ui_flight_search_sources">По номеру: VariFlight (если включён), AeroDataBox и AviationStack. Яндекс используется для расписания по маршруту и табло аэропорта.</string>
     <string name="ui_airport_search">Поиск аэропорта</string>

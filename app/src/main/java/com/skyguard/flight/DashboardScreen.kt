@@ -87,6 +87,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     if (adding) AddFlightSheet({ adding = false }) { choice ->
         adding = false
         when (choice) {
+            AddSource.BOOKING -> viewModel.selectTab(AppTab.WALLET)
             AddSource.NUMBER -> viewModel.openSearch()
             AddSource.ROUTE -> {
                 viewModel.updateSchedule(mode = ScheduleSearchMode.ROUTE)

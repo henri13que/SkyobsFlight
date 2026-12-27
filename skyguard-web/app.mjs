@@ -563,6 +563,19 @@ function render(){
   }
 }
 const icsInput=$('#icsFile')
+const openBookingEntry=()=>{
+  if($('#finder')?.open)$('#finder').close()
+  setTab('wallet')
+  setTimeout(()=>{
+    const fold=document.getElementById('ticketsAddFold')
+    if(fold)fold.open=true
+    document.getElementById('ticketsSection')?.scrollIntoView({behavior:'smooth',block:'start'})
+  },60)
+}
+const addBookingBtn=$('#addFromBooking')
+if(addBookingBtn)addBookingBtn.onclick=openBookingEntry
+const finderBookingBtn=$('#finderFromBooking')
+if(finderBookingBtn)finderBookingBtn.onclick=openBookingEntry
 if(icsInput)icsInput.onchange=async()=>{
   const file=icsInput.files?.[0];icsInput.value=''
   if(!file)return

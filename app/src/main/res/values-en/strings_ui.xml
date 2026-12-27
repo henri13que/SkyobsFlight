@@ -84,6 +84,8 @@
     <string name="ui_no_results">No results</string>
     <string name="ui_already_tracking">Already tracked</string>
     <string name="ui_track">Track</string>
+    <string name="add_booking">From booking / ticket</string>
+    <string name="add_booking_hint">PNR, 13-digit e-ticket or confirmation text</string>
     <string name="ui_track_yandex">Track with Yandex</string>
     <string name="ui_flight_search_sources">By number: VariFlight (when enabled), AeroDataBox, and AviationStack. Yandex is used for route schedules and airport boards.</string>
     <string name="ui_airport_search">Search airports</string>
