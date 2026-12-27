@@ -861,3 +861,12 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
   .vpBarcode small{font-size:7pt;color:#52606d;margin-top:4px}
 }
 
+/* Multi-leg trip grouping wrapper (Web parity with Android Issue #35 / PR #38) */
+.tripGroup{border:1.5px solid var(--accent);padding:10px;margin:0 0 14px;display:flex;flex-direction:column;gap:10px;background:var(--surface)}
+.tripGroupHeader{display:flex;align-items:center;justify-content:space-between;padding:0 2px;font-size:13px;color:var(--accent)}
+.tripGroupHeader strong{letter-spacing:.02em}
+.tripGroupHeader span{font-size:12px;color:var(--muted)}
+.tripGroup article{margin:0}
+.keysIssuesRow{margin:10px 0 0;text-align:center;font-size:12px}
+.keysIssuesRow a{color:var(--accent);text-decoration:none}
+
