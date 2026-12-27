@@ -60,6 +60,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -218,6 +219,35 @@ fun WalletTab(
         AccessCodeDialog(title, code.rawValue, code.format, startRevealed = true) { accessCodeToShow = null }
     }
     var showArchive by rememberSaveable { mutableStateOf(false) }
+    var showVisaPdfDialog by rememberSaveable { mutableStateOf(false) }
+    var visaPdfStatus by remember { mutableStateOf("") }
+    var visaPdfSelection by remember { mutableStateOf<List<BoardingPass>>(emptyList()) }
+    val visaPdfLocale = context.uiLocale()
+    val visaPdfScope = rememberCoroutineScope()
+    val visaPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val selected = visaPdfSelection
+        if (uri != null && selected.isNotEmpty()) {
+            visaPdfStatus = com.skyguard.flight.tr("Формирую PDF…", "Generating PDF…")
+            visaPdfScope.launch {
+                val res = com.skyguard.flight.VisaPdfExporter.writePdf(context, uri, selected, visaPdfLocale)
+                visaPdfStatus = res.fold(
+                    onSuccess = { count -> com.skyguard.flight.tr("PDF сохранён (посадочных: $count).", "PDF saved ($count boarding passes).") },
+                    onFailure = { err -> com.skyguard.flight.tr("Ошибка сохранения PDF: ", "PDF save error: ") + (err.message ?: err.javaClass.simpleName) },
+                )
+            }
+        }
+    }
+    if (showVisaPdfDialog && archivedPasses.isNotEmpty()) {
+        VisaPdfExportDialog(
+            passes = archivedPasses,
+            onDismiss = { showVisaPdfDialog = false },
+            onExport = { chosen ->
+                visaPdfSelection = chosen
+                showVisaPdfDialog = false
+                visaPdfLauncher.launch("SkyObs_BoardingPasses_${com.skyguard.flight.today()}.pdf")
+            },
+        )
+    }
     if (showProfileScanner) {
         BoardingPassScannerDialog(
             onScanned = { rawValue, format ->
@@ -676,15 +706,42 @@ fun WalletTab(
                         }
                     }
                     if (showArchive) {
-                        archivedPasses.sortedByDescending { it.flightDateIso }.forEach { pass ->
-                            item(key = pass.id) {
-                                ArchivedBoardingPassCard(
-                                    pass,
-                                    canRestore = pass.archivedAt != null && !pass.isCompletedForWallet(trackedFlights, now),
-                                    onOpen = { inlineCodePassId = null; onOpenFullScreen(pass, 0) },
-                                    onRestore = { onSetArchived(pass, false) },
-                                    onDelete = { onDelete(pass) },
+                        item(key = "archive_visa_pdf_row") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = { showVisaPdfDialog = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.small,
+                                ) {
+                                    Text(com.skyguard.flight.tr("Собрать PDF для визы", "Export Visa PDF"))
+                                }
+                                if (visaPdfStatus.isNotBlank()) {
+                                    Text(visaPdfStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                        val grouped = archivedPasses
+                            .sortedByDescending { it.flightDateIso.orEmpty() }
+                            .groupBy { it.flightDateIso?.take(4)?.takeIf { y -> y.length == 4 && y.all(Char::isDigit) } ?: "" }
+                        grouped.forEach { (year, items) ->
+                            item(key = "archive_year_$year") {
+                                Text(
+                                    if (year.isNotBlank()) year else com.skyguard.flight.tr("Без даты", "No date"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
                                 )
+                            }
+                            items.forEach { pass ->
+                                item(key = pass.id) {
+                                    ArchivedBoardingPassCard(
+                                        pass,
+                                        canRestore = pass.archivedAt != null && !pass.isCompletedForWallet(trackedFlights, now),
+                                        onOpen = { inlineCodePassId = null; onOpenFullScreen(pass, 0) },
+                                        onRestore = { onSetArchived(pass, false) },
+                                        onDelete = { onDelete(pass) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -905,6 +962,110 @@ private fun routeWeather(
         }
     }
     return weather
+}
+
+@Composable
+private fun VisaPdfExportDialog(
+    passes: List<BoardingPass>,
+    onDismiss: () -> Unit,
+    onExport: (List<BoardingPass>) -> Unit,
+) {
+    val sorted = remember(passes) { passes.sortedByDescending { it.flightDateIso.orEmpty() } }
+    val years = remember(sorted) {
+        sorted.mapNotNull { it.flightDateIso?.take(4)?.takeIf { y -> y.length == 4 && y.all(Char::isDigit) } }
+            .distinct()
+            .sortedDescending()
+    }
+    var selectedYear by remember { mutableStateOf("") }
+    val visible = remember(sorted, selectedYear) {
+        if (selectedYear.isBlank()) sorted else sorted.filter { it.flightDateIso?.startsWith(selectedYear) == true }
+    }
+    var excludedIds by remember(selectedYear) { mutableStateOf(emptySet<String>()) }
+    val chosen = remember(visible, excludedIds) { visible.filterNot { it.id in excludedIds } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(com.skyguard.flight.tr("PDF для визы", "Visa PDF export")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    com.skyguard.flight.tr(
+                        "Выберите период и талоны. Файл формируется на устройстве и никуда не отправляется.",
+                        "Choose a period and boarding passes. The PDF is generated offline on your device.",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (years.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = selectedYear.isBlank(),
+                            onClick = { selectedYear = "" },
+                            shape = RoundedCornerShape(0.dp),
+                            label = { Text(com.skyguard.flight.tr("Все (${sorted.size})", "All (${sorted.size})")) },
+                        )
+                        years.forEach { y ->
+                            val count = sorted.count { it.flightDateIso?.startsWith(y) == true }
+                            FilterChip(
+                                selected = selectedYear == y,
+                                onClick = { selectedYear = y },
+                                shape = RoundedCornerShape(0.dp),
+                                label = { Text("$y ($count)") },
+                            )
+                        }
+                    }
+                }
+                LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(visible.size, key = { visible[it].id }) { idx ->
+                        val pass = visible[idx]
+                        val checked = pass.id !in excludedIds
+                        val route = pass.routeLabel ?: "—"
+                        val dateText = uiDate(pass.flightDateIso) ?: pass.flightDateIso.orEmpty()
+                        val meta = listOfNotNull(pass.flightNumber?.takeIf(String::isNotBlank), dateText.takeIf(String::isNotBlank)).joinToString(" · ")
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                excludedIds = if (checked) excludedIds + pass.id else excludedIds - pass.id
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { on ->
+                                    excludedIds = if (on) excludedIds - pass.id else excludedIds + pass.id
+                                },
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(route, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (meta.isNotBlank()) {
+                                    Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onExport(chosen) },
+                enabled = chosen.isNotEmpty(),
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Text(com.skyguard.flight.tr("Сохранить PDF (${chosen.size})", "Save PDF (${chosen.size})"))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) {
+                Text(stringResource(R.string.ui_cancel))
+            }
+        },
+    )
 }
 
 @Composable
