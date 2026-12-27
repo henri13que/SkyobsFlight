@@ -26,6 +26,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -308,10 +309,30 @@ private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
     var theme by remember { mutableStateOf(AppTheme.current(context)) }
     HubCard {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val langOptions = listOf(
+                "" to stringResource(R.string.language_system),
+                "ru" to stringResource(R.string.language_russian),
+                "en" to stringResource(R.string.language_english),
+            )
+            var langMenu by remember { mutableStateOf(false) }
+            val currentLabel = langOptions.firstOrNull { it.first == language }?.second ?: langOptions.first().second
             Text(stringResource(R.string.language), style = MaterialTheme.typography.titleSmall)
-            ChoiceRow(listOf("" to stringResource(R.string.language_system), "ru" to stringResource(R.string.language_russian),
-                "en" to stringResource(R.string.language_english)), language) { tag ->
-                if (tag != language) locales?.applicationLocales = android.os.LocaleList.forLanguageTags(tag)
+            androidx.compose.foundation.layout.Box {
+                OutlinedButton(onClick = { langMenu = true }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
+                    Text(currentLabel, Modifier.weight(1f), color = SkyTheme.colors.heading)
+                    Icon(androidx.compose.material.icons.Icons.Default.ExpandMore, null, tint = SkyTheme.colors.accent)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
+                    langOptions.forEach { (tag, label) ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                langMenu = false
+                                if (tag != language) locales?.applicationLocales = android.os.LocaleList.forLanguageTags(tag)
+                            },
+                        )
+                    }
+                }
             }
         }
         Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall)
