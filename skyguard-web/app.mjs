@@ -486,6 +486,21 @@ function render(){
   const activeGroups=groups.filter(g=>g.some(r=>(r.arr?.time??r.arrival)>now))
   const archivedGroups=groups.filter(g=>g.every(r=>(r.arr?.time??r.arrival)<=now))
   const paintGroup=(group,target)=>{
+    let groupHost=target
+    if(group.length>1){
+      const wrap=document.createElement('section')
+      wrap.className='tripGroup'
+      const hdr=document.createElement('div')
+      hdr.className='tripGroupHeader'
+      const title=document.createElement('strong')
+      title.textContent=(group[0].from||'?')+' → '+(group[group.length-1].to||'?')
+      const meta=document.createElement('span')
+      meta.textContent=tr(group.length+' рейса',group.length+' legs')
+      hdr.append(title,meta)
+      wrap.append(hdr)
+      target.append(wrap)
+      groupHost=wrap
+    }
     group.forEach((r,i)=>{
       const a=group[i-1],msg=connection(a,r,catalog.airports,en())
       if(msg){
@@ -520,10 +535,10 @@ function render(){
           warn.append(link)
           detail.append(warn)
         }
-        target.append(detail)
+        groupHost.append(detail)
       }
       const prevParent=showTarget
-      showTarget=target
+      showTarget=groupHost
       show(r)
       showTarget=prevParent
     })
