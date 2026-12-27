@@ -124,7 +124,9 @@ test('без ключей и без сети открываются все ра�
 test('язык и тема переключаются и запоминаются',async({page})=>{
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-theme','light')
-  await page.locator('#langToggleBtn').click()
+  await page.locator('#custom').click()
+  await page.locator('#langSelect').selectOption('en')
+  await page.locator('#cancelSetup').click()
   await expect(tab(page,'flights')).toContainText('Flights')
   await page.evaluate(()=>window.skyobsTheme.set('dark'))
   await page.reload()
