@@ -63,9 +63,12 @@ class UiTextTest {
         val name = Regex("<(?:string|plurals)[^>]*name=\"([^\"]+)\"")
         fun names(dir: String) = File("src/main/res/$dir").listFiles().orEmpty().filter { it.extension == "xml" }
             .flatMap { file -> name.findAll(file.readText()).map { it.groupValues[1] } }.toSet()
-        assertEquals(emptySet<String>(), names("values") - names("values-en"))
+        val base = names("values")
+        for (dir in listOf("values-en", "values-hr", "values-bs", "values-b+cnr+Latn", "values-b+cnr+Cyrl", "values-b+sr+Latn", "values-sr")) {
+            assertEquals("Missing strings in $dir", emptySet<String>(), base - names(dir))
+        }
         val russian = File("src/main/res/values-en").listFiles().orEmpty().flatMap { it.readLines() }
-            .filter { cyrillic.containsMatchIn(it.substringBefore("<!--")) && "language_russian" !in it }
+            .filter { cyrillic.containsMatchIn(it.substringBefore("<!--")) && "language_russian" !in it && "language_serbian" !in it && "language_montenegrin_cyrillic" !in it }
         assertTrue(russian.toString(), russian.isEmpty())
     }
 
@@ -78,6 +81,15 @@ class UiTextTest {
             VisaBenefits.forCode("US")!!.points.joinToString(), RU_CONSERVATIVE_CAUTION)
         Locale.setDefault(Locale.UK)
         samples().forEach { assertFalse(it, cyrillic.containsMatchIn(it)) }
+        for (tag in listOf("hr", "bs", "cnr-Latn", "cnr", "sr-Latn")) {
+            Locale.setDefault(Locale.forLanguageTag(tag))
+            assertTrue("Expected non-Russian activeUiLang for $tag", activeUiLang() != "ru")
+            samples().forEach { assertFalse("$tag: $it", cyrillic.containsMatchIn(it)) }
+        }
+        for (tag in listOf("sr-Cyrl", "cnr-Cyrl")) {
+            Locale.setDefault(Locale.forLanguageTag(tag))
+            assertTrue(tr("Отмена", "Cancel").any { it in '\u0400'..'\u04FF' })
+        }
         for (locale in listOf("ru-RU", "de-DE")) {
             Locale.setDefault(Locale.forLanguageTag(locale))
             samples().forEach { assertTrue(it, cyrillic.containsMatchIn(it)) }

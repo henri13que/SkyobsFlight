@@ -158,7 +158,7 @@ function panel(parent,title){
   el(section,'h3',title)
   return section
 }
-const format=n=>n.toLocaleString(getWebLang()==='en'?'en-GB':'ru')
+const format=n=>n.toLocaleString(getWebLang()==='ru'?'ru':(getWebLang()==='en'?'en-GB':getWebLang()))
 const time=m=>Math.floor(m/60)+tr(' ч ','h ')+m%60+tr(' мин','m')
 function value(parent,main,caption,className=''){
   const metric=el(parent,'div','',className)
@@ -423,7 +423,7 @@ function showRankings(parent,rows,analytics,catalog){
     if(valuesByName.size)categories.set(title,valuesByName)
   }
   for(const [name,items] of categories)selector.append(new Option(tr(name,rankingsEn[name]||name)+' · '+items.size,name))
-  const countryNames=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(getWebLang()==='en'?'en':'ru',{type:'region'}):null
+  const countryNames=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(getWebLang(),{type:'region'}):null
   const modes=el(section,'div','','statsSwitch')
   let grouping=false
   const carriers=action(modes,tr('Перевозчики','Carriers'),()=>{grouping=false;draw()})

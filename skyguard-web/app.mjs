@@ -55,7 +55,7 @@ const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
 // Collect and translate the static page text before anything dynamic is rendered.
 document.title='SkyObs · '+tKey('nav.flights')
 applyWebLang(document,getWebLang())
-const en=()=>getWebLang()==='en'
+const en=()=>getWebLang()!=='ru'
 const dateLocale=()=>en()?'en-GB':'ru'
 const dateFormats=Object.fromEntries(['ru','en-GB'].map(l=>[l,new Intl.DateTimeFormat(l,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})]))
 const format=t=>dateFormats[dateLocale()].format(t)

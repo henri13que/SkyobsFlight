@@ -1,11 +1,33 @@
 // Lightweight RU/EN i18n engine for SkyObs Web (localStorage persisted, zero dependencies).
 import { formatBaggageRu } from './baggage.mjs'
 import { EXTRA_EN, extraPatterns } from './i18n-texts.mjs'
+import { BCSM_PACKS } from './i18n-bcsm.mjs'
 import { statusEn, weatherEn } from './terms.mjs'
 
 export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
-export const SUPPORTED_LANGS = ['ru', 'en']
-export const PLANNED_LANGS = ['hr', 'bs', 'sr', 'sr-Latn', 'de', 'es']
+export const SUPPORTED_LANGS = ['ru', 'en', 'hr', 'bs', 'cnr-Latn', 'cnr-Cyrl', 'sr-Latn', 'sr']
+export const PLANNED_LANGS = ['de', 'es']
+
+const EXTRA_PACKS = { ...BCSM_PACKS }
+function packFor(lang) {
+  return EXTRA_PACKS[lang] || null
+}
+function mapEnToLang(enText, lang) {
+  if (!enText || lang === 'en' || lang === 'ru') return enText
+  const pack = packFor(lang)
+  if (!pack) return enText
+  const lead = enText.match(/^\s*/)?.[0] || ''
+  const trail = enText.match(/\s*$/)?.[0] || ''
+  const trimmed = enText.trim()
+  if (!trimmed) return enText
+  if (Object.hasOwn(pack, trimmed)) return lead + pack[trimmed] + trail
+  if (trimmed.includes(' · ')) {
+    const parts = trimmed.split(' · ').map(part => Object.hasOwn(pack, part) ? pack[part] : part)
+    const joined = parts.join(' · ')
+    if (joined !== trimmed) return lead + joined + trail
+  }
+  return enText
+}
 
 export const WEB_DICT = {
   // Bottom nav
@@ -464,8 +486,8 @@ function extraText(s) {
   for (const [re, rep] of EXTRA_PATTERNS) if (re.test(s)) return s.replace(re, rep)
 }
 
-export function translateText(raw, lang = getWebLang()) {
-  if (lang !== 'en' || typeof raw !== 'string') return raw
+function translateToEn(raw) {
+  if (typeof raw !== 'string') return raw
   if (!/[А-Яа-яЁё]/.test(raw)) return raw
   const lead = raw.match(/^\s*/)?.[0] || ''
   const trail = raw.match(/\s*$/)?.[0] || ''
@@ -483,12 +505,18 @@ export function translateText(raw, lang = getWebLang()) {
   }
   // A line of several texts: use the translation only when every part has one.
   if (trimmed.includes(' · ')) {
-    const parts = trimmed.split(' · ').map(part => translateText(part, 'en')).join(' · ')
+    const parts = trimmed.split(' · ').map(part => translateToEn(part)).join(' · ')
     if (!/[А-Яа-яЁё]/.test(parts)) return lead + parts + trail
   }
   const inline = replaceInlineUnitsEn(trimmed)
   if (inline !== trimmed) return lead + inline + trail
   return raw
+}
+
+export function translateText(raw, lang = getWebLang()) {
+  if (lang === 'ru' || typeof raw !== 'string') return raw
+  const en = translateToEn(raw)
+  return lang === 'en' ? en : mapEnToLang(en, lang)
 }
 
 const ORIG_TEXT = new WeakMap()
@@ -500,11 +528,11 @@ let translatingDom = false
 // a new text in the node since then, the pair is out of date and the new text is the source.
 function switchText(saved, cur, lang, save) {
   const src = saved && saved.out === cur ? saved.src : cur
-  if (lang !== 'en') {
+  if (lang === 'ru') {
     if (saved) save(undefined)
     return src
   }
-  const out = translateText(src, 'en')
+  const out = translateText(src, lang)
   if (out !== src) save({ src, out })
   else if (saved) save(undefined)
   return out
@@ -549,24 +577,25 @@ export function translateTree(root, lang = getWebLang()) {
   try { translateNode(root, lang) } finally { translatingDom = false }
 }
 
-function translateOwn(node) {
-  if (node.nodeType === 3 || !node.childNodes?.length) translateNode(node, 'en')
-  else translateAttrs(node, 'en')
+function translateOwn(node, lang = getWebLang()) {
+  if (node.nodeType === 3 || !node.childNodes?.length) translateNode(node, lang)
+  else translateAttrs(node, lang)
 }
 
 function syncObserver(doc, lang) {
   if (typeof MutationObserver === 'undefined' || !doc?.body) return
   let obs = OBSERVERS.get(doc)
-  if (lang === 'en') {
+  if (lang !== 'ru') {
     if (!obs) {
       obs = new MutationObserver(mutations => {
-        if (translatingDom || getWebLang() !== 'en') return
+        const curLang = getWebLang()
+        if (translatingDom || curLang === 'ru') return
         translatingDom = true
         try {
           for (const m of mutations) {
-            if (m.type === 'characterData' || m.type === 'attributes') translateOwn(m.target)
+            if (m.type === 'characterData' || m.type === 'attributes') translateOwn(m.target, curLang)
             else if (m.type === 'childList') {
-              for (const n of m.addedNodes) translateNode(n, 'en')
+              for (const n of m.addedNodes) translateNode(n, curLang)
             }
           }
         } finally { translatingDom = false }
@@ -736,15 +765,19 @@ export function staticEn(ru) {
 
 // Statuses, weather and aircraft ages stay Russian in stored and published data.
 // These helpers translate them only when they are shown.
-export function statusLabel(status, en = getWebLang() === 'en') {
-  return en ? statusEn(status) : status || ''
+export function statusLabel(status, en = getWebLang() !== 'ru') {
+  const cur = getWebLang()
+  const lang = typeof en === 'string' ? en : (en ? (cur === 'ru' ? 'en' : cur) : 'ru')
+  if (lang === 'ru') return status || ''
+  const out = statusEn(status)
+  return lang === 'en' ? out : mapEnToLang(out, lang)
 }
 
-export function weatherLabel(text, en = getWebLang() === 'en') {
+export function weatherLabel(text, en = getWebLang() !== 'ru') {
   return en ? weatherEn(text) : String(text || '')
 }
 
-export function ageLabel(age, en = getWebLang() === 'en') {
+export function ageLabel(age, en = getWebLang() !== 'ru') {
   const s = String(age || '')
   const m = en && /^(\d+) (?:год|года|лет) \((первый полёт|выпущен) в (\d{4}) г\.\)$/.exec(s)
   if (!m) return s
@@ -780,42 +813,50 @@ function applyStatic(doc, lang) {
   if (!doc.body?.childNodes) return
   if (!staticNodes.has(doc)) staticNodes.set(doc, collectStatic(doc))
   for (const [node, attr, ru] of staticNodes.get(doc)) {
-    const text = lang === 'en' ? ru.replace(/\S[\s\S]*\S|\S/, () => staticEn(ru)) : ru
+    const text = lang === 'ru' ? ru : ru.replace(/\S[\s\S]*\S|\S/, () => mapEnToLang(staticEn(ru), lang))
     if (attr) node.setAttribute(attr, text)
     else node.data = text
   }
 }
 
+function normalizeLang(v) {
+  if (v === 'cnr') return 'cnr-Latn'
+  return SUPPORTED_LANGS.includes(v) ? v : 'ru'
+}
+
 export function getWebLang() {
   try {
-    const v = localStorage.getItem(LANG_STORAGE_KEY)
-    return v === 'en' ? 'en' : 'ru'
+    return normalizeLang(localStorage.getItem(LANG_STORAGE_KEY))
   } catch {
     return 'ru'
   }
 }
 
 export function setWebLang(lang) {
-  const next = lang === 'en' ? 'en' : 'ru'
+  const next = normalizeLang(lang)
   try { localStorage.setItem(LANG_STORAGE_KEY, next) } catch {}
   return next
 }
 
 export function tr(ru, en, lang = getWebLang()) {
-  return lang === 'en' ? en : ru
+  if (lang === 'ru') return ru
+  if (lang === 'en') return en
+  return mapEnToLang(en, lang)
 }
 
 export function tKey(key, lang = getWebLang()) {
   const pair = WEB_DICT[key]
   if (!pair) return key
-  return lang === 'en' ? pair[1] : pair[0]
+  if (lang === 'ru') return pair[0]
+  if (lang === 'en') return pair[1]
+  return mapEnToLang(pair[1], lang)
 }
 
 export function applyWebLang(doc = globalThis.document, lang = getWebLang()) {
   if (!doc?.querySelector) return
   doc.documentElement?.setAttribute?.('lang', lang)
   if (typeof doc.title === 'string' && doc.title) {
-    doc.title = lang === 'en' ? translateText(doc.title, 'en') : (doc.title === 'SkyObs · Flights' ? 'SkyObs · Рейсы' : doc.title)
+    doc.title = lang === 'ru' ? (doc.title === 'SkyObs · Flights' ? 'SkyObs · Рейсы' : doc.title) : translateText(doc.title, lang)
   }
   applyStatic(doc, lang)
   const setText = (sel, key) => {
@@ -873,7 +914,7 @@ export function applyWebLang(doc = globalThis.document, lang = getWebLang()) {
   setText('#cancelSetup', 'builder.cancel')
   setText('#closeKeys', 'keys.close')
   const langBtn = doc.querySelector('#langToggleBtn')
-  if (langBtn) langBtn.textContent = lang === 'en' ? 'RU' : 'EN'
+  if (langBtn) langBtn.textContent = lang === 'ru' ? 'EN' : 'RU'
   const hubLabels = [
     tKey('hub.modules', lang),
     tKey('hub.api', lang),
@@ -893,7 +934,7 @@ export function applyWebLang(doc = globalThis.document, lang = getWebLang()) {
 }
 
 export function formatBaggageI18n(raw, lang = getWebLang()) {
-  if (lang !== 'en') return formatBaggageRu(raw)
+  if (lang === 'ru') return formatBaggageRu(raw)
   const clean = String(raw || '').trim().toUpperCase()
   if (!clean) return 'Not listed on pass'
   if (clean === 'NIL' || clean === 'NO' || clean === 'NON' || clean === 'NONE' || clean === '0' || clean === '00') {

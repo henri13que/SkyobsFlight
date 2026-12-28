@@ -22,9 +22,16 @@ function inEnglish(fn) {
   }
 }
 
-test('tr switches cleanly between RU and EN', () => {
+test('tr switches cleanly between RU, EN and BCSM locales (hr, bs, cnr-Latn, cnr-Cyrl, sr-Latn, sr)', () => {
   assert.equal(tr('Кошелёк', 'Wallet', 'ru'), 'Кошелёк')
   assert.equal(tr('Кошелёк', 'Wallet', 'en'), 'Wallet')
+  for (const lang of ['hr', 'bs', 'cnr-Latn', 'cnr-Cyrl', 'sr-Latn', 'sr']) {
+    const nav = tKey('nav.flights', lang)
+    assert.ok(nav && nav !== 'Flights' && nav !== 'Рейсы', `${lang} nav.flights should be localized: ${nav}`)
+  }
+  assert.match(tKey('nav.flights', 'sr'), /[А-Яа-яЉЊЏЂЋЧЖШ]/)
+  assert.match(tKey('nav.flights', 'cnr-Cyrl'), /[А-Яа-яЉЊЏЂЋЧЖШ]/)
+  assert.equal(tKey('hdr.modules', 'cnr-Latn').includes('Podešavanja'), true)
 })
 
 test('tKey and applyWebLang translate navigation and hub controls cleanly', () => {

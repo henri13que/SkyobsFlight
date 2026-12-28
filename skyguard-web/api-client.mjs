@@ -100,7 +100,7 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now){
       const s=accounts.get(provider)
       const path=viaLabel(s.mode)
       if(!s.last)return tr('Доступ ещё не проверен','Access not checked yet')+' · '+path
-      const stamp=new Date(s.last.checkedAt).toLocaleTimeString(getWebLang()==='en'?'en-GB':'ru',{hour:'2-digit',minute:'2-digit'})
+      const stamp=new Date(s.last.checkedAt).toLocaleTimeString(getWebLang()==='ru'?'ru':(getWebLang()==='en'?'en-GB':getWebLang()),{hour:'2-digit',minute:'2-digit'})
       const last=s.last
       const label=last.error?
         ({rejected:tr('Ключ отклонён','Key rejected'),denied:tr('Доступ запрещён','Access denied'),limited:tr('Лимит запросов','Request limit')})[this.access(provider)]||tr('Проверка не пройдена','Check failed'):

@@ -1,27 +1,75 @@
 package com.skyguard.flight
 
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private object TrCatalog {
+    private val cache = ConcurrentHashMap<String, Map<String, String>>()
+    private val mapType = object : TypeToken<Map<String, String>>() {}.type
+
+    fun lookup(lang: String, en: String): String {
+        val table = cache.computeIfAbsent(lang) { code ->
+            val stream = TrCatalog::class.java.getResourceAsStream("/i18n/tr-$code.json")
+            if (stream == null) emptyMap()
+            else runCatching {
+                stream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    Gson().fromJson<Map<String, String>>(reader, mapType) ?: emptyMap()
+                }
+            }.getOrDefault(emptyMap())
+        }
+        return table[en] ?: en
+    }
+}
 
 /**
- * Язык приложения для кода без Context. Android ставит выбранный язык процессу целиком,
- * поэтому Locale.getDefault() совпадает с ресурсами: английский или, во всех других случаях, русский.
+ * Активный код языка интерфейса (ru, en, hr, bs, sr-Latn, sr; для Черногории cnr используется sr-Latn).
  */
-internal fun englishUi(): Boolean = Locale.getDefault().language == "en"
+internal fun activeUiLang(locale: Locale = Locale.getDefault()): String {
+    val lang = locale.language.lowercase(Locale.ROOT)
+    return when (lang) {
+        "en" -> "en"
+        "hr" -> "hr"
+        "bs" -> "bs"
+        "cnr" -> if (locale.script.equals("Cyrl", ignoreCase = true) ||
+            locale.toLanguageTag().contains("-Cyrl", ignoreCase = true)) "cnr-Cyrl" else "cnr-Latn"
+        "sr" -> if (locale.script.equals("Latn", ignoreCase = true) ||
+            locale.toLanguageTag().contains("-Latn", ignoreCase = true)) "sr-Latn" else "sr"
+        "ru" -> "ru"
+        else -> "ru"
+    }
+}
 
-internal fun uiTextLocale(): Locale = if (englishUi()) Locale.getDefault() else Locale.forLanguageTag("ru")
+/**
+ * Язык приложения для кода без Context. Возвращает true для любого нерусского поддерживаемого языка.
+ */
+internal fun englishUi(): Boolean = activeUiLang() != "ru"
+
+internal fun uiTextLocale(): Locale = when (val lang = activeUiLang()) {
+    "ru" -> Locale.forLanguageTag("ru")
+    "sr-Latn" -> Locale.forLanguageTag("sr-Latn")
+    "cnr-Latn" -> Locale.forLanguageTag("bs")
+    "cnr-Cyrl" -> Locale.forLanguageTag("sr-Cyrl")
+    else -> Locale.getDefault()
+}
 
 /**
  * Пара «русский, английский» для текста, который собирается в коде.
- * Обычные подписи экранов живут в strings.xml. Кириллица в коде без tr() ловится тестом UiTextTest.
+ * Для дополнительных языков (hr, bs, sr-Latn, sr) ищет перевод по английскому ключу в ресурсе /i18n/tr-<lang>.json.
  */
-internal fun tr(ru: String, en: String): String = if (englishUi()) en else ru
+internal fun tr(ru: String, en: String): String = when (val lang = activeUiLang()) {
+    "ru" -> ru
+    "en" -> en
+    else -> TrCatalog.lookup(lang, en)
+}
 
-/** Источники хранятся в базе под русскими именами, на английский экран идёт перевод. */
+/** Источники хранятся в базе под русскими именами, на нерусский экран идёт перевод. */
 internal fun sourceName(stored: String): String = if (!englishUi()) stored else stored
     .replace("Яндекс.Расписания", "Yandex Schedules")
     .replace("Яндекс Расписания", "Yandex Schedules")
     .replace("Яндекс", "Yandex")
     .replace("(табло)", "(boards)")
     .replace("(маршрут рейса)", "(flight route)")
-    .replace("Посадочный талон", "Boarding pass")
-    .replace("район приёмника (без GPS)", "receiver area (no GPS)")
+    .replace("Посадочный талон", tr("Посадочный талон", "Boarding pass"))
+    .replace("район приёмника (без GPS)", tr("район приёмника (без GPS)", "receiver area (no GPS)"))
