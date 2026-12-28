@@ -45,6 +45,7 @@ private fun allSourceGuides(play: Boolean): List<GuideEntry> {
             tr("Создайте аккаунт RapidAPI, откройте AeroDataBox и выберите подписку.", "Create a RapidAPI account, open AeroDataBox and choose a subscription."),
             tr("В примере запроса найдите X-RapidAPI-Key, вставьте его и нажмите «Применить».", "Find X-RapidAPI-Key in the sample request, paste it and tap Apply."),
             tr("Проверьте ключ пробным поиском и сверьте расход в кабинете.", "Check the key with a trial search and compare the usage in your account."),
+            tr("По отзывам пользователей, в РФ доступ к RapidAPI может требовать VPN.", "According to users, access to RapidAPI from Russia may require a VPN."),
         ), listOf(access to "https://rapidapi.com/aedbx-aedbx/api/AeroDataBox/pricing")),
         GuideEntry(ApiSource.YANDEX, tr("Табло аэропорта · Яндекс Расписания", "Airport board · Yandex Schedules"), tr("API-ключ", "API key"), listOf(
             tr("Войдите с Яндекс ID в кабинет разработчика и выберите «API Яндекс Расписаний».", "Sign in to the developer console with a Yandex ID and choose the Yandex Schedules API."),

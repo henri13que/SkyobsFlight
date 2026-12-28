@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -109,14 +110,14 @@ internal fun ManualFlightDialog(
                         })
                     }
                 }
-                item { PassengerInput(R.string.flight_manual_departure_time, departure, { departure = it }, "HH:mm") }
+                item { PassengerInput(R.string.flight_manual_departure_time, departure, { departure = formatClockInput(departure, it) }, "HH:mm", numeric = true) }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.flight_manual_arrival_date), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         DateSelector(arrivalDate, { arrivalDate = it })
                     }
                 }
-                item { PassengerInput(R.string.flight_manual_arrival_time, arrival, { arrival = it }, "HH:mm") }
+                item { PassengerInput(R.string.flight_manual_arrival_time, arrival, { arrival = formatClockInput(arrival, it) }, "HH:mm", numeric = true) }
                 if (error) item { Text(stringResource(R.string.flight_manual_invalid), color = MaterialTheme.colorScheme.error) }
                 item {
                     Button(
@@ -141,6 +142,16 @@ internal fun ManualFlightDialog(
     }
 }
 
+internal fun formatClockInput(previous: String, raw: String): String {
+    val digits = raw.filter(Char::isDigit).take(4)
+    val deleting = raw.length < previous.length
+    return when {
+        digits.length > 2 -> digits.substring(0, 2) + ":" + digits.substring(2)
+        digits.length == 2 && !deleting -> "$digits:"
+        else -> digits
+    }
+}
+
 @Composable
 private fun PassengerInput(
     label: Int,
@@ -148,6 +159,7 @@ private fun PassengerInput(
     onChange: (String) -> Unit,
     example: String? = null,
     caps: Boolean = false,
+    numeric: Boolean = false,
 ) {
     OutlinedTextField(
         value = value,
@@ -156,6 +168,7 @@ private fun PassengerInput(
         placeholder = { if (example != null) Text(example) },
         keyboardOptions = KeyboardOptions(
             capitalization = if (caps) KeyboardCapitalization.Characters else KeyboardCapitalization.None,
+            keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
         ),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
@@ -238,9 +251,9 @@ private fun EditPassengerDeadlines(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.flight_deadline_input_hint))
-                PassengerInput(PassengerDeadlineKind.GATE.label(), gate, { gate = it }, "HH:mm")
-                PassengerInput(PassengerDeadlineKind.CHECK_IN.label(), checkIn, { checkIn = it }, "HH:mm")
-                PassengerInput(PassengerDeadlineKind.BAG_DROP.label(), bagDrop, { bagDrop = it }, "HH:mm")
+                PassengerInput(PassengerDeadlineKind.GATE.label(), gate, { gate = formatClockInput(gate, it) }, "HH:mm", numeric = true)
+                PassengerInput(PassengerDeadlineKind.CHECK_IN.label(), checkIn, { checkIn = formatClockInput(checkIn, it) }, "HH:mm", numeric = true)
+                PassengerInput(PassengerDeadlineKind.BAG_DROP.label(), bagDrop, { bagDrop = formatClockInput(bagDrop, it) }, "HH:mm", numeric = true)
                 if (error) Text(stringResource(R.string.flight_deadline_invalid), color = MaterialTheme.colorScheme.error)
             }
         },

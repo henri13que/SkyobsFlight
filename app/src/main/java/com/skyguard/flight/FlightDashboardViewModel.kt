@@ -1147,7 +1147,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             document.extractedDetails?.applyTo(base) ?: base
         } else emptyList()
         val selected = if (kind == ScanKind.BOARDING_PASS) {
-            passes.indices.filter { document.pkPass != null || passes[it].isIataBcbp }.toSet()
+            val matched = passes.indices.filter { document.pkPass != null || passes[it].isIataBcbp }.toSet()
+            if (matched.isNotEmpty()) matched else if (codes.size == 1) setOf(0) else emptySet()
         } else if (codes.size == 1) setOf(0) else emptySet()
         val labels = codes.mapIndexed { index, code ->
             val pass = passes.getOrNull(index)

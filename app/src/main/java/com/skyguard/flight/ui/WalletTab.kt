@@ -1434,7 +1434,7 @@ internal fun BoardingPassFace(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (com.skyguard.flight.BuildConfig.DEBUG) CarrierLogo(brandCode, colors?.mark, heading)
+                    CarrierLogo(brandCode, colors?.mark, heading)
                     Text(
                         carrier ?: pass.pkPassTitle ?: carrierCode ?: stringResource(R.string.ui_boarding_pass),
                         color = heading,
