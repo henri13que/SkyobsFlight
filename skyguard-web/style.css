@@ -1375,3 +1375,17 @@ button.expandCode {background:white;padding:8px;cursor:zoom-in}
 .trackedCard .clientFacts {row-gap:.5rem}
 .trackedCard .clientCard {gap:.7rem}
 .walletImportChoices{flex-wrap:wrap}
+
+#builder .keyTitle,#keys .keyTitle {margin-top:0;align-items:center}
+#builder .themePick {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding-block:.4rem}
+#builder .themePick>div {width:100%;display:flex;flex-wrap:wrap;margin:0}
+#builder .themePick button {flex:1 1 5rem;padding-inline:6px;white-space:normal}
+#builder .appearanceHint {display:block;color:var(--muted);margin-block:.75rem}
+#keys .connectionMethod {display:grid;gap:6px;font-weight:700;margin-top:.75rem}
+#keys #transport {width:100%;min-height:44px}
+#accessState:before {content:'●';margin-inline-end:.5em;color:var(--muted)}
+#keyBadge.hasKey #accessState:before {color:var(--ok)}
+#keyBadge.failed #accessState:before {color:var(--warn)}
+#quickProbe {width:100%;min-height:44px}
+#customProbe {margin-top:.75rem}
+#customProbe summary{cursor:pointer;padding:.75rem 0}

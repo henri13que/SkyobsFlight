@@ -378,13 +378,20 @@ class SkyGuardRepository(context: Context) {
     }
 
     /** Один пробный запрос к выбранному источнику. Ничего не сохраняет и не добавляет рейс. */
-    internal suspend fun trialSearch(source: TrialSource, rawInput: String, date: String): String = withContext(Dispatchers.IO) {
+    internal suspend fun trialSearch(source: TrialSource, rawInput: String, date: String): TrialFeedback {
+        var responded = false
+        val message = runTrial(source, rawInput, date) { responded = true }
+        return TrialFeedback(message, responded)
+    }
+
+    private suspend fun runTrial(source: TrialSource, rawInput: String, date: String, verified: () -> Unit): String = withContext(Dispatchers.IO) {
         val settings = storedKeys
         if (source == TrialSource.ADSB) {
             val hex = rawInput.trim().openSkyHex()
                 ?: return@withContext tr("Введите шестизначный адрес ICAO24, например 406531.", "Enter a six-character ICAO24 address, for example 406531.")
             val response = call("adsb.lol (hex)") { adsbLolApi.byHex(hex) }
             val found = response.value?.ac.orEmpty().filterNotNull()
+            if (response.value != null) verified()
             return@withContext when {
                 response.value == null -> trialFailure(response.statusCode, response.error)
                 found.isEmpty() -> tr("ADSB.lol отвечает. Сигнала этого борта сейчас нет.", "ADSB.lol is responding. There is no signal from this aircraft right now.")
@@ -400,6 +407,7 @@ class SkyGuardRepository(context: Context) {
                 val to = routeMatch.groupValues[2].uppercase()
                 val response = schedules.route(from, to, date)
                 if (response.value == null) return@withContext trialFailure(null, response.error)
+                verified()
                 val flights = response.value.mapNotNull { yandexToTracked(it) }.distinctBy(TrackedFlight::movementKey)
                 return@withContext if (flights.isEmpty()) {
                     tr("Яндекс Расписания ответили, но прямых рейсов по маршруту $from → $to на эту дату нет.", "Yandex Schedules responded, but there are no direct flights on $from → $to for this date.")
@@ -422,6 +430,7 @@ class SkyGuardRepository(context: Context) {
             else -> trialVariFlight(settings.copy(variFlightUseProxy = false), rawInput, date)
         }
         val flights = result.value ?: return@withContext trialFailure(result.statusCode, result.error)
+        if (flights.isNotEmpty() || result.error == null) verified()
         if (flights.isEmpty()) {
             if (result.error != null) trialFailure(result.statusCode, result.error)
             else if (source == TrialSource.YANDEX) tr("Рейс не найден в расписании хабов авиакомпании. Яндекс ищет по аэропортам — попробуйте маршрут, например SVO-LED.", "Flight not found in the airline hub schedule. Yandex searches by airports — try a route like SVO-LED.")
@@ -4002,3 +4011,5 @@ class SkyGuardRepository(context: Context) {
             providerFlightNumberVariants(raw).firstOrNull() ?: raw
     }
 }
+
+internal data class TrialFeedback(val message: String, val verified: Boolean)

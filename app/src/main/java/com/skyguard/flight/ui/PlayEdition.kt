@@ -64,14 +64,14 @@ internal const val AERODATABOX_SIGN_UP = "https://rapidapi.com/aedbx-aedbx/api/A
 internal fun ConnectKeyDialog(
     keys: ApiKeys,
     onSave: (ApiKeys) -> Unit,
-    onTrial: suspend (TrialSource, ApiKeys, String, String) -> String,
+    onTrial: suspend (TrialSource, ApiKeys, String, String) -> com.skyguard.flight.TrialFeedback,
     onDismiss: () -> Unit,
 ) {
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(keys.rapidApi) }
-    var number by rememberSaveable { mutableStateOf("") }
-    var result by remember { mutableStateOf("") }
+    var number by rememberSaveable { mutableStateOf("TK2") }
+    var result by remember(key,number) { mutableStateOf<com.skyguard.flight.TrialFeedback?>(null) }
     var running by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         DialogSystemBars()
@@ -100,7 +100,7 @@ internal fun ConnectKeyDialog(
                     Text(tr("На странице AeroDataBox в примере запроса скопируйте значение X-RapidAPI-Key.",
                         "On the AeroDataBox page, copy the X-RapidAPI-Key value from the sample request."), style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(
-                        value = key, onValueChange = { key = it.trim().take(256); result = "" }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        value = key, onValueChange = { key = it.trim().take(256); result = null }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("X-RapidAPI-Key") }, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
@@ -115,14 +115,18 @@ internal fun ConnectKeyDialog(
                     OutlinedButton(
                         onClick = {
                             running = true
-                            result = ""
+                            result = null
                             scope.launch {
                                 try { result = onTrial(TrialSource.RAPID, keys.copy(rapidApi = key), number, today()) } finally { running = false }
                             }
                         },
                         enabled = !running && key.isNotBlank() && number.isNotBlank(), shape = MaterialTheme.shapes.small,
                     ) { Text(if (running) tr("Проверяю…", "Checking…") else tr("Проверить ключ", "Check the key")) }
-                    if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading)
+                    result?.let { feedback ->
+            Text((if (feedback.verified) "✓ " else "× ") + feedback.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (feedback.verified) SkyTheme.colors.onGoodBg else androidx.compose.material3.MaterialTheme.colorScheme.error)
+        }
                 }
                 SourceRulesCard(ApiSource.RAPID)
                 Button(onClick = { onSave(keys.copy(rapidApi = key)); onDismiss() }, enabled = key.isNotBlank(),

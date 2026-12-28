@@ -2253,8 +2253,15 @@ function setupSettingsHub(){
       linkBtn.onclick=()=>{if(dlg.open)dlg.close();dashboard(rows.map(clientRow),catalog)}
       bar.append(linkBtn)
     }
-    dlg.prepend(bar)
-    if(dialogId==='builder'&&window.skyobsTheme)bar.after(window.skyobsTheme.picker())
+    const heading=dlg.querySelector('.keyTitle')
+    if(heading)heading.after(bar)
+    else dlg.prepend(bar)
+    if(dialogId==='builder'&&window.skyobsTheme){
+      const hint=document.createElement('small')
+      hint.className='appearanceHint'
+      hint.textContent=tr('Оформление и язык меняются сразу. Кнопки внизу относятся к модулям.', 'Appearance and language change immediately. The buttons below apply to modules.')
+      bar.after(hint,window.skyobsTheme.picker())
+    }
   }
   const dlg=$('#dataHub'),st=$('#dataHubStatus'),pwd=$('#dhWalletPwd')
   const showHubStatus=(text,kind='info')=>{

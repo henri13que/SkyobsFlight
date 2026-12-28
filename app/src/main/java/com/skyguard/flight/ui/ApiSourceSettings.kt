@@ -125,7 +125,7 @@ internal fun ApiSourceSettings(
     onCheckVariFlight: suspend (ApiKeys) -> Int,
     onCheckConnections: suspend (String) -> String,
     onCheckMaster: suspend (String) -> String,
-    onTrial: suspend (TrialSource, ApiKeys, String, String) -> String,
+    onTrial: suspend (TrialSource, ApiKeys, String, String) -> com.skyguard.flight.TrialFeedback,
 ) {
     val available = ApiSource.offered().filter { it.module in modules }
     if (available.isEmpty()) {
@@ -230,14 +230,15 @@ private fun TrialSearch(
     trial: TrialSource,
     source: ApiSource,
     draft: ApiKeys,
-    onTrial: suspend (TrialSource, ApiKeys, String, String) -> String,
+    onTrial: suspend (TrialSource, ApiKeys, String, String) -> com.skyguard.flight.TrialFeedback,
 ) {
     val scope = rememberCoroutineScope()
     val hex = trial == TrialSource.ADSB
     val yandex = trial == TrialSource.YANDEX
-    var input by rememberSaveable(source) { mutableStateOf("") }
+    var advanced by rememberSaveable(source) { mutableStateOf(false) }
+    var input by rememberSaveable(source) { mutableStateOf(if (hex) "406531" else if (yandex) "SVO-LED" else "TK2") }
     var date by rememberSaveable { mutableStateOf(today()) }
-    var result by remember(source) { mutableStateOf("") }
+    var result by remember(source, draft, input, date) { mutableStateOf<com.skyguard.flight.TrialFeedback?>(null) }
     var running by remember(source) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().border(1.dp, SkyTheme.colors.line).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(tr("Пробный поиск", "Trial search"), style = MaterialTheme.typography.titleSmall)
@@ -249,7 +250,8 @@ private fun TrialSearch(
             },
             style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
         )
-        OutlinedTextField(
+        MetroFold(tr("Параметры проверки", "Test parameters"), advanced, input) { advanced = !advanced }
+        if (advanced) OutlinedTextField(
             value = input, onValueChange = { input = it.take(16) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             label = {
                 Text(when {
@@ -259,11 +261,11 @@ private fun TrialSearch(
                 })
             },
         )
-        if (!hex) DateSelector(date, { date = it })
+        if (advanced && !hex) DateSelector(date, { date = it })
         Button(
             onClick = {
                 running = true
-                result = ""
+                result = null
                 scope.launch {
                     try { result = onTrial(trial, draft, input, date) } finally { running = false }
                 }
@@ -274,10 +276,14 @@ private fun TrialSearch(
             Text(when {
                 running -> tr("Проверяю…", "Checking…")
                 hex -> tr("Проверить борт", "Check aircraft")
-                else -> tr("Проверить и найти рейс", "Check and find flight")
+                else -> tr("Проверить подключение", "Test connection")
             })
         }
-        if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading)
+        result?.let { feedback ->
+            Text((if (feedback.verified) "✓ " else "× ") + feedback.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (feedback.verified) SkyTheme.colors.onGoodBg else androidx.compose.material3.MaterialTheme.colorScheme.error)
+        }
     }
 }
 

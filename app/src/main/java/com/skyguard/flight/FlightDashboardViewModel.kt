@@ -1362,7 +1362,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     )
 
     /** Как на сайте: введённый ключ сначала применяется, потом проверяется одним запросом. */
-    internal suspend fun trialSearch(source: TrialSource, draft: ApiKeys, input: String, date: String): String {
+    internal suspend fun trialSearch(source: TrialSource, draft: ApiKeys, input: String, date: String): TrialFeedback {
         if (source != TrialSource.ADSB) withContext(Dispatchers.IO) {
             if (repo.storedKeys != draft) {
                 repo.storedKeys = draft

@@ -231,3 +231,31 @@ test('each demo card can be collapsed independently',async({page})=>{
   await buttons.first().click()
   await expect(buttons.first()).toHaveAttribute('aria-expanded','true')
 })
+
+test('Cyrillic Serbian and Montenegrin open totals in a Russian browser',async({page})=>{
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  for(const lang of ['sr','cnr-Cyrl']){
+    await page.locator('#custom').click()
+    await page.locator('#langSelect').selectOption(lang)
+    await page.locator('#cancelSetup').click()
+    await tab(page,'stats').click()
+    await expect(page.locator('#statsTitle')).toBeVisible()
+    const result=await page.evaluate(async()=>{
+      const {monthNames}=await import('/stats.mjs')
+      const {cityLabel}=await import('/i18n.mjs')
+      const catalog=await (await fetch('/catalog.json')).json()
+      return [monthNames()[0],cityLabel(catalog,'BEG'),cityLabel(catalog,'TGD')]
+    })
+    expect(result).toEqual(['Јануар','Београд','Подгорица'])
+  }
+})
+test('API connection check is explicit and defaults to a sample request',async({page})=>{
+  await page.goto('/')
+  await page.locator('#custom').click()
+  await page.locator('#builder .settingsHubTabs button').nth(1).click()
+  await expect(page.locator('#quickProbe')).toBeVisible()
+  await expect(page.locator('#probeCode')).not.toBeVisible()
+  await page.locator('#customProbe summary').click()
+  await expect(page.locator('#probeCode')).toBeVisible()
+})

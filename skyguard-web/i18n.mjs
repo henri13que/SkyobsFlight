@@ -80,8 +80,8 @@ export const WEB_DICT = {
   'dh.impKeys': ['Загрузить ключи', 'Import keys'],
   'dh.openKeys': ['Открыть Мои API', 'Open My APIs'],
   'builder.title': ['Мой SkyObs', 'My SkyObs'],
-  'builder.save': ['Применить', 'Apply'],
-  'builder.cancel': ['Отмена', 'Cancel'],
+  'builder.save': ['Сохранить модули', 'Save modules'],
+  'builder.cancel': ['Отменить выбор', 'Discard selection'],
   'keys.close': ['Применить и закрыть', 'Apply & close'],
 }
 

@@ -145,6 +145,12 @@ internal fun SettingsHub(
         DialogSystemBars()
         Surface(Modifier.fillMaxSize(), color = SkyTheme.colors.screen, contentColor = SkyTheme.colors.body) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = SkyTheme.colors.heading)
+                    if (section == HubSection.MODULES) Text(tr("${picks.size} из ${Edition.modules.size}", "${picks.size} of ${Edition.modules.size}"),
+                        style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, tr("Закрыть", "Close"), tint = SkyTheme.colors.accent) }
+                }
                 FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -153,12 +159,6 @@ internal fun SettingsHub(
                     if (AppModule.GUEST in savedModules) HubTab(tr("Ссылки", "Links"), false) { links = true }
                 }
                 HorizontalDivider(color = SkyTheme.colors.line)
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = SkyTheme.colors.heading)
-                    if (section == HubSection.MODULES) Text(tr("${picks.size} из ${Edition.modules.size}", "${picks.size} of ${Edition.modules.size}"),
-                        style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, tr("Закрыть", "Close"), tint = SkyTheme.colors.accent) }
-                }
                 androidx.compose.runtime.key(section) {
                     Column(
                         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
@@ -188,8 +188,8 @@ internal fun SettingsHub(
                                 viewModel.saveModules(picks.toSet())
                                 alerts = AppModule.ALERTS in picks
                                 onDismiss()
-                            }, Modifier.weight(1f), shape = MaterialTheme.shapes.small) { Text(tr("Применить", "Apply")) }
-                            OutlinedButton(onClick = onDismiss, Modifier.weight(1f), shape = MaterialTheme.shapes.small) { Text(tr("Отмена", "Cancel")) }
+                            }, Modifier.weight(1f), shape = MaterialTheme.shapes.small) { Text(tr("Сохранить модули", "Save modules")) }
+                            OutlinedButton(onClick = onDismiss, Modifier.weight(1f), shape = MaterialTheme.shapes.small) { Text(tr("Отменить выбор", "Discard selection")) }
                         } else Button(onClick = { onSave(draftKeys) }, Modifier.weight(1f), shape = MaterialTheme.shapes.small) {
                             Text(tr("Применить и закрыть", "Apply and close"))
                         }
@@ -272,6 +272,8 @@ private fun AppModule.text(): ModuleText {
 
 @Composable
 private fun ModulesSection(viewModel: FlightDashboardViewModel, picks: Set<AppModule>, docsOn: Boolean, agent: Boolean, onAgent: (Boolean) -> Unit, onPicks: (Set<AppModule>) -> Unit) {
+    Text(tr("Оформление и язык меняются сразу. Кнопки внизу относятся к модулям.", "Appearance and language change immediately. The buttons below apply to modules."),
+        style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
     AppearanceBlock(viewModel)
     Text(tr("Ручное добавление рейсов, местное время, пересадки и импорт CSV доступны всегда. Выберите, чем дополнить карточку.",
         "Adding flights manually, local time, connections and CSV import are always available. Choose what to add to the card."),

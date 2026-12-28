@@ -138,7 +138,7 @@
 <dialog id="keys"><div class="bar keyTitle"><h2>Мои API</h2><button type="button" id="cancelKeys" class="quiet" aria-label="Закрыть без применения ввода">×</button></div>
 <p>Состав списка меняется в «Мой SkyObs». Зелёная галочка — ключ добавлен или не нужен.</p><div id="sourceChips" class="sourceChips" role="tablist"></div><label class="srOnlyLabel">Источник<select id="source"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="variflight">VariFlight MCP (1–2 ключа)</option><option value="yandex">Яндекс Расписания</option><option value="adsb">ADSB.lol · без ключа</option><option value="sky">OpenSky Network</option></select></label>
 <section id="keyBadge" role="status"><strong id="sessionState"></strong><span id="savedState"></span><span id="accessState"></span></section><div id="selectedGuide"></div>
-<label>Подключение<select id="transport" autocomplete="off"><option value="gateway">Через SkyObs · рекомендуется</option><option value="direct">Напрямую · зависит от CORS</option></select></label>
+<label class="connectionMethod">Подключение<select id="transport" autocomplete="off"><option value="gateway">Через SkyObs · рекомендуется</option><option value="direct">Напрямую · зависит от CORS</option></select></label>
 <p id="transportNote"></p><div id="credentialFields"><label><span id="credential"></span><input id="secret" type="password" autocomplete="off" maxlength="8192"></label>
 <p>Никогда не вводите токен бота, пароль или client_secret.</p>
 <label class="rememberLine"><input id="rememberKey" type="checkbox" checked> Запомнить на этом устройстве (только для личного браузера / Telegram)</label>
@@ -148,9 +148,9 @@
 <div class="actions"><button id="persist">Сохранить на устройстве</button><button class="quiet" id="restore">Загрузить</button><button class="quiet danger" id="erase">Удалить с устройства</button></div></section>
 <section id="probe">
 <label id="skyTerms" hidden><input id="skyRights" type="checkbox" autocomplete="off"> У меня есть разрешение на такое использование <a href="https://opensky-network.org/about/terms-of-use" target="_blank" rel="noreferrer">OpenSky</a>.</label>
-<label>Проверка источника<input id="probeCode" autocomplete="off"></label>
+<details id="customProbe"><summary>Проверка источника</summary><label>Проверка источника<input id="probeCode" autocomplete="off"></label>
 <input type="date" aria-label="Дата проверки" id="probeDate">
-<p id="cost"></p><button id="checkSource">Проверить</button></section>
+<button id="checkSource">Проверить</button></details><p id="cost"></p><button type="button" id="quickProbe">Проверить</button></section>
 <p id="keyState" role="status"></p><div id="probeCredit" hidden></div>
 <p id="adsbCredit" hidden>Данные <a href="https://www.adsb.lol/docs/open-data/api/" rel="noreferrer" target="_blank">ADSB.lol</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noreferrer" target="_blank">ODbL 1.0</a></p>
 <section id="keyBackup"><p>Зашифрованный перенос личных ключей (.skyobs-keys) — один файл можно загружать между своими устройствами (браузер, Telegram, Android).</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><label class="quiet fileBtn">Загрузить из файла<input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden></label></div></section>
