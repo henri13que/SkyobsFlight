@@ -2,13 +2,14 @@
 import { formatBaggageRu } from './baggage.mjs'
 import { EXTRA_EN, extraPatterns } from './i18n-texts.mjs'
 import { BCSM_PACKS } from './i18n-bcsm.mjs'
+import { DE_ES_PACKS } from './i18n-de-es.mjs'
 import { statusEn, weatherEn } from './terms.mjs'
 
 export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
-export const SUPPORTED_LANGS = ['ru', 'en', 'hr', 'bs', 'cnr-Latn', 'cnr-Cyrl', 'sr-Latn', 'sr']
-export const PLANNED_LANGS = ['de', 'es']
+export const SUPPORTED_LANGS = ['ru', 'en', 'hr', 'bs', 'cnr-Latn', 'cnr-Cyrl', 'sr-Latn', 'sr', 'de', 'es']
+export const PLANNED_LANGS = []
 
-const EXTRA_PACKS = { ...BCSM_PACKS }
+const EXTRA_PACKS = { ...BCSM_PACKS, ...DE_ES_PACKS }
 function packFor(lang) {
   return EXTRA_PACKS[lang] || null
 }

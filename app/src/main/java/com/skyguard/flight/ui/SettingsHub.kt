@@ -346,6 +346,8 @@ private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
                 "cnr-Cyrl" to stringResource(R.string.language_montenegrin_cyrillic),
                 "sr-Latn" to stringResource(R.string.language_serbian_latin),
                 "sr" to stringResource(R.string.language_serbian),
+                "de" to stringResource(R.string.language_german),
+                "es" to stringResource(R.string.language_spanish),
             )
             var langMenu by remember { mutableStateOf(false) }
             val currentLabel = langOptions.firstOrNull { it.first == language }?.second ?: langOptions.first().second

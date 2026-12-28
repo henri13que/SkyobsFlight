@@ -22,10 +22,10 @@ function inEnglish(fn) {
   }
 }
 
-test('tr switches cleanly between RU, EN and BCSM locales (hr, bs, cnr-Latn, cnr-Cyrl, sr-Latn, sr)', () => {
+test('tr switches cleanly between RU, EN, BCSM, DE and ES locales', () => {
   assert.equal(tr('Кошелёк', 'Wallet', 'ru'), 'Кошелёк')
   assert.equal(tr('Кошелёк', 'Wallet', 'en'), 'Wallet')
-  for (const lang of ['hr', 'bs', 'cnr-Latn', 'cnr-Cyrl', 'sr-Latn', 'sr']) {
+  for (const lang of ['hr', 'bs', 'cnr-Latn', 'cnr-Cyrl', 'sr-Latn', 'sr', 'de', 'es']) {
     const nav = tKey('nav.flights', lang)
     assert.ok(nav && nav !== 'Flights' && nav !== 'Рейсы', `${lang} nav.flights should be localized: ${nav}`)
   }

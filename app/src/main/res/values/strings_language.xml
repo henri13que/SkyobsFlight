@@ -85,4 +85,6 @@
     <string name="theme_dark">Тёмная</string>
     <string name="language_montenegrin_latin">Crnogorski (latinica)</string>
     <string name="language_montenegrin_cyrillic">Црногорски (ћирилица)</string>
+    <string name="language_german">Deutsch</string>
+    <string name="language_spanish">Español</string>
 </resources>
