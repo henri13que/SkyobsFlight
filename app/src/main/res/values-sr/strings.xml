@@ -1337,4 +1337,6 @@
         <item>Група препрека</item>
         <item>Линијска препрека</item>
     </string-array>
+    <string name="language_montenegrin_latin">Crnogorski (latinica)</string>
+    <string name="language_montenegrin_cyrillic">Црногорски (ћирилица)</string>
 </resources>

@@ -32,7 +32,8 @@ internal fun activeUiLang(locale: Locale = Locale.getDefault()): String {
         "en" -> "en"
         "hr" -> "hr"
         "bs" -> "bs"
-        "cnr" -> "sr-Latn"
+        "cnr" -> if (locale.script.equals("Cyrl", ignoreCase = true) ||
+            locale.toLanguageTag().contains("-Cyrl", ignoreCase = true)) "cnr-Cyrl" else "cnr-Latn"
         "sr" -> if (locale.script.equals("Latn", ignoreCase = true) ||
             locale.toLanguageTag().contains("-Latn", ignoreCase = true)) "sr-Latn" else "sr"
         "ru" -> "ru"
@@ -48,6 +49,8 @@ internal fun englishUi(): Boolean = activeUiLang() != "ru"
 internal fun uiTextLocale(): Locale = when (val lang = activeUiLang()) {
     "ru" -> Locale.forLanguageTag("ru")
     "sr-Latn" -> Locale.forLanguageTag("sr-Latn")
+    "cnr-Latn" -> Locale.forLanguageTag("bs")
+    "cnr-Cyrl" -> Locale.forLanguageTag("sr-Cyrl")
     else -> Locale.getDefault()
 }
 

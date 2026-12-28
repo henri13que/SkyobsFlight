@@ -83,4 +83,6 @@
     <string name="theme_system">Как в системе</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>
+    <string name="language_montenegrin_latin">Crnogorski (latinica)</string>
+    <string name="language_montenegrin_cyrillic">Црногорски (ћирилица)</string>
 </resources>

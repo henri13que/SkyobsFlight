@@ -5,7 +5,7 @@ import { BCSM_PACKS } from './i18n-bcsm.mjs'
 import { statusEn, weatherEn } from './terms.mjs'
 
 export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
-export const SUPPORTED_LANGS = ['ru', 'en', 'hr', 'bs', 'sr-Latn', 'sr']
+export const SUPPORTED_LANGS = ['ru', 'en', 'hr', 'bs', 'cnr-Latn', 'cnr-Cyrl', 'sr-Latn', 'sr']
 export const PLANNED_LANGS = ['de', 'es']
 
 const EXTRA_PACKS = { ...BCSM_PACKS }
@@ -820,7 +820,7 @@ function applyStatic(doc, lang) {
 }
 
 function normalizeLang(v) {
-  if (v === 'cnr') return 'sr-Latn'
+  if (v === 'cnr') return 'cnr-Latn'
   return SUPPORTED_LANGS.includes(v) ? v : 'ru'
 }
 
