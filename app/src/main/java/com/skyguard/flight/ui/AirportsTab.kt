@@ -20,6 +20,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -423,7 +425,39 @@ private fun AirportCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (ap.isRussianAirport) {
-                    ap.airspaceStatus?.let { StatusPill(it.title, it.tone()) } ?: StatusPill(stringResource(R.string.ui_no_rosaviatsiya_data), StatusTone.NEUTRAL)
+                    ap.airspaceStatus?.let { st ->
+                        val tone = st.tone()
+                        val shouldPulse = tone == StatusTone.BAD || tone == StatusTone.WARN
+                        if (shouldPulse) {
+                            val ctx = LocalContext.current
+                            val animOn = remember(ctx) {
+                                runCatching {
+                                    android.provider.Settings.Global.getFloat(
+                                        ctx.contentResolver,
+                                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                                        1f,
+                                    ) > 0f
+                                }.getOrDefault(true)
+                            }
+                            val pulseAlpha = if (animOn) {
+                                val tr = androidx.compose.animation.core.rememberInfiniteTransition(label = "favtPulse")
+                                tr.animateFloat(
+                                    initialValue = 1f,
+                                    targetValue = 0.58f,
+                                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                        animation = androidx.compose.animation.core.tween(2000),
+                                        repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+                                    ),
+                                    label = "favtAlpha",
+                                ).value
+                            } else 1f
+                            Box(Modifier.graphicsLayer { alpha = pulseAlpha }) {
+                                StatusPill(st.title, tone)
+                            }
+                        } else {
+                            StatusPill(st.title, tone)
+                        }
+                    } ?: StatusPill(stringResource(R.string.ui_no_rosaviatsiya_data), StatusTone.NEUTRAL)
                 }
                 ap.weatherSeverity?.let { StatusPill(it.title, it.tone()) } ?: StatusPill(stringResource(R.string.ui_no_metar), StatusTone.NEUTRAL)
             }

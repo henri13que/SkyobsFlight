@@ -16,4 +16,8 @@ internal object GuestPassStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet(KEY, current).apply()
         return current
     }
+
+    fun replaceAll(context: Context, ids: Set<String>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet(KEY, ids).apply()
+    }
 }

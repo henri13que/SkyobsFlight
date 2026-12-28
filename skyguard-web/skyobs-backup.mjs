@@ -140,11 +140,14 @@ const WALLET_HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x57, 0x61, 0x6c, 0x30, 
 function validateWalletBundle(bundle) {
   if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle)) throw Error('format')
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     timestamp: Date.now(),
     baggageItems: Array.isArray(bundle.baggageItems) ? bundle.baggageItems : [],
     loungeCards: Array.isArray(bundle.loungeCards) ? bundle.loungeCards : [],
     travelWalletItems: Array.isArray(bundle.travelWalletItems) ? bundle.travelWalletItems : [],
+    boardingPasses: Array.isArray(bundle.boardingPasses) ? bundle.boardingPasses : [],
+    tickets: Array.isArray(bundle.tickets) ? bundle.tickets : [],
+    guestPassIds: Array.isArray(bundle.guestPassIds) ? bundle.guestPassIds : [],
   }
 }
 

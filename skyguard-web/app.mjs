@@ -2054,6 +2054,9 @@ function setupSettingsHub(){
         baggageItems:loadBaggageItems(),
         loungeCards:readArr('skyobs.loungeCards.v1'),
         travelWalletItems:readArr('skyobs.travelWallet.v1'),
+        boardingPasses:readArr('skyobs_passes_v1'),
+        tickets:readArr('skyobs.tickets.v1'),
+        guestPassIds:readArr('skyobs.guestPasses.v1'),
       }
       const bytes=await encodeWalletBackup(bundle,pwd?.value||'')
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
@@ -2072,8 +2075,12 @@ function setupSettingsHub(){
       saveBaggageItems(decoded.baggageItems)
       localStorage.setItem('skyobs.loungeCards.v1',JSON.stringify(decoded.loungeCards))
       localStorage.setItem('skyobs.travelWallet.v1',JSON.stringify(decoded.travelWalletItems))
+      if(decoded.boardingPasses?.length)localStorage.setItem('skyobs_passes_v1',JSON.stringify(decoded.boardingPasses))
+      if(decoded.tickets?.length)localStorage.setItem('skyobs.tickets.v1',JSON.stringify(decoded.tickets))
+      if(decoded.guestPassIds?.length)localStorage.setItem('skyobs.guestPasses.v1',JSON.stringify(decoded.guestPassIds))
       refreshHubCounts()
-      showHubStatus(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`,'ok')
+      const extra=[decoded.boardingPasses?.length?`, талоны ${decoded.boardingPasses.length}`:'',decoded.tickets?.length?`, билеты ${decoded.tickets.length}`:''].join('')
+      showHubStatus(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}${extra}`,'ok')
       if(currentTab==='wallet')renderWallet()
     }catch{
       showHubStatus('Неверный пароль или повреждённый файл .skyobs-wallet.','error')

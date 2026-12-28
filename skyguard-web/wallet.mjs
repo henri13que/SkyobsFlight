@@ -501,6 +501,36 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       onNotice?.(display)
     }
 
+    const askInlineInput = (title, placeholder = '', secret = false) => new Promise(resolve => {
+      const dlg = document.createElement('dialog')
+      dlg.className = 'inlinePromptDlg'
+      const form = el(dlg, 'form')
+      el(form, 'h3', title)
+      const inp = el(form, 'input')
+      inp.type = secret ? 'password' : 'text'
+      inp.placeholder = placeholder
+      inp.autocomplete = 'off'
+      const row = el(form, 'div', '', 'actions')
+      const okBtn = el(row, 'button', t('Готово', 'Done'), '')
+      okBtn.type = 'submit'
+      const cancelBtn = el(row, 'button', t('Отмена', 'Cancel'), 'quiet')
+      cancelBtn.type = 'button'
+      let settled = false
+      const finish = val => {
+        if (settled) return
+        settled = true
+        dlg.close()
+        dlg.remove()
+        resolve(val)
+      }
+      form.onsubmit = ev => { ev.preventDefault(); finish(inp.value) }
+      cancelBtn.onclick = () => finish(null)
+      dlg.oncancel = () => finish(null)
+      document.body.append(dlg)
+      dlg.showModal()
+      inp.focus()
+    })
+
     const formWrap = el(container, 'details', '', 'walletFormFold walletImportCard')
     const formSum = el(formWrap, 'summary', 'Добавить посадочный талон')
     addBtn.onclick = () => {
@@ -1016,29 +1046,29 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const revKey = revealedAccessByPass.get(pass.id) || ''
         const ftBtn = el(accRow, 'button', pass.fastTrackCode ? '✓ Fast Track' : '+ Fast Track', 'accessBtn' + (pass.fastTrackCode ? ' active' : ''))
         ftBtn.type = 'button'
-        ftBtn.onclick = () => {
+        ftBtn.onclick = async () => {
           if (pass.fastTrackCode) {
             revealedAccessByPass.set(pass.id, revKey === 'ft' ? '' : 'ft')
             paint()
           } else {
-            const val = prompt(tr('Вставьте код Fast Track (QR):', 'Paste the Fast Track code (QR):'))
+            const val = await askInlineInput(tr('Код Fast Track (QR)', 'Fast Track code (QR)'), tr('Вставьте строку кода', 'Paste code payload'))
             if (val && val.trim()) {
               passes = passes.map(p => p.id === pass.id ? { ...p, fastTrackCode: val.trim().slice(0, 240) } : p)
-              savePasses(passes); paint()
+              savePasses(passes); report(tr('Код Fast Track сохранён.', 'Fast Track code saved.'), 'ok'); paint()
             }
           }
         }
         const lgBtn = el(accRow, 'button', pass.loungeAccessCode ? '✓ ' + (pass.loungeProvider || 'Lounge') : '+ Lounge', 'accessBtn' + (pass.loungeAccessCode ? ' active' : ''))
         lgBtn.type = 'button'
-        lgBtn.onclick = () => {
+        lgBtn.onclick = async () => {
           if (pass.loungeAccessCode) {
             revealedAccessByPass.set(pass.id, revKey === 'lg' ? '' : 'lg')
             paint()
           } else {
-            const val = prompt(tr('Вставьте код доступа в бизнес-зал (QR):', 'Paste the lounge access code (QR):'))
+            const val = await askInlineInput(tr('Код доступа в бизнес-зал (QR)', 'Lounge access code (QR)'), tr('Вставьте строку кода', 'Paste code payload'))
             if (val && val.trim()) {
               passes = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val.trim().slice(0, 240), loungeProvider: 'Lounge' } : p)
-              savePasses(passes); paint()
+              savePasses(passes); report(tr('Код бизнес-зала сохранён.', 'Lounge code saved.'), 'ok'); paint()
             }
           }
         }
@@ -1700,12 +1730,26 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       wbStatus.style.color = kind === 'error' ? 'var(--err)' : kind === 'ok' ? 'var(--ok)' : ''
       report(display, kind)
     }
+    const loadGuestArr = () => { try { const r = JSON.parse(localStorage.getItem('skyobs.guestPasses.v1') || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
     wbExp.onclick = async () => {
       try {
         const bundle = {
           baggageItems: loadBaggageItems(),
           loungeCards: loadLounges(),
           travelWalletItems: loadTw(),
+          boardingPasses: passes.map(p => ({
+            id: p.id, rawValue: p.raw || '', raw: p.raw || '',
+            format: p.barcodeFormat || 'QR', displayFormat: p.displayFormat || p.barcodeFormat || 'QR',
+            source: p.source || 'BCBP', addedAt: p.addedAt || Date.now(), archivedAt: p.archivedAt || 0,
+            passengerName: p.passenger || '', passenger: p.passenger || '',
+            pnr: p.pnr || '', fromIata: p.from || '', from: p.from || '',
+            toIata: p.to || '', to: p.to || '', flightNumber: p.number || '', number: p.number || '',
+            flightDateIso: p.date || '', date: p.date || '', seat: p.seat || '',
+            fastTrackCode: p.fastTrackCode || '', loungeAccessCode: p.loungeAccessCode || '',
+            loungeProvider: p.loungeProvider || '', baggageInfo: p.baggageInfo || '',
+          })),
+          tickets: loadTickets(),
+          guestPassIds: loadGuestArr(),
         }
         const bytes = await encodeWalletBackup(bundle, wbPwd.value)
         const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
@@ -1721,7 +1765,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (!file) return
       let pwd = wbPwd.value
       if (!pwd) {
-        pwd = prompt('Введите пароль от резервной копии кошелька (.skyobs-wallet):') || ''
+        pwd = (await askInlineInput(t('Пароль от копии (.skyobs-wallet)', 'Backup password (.skyobs-wallet)'), t('Введите пароль', 'Enter password'), true)) || ''
         if (!pwd) { showWb('Импорт отменён: пароль не введён', 'error'); return }
       }
       try {
@@ -1729,7 +1773,45 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         saveBaggageItems(decoded.baggageItems)
         saveLounges(decoded.loungeCards)
         saveTw(decoded.travelWalletItems)
-        showWb(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`, 'ok')
+        if (decoded.boardingPasses?.length) {
+          const restored = decoded.boardingPasses.map(w => {
+            const raw = w.raw || w.rawValue || ''
+            const parsed = raw ? parseBcbp(raw, w.date || w.flightDateIso ? new Date((w.date || w.flightDateIso) + 'T12:00:00Z') : new Date()) : null
+            return normalizePass({
+              ...(parsed || {}),
+              id: w.id || undefined,
+              raw,
+              number: w.number || w.flightNumber || parsed?.number || '',
+              from: w.from || w.fromIata || parsed?.from || '',
+              to: w.to || w.toIata || parsed?.to || '',
+              date: w.date || w.flightDateIso || parsed?.date || '',
+              passenger: w.passenger || w.passengerName || parsed?.passenger || '',
+              pnr: w.pnr || parsed?.pnr || '',
+              seat: w.seat || parsed?.seat || '',
+              source: w.source || 'Backup',
+              barcodeFormat: w.format || 'QR',
+              displayFormat: w.displayFormat || w.format || 'QR',
+              archivedAt: w.archivedAt || 0,
+              fastTrackCode: w.fastTrackCode || '',
+              loungeAccessCode: w.loungeAccessCode || '',
+              loungeProvider: w.loungeProvider || '',
+              baggageInfo: w.baggageInfo || parsed?.baggageInfo || '',
+            })
+          }).filter(Boolean)
+          if (restored.length) {
+            const byId = new Map(passes.map(p => [p.id, p]))
+            for (const rp of restored) byId.set(rp.id, rp)
+            passes = [...byId.values()]
+            savePasses(passes)
+          }
+        }
+        if (decoded.tickets?.length) saveTickets(decoded.tickets)
+        if (decoded.guestPassIds?.length) {
+          try { localStorage.setItem('skyobs.guestPasses.v1', JSON.stringify(decoded.guestPassIds)) } catch {}
+        }
+        const passPart = decoded.boardingPasses?.length ? `, талоны ${decoded.boardingPasses.length}` : ''
+        const tkPart = decoded.tickets?.length ? `, билеты ${decoded.tickets.length}` : ''
+        showWb(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}${passPart}${tkPart}`, 'ok')
         paint()
       } catch {
         showWb('Неверный пароль или повреждённый файл', 'error')

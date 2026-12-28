@@ -197,6 +197,7 @@ internal fun FlightsTab(
     onBackupLater: () -> Unit = {},
     oag: OagConnectionActions? = null,
     firstSteps: (@Composable () -> Unit)? = null,
+    onClearDemo: (() -> Unit)? = null,
     contentPadding: PaddingValues,
 ) {
     val now = sourceClock()
@@ -246,7 +247,7 @@ internal fun FlightsTab(
                 if (missingBackups.isNotEmpty()) item(key = "backup_reminder") {
                     BackupReminderCard(missingBackups, onBackup, onBackupLater)
                 }
-                if (flights.any { it.isDemo }) item(key = "demo_notice") { DemoNotice() }
+                if (flights.any { it.isDemo }) item(key = "demo_notice") { DemoNotice(onClearDemo) }
                 val orderedFlights = flights.sortedBy { it.departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE }
                 val flightById = orderedFlights.associateBy { it.id }
                 val nextByInbound = pairs.values.associate { it.inbound.reference.id to it.outbound.reference.id }
