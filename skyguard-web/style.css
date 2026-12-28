@@ -1357,3 +1357,11 @@ input.fieldUnparsed{border-color:#d97706!important;box-shadow:0 0 0 2px rgba(217
   body[data-tab] main{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:calc(88px + env(safe-area-inset-bottom))}
   #mainTabs{padding-bottom:max(10px,env(safe-area-inset-bottom))}
 }
+
+.walletCodeDialog {width:min(94vw,640px);text-align:center;padding:1.25rem;max-height:94dvh}
+.walletCodeDialog::backdrop {background:rgba(0,0,0,.78)}
+.walletCodeDialog .passQrFrame {width:100%;height:auto;background:white;padding:5%;margin:1rem auto;box-sizing:border-box}
+.walletCodeDialog svg {display:block;width:100%;height:auto;max-height:62dvh;margin:auto}
+button.expandCode {background:white;padding:8px;cursor:zoom-in}
+.journalToolsToggle {width:100%;margin-block:.65rem}
+.passFacePax button {white-space:normal;overflow-wrap:anywhere}

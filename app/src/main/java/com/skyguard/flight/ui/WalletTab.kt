@@ -1158,7 +1158,7 @@ private fun ArchivedBoardingPassCard(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 if (cities.isNotBlank()) Text(cities, style = MaterialTheme.typography.bodyMedium)
-                pass.passengerName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                com.skyguard.flight.normalizedBcbpPassengerName(pass.passengerName)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
                         onClick = onToggleGuest,
@@ -1574,8 +1574,8 @@ internal fun BoardingPassFace(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (passengerCount > 1) {
-                    PassengerPicker(passengerIndex, passengerCount, changePassenger, pass.passengerName, background)
-                } else pass.passengerName?.let {
+                    PassengerPicker(passengerIndex, passengerCount, changePassenger, com.skyguard.flight.normalizedBcbpPassengerName(pass.passengerName), background)
+                } else com.skyguard.flight.normalizedBcbpPassengerName(pass.passengerName)?.let {
                     Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 if (badges.isNotEmpty()) {

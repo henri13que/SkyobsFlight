@@ -2996,7 +2996,7 @@ class SkyGuardRepository(context: Context) {
         }
 
     suspend fun saveProfileLoungeCode(code: ProfileLoungeCode): List<ProfileLoungeCode> = storeMutex.withLock {
-        val updated = (getProfileLoungeCodes().filterNot { it.id == code.id } + code).sortedByDescending { it.addedAt }
+        val updated = (getProfileLoungeCodes().filterNot { it.id == code.id || (it.service == code.service && it.rawValue == code.rawValue) } + code).sortedByDescending { it.addedAt }
         prefs.edit { putString(KEY_PROFILE_LOUNGE_CODES, gson.toJson(updated)) }
         updated
     }
@@ -3031,10 +3031,11 @@ class SkyGuardRepository(context: Context) {
         updateBoardingPasses { existing ->
             val map = existing.associateBy { it.id }.toMutableMap()
             passes.forEach { fresh ->
-                val prev = map[fresh.id]
-                map[fresh.id] = if (prev != null) {
+                val prev = map[fresh.id] ?: map.values.firstOrNull { it.sameImportedPass(fresh) }
+                map[prev?.id ?: fresh.id] = if (prev != null) {
                     val imported = if (prev.pkPassEncoding != null && fresh.pkPassEncoding == null) prev else fresh
                     imported.copy(
+                        id = prev.id,
                         displayFormat = prev.safeDisplayFormat,
                         addedAt = prev.addedAt,
                         archivedAt = prev.archivedAt,

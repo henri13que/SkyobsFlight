@@ -31,7 +31,7 @@ import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normali
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
-import {renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE} from './wallet.mjs'
+import {passengerLabel,renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
@@ -1520,7 +1520,7 @@ function openPassViewer(pass){
   if(pass.passenger){
     const pax=document.createElement('p')
     pax.className='scannerPax'
-    pax.textContent=pass.passenger
+    pax.textContent=passengerLabel(pass.passenger)
     card.append(pax)
   }
   if(pass.raw){

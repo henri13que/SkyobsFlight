@@ -447,6 +447,38 @@ export function normalizePass(input) {
   }
 }
 
+export function passengerLabel(name){
+  const [surname,...given]=String(name||'').split(/[\\/]+/)
+  return [...given,surname].join(' ').trim().replace(/\s+/g,' ')
+}
+
+export function samePass(a,b){
+  return Boolean(a.raw&&a.raw===b.raw&&a.from===b.from&&a.to===b.to&&a.date===b.date&&
+    a.number===b.number&&passengerLabel(a.passenger)===passengerLabel(b.passenger)&&a.seat===b.seat)
+}
+export function sameAttachment(a,b){
+  const keys=new Set([...Object.keys(a),...Object.keys(b)])
+  for(const k of keys)if(!['id','addedAt','createdAt'].includes(k)&&a[k]!==b[k])return false
+  return true
+}
+
+function expandableCode(parent,payload,format,title){
+  const button=el(parent,'button','','passQrFrame expandCode')
+  button.type='button'
+  button.ariaLabel=tr('Открыть код на весь экран','Open code full screen')+' · '+title
+  placeCode(button,payload,format,112)
+  button.onclick=()=>{
+    const dialog=el(document.body,'dialog','','walletCodeDialog')
+    el(dialog,'h2',title)
+    const holder=el(dialog,'div','','passQrFrame')
+    placeCode(holder,payload,format,480)
+    const close=el(dialog,'button',tr('Закрыть','Close'))
+    close.onclick=()=>dialog.close()
+    dialog.onclose=()=>{dialog.remove();button.focus()}
+    dialog.showModal()
+  }
+}
+
 export function loadPasses() {
   return readStored(PASS_STORE, normalizePass).rows
 }
@@ -497,7 +529,7 @@ export function restorePassesFromBackup(wirePasses) {
   }).filter(Boolean)
   if (!restored.length) return 0
   const byId = new Map(loadPasses().map(p => [p.id, p]))
-  for (const rp of restored) byId.set(rp.id, rp)
+  for (const rp of restored) if (byId.has(rp.id) || ![...byId.values()].some(p=>samePass(p,rp))) byId.set(rp.id, rp)
   savePasses([...byId.values()])
   return restored.length
 }
@@ -680,6 +712,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const commitPass = (pass, label) => {
       if (!pass) {
         report('Не удалось распознать посадочный талон.', 'error')
+        return false
+      }
+      if (loadPasses().some(p=>samePass(p,pass))) {
+        report(tr('Такой талон уже есть в кошельке.', 'This pass is already in the wallet.'),'info')
         return false
       }
       const next = [pass, ...passes]
@@ -1015,13 +1051,13 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const paxBar = el(body, 'div', '', 'passSegBar passFacePaxBar')
         selectedGroup.items.forEach((fp, i) => {
           const curIdx = Math.min(activePaxByGroup.get(selectedGroup.key) || 0, selectedGroup.items.length - 1)
-          const label = fp.passenger ? `${i + 1}: ${fp.passenger.split(' ')[0]}` : `${t('Пассажир', 'Passenger')} ${i + 1}`
+          const label = fp.passenger ? `${i + 1}: ${passengerLabel(fp.passenger)}` : `${t('Пассажир', 'Passenger')} ${i + 1}`
           const pBtn = el(paxBar, 'button', label, i === curIdx ? 'passFaceChip active' : 'passFaceChip')
           pBtn.type = 'button'
           pBtn.onclick = () => { activePaxByGroup.set(selectedGroup.key, i); paint() }
         })
       } else if (pass.passenger) {
-        el(body, 'div', pass.passenger, 'passFacePax')
+        el(body, 'div', passengerLabel(pass.passenger), 'passFacePax')
       }
 
       // Contrast badges right under passenger (status, priority, cabin, baggage)
@@ -1427,7 +1463,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           const routeCities = [ap.from ? (fCity ? `${fCity} (${ap.from})` : ap.from) : '', ap.to ? (tCity ? `${tCity} (${ap.to})` : ap.to) : ''].filter(Boolean).join(' → ')
           el(ac, 'strong', [ap.number, ap.date ? ap.date.split('-').reverse().join('.') : ''].filter(Boolean).join(' · '))
           if (routeCities) el(ac, 'div', routeCities, 'archiveRouteLine')
-          if (ap.passenger) el(ac, 'small', ap.passenger, 'muted')
+          if (ap.passenger) el(ac, 'small', passengerLabel(ap.passenger), 'muted')
           const aFoot = el(ac, 'div', '', 'actions')
           const isG = guestSet.has(ap.id)
           const gBtn = el(aFoot, 'button', isG ? tr('Чужой талон ✓', 'Guest pass ✓') : tr('Пометить как чужой', 'Mark as guest'), 'quiet')
@@ -1540,7 +1576,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           }
           addCell(tr('Рейс', 'Flight'), p.number)
           addCell(tr('Дата', 'Date'), p.date)
-          addCell(tr('Пассажир', 'Passenger'), p.passenger)
+          addCell(tr('Пассажир', 'Passenger'), passengerLabel(p.passenger))
           addCell('PNR', p.pnr)
           addCell(tr('Место', 'Seat'), p.seat)
           addCell(tr('Рег.', 'Seq'), p.seq)
@@ -1675,6 +1711,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         price: tkPrice.value.trim().slice(0, 32),
         addedAt: Date.now(),
       }, ...loadTickets()]
+      if (next.slice(1).some(x=>sameAttachment(x,next[0]))) {
+        report(tr('Такая запись уже есть в кошельке.', 'This item is already in the wallet.'),'info')
+        return
+      }
       if (saveTickets(next)) {
         const rtM = tkRoute.value.toUpperCase().match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
         const canTrack = Boolean(tkTrackBox.checked && onTrackPass && flNum && rtM && rtM[1] !== rtM[2] && flDate)
@@ -1720,7 +1760,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         rmTk.type = 'button'
         rmTk.onclick = () => {
           const next = loadTickets().filter(x => x.id !== tk.id)
-          if (saveTickets(next)) paint()
+          if (next.slice(1).some(x=>sameAttachment(x,next[0]))) {
+        report(tr('Такая запись уже есть в кошельке.', 'This item is already in the wallet.'),'info')
+        return
+      }
+      if (saveTickets(next)) paint()
         }
       }
     }
@@ -1746,6 +1790,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const val = lgCode.value.trim()
       if (!val) return
       const next = [{ id: 'lg-' + Date.now(), service: lgSel.value, payload: val.slice(0, 512) }, ...loadLounges()]
+      if (next.slice(1).some(x=>sameAttachment(x,next[0]))) {
+        report(tr('Такая запись уже есть в кошельке.', 'This item is already in the wallet.'),'info')
+        return
+      }
       if (saveLounges(next)) { report('Карта бизнес-зала сохранена.', 'ok'); paint() }
     }
     lgForm.append(lgSel, lgCode, lgBtn)
@@ -1755,7 +1803,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const lc = el(lgList, 'article', '', 'passCard')
         el(lc, 'strong', cardItem.service)
         const lounge = cardItem.payload || cardItem.rawValue
-        if (lounge) placeCode(el(lc, 'div', '', 'passQrFrame'), lounge, cardItem.format, 112)
+        if (lounge) expandableCode(lc,lounge,cardItem.format||'qr',cardItem.service)
         const rm = el(lc, 'button', 'Удалить', 'quiet danger'); rm.type = 'button'
         rm.onclick = () => { if (saveLounges(loadLounges().filter(x => x.id !== cardItem.id))) paint() }
       }
@@ -1846,6 +1894,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         qrPayload: tQr.value.trim().slice(0, 512),
       }
       const next = [entry, ...loadTw().filter(x => x.id !== entry.id)]
+      if (next.slice(1).some(x=>sameAttachment(x,next[0]))) {
+        report(tr('Такая запись уже есть в кошельке.', 'This item is already in the wallet.'),'info')
+        return
+      }
       if (saveTw(next)) { twEditingId = ''; report('Карточка сохранена в кошелёк.', 'ok'); paint() }
     }
     const drawTwList = () => {
@@ -1879,7 +1931,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           tel.href = 'tel:' + item.phone.replace(/[^\d+]/g, '')
         }
         if (item.qrPayload) {
-          placeCode(el(card, 'div', '', 'passQrFrame'), item.qrPayload, 'qr', 112)
+          expandableCode(card,item.qrPayload,'qr',item.title||item.kind)
         }
         const acts = el(card, 'div', '', 'actions')
         const ed = el(acts, 'button', 'Изменить', 'quiet'); ed.type = 'button'
