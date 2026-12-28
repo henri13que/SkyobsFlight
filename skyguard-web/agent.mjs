@@ -602,7 +602,8 @@ export function agentDialog(row,catalog,rows=[]){
         const linkCard=element(box,'div','','agentLinkCard')
         const linkHead=element(linkCard,'div','','agentLinkHead')
         element(linkHead,'strong',tr('Ссылка № ','Link no. ')+(i+1)+' · …'+token.slice(-5))
-        const url=location.origin+'/track#'+token
+        const publicBase=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)?'https://skyobs.fly':location.origin
+        const url=publicBase+'/track#'+token
         const linkBtn=element(linkCard,'button',url,'clientCopyLink')
         linkBtn.type='button'
         linkBtn.onclick=async()=>{try{await navigator.clipboard.writeText(url);error.textContent=tr('Ссылка скопирована','Link copied');error.className='agentFeedback ok'}catch{prompt(tr('Скопируйте ссылку','Copy the link'),url)}}
@@ -689,8 +690,9 @@ export function dashboard(rows,catalog){
         const lh=element(group,'div','','agentLinkHead')
         element(lh,'strong',tr('Ссылка № ','Link no. ')+(i+1)+' · …'+token.slice(-5))
         const acts=element(group,'div','','actions')
-        button(acts,tr('Копировать','Copy'),()=>navigator.clipboard.writeText(location.origin+'/track#'+token).catch(()=>prompt(tr('Ссылка','Link'),location.origin+'/track#'+token)),'quiet miniBtn')
-        if(navigator.share)button(acts,tr('Поделиться','Share'),()=>navigator.share({url:location.origin+'/track#'+token}).catch(()=>{}),'quiet miniBtn')
+        const publicBase=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)?'https://skyobs.fly':location.origin
+        button(acts,tr('Копировать','Copy'),()=>navigator.clipboard.writeText(publicBase+'/track#'+token).catch(()=>prompt(tr('Ссылка','Link'),publicBase+'/track#'+token)),'quiet miniBtn')
+        if(navigator.share)button(acts,tr('Поделиться','Share'),()=>navigator.share({url:publicBase+'/track#'+token}).catch(()=>{}),'quiet miniBtn')
         button(acts,tr('Отозвать','Revoke'),()=>run(async()=>{
           if(!confirm(tr('Отозвать доступ?','Revoke access?')))return
           await exchange({op:'revoke',owner:saved.owner,token})
@@ -708,7 +710,8 @@ export function dashboard(rows,catalog){
     element(lost,'summary',tr('Отозвать старую ссылку','Revoke an old link'))
     const lostBox=element(lost,'section','','agentControls')
     element(lostBox,'small',tr('Для ссылок, созданных на другом устройстве или до переустановки. Вставьте ссылку из переписки с клиентом.','For links created on another device or before a reinstall. Paste the link from your chat with the client.'))
-    const address=element(lostBox,'input');address.placeholder=location.origin+'/track#…';address.autocomplete='off'
+    const lostBase=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)?'https://skyobs.fly':location.origin
+    const address=element(lostBox,'input');address.placeholder=lostBase+'/track#…';address.autocomplete='off'
     address.setAttribute('aria-label',tr('Ссылка клиента','Client link'))
     const code=element(lostBox,'input');code.type='password';code.autocomplete='off';code.placeholder=tr('Личный код агента (скрытый ввод)','Personal agent code (hidden input)')
     const result=element(lostBox,'p','','agentFeedback')

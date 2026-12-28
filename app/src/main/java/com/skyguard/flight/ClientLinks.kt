@@ -74,7 +74,7 @@ internal fun TrackedFlight.clientFields(now:Long):Map<String,Any?> {
         "originWeather" to weather(depWeather),"destinationWeather" to weather(arrWeather))
 }
 
-private const val base="https://skyobs.pages.dev"
+private const val base="https://skyobs.fly"
 internal data class Stream(val owner:String,val identity:String,val signature:String,val links:List<String>,
     val revision:Int,val expires:Long,val published:Long,val previous:String,val following:List<String>?=null)
 private val streamGson=Gson()

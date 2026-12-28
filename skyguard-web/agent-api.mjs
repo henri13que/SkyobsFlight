@@ -292,7 +292,7 @@ export async function decryptLinkToken(enc,secret){
     return /^[a-f0-9]{64}$/.test(raw)?raw:null
   }catch{return null}
 }
-const PUBLIC_BASE='https://skyobs.pages.dev'
+const PUBLIC_BASE='https://skyobs.fly'
 export function buildAlertReplyMarkup(flightNumber,airports,viewerToken,baseUrl=PUBLIC_BASE,lang=false){
   const activeLang=normalizeBotLang(lang)
   const rows=[]
