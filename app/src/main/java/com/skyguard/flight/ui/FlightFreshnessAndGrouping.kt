@@ -208,7 +208,8 @@ internal fun GroupFlightsDialog(
     onConfirm: (title: String, selectedIds: List<String>) -> Unit,
 ) {
     var title by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val candidates = flights.filter { it.id.isNotBlank() }.distinctBy { it.id }
+    var selected by remember(candidates.map { it.id }.toSet()) { mutableStateOf<Set<String>>(emptySet()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("Объединить рейсы в поездку", "Group flights into a trip")) },
@@ -230,7 +231,7 @@ internal fun GroupFlightsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                flights.forEach { f ->
+                candidates.forEach { f ->
                     val checked = f.id in selected
                     val route = listOfNotNull(f.departure?.iata, f.arrival?.iata).joinToString(" \u2192 ")
                     val label = listOfNotNull(displayFlightNumber(f.flightNumber), route.takeIf(String::isNotBlank), f.date).joinToString(" · ")

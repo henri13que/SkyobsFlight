@@ -44,7 +44,7 @@ import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
-import {wall,instant,km,duration,connection,draw,localPort,friendlyTimeZone} from './routes.mjs'
+import {identifyLegs,wall,instant,km,duration,connection,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 const $=s=>document.querySelector(s)
@@ -116,12 +116,13 @@ describeZones()
 let rows=[], editing=null, shared=null, expiry, showTarget=null
 let boardsOnlyFav=false,favtState={ok:false,fetchedAt:0,posts:[],byAirport:{},loaded:false},favtLoading=false
 const storedFlights=readStored(store,row=>({...row,...flight(row)}))
-rows=storedFlights.rows
+rows=identifyLegs(storedFlights.rows)
 // Without a copy of the unreadable text a save would erase it, so saving stays off.
 const saveBlocked=!storedFlights.kept
 if(saveBlocked)notice(tr('Не удалось прочитать локальный список. Изменения не сохраняются.','Could not read the local list. Changes are not saved.'))
 else if(storedFlights.damaged.length)notice(tr('Не удалось прочитать записей: ','Records that could not be read: ')+storedFlights.damaged.length+tr('. Остальные рейсы на месте. Скачать непрочитанное: «Настройки», «Данные и копии».','. Other flights are in place. To download the unread ones: Settings, Data and backups.'))
 function save(next){
+  next=identifyLegs(next)
   if(saveBlocked){notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
   try{localStorage.setItem(store,JSON.stringify(next))}
   catch {notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
@@ -184,6 +185,7 @@ form.onsubmit=e=>{
       raw[key]=instant(raw[key],inputZone(key==='departure'?raw.from:raw.to))
     }
     const row=flight(raw)
+    if(editing)row.id=editing.id
     if(editing&&['number','from','to','departure','arrival','terminal'].every(k=>editing[k]===row[k]))Object.assign(row,editing)
     if(rows.some(r=>r!==editing && r.number===row.number && r.departure===row.departure)){
       $('#error').textContent=tr('Этот рейс уже в списке.','This flight is already in the list.')

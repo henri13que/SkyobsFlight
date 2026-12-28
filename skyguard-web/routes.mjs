@@ -478,3 +478,19 @@ export function formatFreshnessState({online=true,lastSyncAt=0,now=Date.now(),ha
   const ageText=ageMin<60?(en?`${ageMin} min ago`:`${ageMin} мин назад`):(en?`${Math.floor(ageMin/60)}h ago`:`${Math.floor(ageMin/60)} ч назад`)
   return {tone:'stale',label:en?`Updated ${ageText} · refresh status`:`Обновлено ${ageText} · проверьте статус`,showRefresh:true}
 }
+
+// Legacy Web flights had no ID. Keep the same ID across reloads before the first write.
+export function identifyLegs(rows){
+  const used=new Set(), reserved=new Set(rows.map(r=>r.id))
+  return rows.map(row=>{
+    if(typeof row.id==='string'&&row.id.trim()&&!used.has(row.id)){
+      used.add(row.id)
+      return row
+    }
+    const base=['leg',row.number,row.from,row.to,row.departure].join(':')
+    let id=base
+    for(let i=2;used.has(id)||reserved.has(id);i++)id=base+':'+i
+    used.add(id)
+    return {...row,id}
+  })
+}
