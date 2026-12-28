@@ -1,3 +1,4 @@
+import {intlLocale} from './i18n.mjs'
 import {drawProfile} from './stats.mjs'
 import {encodeSkyobs,decodeSkyobs} from './skyobs-backup.mjs'
 export {world} from './stats.mjs'
@@ -614,7 +615,7 @@ export function setupJournal(catalog,flights,save,zone){
         const d=line(panel,'details','');line(d,'summary',tr('Сравнить годы · ','Compare years · ')+yearStats.length)
         const max=Math.max(...yearStats.map(y=>y.count))
         for(const y of yearStats){
-          const button=line(d,'button',y.year+' · '+y.count+tr(' рейс. · ',' flights · ')+(y.routes?y.km.toLocaleString(getWebLang()==='ru'?'ru':(getWebLang()==='en'?'en-GB':getWebLang()))+tr(' км',' km'):'—')+' · '+(y.timed?duration(y.minutes*60000,getWebLang()!=='ru'):'—'))
+          const button=line(d,'button',y.year+' · '+y.count+tr(' рейс. · ',' flights · ')+(y.routes?y.km.toLocaleString(intlLocale())+tr(' км',' km'):'—')+' · '+(y.timed?duration(y.minutes*60000,getWebLang()!=='ru'):'—'))
           button.className='yearLink';button.onclick=()=>{period.value=y.year;refresh();window.scrollTo(0,0)}
           const bar=line(d,'progress','');bar.max=max;bar.value=y.count;bar.setAttribute('aria-label',y.year)
         }

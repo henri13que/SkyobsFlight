@@ -1,3 +1,4 @@
+import {cityLabel} from './i18n.mjs'
 import {wall,duration,draw,km,localPort,friendlyTimeZone} from './routes.mjs'
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
@@ -40,7 +41,7 @@ function detectInitialTrackLang(){
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
-const label=t=>new Date(t).toLocaleString(getWebLang()==='ru'?'ru':(getWebLang()==='en'?'en-GB':getWebLang()))
+const label=t=>new Date(t).toLocaleString(trackLocale(getWebLang()))
 const codeProof=async code=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code.trim()))),v=>v.toString(16).padStart(2,'0')).join('')
 export const linkToken=text=>/(?:^|#)([a-f0-9]{64})$/.exec(String(text||'').trim())?.[1]||null
 export async function exchange(body){
@@ -275,7 +276,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const head=element(card,'div','','clientHead')
   element(head,'small',signature||t('ОТСЛЕЖИВАНИЕ РЕЙСА','FLIGHT TRACKING'))
   element(head,'strong',statusLabel(r.status,lang)||t('По плану','Scheduled'))
-  const cityFor=(code,port)=>en?(port?.[0]||code):(catalog?.ru?.[code]?.[0]||port?.[0]||code)
+  const cityFor=(code,port)=>cityLabel(catalog,code,lang)||code
   const airportFor=(code,port)=>en?(port?.[1]||''):(catalog?.ru?.[code]?.[1]||port?.[1]||'')
   const brand=airlineBrand(r.number,r.airline,catalog)
   const h=element(card,'h2','','flightTitle'+(brand?' branded '+(brand.light?'brandLight':'brandDark'):''))
@@ -304,7 +305,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000,Boolean(r.approx)]:null
   if(a&&b&&!preview&&opts.map!==false){
     const map=element(card,'canvas');map.width=660;map.height=206
-    draw(map,localPort(catalog,r.from,en),localPort(catalog,r.to,en),catalog.lines,point,en)
+    draw(map,localPort(catalog,r.from,lang),localPort(catalog,r.to,lang),catalog.lines,point,en)
     const ageMin=point?Math.max(0,Math.floor((now-r.signal)/60000)):0
     const ageTxt=ageMin===0?t('<1 мин назад','<1 min ago'):ageMin>=60?Math.floor(ageMin/60)+t(' ч ','h ')+(ageMin%60?ageMin%60+t(' мин назад','m ago'):t('назад','ago')):ageMin+t(' мин назад',' min ago')
     const approxTxt=point&&r.approx?t(' · район приёмника (без GPS)',' · receiver area (no GPS)'):''
@@ -779,7 +780,7 @@ export function startViewer(target){
       const p=data?.airports?.[code]
       if(!p){target.textContent=t('Аэропорт не найден.','Airport not found.');return}
       const ru=data?.ru?.[code]
-      const city=en?(p[0]||code):(ru?.[0]||p[0]||code)
+      const city=cityLabel(catalog,code,lang)||code
       const name=en?(p[1]||''):(ru?.[1]||p[1]||'')
       target.replaceChildren()
       const card=element(target,'section','','clientCard')

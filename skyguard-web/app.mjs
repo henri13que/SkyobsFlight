@@ -1,3 +1,4 @@
+import {cityLabel,intlLocale} from './i18n.mjs'
 import {airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
 document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
 // Native Telegram Mini App integration (safe no-op outside Telegram WebView).
@@ -57,10 +58,14 @@ const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
 document.title='SkyObs · '+tKey('nav.flights')
 applyWebLang(document,getWebLang())
 const en=()=>getWebLang()!=='ru'
-const dateLocale=()=>en()?'en-GB':'ru'
-const dateFormats=Object.fromEntries(['ru','en-GB'].map(l=>[l,new Intl.DateTimeFormat(l,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})]))
-const format=t=>dateFormats[dateLocale()].format(t)
-const cityName=code=>tr(catalog.ru?.[code]?.[0],'')||port(code)?.[0]||''
+const dateLocale=()=>intlLocale()
+const dateFormats=new Map()
+const format=t=>{
+  const l=dateLocale()
+  if(!dateFormats.has(l))dateFormats.set(l,new Intl.DateTimeFormat(l,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))
+  return dateFormats.get(l).format(t)
+}
+const cityName=code=>cityLabel(catalog,code)
 let noticeTimer=0
 const OK_NOTICE_RE=/^(✓|Добавлен|Сохранен|Сохранён|Автоматически добавлен|Экспорт|Импорт|Восстановлен|Обновл|Профиль документов сохран|Копия |Пример очищен|Added |Saved |Export|Import|Restored |Updated |Sample )/i
 const ERR_NOTICE_RE=/(ошибк|недоступн|не сохранен|не сохранён|не найден|не удалось|отменён|error|fail|could not|not available|not found)/i
@@ -88,7 +93,7 @@ function resolvePortCode(raw){
   for(const [code,arr] of Object.entries(ru)){
     const city=(arr?.[0]||'').toLowerCase()
     const name=(arr?.[1]||'').toLowerCase()
-    if(city===low||name===low)return code
+    if(cityName(code).toLowerCase()===low||city===low||name===low)return code
   }
   for(const [code,p] of Object.entries(catalog.airports||{})){
     if((p?.[0]||'').toLowerCase()===low)return code
@@ -141,7 +146,7 @@ for(const el of document.querySelectorAll('[list=ports]')){
     const list=$('#ports')
     list.replaceChildren()
     if(q)for(const [code,p] of Object.entries(catalog.airports)){
-      if([code,p[0],p[1],p[5]].some(x=>x?.toUpperCase().includes(q)))list.append(new Option(code+' · '+p[0]+' · '+p[1]+' '+p[5],code))
+      if([code,cityName(code),p[0],p[1],p[5]].some(x=>x?.toUpperCase().includes(q)))list.append(new Option(code+' · '+cityName(code)+' · '+p[1]+' '+p[5],code))
       if(list.children.length===15)break
     }
     places()
@@ -328,7 +333,7 @@ function show(row,passes=[]){
   for(const k of ['number','from','to'])put(k,row[k])
   put('departure',local(row.departure,row.from))
   put('arrival',local(row.arrival,row.to))
-  const a=localPort(catalog,row.from,en()),b=localPort(catalog,row.to,en())
+  const a=localPort(catalog,row.from,getWebLang()),b=localPort(catalog,row.to,getWebLang())
   const carrier=row.number.match(/^[A-Z]{3}(?=\d)/)?.[0]||row.number.slice(0,2)
   const brand=airlineBrand(row.number,catalog.airlines[carrier],catalog)
   const topBar=card.querySelector('.bar')
@@ -1223,7 +1228,7 @@ function configure(){
   if($('#walletSection')&&!$('#walletSection').hidden)renderWallet()
 }
 setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),canvas=>{
-  if(port('CDG')&&port('HKG'))draw(canvas,localPort(catalog,'CDG',en()),localPort(catalog,'HKG',en()),catalog.lines,null,en())
+  if(port('CDG')&&port('HKG'))draw(canvas,localPort(catalog,'CDG',getWebLang()),localPort(catalog,'HKG',getWebLang()),catalog.lines,null,en())
 })
 configure()
 function showAccess(k){

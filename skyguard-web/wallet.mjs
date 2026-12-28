@@ -1,3 +1,4 @@
+import {cityLabel,intlLocale} from './i18n.mjs'
 // Local boarding pass wallet (never uploaded to server).
 // Supports IATA BCBP (M1..M9 + unique/repeated fields), Apple Wallet .pkpass parity
 // (semantics, backFields, colors, logo.png, relevantDate), PDF/email text enrichment,
@@ -907,8 +908,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const toCode = view.to || matched?.to || ''
       const fromPort = catalog?.airports?.[fromCode]
       const toPort = catalog?.airports?.[toCode]
-      const fromCity = (lang !== 'ru' ? fromPort?.[0] : (catalog?.ru?.[fromCode]?.[0] || fromPort?.[0])) || ''
-      const toCity = (lang !== 'ru' ? toPort?.[0] : (catalog?.ru?.[toCode]?.[0] || toPort?.[0])) || ''
+      const fromCity = cityLabel(catalog,fromCode,lang)
+      const toCity = cityLabel(catalog,toCode,lang)
       const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
       const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
       const arrMs = matched ? (matched.arr?.time ?? matched.arrival) : NaN
@@ -1421,8 +1422,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           const ac = el(archList, 'article', '', 'passCard archivePassCard')
           const fp = catalog?.airports?.[ap.from]
           const tp = catalog?.airports?.[ap.to]
-          const fCity = (lang !== 'ru' ? fp?.[0] : (catalog?.ru?.[ap.from]?.[0] || fp?.[0])) || ''
-          const tCity = (lang !== 'ru' ? tp?.[0] : (catalog?.ru?.[ap.to]?.[0] || tp?.[0])) || ''
+          const fCity = cityLabel(catalog,ap.from,lang)
+          const tCity = cityLabel(catalog,ap.to,lang)
           const routeCities = [ap.from ? (fCity ? `${fCity} (${ap.from})` : ap.from) : '', ap.to ? (tCity ? `${tCity} (${ap.to})` : ap.to) : ''].filter(Boolean).join(' → ')
           el(ac, 'strong', [ap.number, ap.date ? ap.date.split('-').reverse().join('.') : ''].filter(Boolean).join(' · '))
           if (routeCities) el(ac, 'div', routeCities, 'archiveRouteLine')

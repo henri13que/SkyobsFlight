@@ -995,3 +995,20 @@ export function formatBaggageI18n(raw, lang = getWebLang()) {
   }
   return String(raw).trim()
 }
+
+const [cityNames,cityLetters]=[{"moscow": "Москва", "belgrade": "Београд", "beograd": "Београд", "st petersburg": "Санкт Петербург", "saint petersburg": "Санкт Петербург", "st. petersburg": "Санкт Петербург", "vienna": "Беч", "rome": "Рим", "athens": "Атина", "paris": "Париз", "istanbul": "Истанбул", "munich": "Минхен", "london": "Лондон", "new york": "Њујорк", "new york city": "Њујорк", "barcelona": "Барселона", "madrid": "Мадрид", "prague": "Праг", "podgorica": "Подгорица", "tivat": "Тиват", "wien": "Беч", "venice": "Венеција", "warsaw": "Варшава", "budapest": "Будимпешта", "thessaloniki": "Солун", "skopje": "Скопље", "zurich": "Цирих", "zürich": "Цирих", "copenhagen": "Копенхаген", "brussels": "Брисел", "lisbon": "Лисабон", "milan": "Милано", "ljubljana": "Љубљана", "sarajevo": "Сарајево", "nis": "Ниш", "niš": "Ниш", "tirana": "Тирана", "dubai": "Дубаи", "antalya": "Анталија", "sochi": "Сочи", "singapore": "Сингапур", "yekaterinburg": "Екатеринбург", "ekaterinburg": "Екатеринбург", "tokyo": "Токио", "beijing": "Пекинг", "shanghai": "Шангај", "los angeles": "Лос Анђелес", "miami": "Мајами", "doha": "Доха", "kyiv": "Кијев", "kiev": "Кијев", "sofia": "Софија", "bucharest": "Букурешт", "san francisco": "Сан Франциско", "bangkok": "Бангкок", "larnaca": "Ларнака", "banja luka": "Бања Лука", "pristina": "Приштина", "prishtina": "Приштина", "kraljevo": "Краљево", "zagreb": "Загреб", "dusseldorf": "Диселдорф", "düsseldorf": "Диселдорф", "berlin": "Берлин", "hamburg": "Хамбург", "palma de mallorca": "Палма де Мајорка", "stockholm": "Стокхолм", "tbilisi": "Тбилиси", "yerevan": "Јереван", "kazan": "Казањ", "frankfurt": "Франкфурт", "frankfurt am main": "Франкфурт"}, {"dž": "џ", "lj": "љ", "nj": "њ", "sh": "ш", "ch": "ч", "zh": "ж", "kh": "х", "ph": "ф", "th": "т", "ck": "к", "qu": "кв", "нь": "њ", "ль": "љ", "a": "а", "b": "б", "c": "ц", "d": "д", "e": "е", "f": "ф", "g": "г", "h": "х", "i": "и", "j": "ј", "k": "к", "l": "л", "m": "м", "n": "н", "o": "о", "p": "п", "q": "к", "r": "р", "s": "с", "t": "т", "u": "у", "v": "в", "w": "в", "x": "кс", "y": "и", "z": "з", "č": "ч", "ć": "ћ", "š": "ш", "ž": "ж", "đ": "ђ", "ы": "и", "ь": "", "ъ": "", "я": "ја", "ю": "ју", "ё": "јо", "й": "ј", "э": "е", "щ": "шч", "Dž": "Џ", "Lj": "Љ", "Nj": "Њ", "Sh": "Ш", "Ch": "Ч", "Zh": "Ж", "Kh": "Х", "Ph": "Ф", "Th": "Т", "Ck": "К", "Qu": "Кв", "Нь": "Њ", "Ль": "Љ", "A": "А", "B": "Б", "C": "Ц", "D": "Д", "E": "Е", "F": "Ф", "G": "Г", "H": "Х", "I": "И", "J": "Ј", "K": "К", "L": "Л", "M": "М", "N": "Н", "O": "О", "P": "П", "Q": "К", "R": "Р", "S": "С", "T": "Т", "U": "У", "V": "В", "W": "В", "X": "Кс", "Y": "И", "Z": "З", "Č": "Ч", "Ć": "Ћ", "Š": "Ш", "Ž": "Ж", "Đ": "Ђ", "Ы": "И", "Ь": "", "Ъ": "", "Я": "Ја", "Ю": "Ју", "Ё": "Јо", "Й": "Ј", "Э": "Е", "Щ": "Шч"}]
+export function cityLabel(catalog,code,lang=getWebLang()){
+  const base=catalog?.airports?.[code]?.[0]||'',ru=catalog?.ru?.[code]?.[0]||''
+  if(lang==='ru')return ru||base
+  if(!['sr','cnr-Cyrl'].includes(lang))return base||ru
+  const known=cityNames[base.trim().toLowerCase()]
+  if(known)return known
+  const src=/[\u0400-\u04ff]/.test(ru)?ru:base||ru
+  let result=''
+  for(let i=0;i<src.length;i++){
+    const pair=i+1<src.length?cityLetters[src.slice(i,i+2)]:undefined
+    result+=pair??cityLetters[src[i]]??cityLetters[src[i].normalize('NFD')[0]]??src[i]
+    if(pair!==undefined)i++
+  }
+  return result
+}

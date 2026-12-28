@@ -1,3 +1,4 @@
+import {cityLabel} from './i18n.mjs'
 const formats=new Map()
 export function wall(t,z){
   if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat('sv-SE',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))
@@ -161,7 +162,7 @@ function drawTu204(ctx,colors,stale=false){
 }
 /** The airport record with its city in the language of the interface. Few airports have a Russian name. */
 export function localPort(catalog,code,english=false){
-  const port=catalog?.airports?.[code],city=!english&&catalog?.ru?.[code]?.[0]
+  const port=catalog?.airports?.[code],city=typeof english==="string"?cityLabel(catalog,code,english):!english&&catalog?.ru?.[code]?.[0]
   return city&&port?[city,...port.slice(1)]:port
 }
 export function draw(canvas,a,b,lines,point=null,english=false){

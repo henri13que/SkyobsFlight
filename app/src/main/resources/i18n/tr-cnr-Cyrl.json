@@ -43,7 +43,7 @@
   "${limit.remaining} of ${limit.limit} left": "преостало ${лимит.ремаининг} од ${лимит.лимит}",
   "${picks.size} of ${Edition.modules.size}": "${пицкс.сизе} од ${Едитион.модулес.сизе}",
   "${rules.name} rules": "правила ${рулес.наме}",
-  "%,d km": "%,д км",
+  "%,d km": "%,d км",
   "+ Add": "+ Додај",
   "+ Add manually": "+ Додај ручно",
   ". Distances will be recalculated.": ". Удаљености ће се поново израчунати.",
@@ -940,5 +940,5 @@
   "© OpenStreetMap contributors, ODbL.": "© OpenStreetMap сарадници, ODbL.",
   "¹ Including transfers": "¹ Укључујући трансфере",
   "• .skyobs / .json — full backup: flights, archive, passes, baggage → Data & backups\n• .skyobs-wallet — wallet only (passes, baggage, lounge cards, password-protected) → Wallet\n• .skyobs-keys — personal API keys only → API & keys\n• .csv — flight history table (incl. myFR24 / Flightradar24) → Stats → CSV\n• .pkpass / PDF — boarding pass → Wallet": "• .скyобс / .јсон — потпуна резервна копија: летови, архива, карте, пртљаг → Подаци и резервне копије\n• .скyобс-wаллет — само новчаник (карте, пртљаг, картице за салон, заштићено лозинком) → Новчаник\n• .скyобс-кеyс — само лични API кључеви → API и кључеви\n• .цсв — табела хисторије летова (укљ. мyФР24 / Флигхтрадар24) → Статистика → CSV\n• .pkpass / PDF — карта за укрцавање → Новчаник",
-  "≈ %,d km": "≈ %,д км"
+  "≈ %,d km": "≈ %,d км"
 }

@@ -1,3 +1,4 @@
+import {cityLabel} from './i18n.mjs'
 // Shared interactive airport card used in the main app, Telegram Mini App, and client /track pages.
 // Features: live ticking airport clock, interactive OSM terminal map (zoom + drag),
 // live daylight sun arc, rich WuDailyForecast weather + SVG wind compass + AQI + NOAA Aurora,
@@ -250,7 +251,7 @@ export function openRichAirportDialog({ code, catalog, en = false, lang = null, 
   if (activeClockTimer) { clearInterval(activeClockTimer); activeClockTimer = null }
 
   const ru = catalog?.ru?.[code]
-  const city = nonRu ? (p[0] || code) : (ru?.[0] || p[0] || code)
+  const city = cityLabel(catalog,code,activeLang) || code
   const name = nonRu ? (p[1] || '') : (ru?.[1] || p[1] || '')
   const z = p[2] || 'UTC', lat = p[3], lon = p[4], icao = p[5] || '—', country = p[6] || '—', region = p[7] || '—'
 

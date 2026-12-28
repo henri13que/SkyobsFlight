@@ -1,10 +1,14 @@
+import {cityLabel,intlLocale} from './i18n.mjs'
 // Offline profile. The aircraft rules and the continent index come from the Android assets.
 import {mapColors} from './routes.mjs'
 import {getWebLang,tr} from './i18n.mjs'
 export const romanMonths='I II III IV V VI VII VIII IX X XI XII'.split(' ')
 const monthsRu='Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ')
 const monthsEn='January February March April May June July August September October November December'.split(' ')
-export const monthNames=()=>tr(monthsRu,monthsEn)
+export const monthNames=()=>Array.from({length:12},(_,i)=>{
+  const name=new Intl.DateTimeFormat(intlLocale(),{month:'long',timeZone:'UTC'}).format(Date.UTC(2024,i,1))
+  return name[0].toLocaleUpperCase(intlLocale())+name.slice(1)
+})
 const calendarMonth=i=>monthNames()[i]
 const regions={EU:'Европа',AS:'Азия',AF:'Африка',NA:'Северная Америка',SA:'Южная Америка',OC:'Океания',AN:'Антарктида'}
 const regionsEn={EU:'Europe',AS:'Asia',AF:'Africa',NA:'North America',SA:'South America',OC:'Oceania',AN:'Antarctica'}
@@ -158,7 +162,7 @@ function panel(parent,title){
   el(section,'h3',title)
   return section
 }
-const format=n=>n.toLocaleString(getWebLang()==='ru'?'ru':(getWebLang()==='en'?'en-GB':getWebLang()))
+const format=n=>n.toLocaleString(intlLocale())
 const time=m=>Math.floor(m/60)+tr(' ч ','h ')+m%60+tr(' мин','m')
 function value(parent,main,caption,className=''){
   const metric=el(parent,'div','',className)
@@ -281,7 +285,7 @@ function showGeography(parent,rows,catalog,totals,directions){
       const cy=(e.clientY-rect.top)*map.height/rect.height
       const hit=lastPoints.map(p=>({...p,d:Math.hypot(p.x-cx,p.y-cy)})).sort((a,b)=>a.d-b.d)[0]
       if(hit&&hit.d<=28){
-        const city=tr(catalog.ru?.[hit.code]?.[0],'')||airports[hit.code]?.[0]||''
+        const city=cityLabel(catalog,hit.code)
         showDrilldown(portDrill,[hit.code,city].filter(Boolean).join(' · '),rows.filter(r=>r.from===hit.code||r.to===hit.code))
       }
     }
@@ -423,7 +427,7 @@ function showRankings(parent,rows,analytics,catalog){
     if(valuesByName.size)categories.set(title,valuesByName)
   }
   for(const [name,items] of categories)selector.append(new Option(tr(name,rankingsEn[name]||name)+' · '+items.size,name))
-  const countryNames=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(getWebLang(),{type:'region'}):null
+  const countryNames=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(intlLocale(),{type:'region'}):null
   const modes=el(section,'div','','statsSwitch')
   let grouping=false
   const carriers=action(modes,tr('Перевозчики','Carriers'),()=>{grouping=false;draw()})
@@ -442,7 +446,7 @@ function showRankings(parent,rows,analytics,catalog){
     const keyMap=new Map()
     const entries=breakdown.map(([raw,n])=>{
       let name=raw
-      const city=title==='Аэропорты'&&(tr(catalog.ru?.[raw]?.[0],'')||catalog.airports[raw]?.[0])
+      const city=title==='Аэропорты'&&(cityLabel(catalog,raw))
       if(city)name+=' · '+city
       if(title.startsWith('Страны')&&countryNames&&/^[A-Z]{2}$/.test(raw))name=countryNames.of(raw)
       keyMap.set(name,raw)
@@ -498,7 +502,7 @@ export function buildYearReviewStats(rows,catalog,periodLabel=''){
   const topAirline=count(airlinesList)[0]
   const topAp=count(airportList)[0]
   const topModel=count(modelsList)[0]
-  const topApCity=topAp?(tr(catalog?.ru?.[topAp[0]]?.[0],'')||ports[topAp[0]]?.[0]||''):''
+  const topApCity=topAp?(cityLabel(catalog,topAp[0])):''
   const years=[...new Set(rows.map(r=>r.day?.slice(0,4)).filter(Boolean))].sort()
   const fallbackRange=years.length===1?years[0]:years.length>1?years[0]+' – '+years.at(-1):tr('Все годы','All years')
   return {

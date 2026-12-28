@@ -6,7 +6,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal fun Context.uiLocale(): Locale = resources.configuration.locales[0].let { locale ->
-    if (locale?.language == "en") locale else Locale.forLanguageTag("ru")
+    uiTextLocale(activeUiLang(locale))
 }
 
 internal fun Context.flightStatus(status: FlightStatus?, raw: String? = null): String? {
@@ -170,7 +170,8 @@ internal fun AirportEntry.displayCity(locale: Locale): String =
     localizedAirportLabel(cityRu, cityEn, locale)
 
 private fun localizedAirportLabel(russian: String, english: String, locale: Locale): String {
-    val (preferred, alternative) = if (locale.language == "en") english to russian else russian to english
+    if (activeUiLang(locale) in setOf("sr", "cnr-Cyrl")) return cyrillicCity(english, russian)
+    val (preferred, alternative) = if (locale.language != "ru") english to russian else russian to english
     return normalizedAirportLabel(preferred) ?: normalizedAirportLabel(alternative).orEmpty()
 }
 
@@ -212,7 +213,7 @@ internal fun Context.localizedAirportCity(point: FlightEndpoint?): String? =
         val found = AviationRegistry.findAirport(it.iata, it.icao, it.airportName)
         if (found != null) {
             val city = found.displayCity(locale)
-            if (locale.language != "en" && city.equals(found.cityEn, ignoreCase = true)) {
+            if (locale.language == "ru" && city.equals(found.cityEn, ignoreCase = true)) {
                 AviationRegistry.russianCity(found.iata) ?: city
             } else city
         } else {
