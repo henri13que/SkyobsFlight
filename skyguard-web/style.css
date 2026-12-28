@@ -758,7 +758,7 @@ img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!import
 .accessQrBlur small{color:#1e293b;font-size:11px;font-weight:600}
 
 /* Прямоугольная форма всех элементов. Здесь только геометрия, цвета берутся из темы. */
-*:not(.pin):not(.apPin):not(.favtDot){border-radius:0!important}
+*:not(.pin):not(.apPin):not(.favtDot):not(.freshnessDot):not(.passFace):not(.passTearLine):not(.passQrFrame):not(.passViewerBright):not(.accessQrBlur):not(.walletSpine):not(.scannerCard){border-radius:0!important}
 .passCard,.walletSpine,.scannerCard{border-radius:16px!important;box-shadow:var(--card-shadow)}
 .passCard .passTop{border-top-left-radius:16px!important;border-top-right-radius:16px!important}
 .passQrFrame,.passViewerBright,.accessQrBlur{border-radius:12px!important}
@@ -1071,4 +1071,101 @@ dialog{max-width:calc(100vw - 12px);max-height:calc(100dvh - 16px);overflow-y:au
   #mainTabs button svg{width:19px;height:19px}
   #mainTabs button{font-size:10px}
 }
+
+/* === Final APK-parity Boarding Pass & Wallet Deck rules (highest cascade priority) === */
+article.passFace{
+  padding:0!important;
+  margin:0!important;
+  border-radius:18px!important;
+  border:1px solid rgba(255,255,255,.18)!important;
+  border-top:1px solid rgba(255,255,255,.18)!important;
+  box-shadow:0 10px 26px rgba(12,24,41,.22)!important;
+  overflow:hidden!important;
+  background:var(--brand-bg,var(--ticket));
+  color:var(--brand-fg,var(--text));
+}
+article.passFace.branded{
+  background:var(--brand-bg);
+  background:linear-gradient(155deg,var(--brand-bg) 0%,color-mix(in srgb,var(--brand-bg) 62%,var(--brand-accent,#0b192c) 38%) 100%);
+  color:var(--brand-fg,#fff);
+}
+article.passFace.branded.hasAccent{box-shadow:inset 5px 0 0 var(--brand-accent),0 10px 26px rgba(12,24,41,.22)!important}
+article.passFace.branded :not(.passQrFrame):not(.passQrFrame *):not(.passFaceBadge):not(.passFaceChip.active){color:var(--brand-fg,#fff)}
+article.passFace .passFaceTop{padding:16px 16px 10px}
+article.passFace .passFaceRoute{padding:2px 16px 12px}
+article.passFace .passTearLine{
+  position:relative;
+  height:18px;
+  margin:0;
+  display:flex;
+  align-items:center;
+  background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.42) 0 6px,transparent 6px 12px);
+  background-size:calc(100% - 28px) 1px;
+  background-position:center;
+  background-repeat:no-repeat;
+}
+article.passFace .passTearLine::before,
+article.passFace .passTearLine::after{
+  content:"";
+  position:absolute;
+  top:50%;
+  width:18px;
+  height:18px;
+  border-radius:50%!important;
+  background:var(--bg);
+  transform:translateY(-50%);
+  z-index:2;
+}
+article.passFace .passTearLine::before{left:-9px}
+article.passFace .passTearLine::after{right:-9px}
+article.passFace .passFaceBody{padding:6px 16px 16px;display:grid;gap:10px}
+article.passFace .passQrFrame{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  background:#fff!important;
+  color:#000!important;
+  border:0!important;
+  border-radius:12px!important;
+  padding:12px!important;
+  margin:6px auto 2px!important;
+  width:fit-content;
+  max-width:100%;
+  box-shadow:0 4px 14px rgba(0,0,0,.22)!important;
+}
+article.passFace .passQrFrame svg{display:block;max-width:100%;height:auto}
+article.passDetailsCard{
+  margin:0!important;
+  padding:14px 16px!important;
+  background:var(--surface)!important;
+  border:1px solid var(--line)!important;
+  border-top:1px solid var(--line)!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+  display:grid;
+  gap:10px;
+}
+article.archivePassCard{
+  margin:0!important;
+  padding:12px 14px!important;
+  border-top:1px solid var(--line)!important;
+}
+/* Stacked overlapping wallet deck matching Android WalletPassDeck */
+.walletDeckSpines{display:flex;flex-direction:column;gap:0;margin:0 0 -10px;padding:0 2px}
+.walletSpine{
+  position:relative;
+  min-height:44px;
+  padding:10px 16px 18px!important;
+  margin-top:-10px;
+  border-radius:16px 16px 0 0!important;
+  border:1px solid rgba(255,255,255,.2)!important;
+  border-bottom:0!important;
+  box-shadow:0 -3px 12px rgba(12,24,41,.18)!important;
+  transition:transform .16s ease-out;
+}
+.walletSpine:first-child{margin-top:0}
+.walletSpine:hover{transform:translateY(-2px)}
+.walletSpine.selected{outline:none!important;box-shadow:0 -4px 14px rgba(12,24,41,.28),inset 0 2px 0 rgba(255,255,255,.65)!important;z-index:2}
+.walletSpineCount{border-radius:999px!important}
+
 
