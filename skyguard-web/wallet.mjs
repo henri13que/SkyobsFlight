@@ -492,12 +492,13 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const statusBox = el(container, 'p', statusMessage, 'walletStatus ' + statusKind)
     statusBox.hidden = !statusMessage
     const report = (msg, kind = 'info') => {
-      statusMessage = msg
+      const display = msg && kind === 'ok' && !String(msg).startsWith('✓') ? `✓ ${msg}` : msg
+      statusMessage = display
       statusKind = kind
-      statusBox.textContent = msg
+      statusBox.textContent = display
       statusBox.className = 'walletStatus ' + kind
-      statusBox.hidden = !msg
-      onNotice?.(msg)
+      statusBox.hidden = !display
+      onNotice?.(display)
     }
 
     const formWrap = el(container, 'details', '', 'walletFormFold walletImportCard')
@@ -533,6 +534,29 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     bcbpInput.autocomplete = 'off'
     bcbpLabel.append(bcbpInput)
 
+    const bcbpPreview = el(bcbpRow, 'small', '', 'bcbpLiveCheck')
+    bcbpPreview.hidden = true
+    const updateBcbpPreview = () => {
+      const val = bcbpInput.value.trim()
+      if (!val) { bcbpPreview.hidden = true; bcbpPreview.textContent = ''; return }
+      const p = parseBcbp(val)
+      if (!p) {
+        bcbpPreview.hidden = false
+        bcbpPreview.textContent = t('Строка не распознана как IATA BCBP (должна начинаться с M1… / M2…)', 'Not recognized as IATA BCBP (must start with M1… / M2…)')
+        bcbpPreview.style.color = 'var(--err)'
+        return
+      }
+      const route = p.from && p.to ? ` · ${p.from} → ${p.to}` : ''
+      const dt = p.date ? ` · ${p.date}` : ''
+      const segs = p.segments?.length > 1 ? ` (${p.segments.length} ${t('сегм.', 'seg.')})` : ''
+      const pastNote = p.date && p.date < new Date().toISOString().slice(0, 10) ? t(' · попадёт в Архив', ' · goes to Archive') : ''
+      bcbpPreview.hidden = false
+      bcbpPreview.textContent = `✓ ${t('Готово к добавлению', 'Ready to add')}: ${p.number}${route}${dt}${segs}${pastNote}`
+      bcbpPreview.style.color = 'var(--ok)'
+    }
+    bcbpInput.addEventListener('input', updateBcbpPreview)
+    bcbpInput.addEventListener('paste', () => setTimeout(updateBcbpPreview, 0))
+
     const addBcbpRow = el(bcbpRow, 'div', '', 'actions')
     const parseBtn = el(addBcbpRow, 'button', 'Добавить из BCBP', '')
     parseBtn.type = 'button'
@@ -563,7 +587,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       passes = next
       pendingMeta = {}
       formWrap.open = false
-      report(`${label}: ${pass.number}${pass.from && pass.to ? ' · ' + pass.from + ' → ' + pass.to : ''}${pass.segments?.length > 1 ? ` (${pass.segments.length} сегм.)` : ''}`, 'ok')
+      const isPast = pass.date && pass.date < new Date().toISOString().slice(0, 10)
+      const archiveNote = isPast ? ' · в разделе «Архив»' : ''
+      report(`✓ ${label}: ${pass.number}${pass.from && pass.to ? ' · ' + pass.from + ' → ' + pass.to : ''}${pass.segments?.length > 1 ? ` (${pass.segments.length} сегм.)` : ''}${archiveNote}`, 'ok')
       onPassAdded?.(pass)
       paint()
       return true
@@ -707,13 +733,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       return
     }
 
+    const isLegPast = leg => {
+      const m = rows.find(r => normNum(r.number) === normNum(leg.number) && (!leg.from || r.from === leg.from) && (!leg.to || r.to === leg.to) && (!leg.date || wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10) === leg.date))
+      if (m) {
+        const arrMs = m.arr?.actual ? m.arr.time : (m.arr?.time ?? m.arrival)
+        const finished = Boolean(m.arr?.actual || /прибыл|приземлился|отмен|arrived|landed|cancel/i.test(m.status || ''))
+        if (finished && Number.isFinite(arrMs) && Date.now() - arrMs >= 3600000) return true
+        return false
+      }
+      if (!leg.date) return false
+      const depTz = catalog?.airports?.[leg.from]?.[2] || 'UTC'
+      const localToday = wall(Date.now(), depTz).slice(0, 10)
+      return leg.date < localToday
+    }
     const isCompletedPass = p => {
       if (p.archivedAt) return true
-      const m = rows.find(r => normNum(r.number) === normNum(p.number) && (!p.from || r.from === p.from) && (!p.to || r.to === p.to) && (!p.date || wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10) === p.date))
-      if (!m) return false
-      const arrMs = m.arr?.actual ? m.arr.time : (m.arr?.time ?? m.arrival)
-      const finished = Boolean(m.arr?.actual || /прибыл|приземлился|отмен|arrived|landed|cancel/i.test(m.status || ''))
-      return finished && Number.isFinite(arrMs) && Date.now() - arrMs >= 3600000
+      const legs = Array.isArray(p.segments) && p.segments.length ? p.segments : [p]
+      return legs.every(isLegPast)
     }
     const activePasses = passes.filter(p => !isCompletedPass(p))
     const archivedPasses = passes.filter(p => isCompletedPass(p))
@@ -730,8 +766,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const btn = el(spineBox, 'button', '', 'walletSpine')
         btn.type = 'button'
         if (rep.passBg) { btn.style.setProperty('--brand-bg', rep.passBg); btn.style.setProperty('--brand-fg', rep.passFg || '#fff') }
-        else if (repBrand) { btn.style.setProperty('--brand-bg', repBrand.background || repBrand.primary); btn.style.setProperty('--brand-fg', repBrand.foreground) }
-        el(btn, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
+        else if (repBrand) {
+          btn.style.setProperty('--brand-bg', repBrand.background || repBrand.primary)
+          btn.style.setProperty('--brand-fg', repBrand.foreground)
+          if (repBrand.accent) btn.style.setProperty('--brand-accent', repBrand.accent)
+        }
+        const spineLeft = el(btn, 'span', '', 'walletSpineLeft')
+        const repLogoCode = String(rep.carrier || repCode || '').trim().toUpperCase()
+        if (/^[A-Z0-9]{2}$/.test(repLogoCode)) {
+          const sImg = document.createElement('img')
+          sImg.src = `https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/${repLogoCode}.png`
+          sImg.alt = repLogoCode
+          sImg.referrerPolicy = 'no-referrer'
+          sImg.className = 'walletSpineLogo'
+          sImg.onerror = () => { if (!sImg.dataset.fb) { sImg.dataset.fb = '1'; sImg.src = `https://pics.avs.io/200/200/${repLogoCode}.png` } else sImg.remove() }
+          spineLeft.append(sImg)
+        }
+        el(spineLeft, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
         if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
         else if (rep.date) el(btn, 'small', rep.date.split('-').reverse().join('.'))
         btn.onclick = () => { activeGroupKey = grp.key; paint() }
@@ -754,22 +805,49 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         return true
       })
       const opCode = view.number.match(/^[A-Z]{3}(?=\d)/)?.[0] || view.number.slice(0, 2)
-      const airlineName = catalog?.airlines?.[opCode] || ''
+      const passLogoCode = String(view.carrier || opCode || '').trim().toUpperCase()
+      const airlineName = catalog?.airlines?.[opCode] || catalog?.airlines?.[passLogoCode] || ''
       const brand = airlineBrand(view.number, airlineName, catalog)
-      const card = el(list, 'article', '', 'passCard')
+      const fromCode = view.from || matched?.from || ''
+      const toCode = view.to || matched?.to || ''
+      const fromPort = catalog?.airports?.[fromCode]
+      const toPort = catalog?.airports?.[toCode]
+      const fromCity = (lang === 'en' ? fromPort?.[1] : fromPort?.[0]) || fromPort?.[0] || ''
+      const toCity = (lang === 'en' ? toPort?.[1] : toPort?.[0]) || toPort?.[0] || ''
+      const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
+      const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
+      const arrMs = matched ? (matched.arr?.time ?? matched.arrival) : NaN
+      const depClock = (matched && Number.isFinite(depMs)) ? wall(depMs, fromPort?.[2] || 'UTC').slice(11, 16) : (view.departureTime || '')
+      const arrClock = (matched && Number.isFinite(arrMs)) ? wall(arrMs, toPort?.[2] || 'UTC').slice(11, 16) : (view.arrivalTime || '')
+      const distKm = fromPort && toPort ? haversineKm(fromPort[3], fromPort[4], toPort[3], toPort[4]) : 0
+      const isDomestic = Boolean(fromPort?.[6] && toPort?.[6] && fromPort[6] === toPort[6])
+      const deadlines = computeBoardingDeadlines({
+        flightNumber: view.number || matched?.number || '',
+        depCode: fromCode,
+        distKm,
+        model: matched?.model || '',
+        isDomestic,
+      })
+      const boardingLeadMin = deadlines.boardingStartMin
+      const boardingTile = view.boarding || (matched && !depDone && Number.isFinite(depMs)
+        ? '≈' + wall(depMs - boardingLeadMin * 60000, fromPort?.[2] || 'UTC').slice(11, 16)
+        : '')
 
-      const top = el(card, 'div', '', 'passTop' + (brand || pass.passBg ? ' branded' : ''))
+      // --- 1. BoardingPassFace (full-bleed brand gradient ticket, 1:1 with Android APK) ---
+      const face = el(list, 'article', '', 'passFace' + (brand || pass.passBg ? ' branded' : ''))
       if (pass.passBg) {
-        top.style.setProperty('--brand-bg', pass.passBg)
-        top.style.setProperty('--brand-fg', pass.passFg || '#ffffff')
+        face.style.setProperty('--brand-bg', pass.passBg)
+        face.style.setProperty('--brand-fg', pass.passFg || '#ffffff')
       } else if (brand) {
-        top.style.setProperty('--brand-bg', brand.background || brand.primary)
-        top.style.setProperty('--brand-fg', brand.foreground)
+        face.style.setProperty('--brand-bg', brand.background || brand.primary)
+        face.style.setProperty('--brand-fg', brand.foreground)
         if (brand.accent && brand.accent.toLowerCase() !== brand.primary.toLowerCase() && brand.accent.toLowerCase() !== brand.foreground.toLowerCase()) {
-          top.style.setProperty('--brand-accent', brand.accent)
-          top.classList.add('hasAccent')
+          face.style.setProperty('--brand-accent', brand.accent)
+          face.classList.add('hasAccent')
         }
       }
+
+      const top = el(face, 'div', '', 'passFaceTop')
       const left = el(top, 'div', '', 'passBrandLeft')
       if (pass.passLogo) {
         const img = document.createElement('img')
@@ -777,25 +855,98 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         img.alt = ''
         img.className = 'passPkLogo'
         left.append(img)
+      } else if (/^[A-Z0-9]{2}$/.test(passLogoCode)) {
+        const img = document.createElement('img')
+        img.src = `https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/${passLogoCode}.png`
+        img.alt = passLogoCode
+        img.referrerPolicy = 'no-referrer'
+        img.className = 'passPkLogo'
+        img.onerror = () => { if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = `https://pics.avs.io/200/200/${passLogoCode}.png` } else img.remove() }
+        left.append(img)
       }
-      const leftText = el(left, 'div', '')
-      el(leftText, 'strong', view.number)
-      if (airlineName) el(leftText, 'small', airlineName)
+      el(left, 'strong', airlineName || passLogoCode || t('Посадочный талон', 'Boarding pass'), 'passCarrierName')
       const right = el(top, 'div', '', 'passDate')
-      el(right, 'strong', view.date ? view.date.split('-').reverse().join('.') : (matched ? wall(matched.departure, catalog?.airports?.[matched.from]?.[2] || 'UTC').slice(0, 10).split('-').reverse().join('.') : '—'))
-      if (matched?.status) el(right, 'small', matched.status)
+      el(right, 'strong', view.number, 'passFlightNum')
+      el(right, 'small', view.date ? view.date.split('-').reverse().join('.') : (matched ? wall(matched.departure, fromPort?.[2] || 'UTC').slice(0, 10).split('-').reverse().join('.') : '—'))
 
+      const route = el(face, 'div', '', 'passFaceRoute')
+      const depCol = el(route, 'div', '', 'passPortCol')
+      if (fromCity) el(depCol, 'small', fromCity)
+      el(depCol, 'b', fromCode || '—')
+      if (depClock) el(depCol, 'span', depClock, 'passTimeMain')
+      el(route, 'span', '✈︎', 'passRouteIcon')
+      const arrCol = el(route, 'div', '', 'passPortCol arr')
+      if (toCity) el(arrCol, 'small', toCity)
+      el(arrCol, 'b', toCode || '—')
+      if (arrClock) el(arrCol, 'span', arrClock, 'passTimeSub')
+
+      // Perforation tear line with side cutouts
+      el(face, 'div', '', 'passTearLine')
+
+      const body = el(face, 'div', '', 'passFaceBody')
       // Family ticket switcher (×N passengers on the same flight)
       if (selectedGroup && selectedGroup.items.length > 1) {
-        const paxBar = el(card, 'div', '', 'passSegBar')
+        const paxBar = el(body, 'div', '', 'passSegBar passFacePaxBar')
         selectedGroup.items.forEach((fp, i) => {
           const curIdx = Math.min(activePaxByGroup.get(selectedGroup.key) || 0, selectedGroup.items.length - 1)
-          const label = fp.passenger ? `${i + 1}: ${fp.passenger.split(' ')[0]}` : `Пассажир ${i + 1}`
-          const pBtn = el(paxBar, 'button', label, i === curIdx ? 'segChip active' : 'segChip')
+          const label = fp.passenger ? `${i + 1}: ${fp.passenger.split(' ')[0]}` : `${t('Пассажир', 'Passenger')} ${i + 1}`
+          const pBtn = el(paxBar, 'button', label, i === curIdx ? 'passFaceChip active' : 'passFaceChip')
           pBtn.type = 'button'
           pBtn.onclick = () => { activePaxByGroup.set(selectedGroup.key, i); paint() }
         })
+      } else if (pass.passenger) {
+        el(body, 'div', pass.passenger, 'passFacePax')
       }
+
+      // Contrast badges right under passenger (status, priority, cabin, baggage)
+      const faceBadges = [
+        view.membershipStatus,
+        view.priorityStatus,
+        view.fareClass || (view.cabin ? String(view.cabin) : ''),
+        view.baggageInfo ? formatBaggageI18n(view.baggageInfo, lang) : '',
+      ].filter(Boolean)
+      if (faceBadges.length) {
+        const fbRow = el(body, 'div', '', 'passFaceBadges')
+        for (const lbl of [...new Set(faceBadges)]) el(fbRow, 'span', lbl, 'passFaceBadge')
+      }
+
+      // Exactly 5 clean key boarding fields inside the pass (APK parity)
+      const keyFields = [
+        [t('Посадка', 'Boarding'), boardingTile],
+        [t('Терминал', 'Terminal'), matched?.departureTerminal || view.terminal],
+        [t('Выход', 'Gate'), matched?.gate || view.gate],
+        [t('Группа', 'Group'), view.boardingGroup],
+        [t('Место', 'Seat'), view.seat],
+      ].filter(([, v]) => Boolean(v))
+      if (keyFields.length) {
+        const kfRow = el(body, 'div', '', 'passFaceFields')
+        for (const [lbl, val] of keyFields) {
+          const f = el(kfRow, 'div', '', 'passFaceField')
+          el(f, 'small', lbl)
+          el(f, 'strong', val)
+        }
+      }
+      if (view.securityScreening) el(body, 'small', view.securityScreening, 'passFaceSec')
+
+      // Crisp regenerated QR/PDF417/Aztec code INSIDE the colored pass
+      if (pass.raw) {
+        const qrWrap = el(body, 'div', '', 'passQrFrame')
+        qrWrap.title = t('Нажмите, чтобы открыть талон для сканера на весь экран', 'Tap to open full-screen pass for scanner')
+        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 132)) {
+          qrWrap.onclick = () => onOpenPassViewer?.(view)
+          qrWrap.ondblclick = (ev) => {
+            ev.stopPropagation()
+            const order = ['qr', 'pdf417', 'aztec']
+            const cur = pass.displayFormat || pass.barcodeFormat || 'qr'
+            const nextFmt = order[(order.indexOf(cur) + 1) % order.length]
+            const next = passes.map(p => p.id === pass.id ? { ...p, displayFormat: nextFmt } : p)
+            if (savePasses(next)) { passes = next; paint() }
+          }
+        } else qrWrap.remove()
+      }
+
+      // --- 2. Separate clean details card below the pass (1:1 with Android WalletTab) ---
+      const card = el(list, 'article', '', 'passDetailsCard')
 
       // Multi-segment switcher (M2/M3...)
       if (pass.segments?.length > 1) {
@@ -807,117 +958,73 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         })
       }
 
-      const route = el(card, 'div', '', 'passRoute')
-      el(route, 'b', view.from || matched?.from || '—')
-      el(route, 'span', '✈︎')
-      el(route, 'b', view.to || matched?.to || '—')
-
-      const fromPort = catalog?.airports?.[view.from || matched?.from]
-      const toPort = catalog?.airports?.[view.to || matched?.to]
-      const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
-      const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
-      const distKm = fromPort && toPort ? haversineKm(fromPort[3], fromPort[4], toPort[3], toPort[4]) : 0
-      const isDomestic = Boolean(fromPort?.[6] && toPort?.[6] && fromPort[6] === toPort[6])
-      const deadlines = computeBoardingDeadlines({
-        flightNumber: view.number || matched?.number || '',
-        depCode: view.from || matched?.from || '',
-        distKm,
-        model: matched?.model || '',
-        isDomestic,
-      })
-      const boardingLeadMin = deadlines.boardingStartMin
-      const boardingTile = view.boarding || (matched && !depDone && Number.isFinite(depMs)
-        ? '≈' + wall(depMs - boardingLeadMin * 60000, fromPort?.[2] || 'UTC').slice(11, 16)
-        : '—')
-      const tiles = el(card, 'div', '', 'passTiles')
-      const baseTiles = [
-        ['Место', view.seat || '—'],
-        ['Выход', matched?.gate || view.gate || '—'],
-        ['Терминал', matched?.departureTerminal || view.terminal || '—'],
-        ['Посадка', boardingTile],
-        ['PNR', view.pnr || '—'],
-      ]
-      if (view.boardingGroup) baseTiles.push(['Зона/группа', view.boardingGroup])
-      baseTiles.push(['Багаж', formatBaggageI18n(view.baggageInfo, lang)])
-      if (view.carryOn) baseTiles.push(['Ручн. кладь', view.carryOn])
-      if (view.fareClass) baseTiles.push(['Тариф', view.fareClass])
-      if (view.arrivalTerminal || view.arrivalGate) {
-        baseTiles.push(['Прилёт', [view.arrivalTerminal ? 'Т.' + view.arrivalTerminal : '', view.arrivalGate ? 'Г.' + view.arrivalGate : ''].filter(Boolean).join(' ')])
+      // Top action row: Full-screen + Delete (APK parity)
+      const topActs = el(card, 'div', '', 'passDetailsTopActs')
+      if (pass.raw) {
+        const showBtn = el(topActs, 'button', t('Открыть на весь экран', 'Open full screen'), 'passFullBtn')
+        showBtn.type = 'button'
+        showBtn.onclick = () => onOpenPassViewer?.(view)
+      } else {
+        el(topActs, 'small', t('Для показа на сканере импортируйте .pkpass или QR/BCBP.', 'Import .pkpass or QR/BCBP to show on scanner.'), 'muted')
       }
-      if (matched?.baggage) baseTiles.push(['Лента', matched.baggage])
-      if (matched?.checkIn) baseTiles.push(['Стойки', matched.checkIn])
-      if (matched?.terminal && !view.arrivalTerminal) baseTiles.push(['Терм. прил.', matched.terminal])
-      for (const [lbl, val] of baseTiles) {
-        const t = el(tiles, 'div', '')
-        el(t, 'small', lbl)
-        el(t, 'strong', val)
+      const delBtn = el(topActs, 'button', t('Удалить', 'Delete'), 'quiet danger miniBtn')
+      delBtn.type = 'button'
+      delBtn.onclick = () => {
+        if (!confirm(tr('Удалить талон ' + view.number + '?', 'Delete the pass ' + view.number + '?'))) return
+        const next = passes.filter(p => p.id !== pass.id)
+        if (savePasses(next)) { passes = next; paint() }
       }
 
-      // Live gate change alert (like Android WalletTab!)
+      // Clean key-value flight info rows (PassInfoRows parity)
       if (view.gate && matched?.gate && view.gate.toUpperCase() !== matched.gate.toUpperCase()) {
         el(card, 'small', `⚠️ Смена выхода: было ${view.gate} → стало ${matched.gate}`, 'docLine error')
       }
+      const kvRows = []
+      if (matched?.status) kvRows.push([t('Статус', 'Status'), matched.status])
       if (matched?.dep?.time && Math.abs(matched.dep.time - matched.departure) >= 60000) {
-        const tzDep = catalog?.airports?.[matched.from]?.[2] || 'UTC'
-        const depClock = wall(matched.dep.time, tzDep).slice(11, 16)
-        el(card, 'small', `${matched.dep.actual ? 'Фактический вылет' : 'Новое время вылета'}: ${depClock}`, 'passHintLine live')
+        kvRows.push([matched.dep.actual ? t('Фактический вылет', 'Actual departure') : t('Новое время вылета', 'Revised departure'), depClock])
       }
+      if (matched?.checkIn) kvRows.push([t('Стойки регистрации', 'Check-in desks'), matched.checkIn])
+      if (matched?.baggage) kvRows.push([t('Лента багажа', 'Baggage belt'), matched.baggage])
+      if (view.arrivalTerminal || matched?.terminal) kvRows.push([t('Терминал прилёта', 'Arrival terminal'), view.arrivalTerminal || matched.terminal])
+      if (view.arrivalGate) kvRows.push([t('Выход прилёта', 'Arrival gate'), view.arrivalGate])
+      const infoList = el(card, 'div', '', 'passKvList')
+      for (const [k, v] of kvRows) {
+        const r = el(infoList, 'div', '', 'passKvRow')
+        el(r, 'span', k); el(r, 'strong', v)
+      }
+      if (kvRows.length) el(card, 'hr', '', 'passDivider')
+      const bookingKv = el(card, 'div', '', 'passKvList')
+      if (view.pnr) { const r = el(bookingKv, 'div', '', 'passKvRow'); el(r, 'span', 'PNR'); el(r, 'strong', view.pnr) }
+      if (view.sequence) { const r = el(bookingKv, 'div', '', 'passKvRow'); el(r, 'span', 'SEQ'); el(r, 'strong', view.sequence) }
+      { const r = el(bookingKv, 'div', '', 'passKvRow'); el(r, 'span', t('Багаж', 'Baggage')); el(r, 'strong', formatBaggageI18n(view.baggageInfo, lang)) }
 
-      // Badges: validating carrier (codeshare!), priority, membership, security, ticket link type
-      const badges = []
-      if (view.validatingCarrier || view.airlineNumericCode) {
-        const codeshare = airlineName && view.validatingCarrier && !airlineName.toLowerCase().includes(view.validatingCarrier.toLowerCase().slice(0, 4))
-        badges.push(['info', `Билет: ${view.airlineNumericCode || '—'} ${view.validatingCarrier || ''}${codeshare ? ' · кодшер' : ''}`.trim()])
-      }
-      if (view.eTicket) badges.push(['info', 'e-ticket ' + view.eTicket])
-      if (view.membershipStatus) badges.push(['info', view.membershipStatus])
-      if (view.priorityStatus) badges.push(['ok', '★ ' + view.priorityStatus])
-      if (view.securityScreening) badges.push([/SSSS/i.test(view.securityScreening) ? 'error' : 'warn', view.securityScreening])
-      if (view.docCheckStatus) badges.push(['info', 'DOC ' + view.docCheckStatus])
-      if (view.ticketLinkType === 'self_transfer') badges.push(['error', '⚠️ Самостоятельная пересадка (self-transfer)'])
-      else if (view.ticketLinkType === 'single') badges.push(['ok', '✓ Единый билет'])
-      if (badges.length) {
-        const bRow = el(card, 'div', '', 'passBadgeRow')
-        for (const [kind, label] of badges) el(bRow, 'span', label, 'passMiniBadge ' + kind)
-      }
-
-      // Seat & approximate sun-side heuristic
-      const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '')
-      if (seatInfo) el(card, 'small', `Место ${view.seat}: ${seatInfo.label}`, 'passHintLine')
-      if (view.docCheckStatus) {
-        const dcTxt = bcbpDocCheckStatusRu(view.docCheckStatus)
-        el(card, 'small', 'Документы: ' + dcTxt, view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')
-      }
-      const bcbpMeta = [
-        view.passengerStatus && ('Статус: ' + bcbpPassengerStatusRu(view.passengerStatus)),
-        view.passengerDescription && ('Пассажир: ' + bcbpPassengerDescriptionRu(view.passengerDescription)),
-        view.checkInSource && ('Регистрация: ' + bcbpSourceRu(view.checkInSource)),
-        view.issueSource && ('Оформлен: ' + bcbpSourceRu(view.issueSource)),
-        view.docType && ('Документ: ' + bcbpDocTypeRu(view.docType)),
-      ].filter(Boolean)
-      if (bcbpMeta.length) el(card, 'small', bcbpMeta.join(' · '), 'passHintLine')
-
-      // Live bindings: BeforeBoarding, Rosaviatsia (RU departures only), weather
+      // Fold 1: Weather & Route (MetroFold parity)
+      const routeFold = el(card, 'details', '', 'walletDocCheck')
+      el(routeFold, 'summary', t('Погода и маршрут', 'Weather & route'))
+      const routeSummary = [fromCity && toCity ? `${fromCity} (${fromCode}) → ${toCity} (${toCode})` : `${fromCode} → ${toCode}`, distKm ? `${distKm} ${t('км', 'km')}` : ''].filter(Boolean).join(' · ')
+      if (routeSummary) el(routeFold, 'small', routeSummary, 'passHintLine')
       if (matched) {
         if (!depDone && Number.isFinite(depMs) && depMs > Date.now() && depMs - Date.now() <= 86400000) {
-          const fmt = t => wall(t, fromPort?.[2] || 'UTC').replace(/^(\d+)-(\d+)-(\d+)T/, '$3.$2 ')
-          el(card, 'small', `Регистрация до ≈ ${fmt(depMs - deadlines.checkInCloseMin * 60000)} · Начало посадки ≈ ${fmt(depMs - deadlines.boardingStartMin * 60000)} · Выход до ≈ ${fmt(depMs - deadlines.gateCloseMin * 60000)}`, 'passHintLine live')
+          const fmt = tm => wall(tm, fromPort?.[2] || 'UTC').replace(/^(\d+)-(\d+)-(\d+)T/, '$3.$2 ')
+          el(routeFold, 'small', `Регистрация до ≈ ${fmt(depMs - deadlines.checkInCloseMin * 60000)} · Начало посадки ≈ ${fmt(depMs - deadlines.boardingStartMin * 60000)} · Выход до ≈ ${fmt(depMs - deadlines.gateCloseMin * 60000)}`, 'passHintLine live')
         }
         if (!depDone && isRuAirportCode(matched.from)) {
           const favt = favtState?.byAirport?.[matched.from]
           if (favt?.state === 'restricted' || favt?.state === 'approval') {
-            el(card, 'small', `⚠️ Росавиация · ${matched.from}: ${favt.state === 'approval' ? 'рейсы по согласованию' : 'действуют ограничения'}${favt.text ? ' — ' + String(favt.text).slice(0, 120) : ''}`, 'docLine error')
+            el(routeFold, 'small', `⚠️ Росавиация · ${matched.from}: ${favt.state === 'approval' ? 'рейсы по согласованию' : 'действуют ограничения'}${favt.text ? ' — ' + String(favt.text).slice(0, 120) : ''}`, 'docLine error')
           }
         }
         const wt = getWeatherText?.(matched)
-        if (wt) el(card, 'small', wt, 'passHintLine')
+        if (wt) el(routeFold, 'small', wt, 'passHintLine')
       }
 
-      if (pass.passenger) el(card, 'small', 'Пассажир: ' + pass.passenger, 'passPax')
-
-      // Fast Track & Lounge access buttons with blurred inline QR preview (click to reveal)
+      // Fold 2: Fast Track & Lounge access (MetroFold parity)
+      const accessFold = el(card, 'details', '', 'walletDocCheck')
+      const accSumParts = [pass.fastTrackCode ? 'Fast Track' : '', pass.loungeAccessCode ? (pass.loungeProvider || 'Lounge') : ''].filter(Boolean)
+      el(accessFold, 'summary', t('Проходы', 'Access') + (accSumParts.length ? ` · ${accSumParts.join(' · ')}` : ''))
       {
-        const accRow = el(card, 'div', '', 'accessBtnRow')
+        const accRow = el(accessFold, 'div', '', 'accessBtnRow')
         const revKey = revealedAccessByPass.get(pass.id) || ''
         const ftBtn = el(accRow, 'button', pass.fastTrackCode ? '✓ Fast Track' : '+ Fast Track', 'accessBtn' + (pass.fastTrackCode ? ' active' : ''))
         ftBtn.type = 'button'
@@ -950,7 +1057,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const activeCode = revKey === 'ft' ? pass.fastTrackCode : revKey === 'lg' ? pass.loungeAccessCode : (pass.fastTrackCode || pass.loungeAccessCode)
         if (activeCode) {
           const isRevealed = Boolean(revKey)
-          const wrap = el(card, 'div', '', 'accessQrBlur' + (isRevealed ? ' revealed' : ''))
+          const wrap = el(accessFold, 'div', '', 'accessQrBlur' + (isRevealed ? ' revealed' : ''))
           placeCode(wrap, activeCode, 'qr', 118)
           el(wrap, 'small', isRevealed ? 'Нажмите, чтобы скрыть' : 'Коснитесь кода, чтобы открыть')
           wrap.onclick = () => {
@@ -958,11 +1065,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             paint()
           }
         }
-        // Quick attach from persistent lounge cards (accepts both Web `payload` and Android `rawValue`)
         let savedLounges = []
         try { savedLounges = JSON.parse(localStorage.getItem('skyobs.loungeCards.v1') || '[]') } catch {}
         if (Array.isArray(savedLounges) && savedLounges.length) {
-          const lChips = el(card, 'div', '', 'passSegBar')
+          const lChips = el(accessFold, 'div', '', 'passSegBar')
           for (const lc of savedLounges.slice(0, 4)) {
             const val = lc?.rawValue || lc?.payload
             if (!val) continue
@@ -974,6 +1080,44 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
               savePasses(passes); paint()
             }
           }
+        }
+      }
+
+      // Fold 3: Extra details (BCBP / ticket / codeshare / sun side / backFields)
+      const extraFold = el(card, 'details', '', 'walletDocCheck')
+      el(extraFold, 'summary', t('Доп. детали', 'Extra details'))
+      const badges = []
+      if (view.validatingCarrier || view.airlineNumericCode) {
+        const codeshare = airlineName && view.validatingCarrier && !airlineName.toLowerCase().includes(view.validatingCarrier.toLowerCase().slice(0, 4))
+        badges.push(['info', `Билет: ${view.airlineNumericCode || '—'} ${view.validatingCarrier || ''}${codeshare ? ' · кодшер' : ''}`.trim()])
+      }
+      if (view.eTicket) badges.push(['info', 'e-ticket ' + view.eTicket])
+      if (view.carryOn) badges.push(['info', `${t('Ручн. кладь', 'Carry-on')}: ${view.carryOn}`])
+      if (view.docCheckStatus) badges.push(['info', 'DOC ' + view.docCheckStatus])
+      if (view.ticketLinkType === 'self_transfer') badges.push(['error', '⚠️ Самостоятельная пересадка (self-transfer)'])
+      else if (view.ticketLinkType === 'single') badges.push(['ok', '✓ Единый билет'])
+      if (badges.length) {
+        const bRow = el(extraFold, 'div', '', 'passBadgeRow')
+        for (const [kind, label] of badges) el(bRow, 'span', label, 'passMiniBadge ' + kind)
+      }
+      const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '')
+      if (seatInfo) el(extraFold, 'small', `Место ${view.seat}: ${seatInfo.label}`, 'passHintLine')
+      if (view.docCheckStatus) {
+        el(extraFold, 'small', 'Документы: ' + bcbpDocCheckStatusRu(view.docCheckStatus), view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')
+      }
+      const bcbpMeta = [
+        view.passengerStatus && ('Статус: ' + bcbpPassengerStatusRu(view.passengerStatus)),
+        view.passengerDescription && ('Пассажир: ' + bcbpPassengerDescriptionRu(view.passengerDescription)),
+        view.checkInSource && ('Регистрация: ' + bcbpSourceRu(view.checkInSource)),
+        view.issueSource && ('Оформлен: ' + bcbpSourceRu(view.issueSource)),
+        view.docType && ('Документ: ' + bcbpDocTypeRu(view.docType)),
+      ].filter(Boolean)
+      for (const m of bcbpMeta) el(extraFold, 'small', m, 'passHintLine')
+      if (pass.backFields?.length) {
+        for (const f of pass.backFields) {
+          const row = el(extraFold, 'p', '', 'backFieldLine')
+          if (f.label) el(row, 'strong', f.label + ': ')
+          row.append(document.createTextNode(f.value))
         }
       }
 
@@ -1101,53 +1245,24 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
       }
 
-      // Crisp regenerated QR/PDF417/Aztec code right on the boarding pass card (no raw scanned images!)
-      if (pass.raw) {
-        const qrWrap = el(card, 'div', '', 'passQrFrame')
-        qrWrap.title = 'Нажмите, чтобы открыть талон для сканера на весь экран'
-        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 132)) {
-          qrWrap.onclick = () => onOpenPassViewer?.(view)
-          qrWrap.ondblclick = (ev) => {
-            ev.stopPropagation()
-            const order = ['qr', 'pdf417', 'aztec']
-            const cur = pass.displayFormat || pass.barcodeFormat || 'qr'
-            const nextFmt = order[(order.indexOf(cur) + 1) % order.length]
-            const next = passes.map(p => p.id === pass.id ? { ...p, displayFormat: nextFmt } : p)
-            if (savePasses(next)) { passes = next; paint() }
-          }
-        }
-        else qrWrap.remove()
-      }
+      // Compact source / format footer line + track button (APK parity)
+      const fmtRow = el(card, 'div', '', 'passFmtRow')
+      const origFmt = String(pass.barcodeFormat || 'qr').toUpperCase()
+      const curFmt = String(pass.displayFormat || pass.barcodeFormat || 'qr').toUpperCase()
+      el(fmtRow, 'small', `${pass.source || 'BCBP'} · ${origFmt}`, 'muted')
+      el(fmtRow, 'strong', curFmt)
 
-      el(card, 'div', '', 'passPerf')
       const foot = el(card, 'div', '', 'actions passActions')
-      if (pass.raw) {
-        const showBtn = el(foot, 'button', 'Открыть для сканера', '')
-        showBtn.type = 'button'
-        showBtn.onclick = () => onOpenPassViewer?.(view)
-      } else {
-        el(foot, 'small', 'Для показа на сканере импортируйте .pkpass или QR/BCBP.', 'muted')
-      }
       if (!matched && view.from && view.to && view.date && view.number !== '—' && onTrackPass) {
-        const trBtn = el(foot, 'button', 'В Рейсы', 'quiet')
+        const trBtn = el(foot, 'button', t('Отслеживать рейс', 'Track flight'), '')
         trBtn.type = 'button'
         trBtn.onclick = () => { onTrackPass(view); paint() }
       }
-      const archBtn = el(foot, 'button', 'В архив', 'quiet')
+      const archBtn = el(foot, 'button', t('В архив', 'Archive'), 'quiet')
       archBtn.type = 'button'
       archBtn.onclick = () => {
         const next = passes.map(p => p.id === pass.id ? { ...p, archivedAt: Date.now() } : p)
         if (savePasses(next)) { passes = next; paint() }
-      }
-      const delBtn = el(foot, 'button', 'Удалить', 'quiet danger')
-      delBtn.type = 'button'
-      delBtn.onclick = () => {
-        if (!confirm(tr('Удалить талон ' + view.number + '?', 'Delete the pass ' + view.number + '?'))) return
-        const next = passes.filter(p => p.id !== pass.id)
-        if (savePasses(next)) {
-          passes = next
-          paint()
-        }
       }
     }
 
@@ -1174,10 +1289,15 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         el(archFold, 'div', year || tr('Без даты', 'No date'), 'archiveYearHeading')
         const archList = el(archFold, 'div', '', 'passList')
         for (const ap of list) {
-          const ac = el(archList, 'article', '', 'passCard')
-          el(ac, 'strong', [ap.number, ap.from && ap.to ? `${ap.from} → ${ap.to}` : ''].filter(Boolean).join(' · '))
-          const meta = [ap.date, ap.passenger].filter(Boolean).join(' · ')
-          if (meta) el(ac, 'small', meta, 'muted')
+          const ac = el(archList, 'article', '', 'passCard archivePassCard')
+          const fp = catalog?.airports?.[ap.from]
+          const tp = catalog?.airports?.[ap.to]
+          const fCity = (lang === 'en' ? fp?.[1] : fp?.[0]) || fp?.[0] || ''
+          const tCity = (lang === 'en' ? tp?.[1] : tp?.[0]) || tp?.[0] || ''
+          const routeCities = [ap.from ? (fCity ? `${fCity} (${ap.from})` : ap.from) : '', ap.to ? (tCity ? `${tCity} (${ap.to})` : ap.to) : ''].filter(Boolean).join(' → ')
+          el(ac, 'strong', [ap.number, ap.date ? ap.date.split('-').reverse().join('.') : ''].filter(Boolean).join(' · '))
+          if (routeCities) el(ac, 'div', routeCities, 'archiveRouteLine')
+          if (ap.passenger) el(ac, 'small', ap.passenger, 'muted')
           const aFoot = el(ac, 'div', '', 'actions')
           const isG = guestSet.has(ap.id)
           const gBtn = el(aFoot, 'button', isG ? tr('Чужой талон ✓', 'Guest pass ✓') : tr('Пометить как чужой', 'Mark as guest'), 'quiet')
@@ -1586,7 +1706,12 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const wbImpLbl = el(wbRow, 'label', 'Импортировать кошелёк', 'quiet miniBtn')
     const wbImp = el(wbImpLbl, 'input'); wbImp.type = 'file'; wbImp.accept = '.skyobs-wallet,application/octet-stream,*/*'; wbImp.hidden = true
     const wbStatus = el(wbFold, 'p', '', 'passHintLine'); wbStatus.setAttribute('role', 'status')
-    const showWb = (msg, kind) => { wbStatus.textContent = msg; wbStatus.style.color = kind === 'error' ? '#e55353' : ''; report(msg, kind) }
+    const showWb = (msg, kind) => {
+      const display = msg && kind === 'ok' && !String(msg).startsWith('✓') ? `✓ ${msg}` : msg
+      wbStatus.textContent = display
+      wbStatus.style.color = kind === 'error' ? 'var(--err)' : kind === 'ok' ? 'var(--ok)' : ''
+      report(display, kind)
+    }
     wbExp.onclick = async () => {
       try {
         const bundle = {
