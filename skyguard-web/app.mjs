@@ -2284,3 +2284,6 @@ setInterval(()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)ref
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();autoRefreshStatuses(true)}})
 window.addEventListener('online',()=>render())
 window.addEventListener('offline',()=>render())
+if(typeof navigator!=='undefined'&&'serviceWorker' in navigator&&!window.Telegram?.WebApp?.initData&&!window.Capacitor&&/^https?:$/.test(location.protocol)){
+  window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})})
+}

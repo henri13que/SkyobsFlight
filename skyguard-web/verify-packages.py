@@ -38,6 +38,8 @@ with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.0.2
         assert re.search(r'/style\.css\?v=[0-9a-f]{8}"', index_html), 'Missing cache-busting ?v= on /style.css'
         assert re.search(r'/theme\.js\?v=[0-9a-f]{8}"', index_html), 'Missing cache-busting ?v= on /theme.js'
         assert re.search(r'/app\.mjs\?v=[0-9a-f]{8}"', index_html), 'Missing cache-busting ?v= on /app.mjs'
+        assert 'sw.js' in files, 'Missing offline Service Worker sw.js'
+        assert 'manifest.webmanifest' in files, 'Missing PWA manifest.webmanifest'
     headers_text = pages.read('_headers').decode('utf8')
     assert 'https://opendata.adsb.fi' in headers_text, 'Missing opendata.adsb.fi in CSP connect-src'
     assert 'https://api.adsb.lol' in headers_text, 'Missing api.adsb.lol in CSP connect-src'

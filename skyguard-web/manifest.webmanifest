@@ -1,1 +1,43 @@
-{"name":"SkyObs","short_name":"SkyObs","display":"standalone","start_url":"/","theme_color":"#F2F5FA","background_color":"#F2F5FA","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"}]}
+{
+  "id": "/",
+  "name": "SkyObs",
+  "short_name": "SkyObs",
+  "description": "Offline flight tracker, boarding pass wallet, airport weather & flight logbook",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "start_url": "/",
+  "scope": "/",
+  "theme_color": "#F2F5FA",
+  "background_color": "#F2F5FA",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Flights",
+      "short_name": "Flights",
+      "url": "/#flights"
+    },
+    {
+      "name": "Wallet",
+      "short_name": "Wallet",
+      "url": "/#wallet"
+    },
+    {
+      "name": "Airports",
+      "short_name": "Airports",
+      "url": "/#boards"
+    }
+  ]
+}
