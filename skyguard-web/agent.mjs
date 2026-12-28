@@ -157,6 +157,10 @@ function cssColorIsLight(color){
   }
   return false
 }
+function contrastRatio(hexA,hexB){
+  const a=colorLuminance(hexA)+0.05,b=colorLuminance(hexB)+0.05
+  return Math.max(a,b)/Math.min(a,b)
+}
 /** Builds IACVT-safe CSS custom properties for boarding passes & wallet spines (never nests gradients inside color-mix). */
 export function resolveBrandCssVars(brand,customBg='',customFg=''){
   const cBg=String(customBg||'').trim()
@@ -168,22 +172,29 @@ export function resolveBrandCssVars(brand,customBg='',customFg=''){
       bg:`linear-gradient(155deg,${cBg} 0%,color-mix(in srgb,${cBg} 82%,${mixTarget} 18%) 100%)`,
       primary:cBg,
       fg,
+      heading:fg,
       badgeFg:cssColorIsLight(fg)?'#0c1829':'#ffffff',
       accent:'',
+      leftBar:false,
     }
   }
   if(!brand)return null
   const primary=brand.primary
   const fg=brand.foreground||'#ffffff'
-  const hasAccent=Boolean(brand.accent&&brand.accent.toLowerCase()!==primary.toLowerCase()&&brand.accent.toLowerCase()!==fg.toLowerCase())
-  const mixEnd=hasAccent?brand.accent:(brand.light?'#ffffff':'#0b192c')
+  const rawAccent=brand.accent&&/^#[0-9a-f]{6}$/i.test(brand.accent)?brand.accent:''
+  const heading=rawAccent&&contrastRatio(rawAccent,primary)>=4.5?rawAccent:fg
+  const hasAccent=Boolean(rawAccent&&rawAccent.toLowerCase()!==primary.toLowerCase()&&rawAccent.toLowerCase()!==fg.toLowerCase())
+  const leftBar=Boolean(hasAccent&&heading.toLowerCase()!==rawAccent.toLowerCase())
+  const mixEnd=hasAccent?rawAccent:(brand.light?'#ffffff':'#0b192c')
   const bg=brand.gradient||`linear-gradient(155deg,${primary} 0%,color-mix(in srgb,${primary} 66%,${mixEnd} 34%) 100%)`
   return {
     bg,
     primary,
     fg,
+    heading,
     badgeFg:cssColorIsLight(fg)?'#0c1829':'#ffffff',
-    accent:hasAccent?brand.accent:'',
+    accent:hasAccent?rawAccent:'',
+    leftBar,
   }
 }
 const significantWxRe=/дожд|снег|туман|дым|мгл|гроз|град|метел|ливень|шторм|пыль|rain|snow|fog|haze|mist|storm|drizzle|sleet|thunder/i

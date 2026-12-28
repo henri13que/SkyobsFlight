@@ -245,18 +245,15 @@ body[data-tab="stats"] #journal{display:block!important}
 .passTimeMain{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
 .passTimeSub{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px;opacity:.92}
 .passRouteIcon{width:22px;height:22px;font-size:22px;opacity:.92;flex-shrink:0;display:block}
-.passTearLine{position:relative;height:16px;display:flex;align-items:center}
-.passTearLine::before,.passTearLine::after{
-  content:"";position:absolute;top:50%;width:16px;height:16px;border-radius:50%;
-  background:var(--bg);transform:translateY(-50%);z-index:2;
-}
-.passTearLine::before{left:-8px}
-.passTearLine::after{right:-8px}
+.passTearLine{position:relative;height:16px;display:block}
 .passFaceBody{padding:6px 16px 16px;display:grid;gap:10px}
 .passFacePax{font-size:16px;font-weight:700;letter-spacing:.01em}
 .passFacePaxBar{margin:0}
-.passFaceChip{padding:4px 10px;border-radius:0;font-size:12px;background:rgba(255,255,255,.16);color:inherit;border:1px solid rgba(255,255,255,.28);cursor:pointer}
+.passFaceChip{min-height:30px!important;padding:4px 10px!important;border-radius:6px!important;font-size:12px!important;line-height:1.2;background:rgba(255,255,255,.16);color:inherit;border:1px solid rgba(255,255,255,.28);cursor:pointer}
 .passFaceChip.active{background:#fff;color:#0b1624!important;font-weight:700}
+.passQrHint,.passQrSubHint{display:block;text-align:center;line-height:1.3;margin:0}
+.passQrHint{font-size:12px;font-weight:600;opacity:.92;margin-top:2px}
+.passQrSubHint{font-size:11px;opacity:.76;margin-top:-6px}
 .passFaceBadges{display:flex;flex-wrap:wrap;gap:6px}
 .passFaceBadge{background:var(--brand-fg,var(--text));color:var(--brand-badge-fg,var(--surface))!important;font-size:11px;font-weight:700;padding:3px 8px;border-radius:0}
 .passFaceFields{display:flex;flex-wrap:wrap;gap:10px 14px;padding-top:2px}
@@ -757,7 +754,7 @@ img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!import
 .accessQrBlur small{color:#1e293b;font-size:11px;font-weight:600}
 
 /* Прямоугольная форма всех элементов. Здесь только геометрия, цвета берутся из темы. */
-*:not(.pin):not(.apPin):not(.favtDot):not(.freshnessDot):not(.passFace):not(.passDetailsCard):not(.passFlightNum):not(.passTearLine):not(.passQrFrame):not(.passViewerBright):not(.accessQrBlur):not(.walletSpine):not(.scannerCard){border-radius:0!important}
+*:not(.pin):not(.apPin):not(.favtDot):not(.freshnessDot):not(.passFace):not(.passDetailsCard):not(.passFlightNum):not(.passFaceChip):not(.passTearLine):not(.passQrFrame):not(.passViewerBright):not(.accessQrBlur):not(.walletSpine):not(.scannerCard){border-radius:0!important}
 .passCard,.walletSpine,.scannerCard{border-radius:16px!important;box-shadow:var(--card-shadow)}
 .passCard .passTop{border-top-left-radius:16px!important;border-top-right-radius:16px!important}
 .passQrFrame,.passViewerBright,.accessQrBlur{border-radius:12px!important}
@@ -1073,12 +1070,15 @@ dialog{max-width:calc(100vw - 12px);max-height:calc(100dvh - 16px);overflow-y:au
 }
 
 /* === Final APK-parity Boarding Pass & Wallet Deck rules (highest cascade priority) === */
+.passFaceShadow{
+  filter:drop-shadow(0 10px 16px rgba(12,24,41,.22));
+}
 article.passFace{
   padding:0!important;
   margin:0!important;
   border-radius:18px!important;
   border:0!important;
-  box-shadow:0 10px 26px rgba(12,24,41,.22)!important;
+  box-shadow:none!important;
   overflow:hidden!important;
   background:var(--brand-bg,var(--ticket));
   color:var(--brand-fg,var(--text));
@@ -1087,32 +1087,39 @@ article.passFace.branded{
   background:var(--brand-bg);
   color:var(--brand-fg,#fff);
 }
-article.passFace.branded.hasAccent{box-shadow:inset 5px 0 0 var(--brand-accent),0 10px 26px rgba(12,24,41,.22)!important}
-article.passFace.branded :not(.passQrFrame):not(.passQrFrame *):not(.passFaceBadge):not(.passFaceChip.active):not(.isAccentPill):not(svg.carrierCircle):not(svg.carrierCircle *){color:var(--brand-fg,#fff)}
+article.passFace.branded.hasAccent{box-shadow:inset 5px 0 0 var(--brand-accent)!important}
+/* True geometric TicketShape side cutouts via CSS mask (shadow on .passFaceShadow hugs the curve, zero fake circles/seams) */
+article.passFace.hasNotch{
+  -webkit-mask-image:
+    radial-gradient(circle at 0 var(--notch-y,154px),transparent 0 8.5px,#000 9px),
+    radial-gradient(circle at 100% var(--notch-y,154px),transparent 0 8.5px,#000 9px);
+  -webkit-mask-position:left top,right top;
+  -webkit-mask-size:51% 100%,51% 100%;
+  -webkit-mask-repeat:no-repeat,no-repeat;
+  mask-image:
+    radial-gradient(circle at 0 var(--notch-y,154px),transparent 0 8.5px,#000 9px),
+    radial-gradient(circle at 100% var(--notch-y,154px),transparent 0 8.5px,#000 9px);
+  mask-position:left top,right top;
+  mask-size:51% 100%,51% 100%;
+  mask-repeat:no-repeat,no-repeat;
+}
+article.passFace.branded :not(.passQrFrame):not(.passQrFrame *):not(.passFaceBadge):not(.passFaceChip.active):not(.isAccentPill):not(.passCarrierName):not(.passFlightNum):not(.passPkLogo):not(svg.carrierCircle):not(svg.carrierCircle *){color:var(--brand-fg,#fff)}
+article.passFace.branded .passCarrierName,
+article.passFace.branded .passFlightNum:not(.isAccentPill),
+article.passFace.branded .passPkLogo.carrierMark{color:var(--brand-heading,var(--brand-fg,#fff))!important}
 article.passFace .passFaceTop{padding:16px 16px 10px}
 article.passFace .passFaceRoute{padding:2px 16px 12px}
 article.passFace .passTearLine{
   position:relative;
   height:16px;
   margin:0;
-  display:flex;
-  align-items:center;
+  display:block;
   background:none;
 }
 article.passFace .passTearLine::before,
 article.passFace .passTearLine::after{
-  content:"";
-  position:absolute;
-  top:50%;
-  width:18px;
-  height:18px;
-  border-radius:50%!important;
-  background:var(--bg);
-  transform:translateY(-50%);
-  z-index:2;
+  content:none!important;
 }
-article.passFace .passTearLine::before{left:-9px}
-article.passFace .passTearLine::after{right:-9px}
 article.passFace .passFaceBody{padding:6px 16px 16px;display:grid;gap:10px}
 article.passFace .passQrFrame{
   display:flex;
@@ -1121,12 +1128,12 @@ article.passFace .passQrFrame{
   background:#fff!important;
   color:#000!important;
   border:0!important;
-  border-radius:12px!important;
-  padding:12px!important;
+  border-radius:10px!important;
+  padding:10px!important;
   margin:6px auto 2px!important;
   width:fit-content;
   max-width:100%;
-  box-shadow:0 4px 14px rgba(0,0,0,.22)!important;
+  box-shadow:none!important;
 }
 article.passFace .passQrFrame svg{display:block;max-width:100%;height:auto}
 article.passDetailsCard{

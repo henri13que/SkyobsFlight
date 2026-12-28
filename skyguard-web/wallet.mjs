@@ -903,18 +903,20 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         ? '≈' + wall(depMs - boardingLeadMin * 60000, fromPort?.[2] || 'UTC').slice(11, 16)
         : '')
 
-      // --- 1. BoardingPassFace (full-bleed brand gradient ticket, 1:1 with Android APK) ---
+      // --- 1. BoardingPassFace (full-bleed brand gradient ticket, 1:1 with Android TicketShape) ---
       const faceVars = resolveBrandCssVars(brand, pass.passBg, pass.passFg)
-      const face = el(list, 'article', '', 'passFace' + (faceVars ? ' branded' : ''))
+      const faceWrap = el(list, 'div', '', 'passFaceShadow')
+      const face = el(faceWrap, 'article', '', 'passFace' + (faceVars ? ' branded' : ''))
       const isWizz = /^(W6|W4|W9|5W|WZZ|WMT|WUK|WAZ)$/.test(passLogoCode)
       if (faceVars) {
         face.style.setProperty('--brand-bg', faceVars.bg)
         face.style.setProperty('--brand-primary', faceVars.primary)
         face.style.setProperty('--brand-fg', faceVars.fg)
+        face.style.setProperty('--brand-heading', faceVars.heading)
         face.style.setProperty('--brand-badge-fg', faceVars.badgeFg)
         if (faceVars.accent) {
           face.style.setProperty('--brand-accent', faceVars.accent)
-          if (!isWizz) face.classList.add('hasAccent')
+          if (!isWizz && faceVars.leftBar) face.classList.add('hasAccent')
         }
       }
 
@@ -927,7 +929,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         img.className = 'passPkLogo'
         left.append(img)
       } else {
-        const logo = createCarrierLogo(passLogoCode, brand, catalog, 'passPkLogo', faceVars ? faceVars.fg : '')
+        const logo = createCarrierLogo(passLogoCode, brand, catalog, 'passPkLogo', faceVars ? faceVars.heading : '')
         if (logo) left.append(logo)
       }
       el(left, 'strong', airlineName || passLogoCode || t('Посадочный талон', 'Boarding pass'), 'passCarrierName')
@@ -961,8 +963,25 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       el(arrCol, 'b', toCode || '—')
       if (arrClock) el(arrCol, 'span', arrClock, 'passTimeSub')
 
-      // Perforation tear line with side cutouts
-      if (fromCode || toCode) el(face, 'div', '', 'passTearLine')
+      // Geometric ticket cutout spacer (measured dynamically to punch real CSS mask notches)
+      let tearNode = null
+      if (fromCode || toCode) {
+        tearNode = el(face, 'div', '', 'passTearLine')
+        const syncNotch = () => {
+          if (!tearNode || !face.isConnected) return
+          const y = tearNode.offsetTop + tearNode.offsetHeight / 2
+          if (y > 0) {
+            face.style.setProperty('--notch-y', `${Math.round(y * 2) / 2}px`)
+            face.classList.add('hasNotch')
+          }
+        }
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(syncNotch)
+        else syncNotch()
+        if (typeof ResizeObserver === 'function') {
+          const ro = new ResizeObserver(syncNotch)
+          ro.observe(face)
+        }
+      }
 
       const body = el(face, 'div', '', 'passFaceBody')
       // Family ticket switcher (×N passengers on the same flight)
@@ -1013,7 +1032,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (pass.raw) {
         const qrWrap = el(body, 'div', '', 'passQrFrame')
         qrWrap.title = t('Нажмите, чтобы открыть талон для сканера на весь экран', 'Tap to open full-screen pass for scanner')
-        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 132)) {
+        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 160)) {
           qrWrap.onclick = () => onOpenPassViewer?.(view)
           qrWrap.ondblclick = (ev) => {
             ev.stopPropagation()
@@ -1023,6 +1042,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             const next = passes.map(p => p.id === pass.id ? { ...p, displayFormat: nextFmt } : p)
             if (savePasses(next)) { passes = next; paint() }
           }
+          const curCodeLabel = String(pass.displayFormat || pass.barcodeFormat || 'qr').replace(/^pkbarcodeformat/i, '').toUpperCase()
+          el(body, 'small', t('Открыть код на весь экран', 'Open code full screen'), 'passQrHint')
+          el(body, 'small', `${curCodeLabel} · ${t('Дважды нажмите на код для смены формата (QR / PDF417 / Aztec)', 'Double-tap code to switch format (QR / PDF417 / Aztec)')}`, 'passQrSubHint')
         } else qrWrap.remove()
       }
 
