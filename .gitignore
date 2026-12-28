@@ -41,6 +41,7 @@ secrets*.toml
 *.jks
 *.keystore
 keystore.properties
+upload-key.properties
 *.p12
 *.pfx
 *.key
