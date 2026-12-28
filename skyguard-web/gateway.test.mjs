@@ -95,6 +95,28 @@ test('ADS-B requires exact hex, raw time and valid position, no phantom aircraft
   assert.equal((await probe([{...aircraft,hex:'ffffff'}])).data.position,null)
   assert.equal((await probe([{...aircraft,seen_pos:null}])).data.partial,true)
 })
+test('same-origin adsb-live and ac-thumb proxy endpoints validate inputs and relay clean JSON',async()=>{
+  const badAdsb=await gateway(new Request(origin+'/api/v1/adsb-live?kind=hex&q=nothex',{method:'GET'}),async()=>{throw Error('should not fetch')})
+  assert.equal(badAdsb.status,400)
+  const okAdsb=await gateway(new Request(origin+'/api/v1/adsb-live?kind=hex&q=4b1804',{method:'GET'}),async url=>{
+    assert.match(url,/opendata\.adsb\.fi\/api\/v2\/hex\/4b1804/)
+    return Response.json({ac:[{hex:'4b1804',lat:47.4,lon:8.5}]})
+  })
+  assert.equal(okAdsb.status,200)
+  const adsbBody=await okAdsb.json()
+  assert.equal(adsbBody.source,'adsb.fi')
+  assert.equal(adsbBody.ac.length,1)
+  const badThumb=await gateway(new Request(origin+'/api/v1/ac-thumb?hex=xyz',{method:'GET'}),async()=>{throw Error('should not fetch')})
+  assert.equal(badThumb.status,400)
+  const okThumb=await gateway(new Request(origin+'/api/v1/ac-thumb?hex=4b1804',{method:'GET'}),async url=>{
+    assert.match(url,/airport-data\.com\/api\/ac_thumb\.json\?m=4b1804&n=1/)
+    return Response.json({data:[{image:'https://airport-data.com/images/aircraft/thumbnails/001/123.jpg',link:'https://airport-data.com/aircraft/photo/123.html',photographer:'Spotter'}]})
+  })
+  assert.equal(okThumb.status,200)
+  const thumbBody=await okThumb.json()
+  assert.equal(thumbBody.data.length,1)
+})
+
 test('429 and stale in-flight responses respect provider isolation',async()=>{
   let calls=0
   const a=createPersonalClient(relay(async()=>{calls++;return new Response(null,{status:429,headers:{'Retry-After':'100'}})}))

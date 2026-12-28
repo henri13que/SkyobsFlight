@@ -18,7 +18,7 @@ export async function gateway(request,fetcher=fetch){
   const deny=(status,error)=>apiReply({status,error})
   if(!url.pathname.startsWith(apiPrefix))return deny(400,'path')
   const mode=url.pathname.slice(apiPrefix.length)
-  if(url.search&&mode!=='metar')return deny(400,'path')
+  if(url.search&&!['metar','adsb-live','ac-thumb'].includes(mode))return deny(400,'path')
   if(mode==='health'&&request.method==='GET')return apiReply({status:200,version:siteVersion,protocol:personalVersion,personal:true,providers:endpointNames})
   if(mode==='favt'){
     if(request.method!=='GET')return deny(405,'method')
@@ -40,6 +40,45 @@ export async function gateway(request,fetcher=fetch){
       const item=Array.isArray(arr)?arr[0]:null
       return apiReply({status:200,metar:item?{icao,rawOb:String(item.rawOb||'').slice(0,220),temp:item.temp??null,wspd:item.wspd??null,wdir:item.wdir??null,fltCat:item.fltCat||null}:null})
     }catch{return deny(502,'metar')}
+  }
+  if(mode==='adsb-live'){
+    if(request.method!=='GET')return deny(405,'method')
+    const sfs=request.headers.get('sec-fetch-site')
+    if(sfs&&sfs!=='same-origin'&&sfs!=='none')return deny(403,'origin')
+    const kind=(url.searchParams.get('kind')||'').trim().toLowerCase()
+    const rawQ=(url.searchParams.get('q')||'').trim()
+    const q=kind==='hex'?rawQ.toLowerCase():rawQ.toUpperCase()
+    const ok=(kind==='hex'&&/^[0-9a-f]{6}$/.test(q))||(kind==='callsign'&&/^[A-Z0-9]{2,8}$/.test(q))||(kind==='reg'&&/^[A-Z0-9-]{2,10}$/.test(q))
+    if(!ok)return deny(400,'adsb')
+    const upstreams=[
+      ['adsb.fi',`https://opendata.adsb.fi/api/v2/${kind}/${encodeURIComponent(q)}`],
+      ['adsb.lol',`https://api.adsb.lol/v2/${kind}/${encodeURIComponent(q)}`],
+    ]
+    for(const [source,target] of upstreams){
+      try{
+        const r=await fetcher(target,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(7000)})
+        if(!r.ok)continue
+        const data=await r.json().catch(()=>null)
+        const ac=Array.isArray(data?.ac)?data.ac:(Array.isArray(data?.aircraft)?data.aircraft:[])
+        if(ac.length||source==='adsb.lol')return apiReply({status:200,source,ac})
+      }catch{}
+    }
+    return apiReply({status:200,source:'adsb.fi',ac:[]})
+  }
+  if(mode==='ac-thumb'){
+    if(request.method!=='GET')return deny(405,'method')
+    const sfs=request.headers.get('sec-fetch-site')
+    if(sfs&&sfs!=='same-origin'&&sfs!=='none')return deny(403,'origin')
+    const hex=(url.searchParams.get('hex')||'').trim().toLowerCase()
+    if(!/^[0-9a-f]{6}$/.test(hex))return deny(400,'hex')
+    try{
+      const r=await fetcher(`https://airport-data.com/api/ac_thumb.json?m=${hex}&n=1`,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(7000)})
+      if(!r.ok)return deny(502,'thumb')
+      const data=await r.json().catch(()=>null)
+      const item=data?.data?.[0]
+      const valid=item?.image?.startsWith('https://airport-data.com/images/aircraft/thumbnails/')&&item?.link?.startsWith('https://airport-data.com/aircraft/photo/')
+      return apiReply({status:200,data:valid?[{image:item.image,link:item.link,photographer:item.photographer||''}]:[]})
+    }catch{return deny(502,'thumb')}
   }
   if(!endpointNames.includes(mode))return deny(404,'endpoint')
   if(request.method!=='POST')return deny(405,'method')

@@ -162,18 +162,23 @@ export async function locateAircraft(flight, fetcher = fetch, now = Date.now()) 
   let networkError = false
   let adsbFiBlocked = false
 
+  const useProxy = typeof location !== 'undefined' && /^https?:/.test(location.protocol)
   const queries = []
-  const addProviders = (kind, path, manual) => {
-    queries.push({ kind, url: `https://api.adsb.lol${path}`, source: 'adsb.lol', manual })
-    queries.push({ kind, url: `https://opendata.adsb.fi/api${path}`, source: 'adsb.fi', manual })
+  const addProviders = (kind, path, manual, val) => {
+    if (useProxy) {
+      queries.push({ kind, url: `/api/v1/adsb-live?kind=${kind}&q=${encodeURIComponent(val)}`, source: 'adsb.fi', manual, proxied: true })
+    } else {
+      queries.push({ kind, url: `https://api.adsb.lol${path}`, source: 'adsb.lol', manual })
+      queries.push({ kind, url: `https://opendata.adsb.fi/api${path}`, source: 'adsb.fi', manual })
+    }
   }
-  if (manualHex) addProviders('hex', `/v2/hex/${manualHex}`, true)
-  if (manualCs) addProviders('callsign', `/v2/callsign/${manualCs}`, true)
-  if (!manualHex && knownHex) addProviders('hex', `/v2/hex/${knownHex}`, false)
-  if (reg && !manualHex) addProviders('reg', `/v2/reg/${reg}`, false)
+  if (manualHex) addProviders('hex', `/v2/hex/${manualHex}`, true, manualHex)
+  if (manualCs) addProviders('callsign', `/v2/callsign/${manualCs}`, true, manualCs)
+  if (!manualHex && knownHex) addProviders('hex', `/v2/hex/${knownHex}`, false, knownHex)
+  if (reg && !manualHex) addProviders('reg', `/v2/reg/${reg}`, false, reg)
   const autoCs = candidateCallsigns(flight.number, flight.operatingCarrier, null)
   for (const cs of autoCs.slice(0, 2)) {
-    if (cs !== manualCs) addProviders('callsign', `/v2/callsign/${cs}`, false)
+    if (cs !== manualCs) addProviders('callsign', `/v2/callsign/${cs}`, false, cs)
   }
 
   const csSet = new Set([...autoCs, manualCs].filter(Boolean))
@@ -236,7 +241,10 @@ export async function fetchAircraftPhoto({ registration, hex }, fetcher = fetch)
   }
   if (modeS) {
     try {
-      const res = await fetcher(`https://airport-data.com/api/ac_thumb.json?m=${encodeURIComponent(modeS)}&n=1`, { signal: AbortSignal.timeout(8000) })
+      const thumbUrl = typeof location !== 'undefined' && /^https?:/.test(location.protocol)
+        ? `/api/v1/ac-thumb?hex=${encodeURIComponent(modeS)}`
+        : `https://airport-data.com/api/ac_thumb.json?m=${encodeURIComponent(modeS)}&n=1`
+      const res = await fetcher(thumbUrl, { signal: AbortSignal.timeout(8000) })
       if (res.ok) {
         const data = await res.json().catch(() => null)
         const item = data?.data?.[0]
@@ -423,7 +431,7 @@ export async function fetchAirportAirQuality(lat, lon, fetcher = fetch) {
 export async function fetchAuroraChance(lat, lon, fetcher = fetch) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) < 55) return null
   try {
-    const res = await fetcher('https://services.swpc.noaa.gov/json/ovation_aurora/latest_ovation_aurora.json', { signal: AbortSignal.timeout(7000) })
+    const res = await fetcher('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', { signal: AbortSignal.timeout(7000) })
     if (!res.ok) return null
     const coords = (await res.json())?.coordinates
     if (!Array.isArray(coords)) return null
