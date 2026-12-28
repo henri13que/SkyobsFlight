@@ -219,18 +219,36 @@ private fun HubTab(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 internal fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     val sky = SkyTheme.colors
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (value, label) ->
-            val on = value == selected
-            Text(
-                label,
-                Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.small).background(if (on) sky.accentSoft else sky.card)
-                    .border(1.dp, if (on) sky.accent else sky.outline, MaterialTheme.shapes.small)
-                    .selectable(on, role = Role.RadioButton) { onSelect(value) }
-                    .heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = 12.dp),
-                color = if (on) sky.accent else sky.body,
-                style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
-            )
+    val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.35f && options.size > 2
+    if (stack) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (value, label) ->
+                val on = value == selected
+                Text(
+                    label,
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (on) sky.accentSoft else sky.card)
+                        .border(1.dp, if (on) sky.accent else sky.outline, MaterialTheme.shapes.small)
+                        .selectable(on, role = Role.RadioButton) { onSelect(value) }
+                        .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                    color = if (on) sky.accent else sky.body,
+                    style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                )
+            }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (value, label) ->
+                val on = value == selected
+                Text(
+                    label,
+                    Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.small).background(if (on) sky.accentSoft else sky.card)
+                        .border(1.dp, if (on) sky.accent else sky.outline, MaterialTheme.shapes.small)
+                        .selectable(on, role = Role.RadioButton) { onSelect(value) }
+                        .heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = 12.dp),
+                    color = if (on) sky.accent else sky.body,
+                    style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

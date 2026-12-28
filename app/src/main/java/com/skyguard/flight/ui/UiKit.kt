@@ -97,7 +97,15 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier, on
     ) {
         Spacer(Modifier.size(6.dp).clip(CircleShape).background(c))
         Spacer(Modifier.width(6.dp))
-        Text(text, color = c, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(
+            text,
+            color = c,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -125,7 +133,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.6.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         Text(
@@ -133,7 +141,8 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = accent,
-            maxLines = 1,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
         )
         note?.takeIf(String::isNotBlank)?.let {
@@ -141,7 +150,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
                 it,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }
@@ -201,10 +210,17 @@ fun SectionCard(
 @Composable
 fun KeyValueRow(label: String, value: String?, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
     if (value.isNullOrBlank()) return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-        Spacer(Modifier.width(12.dp))
-        Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+    if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            Spacer(Modifier.width(12.dp))
+            Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+        }
     }
 }
 
