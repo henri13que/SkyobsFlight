@@ -28,14 +28,19 @@ private object TrCatalog {
  */
 internal fun activeUiLang(locale: Locale = Locale.getDefault()): String {
     val lang = locale.language.lowercase(Locale.ROOT)
+    val country = locale.country.uppercase(Locale.ROOT)
     return when (lang) {
         "en" -> "en"
         "hr" -> "hr"
-        "bs" -> "bs"
+        "bs" -> if (country == "ME") "cnr-Latn" else "bs"
         "cnr" -> if (locale.script.equals("Cyrl", ignoreCase = true) ||
             locale.toLanguageTag().contains("-Cyrl", ignoreCase = true)) "cnr-Cyrl" else "cnr-Latn"
-        "sr" -> if (locale.script.equals("Latn", ignoreCase = true) ||
-            locale.toLanguageTag().contains("-Latn", ignoreCase = true)) "sr-Latn" else "sr"
+        "sr" -> when {
+            locale.script.equals("Latn", ignoreCase = true) ||
+                locale.toLanguageTag().contains("-Latn", ignoreCase = true) -> "sr-Latn"
+            country == "ME" -> "cnr-Cyrl"
+            else -> "sr"
+        }
         "de" -> "de"
         "es" -> "es"
         "ru" -> "ru"
