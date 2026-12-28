@@ -28,7 +28,9 @@
     <string name="distance_m">%1$d m</string>
     <string name="speed_kmh">%1$d km/h</string>
     <string name="channel_flights">Flight updates</string>
-    <string name="channel_flights_description">Status, delays, gate, terminal and aircraft assignments</string>
+    <string name="channel_flights_description">Urgent alerts: delays, cancellations, gate, terminal and transfer changes</string>
+    <string name="channel_flights_info">Informational updates (silent)</string>
+    <string name="channel_flights_info_description">Aircraft assignment and lifted airport restrictions — delivered silently</string>
     <string name="channel_airports">Airports: restrictions and weather</string>
     <string name="channel_airports_description">Rosaviatsiya restrictions (@favt_info) and severe weather (METAR)</string>
     <string name="notification_aircraft">%1$s · aircraft %2$s assigned</string>

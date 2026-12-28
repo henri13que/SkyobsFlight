@@ -412,8 +412,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             _ui.update { it.copy(isRefreshing = true) }
             try {
                 val (flights, changes) = repo.refreshTracked(force)
-                SkyGuardNotifications.notifyFlightChanges(app, changes)
-                repo.syncTripReminders()
+                // Only fire system heads-up notifications when the app is in background; in foreground show in-app snackbar.
+                if (!foreground) SkyGuardNotifications.notifyFlightChanges(app, changes)
                 val before = _ui.value
                 val activeIds = flights.mapTo(mutableSetOf(), TrackedFlight::id)
                 val removedIds = before.flights.map(TrackedFlight::id).filter { it !in activeIds }.toSet()
@@ -435,7 +435,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                             ?.takeIf { time -> time > 0 } ?: it.lastRefresh,
                         snackbar = when {
                             force && repo.refreshNotice != null -> repo.refreshNotice
-                            force && changes.isNotEmpty() -> changes.joinToString("\n") { c -> c.title }
+                            changes.isNotEmpty() -> changes.joinToString("\n") { c -> c.title }
                             force && flights.isNotEmpty() && flights.none { f ->
                                 val before = it.flights.firstOrNull { old -> old.id == f.id }
                                 f.statusUpdatedAt != before?.statusUpdatedAt || f.scheduleUpdatedAt != before?.scheduleUpdatedAt
@@ -457,12 +457,12 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         if (visible) {
             viewModelScope.launch {
                 FlightLiveNotifications.sync(app, repo)
-                repo.syncTripReminders()
             }
             monitorJob = viewModelScope.launch {
                 while (isActive && foreground) {
-                    refreshVisibleAirports()
-                    launch { refreshAirspace() }
+                    val tab = _ui.value.tab
+                    if (tab == AppTab.AIRPORTS) refreshVisibleAirports()
+                    if (tab == AppTab.FLIGHTS || tab == AppTab.AIRPORTS) launch { refreshAirspace() }
                     delay(if (_ui.value.flights.any { it.transitionWindow(System.currentTimeMillis()) }) 30_000L else 60_000L)
                     FlightLiveNotifications.sync(app, repo)
                     refresh(force = false)

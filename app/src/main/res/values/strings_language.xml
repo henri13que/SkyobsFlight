@@ -28,7 +28,9 @@
     <string name="distance_m">%1$d м</string>
     <string name="speed_kmh">%1$d км/ч</string>
     <string name="channel_flights">Изменения по рейсам</string>
-    <string name="channel_flights_description">Статус, задержки, выход, терминал и назначенный самолёт</string>
+    <string name="channel_flights_description">Важные события: задержки, отмена, смена выхода, терминала и стыковки</string>
+    <string name="channel_flights_info">Справочные события (тихо)</string>
+    <string name="channel_flights_info_description">Назначенный борт и снятие ограничений в аэропорту — без звука</string>
     <string name="channel_airports">Аэропорты: ограничения и погода</string>
     <string name="channel_airports_description">Ограничения Росавиации (@favt_info) и опасная погода (METAR)</string>
     <string name="notification_aircraft">%1$s · назначен борт %2$s</string>
