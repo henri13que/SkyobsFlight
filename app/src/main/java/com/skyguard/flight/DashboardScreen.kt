@@ -354,10 +354,21 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 showAddBooking = false
                 if (tracked != null) {
                     viewModel.trackManualFlight(tracked)
+                    viewModel.notifySnackbar(
+                        tr(
+                            "\u2713 Билет сохранён в Кошелёк, рейс ${tracked.flightNumber} добавлен в «Рейсы»",
+                            "\u2713 Ticket saved to Wallet, flight ${tracked.flightNumber} added to Flights",
+                        ),
+                    )
                 } else {
                     walletDocuments = true
                     viewModel.selectTab(AppTab.WALLET)
-                    viewModel.notifySnackbar(tr("\u2713 Билет сохранён в Кошелёк", "\u2713 Ticket saved to Wallet"))
+                    viewModel.notifySnackbar(
+                        tr(
+                            "\u2713 Билет сохранён в Кошелёк. Рейс не добавлен — укажите номер, маршрут и дату.",
+                            "\u2713 Ticket saved to Wallet. Flight not added — specify flight number, route and date.",
+                        ),
+                    )
                 }
             },
         )

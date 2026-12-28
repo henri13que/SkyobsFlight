@@ -11,16 +11,19 @@
 <main>
 <section id="ru">
 <h1>Политика конфиденциальности SkyObs</h1>
-<p>Действует с 24 декабря 2026 года для приложения SkyObs на Android (com.skyobs.flight).</p>
-<p>У SkyObs нет регистрации, рекламы и собственного сервера, который собирал бы ваши данные. Рейсы, посадочные талоны, документы и ключи хранятся на вашем телефоне.</p>
-<h2>Что хранится на телефоне</h2>
+<p>Действует с 28 декабря 2026 года для приложения SkyObs на Android (com.skyobs.flight) и веб-версии <a href="https://skyobs.fly">skyobs.fly</a>.</p>
+<p>У SkyObs нет регистрации, рекламы и собственного сервера, который собирал бы ваши данные. Рейсы, билеты, брони, посадочные талоны, документы и ключи хранятся только на вашем устройстве (в памяти телефона или в локальном хранилище браузера).</p>
+<h2>Что хранится на устройстве</h2>
 <ul>
-<li>рейсы, история полётов и заметки к поездкам;</li>
-<li>посадочные талоны и коды, которые вы добавили;</li>
+<li>рейсы, история полётов (включая импорт из Flighty, byAir, OpenFlights, App in the Air, myFlightradar24) и заметки к поездкам;</li>
+<li>посадочные талоны, штрих-коды (BCBP / QR / PDF417 / Aztec) и загруженные квитанции;</li>
+<li>билеты и бронирования: код брони (PNR), номер электронного билета, маршрут, дата, тариф, багаж и цена;</li>
 <li>гражданства, визы и срок паспорта, если вы включили раздел «Визы и документы»;</li>
 <li>ключи поставщиков данных, которые вы ввели сами.</li>
 </ul>
-<p>Рейсы, талоны, документы и ключи исключены из автоматической резервной копии Android. Настройки и напоминания могут попасть в копию вашего аккаунта Google. Копию в файл вы создаёте сами. Полная копия в формате JSON не зашифрована, храните её в надёжном месте.</p>
+<p>Рейсы, брони, талоны, документы и ключи исключены из автоматической резервной копии Android. Настройки и напоминания могут попасть в копию вашего аккаунта Google. Резервные копии в файл (<code>.skyobs</code>, <code>.skyobs-keys</code>, <code>.skyobs-wallet</code>) вы создаёте сами — они шифруются паролем (AES-GCM / PBKDF2) локально на устройстве. Если вы экспортируете открытый CSV/ICS, храните его в надёжном месте.</p>
+<h2>Распознавание талонов, броней и PDF</h2>
+<p>Посадочные талоны, PDF-квитанции, текст писем о бронировании и машиночитаемые зоны документов разбираются локально на устройстве (на Android — офлайн через Google ML Kit и локальные регулярные выражения; в Web — прямо в браузере). Файлы PDF, изображения и текст броней никогда не отправляются на сервер автора. Библиотека Google ML Kit на Android может отправлять Google обезличенные технические сведения (модель телефона, версию приложения, скорость работы, коды ошибок). Подробнее: <a href="https://developers.google.com/ml-kit/android-data-disclosure">описание Google</a>.</p>
 <h2>Что отправляется и кому</h2>
 <p>Чтобы показать рейс, погоду или карту, приложение обращается к сервисам напрямую. Сервис видит IP-адрес телефона и сам запрос. Имя, документы и талоны не отправляются.</p>
 <ul>
@@ -32,8 +35,6 @@
 <li><b>GitHub, Telegram:</b> загрузка справочников и открытого канала Росавиации, без данных о ваших рейсах.</li>
 </ul>
 <p>В SkyObs нет встроенных ключей. Запрос с вашим ключом идёт с телефона прямо поставщику, минуя автора приложения. Ключ вы получаете у поставщика сами, принимаете его условия и отвечаете за их соблюдение. Как поставщик обращается с данными, описано в его политике.</p>
-<h2>Распознавание талонов</h2>
-<p>Талоны, коды и документы распознаются на телефоне библиотекой Google ML Kit. Изображения не покидают телефон. Сама библиотека отправляет Google технические сведения: модель телефона, версию приложения, идентификатор установки, скорость работы и коды ошибок. Подробнее: <a href="https://developers.google.com/ml-kit/android-data-disclosure">описание Google</a>.</p>
 <h2>Разрешения</h2>
 <ul>
 <li><b>Камера:</b> сканирование талонов.</li>
@@ -48,16 +49,19 @@
 <hr>
 <section id="en" lang="en">
 <h1>SkyObs privacy policy</h1>
-<p>Effective December 24, 2026, for the SkyObs Android app (com.skyobs.flight).</p>
-<p>SkyObs has no accounts, no ads and no server of its own that collects your data. Your flights, boarding passes, documents and keys are stored on your phone.</p>
-<h2>What is stored on your phone</h2>
+<p>Effective December 28, 2026, for the SkyObs Android app (com.skyobs.flight) and the web app <a href="https://skyobs.fly">skyobs.fly</a>.</p>
+<p>SkyObs has no accounts, no ads and no server of its own that collects your data. Your flights, bookings, boarding passes, documents and keys are stored only on your device (phone storage or browser localStorage).</p>
+<h2>What is stored on your device</h2>
 <ul>
-<li>flights, flight history and trip notes;</li>
-<li>boarding passes and codes you add;</li>
+<li>flights, flight history (including imports from Flighty, byAir, OpenFlights, App in the Air, myFlightradar24) and trip notes;</li>
+<li>boarding passes, barcodes (BCBP / QR / PDF417 / Aztec) and imported receipts;</li>
+<li>tickets and bookings: booking code (PNR), e-ticket number, route, date, fare, baggage and price;</li>
 <li>citizenships, visas and passport expiry, if you turn on Visas &amp; documents;</li>
 <li>data provider keys you enter yourself.</li>
 </ul>
-<p>Flights, passes, documents and keys are excluded from Android's automatic backup. Settings and reminders may be included in your Google account backup. You create backup files yourself. The full JSON backup is not encrypted, so keep it somewhere safe.</p>
+<p>Flights, bookings, passes, documents and keys are excluded from Android's automatic backup. Settings and reminders may be included in your Google account backup. You create backup files (<code>.skyobs</code>, <code>.skyobs-keys</code>, <code>.skyobs-wallet</code>) yourself — they are password-encrypted locally (AES-GCM / PBKDF2). Keep any plain CSV/ICS exports somewhere safe.</p>
+<h2>Reading passes, bookings and PDFs</h2>
+<p>Boarding passes, PDF receipts, pasted booking emails and document MRZ lines are parsed locally on your device (on Android via offline Google ML Kit and local regex; on Web directly in your browser). PDF files, images and booking text are never uploaded to the author's server. Google ML Kit on Android may send Google technical telemetry (device model, app version, performance and error codes). See <a href="https://developers.google.com/ml-kit/android-data-disclosure">Google's disclosure</a>.</p>
 <h2>What is sent, and to whom</h2>
 <p>To show a flight, the weather or a map, the app contacts these services directly. A service sees your phone's IP address and the request itself. Your name, documents and passes are not sent.</p>
 <ul>
@@ -69,8 +73,6 @@
 <li><b>GitHub, Telegram:</b> downloads of reference data and the public Rosaviatsia channel, without any data about your flights.</li>
 </ul>
 <p>SkyObs has no built-in keys. A request with your key goes from your phone straight to the provider and does not pass through the author. You get the key from the provider yourself, accept its terms and are responsible for following them. The provider's own policy explains how it handles data.</p>
-<h2>Reading boarding passes</h2>
-<p>Passes, codes and documents are read on your phone by Google ML Kit. Images never leave the phone. The library itself sends Google technical details: phone model, app version, an installation identifier, performance and error codes. See <a href="https://developers.google.com/ml-kit/android-data-disclosure">Google's disclosure</a>.</p>
 <h2>Permissions</h2>
 <ul>
 <li><b>Camera:</b> scanning passes.</li>

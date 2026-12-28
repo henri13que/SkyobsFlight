@@ -1602,25 +1602,44 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     tkTrackLbl.className = 'tkTrackCheck'
     const tkTrackBox = document.createElement('input'); tkTrackBox.type = 'checkbox'; tkTrackBox.checked = true
     tkTrackLbl.append(tkTrackBox, ' ', tr('Также добавить рейс в «Рейсы» (если указаны номер, маршрут и дата)', 'Also add flight to Flights (when flight, route and date are set)'))
+    const tkTrackHint = el(tkForm, 'small', tr('Без номера рейса, маршрута (IATA) и даты сохранится только билет в Кошельке.', 'Without flight number, IATA route and date, only the ticket will be saved to Wallet.'), 'muted')
+    const keyInputs = [
+      [tkPnr, tr('PNR', 'PNR')],
+      [tkNo, tr('билет', 'e-ticket')],
+      [tkRoute, tr('маршрут', 'route')],
+      [tkFlight, tr('рейс', 'flight')],
+      [tkDate, tr('дата', 'date')],
+      [tkBag, tr('багаж', 'baggage')],
+    ]
+    for (const [inp] of keyInputs) {
+      inp.addEventListener('input', () => inp.classList.remove('fieldUnparsed'))
+    }
     const parseTicketText = txt => {
-      const pnrM = txt.match(/(?:pnr|booking\s*(?:ref(?:erence)?|code)|record\s*locator|confirmation(?:\s*code)?|код\s*брони(?:рования)?|номер\s*брони(?:рования)?|бронь)\s*[:#\-]?\s*([A-Z0-9]{6})\b/i)
-      const tkM = txt.match(/(?:e-?ticket|ticket\s*(?:no|number|#)|электронн\w*\s*билет|номер\s*билета)\s*[:#№\-]?\s*(\d{3}[-\s]?\d{10})\b/i) || txt.match(/\b(\d{3}-\d{10})\b/)
-      const rtM = txt.toUpperCase().match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
-      const flM = txt.toUpperCase().match(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b/)
-      const isoM = txt.match(/\b(20\d{2}-\d{2}-\d{2})\b/)
-      const dotM = txt.match(/\b(\d{2})\.(\d{2})\.(20\d{2})\b/)
-      const clkM = txt.match(/\b([01]\d|2[0-3]):([0-5]\d)\b/)
-      const prM = txt.match(/(?:€|₽|\$|£)\s?\d[\d\s.,]{0,12}|\d[\d\s.,]{0,12}\s?(?:₽|€|\$|£|RUB|EUR|USD|GBP|руб\.?)/i)
-      let found = false
-      if (pnrM) { tkPnr.value = pnrM[1].toUpperCase(); found = true }
-      if (tkM) { tkNo.value = tkM[1].replace(/\s+/g, ''); found = true }
-      if (rtM && rtM[1] !== rtM[2]) { tkRoute.value = `${rtM[1]} → ${rtM[2]}`; found = true }
-      if (flM && !['PN', 'NO', 'ID', 'KM', 'KG'].includes(flM[1])) { tkFlight.value = flM[1] + flM[2]; found = true }
-      if (isoM && !tkDate.value) { tkDate.value = isoM[1]; found = true }
-      else if (dotM && !tkDate.value) { tkDate.value = `${dotM[3]}-${dotM[2]}-${dotM[1]}`; found = true }
-      if (clkM && !tkTime.value) { tkTime.value = clkM[0]; found = true }
-      if (prM) { tkPrice.value = prM[0].trim().replace(/\s+/g, ' '); found = true }
-      report(found ? tr('Поля заполнены из текста. Проверьте перед сохранением.', 'Fields filled from text. Review before saving.') : tr('Не удалось распознать PNR, билет или маршрут.', 'Could not detect PNR, ticket number or route.'), found ? 'ok' : 'warn')
+      const p = parseBookingConfirmation(txt)
+      if (p.pnr) tkPnr.value = p.pnr
+      if (p.ticketNumber) tkNo.value = p.ticketNumber
+      if (p.route) tkRoute.value = p.route
+      if (p.flightNumber) tkFlight.value = p.flightNumber
+      if (p.date && !tkDate.value) tkDate.value = p.date
+      if (p.time && !tkTime.value) tkTime.value = p.time
+      if (p.baggageFare) tkBag.value = p.baggageFare
+      if (p.price) tkPrice.value = p.price
+      const missing = []
+      for (const [inp, label] of keyInputs) {
+        const empty = !inp.value.trim()
+        inp.classList.toggle('fieldUnparsed', empty)
+        if (empty) missing.push(label)
+      }
+      if (p.hasAny) {
+        report(
+          missing.length
+            ? tr('Часть полей заполнена. Не найдены: ', 'Partially filled. Not found: ') + missing.join(', ')
+            : tr('Все основные поля заполнены. Проверьте перед сохранением.', 'All key fields filled. Review before saving.'),
+          missing.length ? 'warn' : 'ok',
+        )
+      } else {
+        report(tr('Не удалось распознать PNR, билет или маршрут — заполните подсвеченные поля вручную.', 'Could not detect PNR, ticket or route — fill highlighted fields manually.'), 'warn')
+      }
     }
     tkParseBtn.onclick = () => { const txt = tkRaw.value.trim(); if (txt) parseTicketText(txt) }
     tkPdfIn.onchange = async () => {
@@ -1641,11 +1660,15 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const tkBtn = el(tkForm, 'button', tr('Сохранить билет', 'Save ticket'), ''); tkBtn.type = 'button'
     tkBtn.onclick = () => {
       if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim() && !tkFlight.value.trim()) return
+      const flNum = tkFlight.value.trim().toUpperCase().slice(0, 12)
+      const flDate = tkDate.value || ''
       const next = [{
         id: 'tk-' + Date.now(),
         pnr: tkPnr.value.trim().toUpperCase().slice(0, 12),
         ticketNumber: tkNo.value.trim().slice(0, 24),
         route: tkRoute.value.trim().slice(0, 64),
+        date: flDate,
+        flightNumber: flNum,
         vendor: tkVendor.value.trim().slice(0, 64),
         baggageFare: tkBag.value.trim().slice(0, 120),
         price: tkPrice.value.trim().slice(0, 32),
@@ -1653,26 +1676,36 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }, ...loadTickets()]
       if (saveTickets(next)) {
         const rtM = tkRoute.value.toUpperCase().match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
-        if (tkTrackBox.checked && onTrackPass && tkFlight.value.trim() && rtM && rtM[1] !== rtM[2] && tkDate.value) {
+        const canTrack = Boolean(tkTrackBox.checked && onTrackPass && flNum && rtM && rtM[1] !== rtM[2] && flDate)
+        if (canTrack) {
           onTrackPass({
-            number: normNum(tkFlight.value.trim()),
+            number: normNum(flNum),
             from: rtM[1],
             to: rtM[2],
-            date: tkDate.value,
+            date: flDate,
             boarding: tkTime.value || '',
             source: 'Booking',
           })
+          report(
+            tkTime.value
+              ? tr(`Билет сохранён в Кошелёк, рейс ${normNum(flNum)} добавлен в «Рейсы».`, `Ticket saved to Wallet, flight ${normNum(flNum)} added to Flights.`)
+              : tr(`Билет сохранён в Кошелёк, рейс ${normNum(flNum)} добавлен в «Рейсы» (время не указано).`, `Ticket saved to Wallet, flight ${normNum(flNum)} added to Flights (time not specified).`),
+            'ok',
+          )
+        } else if (tkTrackBox.checked) {
+          report(tr('Билет сохранён в Кошелёк. Рейс не добавлен в «Рейсы» — укажите номер рейса, маршрут и дату.', 'Ticket saved to Wallet. Flight not added to Flights — specify flight number, route and date.'), 'warn')
+        } else {
+          report(tr('Билет сохранён в Кошелёк.', 'Ticket saved to Wallet.'), 'ok')
         }
-        report(tr('Билет сохранён локально.', 'Ticket saved locally.'), 'ok')
         paint()
       }
     }
-    tkForm.append(tkRaw, tkPdfRow, tkPnr, tkNo, tkRoute, tkFlight, tkDate, tkTime, tkVendor, tkBag, tkPrice, tkTrackLbl, tkBtn)
+    tkForm.append(tkRaw, tkPdfRow, tkPnr, tkNo, tkRoute, tkFlight, tkDate, tkTime, tkVendor, tkBag, tkPrice, tkTrackLbl, tkTrackHint, tkBtn)
     if (tickets.length) {
       const tkList = el(tkWrap, 'div', '', 'passList')
       for (const tk of tickets) {
         const tc = el(tkList, 'article', '', 'passCard')
-        el(tc, 'strong', [tk.route, tk.pnr].filter(Boolean).join(' · ') || tr('Билет', 'Ticket'))
+        el(tc, 'strong', [tk.route, tk.date, tk.flightNumber, tk.pnr].filter(Boolean).join(' · ') || tr('Билет', 'Ticket'))
         const meta = [tk.ticketNumber ? '№ ' + tk.ticketNumber : '', tk.vendor, tk.price].filter(Boolean).join(' · ')
         if (meta) el(tc, 'small', meta, 'muted')
         if (tk.baggageFare) el(tc, 'small', tk.baggageFare, 'muted')
@@ -1951,4 +1984,39 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
   }
 
   paint()
+}
+
+export function parseBookingConfirmation(raw) {
+  const txt = String(raw || '').trim()
+  if (!txt) return { hasAny: false }
+  const pnrM = txt.match(/(?:pnr|booking\s*(?:ref(?:erence)?|code)|record\s*locator|confirmation(?:\s*code)?|код\s*брони(?:рования)?|номер\s*брони(?:рования)?|бронировани[ея]|бронь)\s*[:#\-]?\s*([A-Z0-9]{6})\b/i)
+  const tkM = txt.match(/(?:e-?ticket|ticket\s*(?:no|number|#)|электронн\w*\s*билет|номер\s*билета|билет)\s*[:#№\-]?\s*(\d{3}[-\s]?\d{10})\b/i)
+    || txt.match(/(?<!\d)(\d{3}-\d{10}|\d{13})(?!\d)/)
+  const upper = txt.toUpperCase()
+  const rtM = upper.match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
+    || upper.match(/\(\s*([A-Z]{3})\s*\)[^()\r\n]{0,48}?(?:→|->|–|—|-|\bTO\b|ДО)\s*[^()\r\n]{0,48}?\(\s*([A-Z]{3})\s*\)/)
+  let route = rtM && rtM[1] !== rtM[2] ? `${rtM[1]} → ${rtM[2]}` : ''
+  if (!route) {
+    const codes = [...new Set([...upper.matchAll(/\(\s*([A-Z]{3})\s*\)/g)].map(m => m[1]))]
+    if (codes.length >= 2) route = `${codes[0]} → ${codes[1]}`
+  }
+  const flAll = [...upper.matchAll(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b/g)]
+  const flM = flAll.find(m => !['PN', 'NO', 'ID', 'KM', 'KG', 'PC'].includes(m[1]))
+  const isoM = txt.match(/\b(20\d{2}-\d{2}-\d{2})\b/)
+  const dotM = txt.match(/\b(\d{2})\.(\d{2})\.(20\d{2})\b/)
+  const clkM = txt.match(/\b([01]\d|2[0-3]):([0-5]\d)\b/)
+  const bagM = txt.match(/(?:(?:багаж|ручная\s+кладь|без\s+багажа|baggage|luggage|hand\s+bag(?:gage)?|cabin\s+bag(?:gage)?|checked\s+bag(?:gage)?|no\s+baggage|carry-?on)[^\r\n;]{0,90}|\b[12]\s?PC\b[^\r\n;]{0,40}|\b\d{1,2}\s?(?:кг|kg)\b[^\r\n;]{0,40})/i)
+  const prM = txt.match(/(?:€|₽|\$|£)\s?\d[\d\s.,]{0,12}|\d[\d\s.,]{0,12}\s?(?:₽|€|\$|£|RUB|EUR|USD|GBP|руб\.?)/i)
+  const res = {
+    pnr: pnrM ? pnrM[1].toUpperCase() : '',
+    ticketNumber: tkM ? tkM[1].replace(/\s+/g, '') : '',
+    route,
+    flightNumber: flM ? flM[1] + flM[2] : '',
+    date: isoM ? isoM[1] : (dotM ? `${dotM[3]}-${dotM[2]}-${dotM[1]}` : ''),
+    time: clkM ? clkM[0] : '',
+    baggageFare: bagM ? bagM[0].trim().replace(/[.,;\s]+$/, '').replace(/\s+/g, ' ').slice(0, 120) : '',
+    price: prM ? prM[0].trim().replace(/\s+/g, ' ') : '',
+  }
+  res.hasAny = Boolean(res.pnr || res.ticketNumber || res.route || res.flightNumber || res.date || res.baggageFare || res.price)
+  return res
 }
