@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -15,8 +17,17 @@ require(hasSigningKey || signingEnv.values.all { it.isEmpty() }) {
     "Incomplete signing setup, missing: " + signingEnv.filterValues { it.isEmpty() }.keys.joinToString { "SKYOBS_$it" }
 }
 
+val uploadPropsFile = listOf(rootProject.file("upload-key.properties"), project.file("upload-key.properties"))
+    .firstOrNull { it.isFile }
+val uploadProps = Properties().apply {
+    if (uploadPropsFile != null) uploadPropsFile.inputStream().use { load(it) }
+}
 val uploadEnv = listOf("KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
-    .associateWith { providers.environmentVariable("SKYOBS_UPLOAD_$it").orNull.orEmpty() }
+    .associateWith {
+        providers.environmentVariable("SKYOBS_UPLOAD_$it").orNull?.takeIf { v -> v.isNotEmpty() }
+            ?: uploadProps.getProperty("SKYOBS_UPLOAD_$it")?.takeIf { v -> v.isNotEmpty() }
+            ?: uploadProps.getProperty(it).orEmpty()
+    }
 val hasUploadKey = uploadEnv.values.all { it.isNotEmpty() }
 require(hasUploadKey || uploadEnv.values.all { it.isEmpty() }) {
     "Incomplete upload key setup, missing: " + uploadEnv.filterValues { it.isEmpty() }.keys.joinToString { "SKYOBS_UPLOAD_$it" }
@@ -34,9 +45,9 @@ android {
         targetSdk = 37
         buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"\"")
         buildConfigField("boolean", "PLAY", "false")
-        versionCode = 432
+        versionCode = 433
         if (armOnly) ndk { abiFilters.add("arm64-v8a") }
-        versionName = "4.0.32"
+        versionName = "4.0.33"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -71,12 +82,20 @@ android {
             }
         }
         // Версия для Google Play: своё имя пакета, поэтому ставится рядом с личной и не трогает её данные.
-        // Ключ загрузки берётся только из SKYOBS_UPLOAD_*. Без него сборка подписана отладочным ключом и годится лишь для проверки.
+        // Ключ загрузки берётся только из SKYOBS_UPLOAD_* или локального upload-key.properties (без отката на debug-ключ).
         create("play") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
             buildConfigField("boolean", "PLAY", "true")
-            signingConfig = signingConfigs.getByName(if (hasUploadKey) "upload" else "debug")
+            if (hasUploadKey) signingConfig = signingConfigs.getByName("upload")
+        }
+    }
+    gradle.taskGraph.whenReady {
+        val packagingPlay = allTasks.any {
+            it.project == project && it.name in setOf("bundlePlay", "assemblePlay", "packagePlayBundle", "packagePlay")
+        }
+        if (packagingPlay && !hasUploadKey) {
+            error("Play build requires upload signing key (set SKYOBS_UPLOAD_* or upload-key.properties). Refusing to fall back to debug key.")
         }
     }
     compileOptions {

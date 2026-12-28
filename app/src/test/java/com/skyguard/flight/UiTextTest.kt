@@ -64,7 +64,7 @@ class UiTextTest {
         fun names(dir: String) = File("src/main/res/$dir").listFiles().orEmpty().filter { it.extension == "xml" }
             .flatMap { file -> name.findAll(file.readText()).map { it.groupValues[1] } }.toSet()
         val base = names("values")
-        for (dir in listOf("values-en", "values-hr", "values-bs", "values-b+cnr+Latn", "values-b+cnr+Cyrl", "values-b+sr+Latn", "values-sr", "values-de", "values-es")) {
+        for (dir in listOf("values-en", "values-hr", "values-bs", "values-bs-rME", "values-sr-rME", "values-b+sr+Latn", "values-sr", "values-de", "values-es")) {
             assertEquals("Missing strings in $dir", emptySet<String>(), base - names(dir))
         }
         val russian = File("src/main/res/values-en").listFiles().orEmpty().flatMap { it.readLines() }
@@ -81,12 +81,12 @@ class UiTextTest {
             VisaBenefits.forCode("US")!!.points.joinToString(), RU_CONSERVATIVE_CAUTION)
         Locale.setDefault(Locale.UK)
         samples().forEach { assertFalse(it, cyrillic.containsMatchIn(it)) }
-        for (tag in listOf("hr", "bs", "cnr-Latn", "cnr", "sr-Latn", "de", "es")) {
+        for (tag in listOf("hr", "bs", "bs-ME", "cnr-Latn", "cnr", "sr-Latn", "de", "es")) {
             Locale.setDefault(Locale.forLanguageTag(tag))
             assertTrue("Expected non-Russian activeUiLang for $tag", activeUiLang() != "ru")
             samples().forEach { assertFalse("$tag: $it", cyrillic.containsMatchIn(it)) }
         }
-        for (tag in listOf("sr-Cyrl", "cnr-Cyrl")) {
+        for (tag in listOf("sr-Cyrl", "sr-ME", "cnr-Cyrl")) {
             Locale.setDefault(Locale.forLanguageTag(tag))
             assertTrue(tr("Отмена", "Cancel").any { it in '\u0400'..'\u04FF' })
         }

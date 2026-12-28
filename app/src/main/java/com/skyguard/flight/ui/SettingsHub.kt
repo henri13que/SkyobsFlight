@@ -328,9 +328,10 @@ private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
     } else ""
     val language = when {
         rawLangTag.equals("sr-Latn", ignoreCase = true) || rawLangTag.startsWith("sr-Latn-", ignoreCase = true) -> "sr-Latn"
-        rawLangTag.equals("cnr-Latn", ignoreCase = true) || rawLangTag.startsWith("cnr-Latn-", ignoreCase = true) -> "cnr-Latn"
-        rawLangTag.equals("cnr-Cyrl", ignoreCase = true) || rawLangTag.startsWith("cnr-Cyrl-", ignoreCase = true) -> "cnr-Cyrl"
-        rawLangTag.equals("cnr", ignoreCase = true) -> "cnr-Latn"
+        rawLangTag.equals("bs-ME", ignoreCase = true) || rawLangTag.equals("cnr-Latn", ignoreCase = true) ||
+            rawLangTag.startsWith("cnr-Latn-", ignoreCase = true) || rawLangTag.equals("cnr", ignoreCase = true) -> "bs-ME"
+        rawLangTag.equals("sr-ME", ignoreCase = true) || rawLangTag.equals("cnr-Cyrl", ignoreCase = true) ||
+            rawLangTag.startsWith("cnr-Cyrl-", ignoreCase = true) -> "sr-ME"
         else -> rawLangTag.substringBefore('-')
     }
     var theme by remember { mutableStateOf(AppTheme.current(context)) }
@@ -342,8 +343,8 @@ private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
                 "en" to stringResource(R.string.language_english),
                 "hr" to stringResource(R.string.language_croatian),
                 "bs" to stringResource(R.string.language_bosnian),
-                "cnr-Latn" to stringResource(R.string.language_montenegrin_latin),
-                "cnr-Cyrl" to stringResource(R.string.language_montenegrin_cyrillic),
+                "bs-ME" to stringResource(R.string.language_montenegrin_latin),
+                "sr-ME" to stringResource(R.string.language_montenegrin_cyrillic),
                 "sr-Latn" to stringResource(R.string.language_serbian_latin),
                 "sr" to stringResource(R.string.language_serbian),
                 "de" to stringResource(R.string.language_german),

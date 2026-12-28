@@ -4,8 +4,8 @@
     <locale android:name="en" />
     <locale android:name="hr" />
     <locale android:name="bs" />
-    <locale android:name="cnr-Latn" />
-    <locale android:name="cnr-Cyrl" />
+    <locale android:name="bs-ME" />
+    <locale android:name="sr-ME" />
     <locale android:name="sr-Latn" />
     <locale android:name="sr" />
     <locale android:name="de" />
