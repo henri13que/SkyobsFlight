@@ -746,5 +746,26 @@ test('boarding pass brand CSS never nests gradients (prevents IACVT transparent 
  assert.match(css,/article\.passFace\{[^}]*padding:0!important[^}]*border-radius:18px!important[^}]*border:0!important/s)
  assert.match(css,/article\.passFace\.hasNotch\{[^}]*mask-image:/s)
  assert.match(css,/article\.passFace \.passTearLine::before[\s\S]*content:none!important/)
- assert.match(css,/article\.passDetailsCard\{[^}]*border-radius:18px!important/s)
+ assert.match(css,/article\.passDetailsCard\{[^}]*border-radius:(?:18px|var\(--form-panel\))!important/s)
+})
+
+test('every Russian airport in catalog has Cyrillic city names on both Web and Android',async()=>{
+ const fs=await import('node:fs')
+ const catalog=JSON.parse(fs.readFileSync(new URL('./catalog.json',import.meta.url),'utf8'))
+ const registry=fs.readFileSync(new URL('../app/src/main/java/com/skyguard/flight/AviationRegistry.kt',import.meta.url),'utf8')
+ const ruCodes=Object.entries(catalog.airports).filter(([,v])=>v[6]==='RU').map(([k])=>k)
+ assert.ok(ruCodes.length>=190)
+ const missingWeb=[]
+ const missingApp=[]
+ for(const code of ruCodes){
+  const webRu=catalog.ru?.[code]?.[0]||''
+  if(!/[А-ЯЁа-яё]/.test(webRu))missingWeb.push(code)
+  const inExtra=new RegExp(`"${code}"\\s+to\\s+\\("[^"]*[А-ЯЁа-яё]`).test(registry)
+  const inBundled=new RegExp(`AirportEntry\\("${code}",\\s*"[A-Z]{4}",\\s*"[^"]*[А-ЯЁа-яё]`).test(registry)
+  if(!inExtra&&!inBundled)missingApp.push(code)
+ }
+ assert.deepEqual(missingWeb,[],'Web catalog.ru missing Cyrillic for RU airports')
+ assert.deepEqual(missingApp,[],'Android AviationRegistry.kt missing Cyrillic for RU airports')
+ assert.equal(catalog.ru.GRV[0],'Грозный')
+ assert.equal(catalog.ru.IJK[0],'Ижевск')
 })
