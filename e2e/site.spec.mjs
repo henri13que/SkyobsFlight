@@ -202,9 +202,10 @@ test('interface shape updates dialogs, buttons and stats panels and survives a r
     await expect(option).toHaveAttribute('aria-checked','true')
     await expect(page.locator('#builder')).toHaveCSS('border-top-left-radius',dialog)
     await page.reload()
+    await page.waitForLoadState('networkidle')
     await expect(page.locator('#custom')).toHaveCSS('border-top-left-radius',button)
     await expect(page.locator('html')).toHaveAttribute('data-theme',theme)
-    await page.locator('#mainTabs button[data-tab="stats"]').click()
+    await tab(page,'stats').click()
     await expect(page.locator('#journal .periodFilters')).toHaveCSS('border-top-left-radius',panel)
   }
 })
