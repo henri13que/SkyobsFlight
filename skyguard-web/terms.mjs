@@ -7,15 +7,145 @@ const STATUS_EN = {
   'На подлёте': 'Approaching', 'Приближается': 'Approaching', 'Заход на посадку': 'Approaching', 'Выход закрыт': 'Gate closed',
   'Ушёл на запасной': 'Diverted', 'Инцидент': 'Incident', 'Статус не передан': 'Status unavailable',
 }
-const WEATHER_EN = {
-  'Ясно': 'Clear', 'Малооблачно': 'Partly cloudy', 'Пасмурно': 'Overcast', 'Туман': 'Fog', 'Морось': 'Drizzle',
-  'Дождь': 'Rain', 'Снег': 'Snow', 'Гроза': 'Thunderstorm', 'м/с': 'm/s',
+
+// Single source of truth for WMO weather codes (matches Android WuWeatherUtils.weatherCodeLabel).
+export function wmoWeatherPair(code) {
+  if (code === 0) return ['☀️', 'Ясно', 'Clear']
+  if (code === 1) return ['🌤', 'Преимущественно ясно', 'Mainly clear']
+  if (code === 2) return ['⛅', 'Переменная облачность', 'Partly cloudy']
+  if (code === 3) return ['☁️', 'Пасмурно', 'Overcast']
+  if (code === 45 || code === 48) return ['🌫', 'Туман', 'Fog']
+  if (code === 51 || code === 53 || code === 55) return ['🌦', 'Морось', 'Drizzle']
+  if (code === 56 || code === 57) return ['🌧', 'Замерзающая морось', 'Freezing drizzle']
+  if (code === 61) return ['🌧', 'Небольшой дождь', 'Light rain']
+  if (code === 63) return ['🌧', 'Умеренный дождь', 'Moderate rain']
+  if (code === 65) return ['🌧', 'Сильный дождь', 'Heavy rain']
+  if (code === 66 || code === 67) return ['🌧', 'Ледяной дождь', 'Freezing rain']
+  if (code === 71) return ['🌨', 'Небольшой снег', 'Light snow']
+  if (code === 73) return ['🌨', 'Умеренный снег', 'Moderate snow']
+  if (code === 75) return ['🌨', 'Сильный снегопад', 'Heavy snowfall']
+  if (code === 77) return ['🌨', 'Снежные зёрна', 'Snow grains']
+  if (code === 80 || code === 81 || code === 82) return ['🌦', 'Ливень', 'Rain showers']
+  if (code === 85 || code === 86) return ['🌨', 'Снегопад', 'Snow showers']
+  if (code === 95) return ['⛈', 'Гроза', 'Thunderstorm']
+  if (code === 96 || code === 99) return ['⛈', 'Гроза с градом', 'Thunderstorm with hail']
+  return ['', '', '']
 }
+
+// Decode AviationWeather METAR wxString tokens into Russian & English (matches Android decodeMetarPhenomenaRu).
+export function decodeMetarWx(wx) {
+  const raw = String(wx || '').trim()
+  if (!raw) return null
+  const ruList = [], enList = []
+  const add = (ru, en) => {
+    if (!ruList.includes(ru)) ruList.push(ru)
+    if (!enList.includes(en)) enList.push(en)
+  }
+  for (const token of raw.split(/\s+/)) {
+    const code = token.toUpperCase()
+    if (code.includes('FC')) add('смерч / воронка', 'tornado / funnel cloud')
+    else if (code.includes('VA')) add('вулканический пепел', 'volcanic ash')
+    else if (code.includes('DS') || code.includes('SS')) add('пыльная / песчаная буря', 'dust storm / sandstorm')
+    else if (code.includes('SQ')) add('шквал', 'squall')
+    else if (code.includes('TS') && code.includes('GR')) add('гроза с градом', 'thunderstorm with hail')
+    else if (code.includes('TS') && code.includes('SN')) add('гроза со снегом', 'thunderstorm with snow')
+    else if (code.includes('TS') && code.includes('RA')) add('гроза с дождём', 'thunderstorm with rain')
+    else if (code.includes('TS')) add('гроза', 'thunderstorm')
+    else if (code.includes('FZRA')) add('замерзающий дождь / гололёд', 'freezing rain / ice')
+    else if (code.includes('FZDZ')) add('замерзающая морось / гололёд', 'freezing drizzle / ice')
+    else if (code.includes('FZFG')) add('ледяной туман', 'freezing fog')
+    else if (code.includes('FZ')) add('замерзающие осадки', 'freezing precipitation')
+    else if (code.includes('BLSN')) add('метель', 'blowing snow')
+    else if (code.includes('DRSN')) add('поземок', 'drifting snow')
+    else if (code.includes('PL') || code.includes('PE')) add('ледяной дождь', 'ice pellets')
+    else if (code.includes('+SN') || code.includes('+SHSN')) add('сильный снег', 'heavy snow')
+    else if (code.includes('-SN') || code.includes('-SHSN')) add('небольшой снег', 'light snow')
+    else if (code.includes('SHSN')) add('снегопад (ливневый снег)', 'snow showers')
+    else if (code.includes('SN') || code.includes('SG')) add('снег', 'snow')
+    else if (code.includes('+RA') || code.includes('+SHRA')) add('сильный дождь / ливень', 'heavy rain')
+    else if (code.includes('-RA') || code.includes('-SHRA')) add('небольшой дождь', 'light rain')
+    else if (code.includes('SHRA')) add('ливневый дождь', 'rain showers')
+    else if (code.includes('RA')) add('дождь', 'rain')
+    else if (code.includes('GR') || code.includes('GS')) add('град', 'hail')
+    else if (code.includes('FG')) add('туман', 'fog')
+    else if (code.includes('BR')) add('дымка', 'mist')
+    else if (code.includes('HZ')) add('мгла', 'haze')
+    else if (code.includes('DZ')) add('морось', 'drizzle')
+  }
+  if (!ruList.length) return null
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1)
+  return { ru: cap(ruList.join(', ')), en: cap(enList.join(', ')) }
+}
+
+// Multi-word Russian weather & precipitation phrases (matched longest-first before single words).
+const WEATHER_PHRASES_EN = [
+  ['замерзающий дождь / гололёд', 'Freezing rain / ice'],
+  ['замерзающая морось / гололёд', 'Freezing drizzle / ice'],
+  ['снегопад (ливневый снег)', 'Snow showers'],
+  ['пыльная / песчаная буря', 'Dust storm / sandstorm'],
+  ['сильный дождь / ливень', 'Heavy rain'],
+  ['переменная облачность', 'Partly cloudy'],
+  ['преимущественно ясно', 'Mainly clear'],
+  ['замерзающие осадки', 'Freezing precipitation'],
+  ['замерзающая морось', 'Freezing drizzle'],
+  ['вулканический пепел', 'Volcanic ash'],
+  ['вероятность осадков', 'Precipitation chance'],
+  ['гроза с градом', 'Thunderstorm with hail'],
+  ['гроза со снегом', 'Thunderstorm with snow'],
+  ['гроза с дождём', 'Thunderstorm with rain'],
+  ['гроза с дождем', 'Thunderstorm with rain'],
+  ['сильный снегопад', 'Heavy snowfall'],
+  ['небольшой дождь', 'Light rain'],
+  ['умеренный дождь', 'Moderate rain'],
+  ['сильный дождь', 'Heavy rain'],
+  ['ледяной дождь', 'Freezing rain'],
+  ['ливневый дождь', 'Rain showers'],
+  ['небольшой снег', 'Light snow'],
+  ['умеренный снег', 'Moderate snow'],
+  ['сильный снег', 'Heavy snow'],
+  ['снежные зёрна', 'Snow grains'],
+  ['снежные зерна', 'Snow grains'],
+  ['ледяной туман', 'Freezing fog'],
+  ['смерч / воронка', 'Tornado / funnel cloud'],
+  ['осадки сейчас', 'Precipitation'],
+  ['без осадков', 'No precipitation'],
+  ['преим. ясно', 'Mostly clear'],
+  ['мм рт. ст.', 'mmHg'],
+  ['малооблачно', 'Partly cloudy'],
+  ['снегопад', 'Snow showers'],
+  ['пасмурно', 'Overcast'],
+  ['позёмок', 'Drifting snow'],
+  ['поземок', 'Drifting snow'],
+  ['ливень', 'Rain showers'],
+  ['метель', 'Blowing snow'],
+  ['морось', 'Drizzle'],
+  ['осадки', 'Precipitation'],
+  ['дымка', 'Mist'],
+  ['туман', 'Fog'],
+  ['дождь', 'Rain'],
+  ['гроза', 'Thunderstorm'],
+  ['шквал', 'Squall'],
+  ['мгла', 'Haze'],
+  ['снег', 'Snow'],
+  ['град', 'Hail'],
+  ['ясно', 'Clear'],
+  ['м/с', 'm/s'],
+]
+
+export const WEATHER_EN_TERMS = [...new Set(WEATHER_PHRASES_EN.map(([, en]) => en))]
+  .sort((a, b) => b.length - a.length)
 
 export function statusEn(status) {
   return STATUS_EN[status] || status || ''
 }
 
 export function weatherEn(text) {
-  return String(text || '').replace(/[а-яё]+(?:\/с)?/gi, word => WEATHER_EN[word] || word)
+  let out = String(text || '')
+  if (!out || !/[а-яё]/i.test(out)) return out
+  for (const [ru, en] of WEATHER_PHRASES_EN) {
+    const escaped = ru.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const re = new RegExp(`(?<![а-яё])${escaped}(?![а-яё])`, 'gi')
+    out = out.replace(re, en)
+  }
+  return out
 }

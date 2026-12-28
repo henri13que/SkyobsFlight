@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ageLabel, applyWebLang, formatBaggageI18n, staticEn, statusLabel, tKey, tr, translateText, UNTRANSLATED_DIALOGS, weatherLabel } from './i18n.mjs'
+import { ageLabel, applyWebLang, formatBaggageI18n, staticEn, statusLabel, SUPPORTED_LANGS, tKey, tr, translateText, UNTRANSLATED_DIALOGS, weatherLabel } from './i18n.mjs'
+import { decodeMetarWx, weatherEn, wmoWeatherPair } from './terms.mjs'
 import { formatAircraftAge } from './live-extras.mjs'
 import { connection, duration, estimateMct, localPort } from './routes.mjs'
 import { shareText, timeline } from './model.mjs'
@@ -208,4 +209,31 @@ test('the route diagram names cities in the language of the page', () => {
   assert.equal(localPort(catalog, 'SVO', true)[0], 'Moscow')
   assert.deepEqual(localPort(catalog, 'IST').slice(1), catalog.airports.IST.slice(1))
   assert.equal(localPort(catalog, 'XXX'), undefined)
+})
+
+test('weather and precipitation descriptions localize cleanly across all 10 languages', () => {
+  const samples = [
+    '🌨 -1 °C Снежные зёрна 4 м/с',
+    '🌧 +6 °C Небольшой дождь 5 м/с',
+    '🌧 +2 °C Ледяной дождь 7 м/с',
+    '🌦 +14 °C Ливень 8 м/с',
+    '⛈ +21 °C Гроза с градом 11 м/с',
+    '🌨 -8 °C Сильный снегопад 6 м/с',
+    '🌤 +18 °C Преимущественно ясно 3 м/с',
+  ]
+  for (const s of samples) {
+    const en = weatherEn(s)
+    assert.equal(cyrillic.test(en), false, `weatherEn leaked Cyrillic: ${en}`)
+    for (const lang of SUPPORTED_LANGS) {
+      if (lang === 'ru' || lang === 'sr' || lang === 'cnr-Cyrl') continue
+      const out = weatherLabel(s, lang)
+      assert.equal(cyrillic.test(out), false, `weatherLabel(${lang}) leaked Cyrillic: ${out}`)
+    }
+  }
+  assert.equal(weatherLabel('🌨 -1 °C Снежные зёрна 4 м/с', 'en'), '🌨 -1 °C Snow grains 4 m/s')
+  assert.equal(weatherLabel('🌨 -1 °C Снежные зёрна 4 м/с', 'de'), '🌨 -1 °C Schneegriesel 4 m/s')
+  assert.equal(weatherLabel('🌨 -1 °C Снежные зёрна 4 м/с', 'es'), '🌨 -1 °C Granos de nieve 4 m/s')
+  assert.equal(weatherLabel('🌨 -1 °C Снежные зёрна 4 м/с', 'hr'), '🌨 -1 °C Snježna zrna 4 m/s')
+  assert.deepEqual(wmoWeatherPair(77), ['🌨', 'Снежные зёрна', 'Snow grains'])
+  assert.deepEqual(decodeMetarWx('-SN BR'), { ru: 'Небольшой снег, дымка', en: 'Light snow, mist' })
 })

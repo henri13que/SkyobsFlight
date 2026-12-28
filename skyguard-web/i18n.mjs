@@ -3,7 +3,7 @@ import { formatBaggageRu } from './baggage.mjs'
 import { EXTRA_EN, extraPatterns } from './i18n-texts.mjs'
 import { BCSM_PACKS } from './i18n-bcsm.mjs'
 import { DE_ES_PACKS } from './i18n-de-es.mjs'
-import { statusEn, weatherEn } from './terms.mjs'
+import { statusEn, weatherEn, WEATHER_EN_TERMS } from './terms.mjs'
 
 export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
 export const SUPPORTED_LANGS = ['ru', 'en', 'hr', 'bs', 'cnr-Latn', 'cnr-Cyrl', 'sr-Latn', 'sr', 'de', 'es']
@@ -764,18 +764,47 @@ export function staticEn(ru) {
   return Object.hasOwn(STATIC_EN, key) ? STATIC_EN[key] : pairsByRu.get(key)
 }
 
+export function resolveLang(enOrLang = getWebLang()) {
+  if (typeof enOrLang === 'string') return normalizeLang(enOrLang)
+  if (!enOrLang) return 'ru'
+  const cur = getWebLang()
+  return cur === 'ru' ? 'en' : cur
+}
+
+export function intlLocale(lang = getWebLang()) {
+  const l = normalizeLang(lang)
+  if (l === 'en') return 'en-GB'
+  if (l === 'cnr-Latn') return 'bs'
+  if (l === 'cnr-Cyrl') return 'sr-Cyrl'
+  if (l === 'sr-Latn') return 'sr-Latn'
+  if (l === 'sr') return 'sr-Cyrl'
+  return l
+}
+
 // Statuses, weather and aircraft ages stay Russian in stored and published data.
 // These helpers translate them only when they are shown.
 export function statusLabel(status, en = getWebLang() !== 'ru') {
-  const cur = getWebLang()
-  const lang = typeof en === 'string' ? en : (en ? (cur === 'ru' ? 'en' : cur) : 'ru')
+  const lang = resolveLang(en)
   if (lang === 'ru') return status || ''
   const out = statusEn(status)
   return lang === 'en' ? out : mapEnToLang(out, lang)
 }
 
 export function weatherLabel(text, en = getWebLang() !== 'ru') {
-  return en ? weatherEn(text) : String(text || '')
+  const raw = String(text || '')
+  const lang = resolveLang(en)
+  if (lang === 'ru' || !raw) return raw
+  let out = weatherEn(raw)
+  if (lang === 'en') return out
+  const pack = packFor(lang)
+  if (!pack) return out
+  for (const term of WEATHER_EN_TERMS) {
+    if (!Object.hasOwn(pack, term)) continue
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const re = new RegExp(`(?<![A-Za-z])${escaped}(?![A-Za-z])`, 'gi')
+    out = out.replace(re, pack[term])
+  }
+  return out
 }
 
 export function ageLabel(age, en = getWebLang() !== 'ru') {

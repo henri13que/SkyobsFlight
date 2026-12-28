@@ -1135,7 +1135,7 @@ fun AirportDetailsDialog(
                                             val day0 = fc.daily
                                             cur?.cloudCover?.let { add(resContext.getString(R.string.ap_cloud_cover) to "$it%") }
                                             cur?.windGusts?.let { g ->
-                                                val dir = WuWeatherUtils.windCompassLabel(cur.windDirection, resContext.uiLocale().language == "en")
+                                                val dir = WuWeatherUtils.windCompassLabel(cur.windDirection)
                                                 add(resContext.getString(R.string.ap_wind_gusts) to listOfNotNull(resContext.getString(R.string.text_meters_per_second, g.toInt()), dir).joinToString(" · "))
                                             }
                                             day0?.uvIndexMax?.firstOrNull()?.let { uv ->
@@ -1154,7 +1154,7 @@ fun AirportDetailsDialog(
                                         runCatching {
                                             val aq = OpenMeteoAirQualityClient.api.getAirQuality(latitude = lat, longitude = lon).current
                                             val aqi = aq?.europeanAqi?.toInt()
-                                            val label = WuWeatherUtils.aqiLabel(aqi, resContext.uiLocale().language == "en")
+                                            val label = WuWeatherUtils.aqiLabel(aqi)
                                             if (aqi != null) {
                                                 val pm = aq.pm25?.let { " · PM2.5 ${String.format(Locale.US, "%.1f", it)}" }.orEmpty()
                                                 add(resContext.getString(R.string.ap_air_quality) to "AQI $aqi" + (label?.let { " · $it" } ?: "") + pm)
