@@ -1,6 +1,5 @@
 package com.skyguard.flight
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -9,17 +8,18 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
-import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 internal data class FlightLiveWindow(val offerPass: Boolean, val promote: Boolean, val expiresAt: Long)
 
 internal fun TrackedFlight.liveWindow(now: Long): FlightLiveWindow? {
-    if (status?.isFinal == true || hasLandedAtDestination(now)) return null
+    if (isDemo || status?.isFinal == true || hasLandedAtDestination(now)) return null
     val expected = departure?.expectedInstant?.toEpochMilli()
     val departed = hasDeparted(now)
     if (!departed && (expected == null || now < expected - TimeUnit.HOURS.toMillis(3))) return null
@@ -56,8 +56,32 @@ internal fun TrackedFlight.livePassShortcut(passes: List<BoardingPass>): FlightP
         }
     }.take(2).toList().singleOrNull()
 
+internal fun formatLiveChipText(gate: String?, depClock: String?, displayNum: String, departed: Boolean): String {
+    if (!departed) {
+        val cleanGate = gate?.trim()?.takeIf(String::isNotEmpty)
+        if (cleanGate != null) {
+            val labeled = if (cleanGate.first().isDigit() && cleanGate.length <= 6) "G$cleanGate" else cleanGate
+            if (labeled.length <= 7) return labeled
+        }
+        val cleanClock = depClock?.trim()?.takeIf { it.isNotEmpty() && it.length <= 7 }
+        if (cleanClock != null) return cleanClock
+    }
+    return displayNum.take(7)
+}
+
+internal fun hasNearTermLiveFlight(flights: List<TrackedFlight>, now: Long): Boolean {
+    val sixHours = TimeUnit.HOURS.toMillis(6)
+    return flights.any { f ->
+        if (f.isDemo || f.status?.isFinal == true || f.hasLandedAtDestination(now)) return@any false
+        if (f.liveWindow(now) != null) return@any true
+        val exp = f.departure?.expectedInstant?.toEpochMilli() ?: return@any false
+        exp in now..(now + sixHours)
+    }
+}
+
 internal object FlightLiveNotifications {
     private const val CHANNEL = "skyguard_flight_live"
+    internal const val LIVE_WORK_NAME = "SkyGuardFlightLiveWork"
     const val ACTION_OPEN_PASS = "com.skyguard.flight.ACTION_OPEN_PASS_FROM_LIVE"
     const val ACTION_REFRESH_LIVE = "com.skyguard.flight.ACTION_REFRESH_LIVE"
     const val EXTRA_PASS_ID = "boarding_pass_id"
@@ -65,30 +89,65 @@ internal object FlightLiveNotifications {
     private const val TAG_PREFIX = "flight_live:"
     private const val NOTIFICATION_ID = 1
     private val syncMutex = Mutex()
+    private val lastSignatureByTag = mutableMapOf<String, String>()
+
+    internal fun syncLiveWorkerSchedule(context: Context, flights: List<TrackedFlight>, now: Long = System.currentTimeMillis()) {
+        val wm = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
+        if (hasNearTermLiveFlight(flights, now)) {
+            wm.enqueueUniquePeriodicWork(
+                LIVE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                PeriodicWorkRequestBuilder<FlightLiveWorker>(15, TimeUnit.MINUTES).build(),
+            )
+        } else {
+            wm.cancelUniqueWork(LIVE_WORK_NAME)
+        }
+    }
 
     @SuppressLint("MissingPermission")
     suspend fun sync(context: Context, repository: SkyGuardRepository) = withContext(Dispatchers.IO) {
         syncMutex.withLock {
+            val now = System.currentTimeMillis()
+            val savedFlights = repository.getSavedFlights()
+            syncLiveWorkerSchedule(context, savedFlights, now)
             val manager = context.getSystemService(NotificationManager::class.java) ?: return@withLock
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED || !manager.areNotificationsEnabled()
-            ) return@withLock
+            if (!canPostNotifications(context)) return@withLock
+            val windows = savedFlights.mapNotNull { flight -> flight.liveWindow(now)?.let { flight to it } }
+            val activeTags = manager.activeNotifications.mapNotNull { it.tag?.takeIf { tag -> tag.startsWith(TAG_PREFIX) } }.toSet()
+            if (windows.isEmpty() && activeTags.isEmpty()) {
+                lastSignatureByTag.clear()
+                return@withLock
+            }
             manager.createNotificationChannel(NotificationChannel(
                 CHANNEL, context.getString(R.string.live_channel_name), NotificationManager.IMPORTANCE_LOW,
             ).apply { description = context.getString(R.string.live_channel_description) })
             if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return@withLock
-            val now = System.currentTimeMillis()
-            val windows = repository.getSavedFlights().mapNotNull { flight -> flight.liveWindow(now)?.let { flight to it } }
             val passes = if (windows.any { it.second.offerPass }) repository.getSavedBoardingPasses() else emptyList()
             val useMetricStyle = repository.getLiveMetricStyle()
             val desired = windows.mapTo(mutableSetOf()) { (flight, _) -> TAG_PREFIX + flight.id }
             manager.activeNotifications.filter { entry ->
                 entry.tag?.let { it.startsWith(TAG_PREFIX) && it !in desired } == true
-            }.forEach { manager.cancel(it.tag, it.id) }
+            }.forEach {
+                manager.cancel(it.tag, it.id)
+                lastSignatureByTag.remove(it.tag)
+            }
+            lastSignatureByTag.keys.retainAll(desired)
             for ((flight, window) in windows) {
+                val tag = TAG_PREFIX + flight.id
                 val shortcut = if (window.offerPass) flight.livePassShortcut(passes) else null
+                val progressPct = (flightProgress(flight, now).fraction * 100).toInt().coerceIn(0, 100)
+                val sig = listOf(
+                    flight.status?.name, flight.statusRaw, progressPct,
+                    flight.departure?.displayGate, flight.departure?.displayTerminal, flight.departure?.departureClock(),
+                    flight.arrival?.departureClock(), flight.arrival?.displayTerminal, flight.arrival?.baggageBelt,
+                    flight.departure?.expectedInstant?.epochSecond, flight.arrival?.expectedInstant?.epochSecond,
+                    window.offerPass, window.promote, shortcut?.passId, shortcut?.segment, useMetricStyle,
+                ).joinToString("|")
+                if (tag in activeTags && lastSignatureByTag[tag] == sig) continue
                 val notification = build(context, flight, window, shortcut, now, useMetricStyle)
-                runCatching { manager.notify(TAG_PREFIX + flight.id, NOTIFICATION_ID, notification) }
+                if (runCatching { manager.notify(tag, NOTIFICATION_ID, notification) }.isSuccess) {
+                    lastSignatureByTag[tag] = sig
+                }
             }
         }
     }
@@ -202,9 +261,12 @@ internal object FlightLiveNotifications {
             }
             if (window.promote) {
                 if (eta == null) {
-                    val chip = flight.departure?.displayGate?.takeIf { !departed && it.length <= 7 }
-                        ?: flight.departure?.departureClock()?.takeIf { !departed && it.length <= 7 }
-                        ?: displayNum.take(7)
+                    val chip = formatLiveChipText(
+                        flight.departure?.displayGate,
+                        flight.departure?.departureClock(),
+                        displayNum,
+                        departed,
+                    )
                     builder.setShortCriticalText(chip)
                 }
                 builder.setRequestPromotedOngoing(true)
@@ -356,6 +418,7 @@ class LiveRefreshReceiver : BroadcastReceiver() {
 internal fun enqueueQuickFlightRefresh(context: Context) {
     val wm = WorkManager.getInstance(context)
     val monitor = OneTimeWorkRequestBuilder<SkyGuardWorker>()
+        .setInputData(workDataOf(SkyGuardWorker.KEY_FORCE to true))
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .build()
     val live = OneTimeWorkRequestBuilder<FlightLiveWorker>().build()

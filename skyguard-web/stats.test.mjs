@@ -70,7 +70,8 @@ test('Connection hint explains CORS without blaming a key or promising direct ac
 })
 
 import {repairRows,reconcile} from './journal.mjs'
-import {carrierName,compareYears,timeBreakdown} from './stats.mjs'
+import {buildYearReviewStats,carrierName,compareYears,timeBreakdown} from './stats.mjs'
+import {buildTripGroups,createManualTripGroup,detachAutoTrip,formatFreshnessState,ungroupManualTrip} from './routes.mjs'
 test('compareYears and timeBreakdown separate block time and airborne time with denominators',()=>{
   const rows=[
     {day:'2025-01-10',from:'VKO',to:'IST',minutes:240,airborne:210},
@@ -118,4 +119,48 @@ test('Airport links correct the local duration and disallow duplicate segments',
   assert.equal(changed,1)
   assert.equal(row.minutes,420)
   assert.throws(()=>repairRows([row,...next],catalog.airports,'PARX','CDG'))
+})
+test('Manual trip grouping merges distant flights and split breaks both manual and auto groups',()=>{
+  const now=Date.UTC(2026,11,28,10,0)
+  const h=n=>now+n*3600000
+  const f1={id:'f1',number:'SU2404',from:'SVO',to:'FCO',departure:h(24),arrival:h(27)}
+  const f2={id:'f2',number:'AZ100',from:'FCO',to:'MXP',departure:h(29),arrival:h(30)}
+  const f3={id:'f3',number:'SU2405',from:'FCO',to:'SVO',departure:h(240),arrival:h(244)}
+  // Auto groups f1 + f2
+  const auto=buildTripGroups([f1,f2,f3],now)
+  assert.equal(auto.length,2)
+  assert.deepEqual(auto[0].legs.map(r=>r.id),['f1','f2'])
+  // Manual groups f1 + f3 with custom title
+  const manualState=createManualTripGroup({groups:[],detachedIds:[]},'Rome trip',['f1','f3'])
+  const manual=buildTripGroups([f1,f2,f3],now,manualState)
+  assert.equal(manual.length,2)
+  assert.equal(manual[0].title,'Rome trip')
+  assert.deepEqual(manual[0].legs.map(r=>r.id),['f1','f3'])
+  // Ungroup splits manual group and detaches underlying auto link
+  const ungrouped=ungroupManualTrip(manualState,manual[0].manualGroupId)
+  assert.equal(buildTripGroups([f1,f2,f3],now,ungrouped).length,3)
+  // Detaching auto chain splits f1 + f2
+  const splitAuto=buildTripGroups([f1,f2],now,detachAutoTrip({groups:[],detachedIds:[]},['f1','f2']))
+  assert.equal(splitAuto.length,2)
+})
+test('buildYearReviewStats and formatFreshnessState produce accurate summaries',()=>{
+  const rows=[
+    {day:'2026-03-10',from:'SVO',to:'FCO',number:'SU2404',airline:'Aeroflot',minutes:230,model:'Airbus A321'},
+    {day:'2026-06-15',from:'SVO',to:'HND',number:'SU260',airline:'Aeroflot',minutes:580,model:'Airbus A350'},
+  ]
+  const rev=buildYearReviewStats(rows,catalog,'2026')
+  assert.equal(rev.periodLabel,'2026')
+  assert.equal(rev.flightsCount,2)
+  assert.equal(rev.airportsCount,3)
+  assert.equal(rev.countriesCount,3)
+  assert.equal(rev.totalMinutes,810)
+  assert.ok(rev.totalKm>9000)
+  assert.ok(rev.earthLaps>0.2)
+  assert.equal(rev.longestRoute,'SVO → HND')
+  assert.match(rev.topAirline,/Aeroflot/)
+
+  const now=Date.UTC(2026,11,28,12,0)
+  assert.equal(formatFreshnessState({online:false,lastSyncAt:now-60000,now,hasRealFlights:true,en:true}).tone,'offline')
+  assert.equal(formatFreshnessState({online:true,lastSyncAt:now-300000,now,hasRealFlights:true,en:false}).tone,'fresh')
+  assert.equal(formatFreshnessState({online:true,lastSyncAt:now-7200000,now,hasRealFlights:true,en:true}).tone,'stale')
 })

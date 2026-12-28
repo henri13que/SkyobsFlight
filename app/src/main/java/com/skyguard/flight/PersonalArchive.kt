@@ -48,6 +48,7 @@ internal fun PersonalArchive(
     var confirmingUndo by remember { mutableStateOf(false) }
     var repair by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("") }
+    var showYearReview by rememberSaveable { mutableStateOf(false) }
     val missing = remember(journal,revision) { journal.flatMap { listOf(it.from,it.to) }.distinct().filter { journalAirport(it) == null }.sorted() }
     val linked = remember(journal) { journal.flatMap { listOfNotNull(it.sourceFrom,it.sourceTo) }.distinct().sorted() }
     fun commit(next: List<JournalLeg>, batch: Boolean = false, mapping: Boolean = false) {
@@ -173,6 +174,14 @@ internal fun PersonalArchive(
                             }
                         }
                     }
+                    if (!future && mine.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { showYearReview = true },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                        ) {
+                            Text(tr("Обзор года · 1:1 / 9:16", "Year in Review · 1:1 / 9:16"))
+                        }
+                    }
                 }
                 OutlinedTextField(filter,{filter=it.take(96)},Modifier.fillMaxWidth(),singleLine=true,
                     label={Text(tr("Поиск в статистике", "Search statistics"))},placeholder={Text(tr("Рейс, аэропорт, модель, борт", "Flight, airport, model, aircraft"))},
@@ -213,6 +222,15 @@ internal fun PersonalArchive(
                 }
             }
         }
+    }
+    if (showYearReview && mine.isNotEmpty()) {
+        val reviewRegistry = remember(mine, revision) {
+            mine.flatMap { listOf(it.from, it.to) }.distinct().associateWith { journalAirport(it) }
+        }
+        val reviewData = remember(mine, current, reviewRegistry) {
+            buildYearReviewData(mine, current ?: tr("Все годы", "All years"), reviewRegistry)
+        }
+        YearReviewDialog(data = reviewData, onDismiss = { showYearReview = false })
     }
     if (repair && (missing.isNotEmpty() || linked.isNotEmpty()) && !busy) JournalRepair(journal,(missing+linked).distinct(),{repair=false}) {
         repair=false

@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -102,11 +103,63 @@ fun ScheduleTab(
     val toCode = toAirport?.iata
     val routeCanRun = fromCode?.let(AviationRegistry::isValidIata) == true &&
         toCode?.let(AviationRegistry::isValidIata) == true && fromCode != toCode
+    var smartQuery by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    fun runSmartSearch() {
+        val q = smartQuery.trim()
+        if (q.isBlank()) return
+        val flightRe = Regex("""^([A-Z0-9]{2,3})\s*(\d{1,4}[A-Z]?)$""", RegexOption.IGNORE_CASE)
+        val routeSep = Regex("""^(.+?)\s*(?:\u2192|->|-|\u2013|\u2014)\s*(.+)$""")
+        val fm = flightRe.matchEntire(q)
+        if (fm != null && !(q.length == 3 && AviationRegistry.isValidIata(q.uppercase()))) {
+            onMode(ScheduleSearchMode.FLIGHT_NUMBER)
+            onFlightNumber((fm.groupValues[1] + fm.groupValues[2]).uppercase())
+            onSearch()
+            return
+        }
+        val rm = routeSep.matchEntire(q)
+        val parts = if (rm != null) listOf(rm.groupValues[1].trim(), rm.groupValues[2].trim())
+        else q.split(Regex("""\s+""")).filter(String::isNotBlank).takeIf { it.size == 2 }
+        if (parts != null && parts.size == 2) {
+            val a1 = AviationRegistry.findAirport(parts[0], parts[0], parts[0]) ?: AviationRegistry.searchAirports(parts[0]).firstOrNull()
+            val a2 = AviationRegistry.findAirport(parts[1], parts[1], parts[1]) ?: AviationRegistry.searchAirports(parts[1]).firstOrNull()
+            onMode(ScheduleSearchMode.ROUTE)
+            if (a1 != null) onSelectFrom(a1.iata) else onFrom(parts[0])
+            if (a2 != null) onSelectTo(a2.iata) else onTo(parts[1])
+            if (a1 != null && a2 != null && a1.iata != a2.iata) onSearch()
+            return
+        }
+        val single = AviationRegistry.findAirport(q, q, q) ?: AviationRegistry.searchAirports(q).firstOrNull()
+        if (single != null) {
+            onMode(ScheduleSearchMode.ROUTE)
+            onSelectFrom(single.iata)
+        } else {
+            onMode(ScheduleSearchMode.FLIGHT_NUMBER)
+            onFlightNumber(q.uppercase())
+            onSearch()
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(contentPadding),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            OutlinedTextField(
+                value = smartQuery,
+                onValueChange = { smartQuery = it.take(80) },
+                label = { Text(com.skyguard.flight.tr("Умный поиск: рейс, маршрут или город", "Smart search: flight, route or city")) },
+                placeholder = { Text(com.skyguard.flight.tr("SU2404 · SVO-IST · Москва Рим", "SU2404 · SVO-IST · Moscow Rome")) },
+                singleLine = true,
+                trailingIcon = {
+                    IconButton(onClick = { runSmartSearch() }, enabled = smartQuery.isNotBlank()) {
+                        Icon(Icons.Default.Search, stringResource(R.string.ui_search))
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { runSmartSearch() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         item {
             androidx.compose.material3.PrimaryTabRow(
                 selectedTabIndex = if (state.mode == ScheduleSearchMode.FLIGHT_NUMBER) 0 else 1,

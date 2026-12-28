@@ -553,13 +553,38 @@ export function setupJournal(catalog,flights,save,zone){
     if(confirm(tr('Восстановить '+(future?'планы и связанные карточки':'историю')+' до импорта? Другой раздел сохранится. Повторная отмена будет недоступна.','Restore '+(future?'plans and linked cards':'history')+' to the state before the import? The other section stays as it is. You cannot undo this again.')))commit(next)
   }
   $('rollback').onclick=()=>{if(undo&&confirm(tr('Вернуть журнал и планы к состоянию до импорта?','Return the logbook and plans to the state before the import?')))commit(undo)}
+  const askSecret=(title,confirmTwice=false)=>new Promise(resolve=>{
+    const dlg=document.createElement('dialog')
+    dlg.className='inlinePromptDlg'
+    const form=document.createElement('form')
+    const h=document.createElement('h3');h.textContent=title
+    const p1=document.createElement('input');p1.type='password';p1.autocomplete='off';p1.placeholder=tr('Пароль (от 12 символов)','Password (12+ chars)')
+    form.append(h,p1)
+    let p2=null
+    if(confirmTwice){p2=document.createElement('input');p2.type='password';p2.autocomplete='off';p2.placeholder=tr('Повторите пароль','Repeat password');form.append(p2)}
+    const err=document.createElement('small');err.className='muted';err.style.color='var(--err)';err.hidden=true
+    form.append(err)
+    const acts=document.createElement('div');acts.className='actions'
+    const ok=document.createElement('button');ok.type='submit';ok.textContent=tr('Продолжить','Continue')
+    const cancel=document.createElement('button');cancel.type='button';cancel.className='quiet';cancel.textContent=tr('Отмена','Cancel')
+    acts.append(ok,cancel);form.append(acts);dlg.append(form)
+    let done=false
+    const finish=v=>{if(done)return;done=true;dlg.close();dlg.remove();resolve(v)}
+    cancel.onclick=()=>finish(null)
+    dlg.oncancel=e=>{e.preventDefault();finish(null)}
+    form.onsubmit=e=>{
+      e.preventDefault()
+      if(confirmTwice&&p1.value.length<12){err.textContent=tr('Пароль должен быть не короче 12 символов.','The password must be at least 12 characters long.');err.hidden=false;return}
+      if(confirmTwice&&p1.value!==p2.value){err.textContent=tr('Пароли не совпадают.','The passwords do not match.');err.hidden=false;return}
+      if(!p1.value){err.textContent=tr('Введите пароль.','Enter password.');err.hidden=false;return}
+      finish(p1.value)
+    }
+    document.body.append(dlg);dlg.showModal();p1.focus()
+  })
   if($('exportSkyobs'))$('exportSkyobs').onclick=async()=>{
     if(!saved.length)return msg(tr('Журнал пуст — нечего экспортировать.','The logbook is empty, so there is nothing to export.'))
-    const pass=prompt(tr('Задайте пароль для шифрования .skyobs (не менее 12 символов):','Set a password to encrypt the .skyobs file (at least 12 characters):'))
+    const pass=await askSecret(tr('Пароль для шифрования .skyobs','Password to encrypt .skyobs'),true)
     if(pass===null)return
-    if(pass.length<12)return msg(tr('Пароль должен быть не короче 12 символов.','The password must be at least 12 characters long.'))
-    const check=prompt(tr('Повторите пароль:','Repeat the password:'))
-    if(check!==pass)return msg(tr('Пароли не совпадают.','The passwords do not match.'))
     try{
       msg(tr('Шифрование журнала…','Encrypting the logbook…'))
       const bytes=await encodeSkyobs(saved,pass)
@@ -568,13 +593,13 @@ export function setupJournal(catalog,flights,save,zone){
       link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
       link.click()
       setTimeout(()=>URL.revokeObjectURL(link.href),2000)
-      msg(tr('Зашифрованная копия .skyobs сохранена (','Encrypted .skyobs copy saved (flights: ')+saved.length+tr(' перелётов).',').'))
+      msg(tr('✓ Зашифрованная копия .skyobs сохранена (','✓ Encrypted .skyobs copy saved (flights: ')+saved.length+tr(' перелётов).',').'))
     }catch{msg(tr('Не удалось зашифровать файл .skyobs.','Could not encrypt the .skyobs file.'))}
   }
   if($('skyobsFile'))$('skyobsFile').onchange=async()=>{
     const file=$('skyobsFile').files?.[0];$('skyobsFile').value=''
     if(!file)return
-    const pass=prompt(tr('Введите пароль от резервной копии .skyobs:','Enter the password of the .skyobs backup:'))
+    const pass=await askSecret(tr('Пароль от резервной копии .skyobs','Password for .skyobs backup'),false)
     if(!pass)return
     try{
       msg(tr('Расшифровка .skyobs…','Decrypting .skyobs…'))
@@ -587,7 +612,7 @@ export function setupJournal(catalog,flights,save,zone){
       if(!confirm(tr('Импорт из .skyobs\nНайдено перелётов: '+imported.length+'\nНовых: '+added.length+' (прошлых: '+pastCount+', будущих планов: '+futureCount+')\nПропущено дублей: '+dups+'\n\nДобавить новые записи в журнал?',
         'Import from .skyobs\nFlights found: '+imported.length+'\nNew: '+added.length+' (past: '+pastCount+', upcoming plans: '+futureCount+')\nDuplicates skipped: '+dups+'\n\nAdd the new entries to the logbook?')))return msg(tr('Импорт .skyobs отменён.','The .skyobs import was cancelled.'))
       commit([...saved,...added],true,false)
-      msg(tr('Импортировано из .skyobs: +'+added.length+' (прошлых: '+pastCount+', будущих: '+futureCount+', дублей: '+dups+').','Imported from .skyobs: +'+added.length+' (past: '+pastCount+', upcoming: '+futureCount+', duplicates: '+dups+').'))
+      msg(tr('✓ Импортировано из .skyobs: +'+added.length+' (прошлых: '+pastCount+', будущих: '+futureCount+', дублей: '+dups+').','✓ Imported from .skyobs: +'+added.length+' (past: '+pastCount+', upcoming: '+futureCount+', duplicates: '+dups+').'))
     }catch(e){
       msg(e?.message==='format'?tr('Файл не похож на резервную копию SkyObs (.skyobs).','This file does not look like a SkyObs backup (.skyobs).'):tr('Не удалось расшифровать копию. Проверьте пароль.','Could not decrypt the backup. Check the password.'))
     }

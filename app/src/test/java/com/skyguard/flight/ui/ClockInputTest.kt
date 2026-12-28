@@ -15,4 +15,13 @@ class ClockInputTest {
         assertEquals("14:25", formatClockInput("", "14:25"))
         assertEquals("14:25", formatClockInput("", "1425"))
     }
+
+    @Test fun `inserts dashes in ISO date and handles backspace cleanly`() {
+        assertEquals("2026-", formatIsoDateInput("202", "2026"))
+        assertEquals("2026-12-", formatIsoDateInput("2026-1", "2026-12"))
+        assertEquals("2026-12-28", formatIsoDateInput("2026-12-2", "2026-12-28"))
+        assertEquals("2026", formatIsoDateInput("2026-", "2026"))
+        assertEquals("2026-12", formatIsoDateInput("2026-12-", "2026-12"))
+        assertEquals("2027-01-03", formatIsoDateInput("", "20270103"))
+    }
 }

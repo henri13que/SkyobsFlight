@@ -197,15 +197,31 @@ internal fun FlightsTab(
     onBackupLater: () -> Unit = {},
     oag: OagConnectionActions? = null,
     firstSteps: (@Composable () -> Unit)? = null,
+    onClearDemo: (() -> Unit)? = null,
     contentPadding: PaddingValues,
 ) {
     val now = sourceClock()
+    val context = LocalContext.current
+    val online = rememberOnlineState()
+    val groupRev by com.skyguard.flight.ManualTripGroupStore.revision.collectAsState()
+    val groupingPrefs = remember(groupRev) { com.skyguard.flight.ManualTripGroupStore.load(context) }
+    var showGroupDialog by rememberSaveable { mutableStateOf(false) }
     val focus = flights.focusFlight(now)
     var finishedOpen by rememberSaveable { mutableStateOf(false) }
     val pairs = androidx.compose.runtime.remember(flights, now, archive) {
         com.skyguard.flight.automaticTransfers(flights,now,archive).associateBy { it.outbound.reference.id }
     }
     val alerts = com.skyguard.flight.automaticAlerts(flights,now,archive)
+    if (showGroupDialog && flights.size >= 2) {
+        GroupFlightsDialog(
+            flights = flights.sortedBy { it.departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE },
+            onDismiss = { showGroupDialog = false },
+            onConfirm = { title, ids ->
+                com.skyguard.flight.ManualTripGroupStore.createGroup(context, title, ids)
+                showGroupDialog = false
+            },
+        )
+    }
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
@@ -234,52 +250,50 @@ internal fun FlightsTab(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                lastRefresh?.let {
-                    item(key = "updated") {
-                        Text(
-                            stringResource(R.string.text_pull_refresh, formatClock(it).orEmpty()),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                item(key = "freshness_bar") {
+                    FlightFreshnessBar(
+                        online = online,
+                        lastRefresh = lastRefresh,
+                        isRefreshing = isRefreshing,
+                        hasRealFlights = flights.any { !it.isDemo },
+                        now = now,
+                        onRefresh = onRefresh,
+                    )
                 }
                 if (missingBackups.isNotEmpty()) item(key = "backup_reminder") {
                     BackupReminderCard(missingBackups, onBackup, onBackupLater)
                 }
-                if (flights.any { it.isDemo }) item(key = "demo_notice") { DemoNotice() }
-                val orderedFlights = flights.sortedBy { it.departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE }
-                val flightById = orderedFlights.associateBy { it.id }
-                val nextByInbound = pairs.values.associate { it.inbound.reference.id to it.outbound.reference.id }
-                val hasInbound = pairs.keys
-                val tripGroups = mutableListOf<List<TrackedFlight>>()
-                val visitedIds = mutableSetOf<String>()
-                for (f in orderedFlights) {
-                    if (f.id in visitedIds || f.id in hasInbound) continue
-                    val chain = mutableListOf<TrackedFlight>()
-                    var cur: TrackedFlight? = f
-                    while (cur != null && cur.id !in visitedIds) {
-                        visitedIds += cur.id
-                        chain += cur
-                        val nextId = nextByInbound[cur.id]
-                        cur = if (nextId != null) flightById[nextId] else null
-                    }
-                    if (chain.isNotEmpty()) tripGroups += chain
+                if (flights.any { it.isDemo }) item(key = "demo_notice") { DemoNotice(onClearDemo) }
+                val tripGroups = com.skyguard.flight.buildDisplayTripGroups(flights, pairs, groupingPrefs)
+                val (finishedTrips, upcomingTrips) = tripGroups.partition { group ->
+                    group.legs.all { it.status?.isFinal == true || it.hasLandedAtDestination(now) }
                 }
-                for (f in orderedFlights) {
-                    if (f.id !in visitedIds) {
-                        visitedIds += f.id
-                        tripGroups += listOf(f)
+                if (flights.size >= 2) {
+                    item(key = "group_trips_action") {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (upcomingTrips.isNotEmpty()) stringResource(R.string.sg_upcoming) else "",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            TextButton(
+                                onClick = { showGroupDialog = true },
+                                shape = RoundedCornerShape(0.dp),
+                            ) {
+                                Text(com.skyguard.flight.tr("Собрать поездку", "Group trip"))
+                            }
+                        }
                     }
-                }
-                val (finishedTrips, upcomingTrips) = tripGroups.partition { chain ->
-                    chain.all { it.status?.isFinal == true || it.hasLandedAtDestination(now) }
                 }
                 listOf(
-                    R.string.sg_upcoming to upcomingTrips.sortedBy { it.first().departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE },
+                    R.string.sg_upcoming to upcomingTrips,
                     R.string.sg_finished to finishedTrips,
                 ).forEach { (label, groupList) ->
                     if (groupList.isEmpty()) return@forEach
-                    val totalLegs = groupList.sumOf { it.size }
+                    val totalLegs = groupList.sumOf { it.legs.size }
                     if (label == R.string.sg_finished) {
                         item(key = "finished_fold") {
                             MetroFold(stringResource(label) + " ($totalLegs)", finishedOpen) {
@@ -287,12 +301,13 @@ internal fun FlightsTab(
                             }
                         }
                         if (!finishedOpen) return@forEach
-                    } else if (groupList.size > 1) {
+                    } else if (groupList.size > 1 && flights.size < 2) {
                         item(key = "upcoming_label") {
                             Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
                         }
                     }
-                    groupList.forEach { chain ->
+                    groupList.forEach { group ->
+                        val chain = group.legs
                         if (chain.size == 1) {
                             val f = chain.first()
                             item(key = f.id) {
@@ -305,7 +320,7 @@ internal fun FlightsTab(
                                 first.departure?.iata?.takeIf(String::isNotBlank),
                                 last.arrival?.iata?.takeIf(String::isNotBlank),
                             ).joinToString(" → ")
-                            item(key = "trip_${first.id}") {
+                            item(key = "trip_${group.key}") {
                                 val dateLabel = uiDate(first.date) ?: first.date.orEmpty()
                                 Column(
                                     Modifier
@@ -319,17 +334,35 @@ internal fun FlightsTab(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text(
-                                            if (routeTitle.isNotBlank()) routeTitle else com.skyguard.flight.tr("Поездка", "Trip"),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        Text(
-                                            listOfNotNull(dateLabel.takeIf(String::isNotBlank), com.skyguard.flight.tr("${chain.size} рейса", "${chain.size} legs")).joinToString(" · "),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                group.title ?: if (routeTitle.isNotBlank()) routeTitle else com.skyguard.flight.tr("Поездка", "Trip"),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Text(
+                                                listOfNotNull(
+                                                    if (group.title != null) routeTitle.takeIf(String::isNotBlank) else null,
+                                                    dateLabel.takeIf(String::isNotBlank),
+                                                    com.skyguard.flight.tr("${chain.size} рейса", "${chain.size} legs"),
+                                                ).joinToString(" · "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                if (group.manualGroupId != null) {
+                                                    com.skyguard.flight.ManualTripGroupStore.ungroup(context, group.manualGroupId)
+                                                } else {
+                                                    com.skyguard.flight.ManualTripGroupStore.detachAutoChain(context, chain.map { it.id })
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(0.dp),
+                                        ) {
+                                            Text(com.skyguard.flight.tr("Разделить", "Split"), fontSize = 12.sp)
+                                        }
                                     }
                                     chain.forEach { leg ->
                                         pairs[leg.id]?.let { pair -> AutoTransferCard(pair, now, oag) }
@@ -1294,6 +1327,7 @@ fun FlightDetailsDialog(
     onLookupInbound: () -> Unit = {},
     onSetPassengerDeadlines: ((String, PassengerDeadlineOverrides?) -> Unit)? = null,
     yandexCopyright: YandexCopyright? = null,
+    onClearDemo: (() -> Unit)? = null,
 ) {
     val now = sourceClock()
     androidx.compose.runtime.LaunchedEffect(flight.id, archived, flight.status, flight.hasLandedAtDestination(now)) {
@@ -1395,7 +1429,9 @@ fun FlightDetailsDialog(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (flight.isDemo) item(key = "demo_notice") { DemoNotice() }
+                    if (flight.isDemo) item(key = "demo_notice") {
+                        DemoNotice(onClearDemo?.let { clear -> { clear(); onDismiss() } })
+                    }
                     item(key = "routeMap") {
                         val route = flight.copy(live = flight.routeObservation(now))
                         val obs = flight.routeObservation(now)

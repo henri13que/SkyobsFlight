@@ -12,6 +12,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
@@ -60,26 +65,35 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            val prefs = getSharedPreferences("skyobs_ui_prompts", MODE_PRIVATE)
+            if (!prefs.getBoolean("notif_prompted_v1", false)) {
+                prefs.edit().putBoolean("notif_prompted_v1", true).apply()
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
 
         WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
             "SkyGuardMonitorWork",
-            ExistingPeriodicWorkPolicy.UPDATE,
+            ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<SkyGuardWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build(),
         )
-
-        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
-            "SkyGuardFlightLiveWork",
-            ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<FlightLiveWorker>(15, TimeUnit.MINUTES).build(),
-        )
         if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
-            SkyGuardFlightTheme(dark = AppTheme.isDark(this)) {
+            val themeRev by AppTheme.revision.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val dark = remember(themeRev, systemDark) { AppTheme.isDark(this) }
+            SideEffect {
+                val barStyle = if (dark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+            SkyGuardFlightTheme(dark = dark) {
                 DashboardScreen(viewModel = viewModel)
             }
         }

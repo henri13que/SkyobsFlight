@@ -15,6 +15,7 @@ import {
   bcbpSourceRu,
 } from './pass-enrich.mjs'
 import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
+import { loadPasses, PASS_STORE, restorePassesFromBackup } from './wallet.mjs'
 
 test('formatBaggageRu decodes multipliers, NIL, pounds and pieces', () => {
   assert.equal(formatBaggageRu('2x23KG'), '2 × 23 кг (46 кг)')
@@ -67,16 +68,59 @@ test('BCBP human-readable decoders match Android BcbpCodes', () => {
   assert.equal(bcbpDocTypeRu('B'), 'Посадочный талон')
 })
 
-test('encodeWalletBackup / decodeWalletBackup round-trips baggage, lounge and travel wallet', async () => {
+test('encodeWalletBackup / decodeWalletBackup round-trips v2 wallet (passes, tickets, guests)', async () => {
   const bundle = {
     baggageItems: [{ id: 'b1', passId: 'p1', kind: 'checked', status: 'dropped', tagNumber: '0235123456', weightKg: 19.5 }],
     loungeCards: [{ id: 'l1', service: 'LoungeKey', rawValue: 'LK123456' }],
     travelWalletItems: [{ id: 't1', kind: 'insurance', title: 'Полис VZR' }],
+    boardingPasses: [{
+      id: 'bp-android-1',
+      rawValue: 'M1IVANOV/IVAN         EABC123 SVOFCO SU 2404 363Y012A0045 100',
+      passengerName: 'IVANOV/IVAN',
+      pnr: 'ABC123',
+      fromIata: 'SVO',
+      toIata: 'FCO',
+      flightNumber: 'SU2404',
+      flightDateIso: '2026-12-29',
+      seat: '12A',
+      displayFormat: 'PDF_417',
+    }],
+    tickets: [{ id: 'tk-1', pnr: 'ABC123', ticketNumber: '555-2109876543', route: 'SVO → FCO' }],
+    guestPassIds: ['bp-android-1'],
   }
   const bytes = await encodeWalletBackup(bundle, 'сильный-пароль-2026')
   const restored = await decodeWalletBackup(bytes, 'сильный-пароль-2026')
+  assert.equal(restored.schemaVersion, 2)
   assert.deepEqual(restored.baggageItems, bundle.baggageItems)
   assert.deepEqual(restored.loungeCards, bundle.loungeCards)
   assert.deepEqual(restored.travelWalletItems, bundle.travelWalletItems)
+  assert.deepEqual(restored.boardingPasses, bundle.boardingPasses)
+  assert.deepEqual(restored.tickets, bundle.tickets)
+  assert.deepEqual(restored.guestPassIds, bundle.guestPassIds)
   await assert.rejects(() => decodeWalletBackup(bytes, 'wrong-password-123'))
+
+  const mem = new Map()
+  const prevStorage = globalThis.localStorage
+  globalThis.localStorage = {
+    getItem: k => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => { mem.set(k, String(v)) },
+    removeItem: k => { mem.delete(k) },
+  }
+  try {
+    const count = restorePassesFromBackup(restored.boardingPasses)
+    assert.equal(count, 1)
+    const saved = loadPasses()
+    assert.equal(saved.length, 1)
+    assert.equal(saved[0].id, 'bp-android-1')
+    assert.equal(saved[0].number, 'SU2404')
+    assert.equal(saved[0].from, 'SVO')
+    assert.equal(saved[0].to, 'FCO')
+    assert.equal(saved[0].date, '2026-12-29')
+    assert.equal(saved[0].seat, '12A')
+    assert.equal(saved[0].displayFormat, 'pdf417')
+    assert.ok(mem.has(PASS_STORE))
+  } finally {
+    if (prevStorage === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = prevStorage
+  }
 })

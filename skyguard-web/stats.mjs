@@ -473,11 +473,182 @@ function showRankings(parent,rows,analytics,catalog){
     value(regs,ranks.get('Повторные борта')?.size||0,tr('Повторных бортов','Repeat aircraft'),'sky')
   }
 }
+export function buildYearReviewStats(rows,catalog,periodLabel=''){
+  const ports=catalog?.airports||{}
+  let kmTotal=0,longestKm=0,longestRoute=''
+  const haversine=(a,b)=>{
+    const R=6371,dLat=(b[3]-a[3])*Math.PI/180,dLon=(b[4]-a[4])*Math.PI/180
+    const s=Math.sin(dLat/2)**2+Math.cos(a[3]*Math.PI/180)*Math.cos(b[3]*Math.PI/180)*Math.sin(dLon/2)**2
+    return Math.round(2*R*Math.atan2(Math.sqrt(s),Math.sqrt(1-s)))
+  }
+  for(const r of rows){
+    const a=ports[r.from],b=ports[r.to]
+    if(a&&b&&Number.isFinite(a[3])&&Number.isFinite(b[3])){
+      const d=haversine(a,b)
+      kmTotal+=d
+      if(d>longestKm){longestKm=d;longestRoute=r.from+' → '+r.to}
+    }
+  }
+  const totalMinutes=rows.reduce((s,r)=>s+(r.minutes>0?r.minutes:0),0)
+  const airportList=rows.flatMap(r=>[r.from,r.to]).filter(Boolean)
+  const airports=[...new Set(airportList)]
+  const countries=[...new Set(airportList.map(c=>ports[c]?.[6]).filter(Boolean))]
+  const airlinesList=rows.map(r=>carrierName(r,catalog?.airlines||{})).filter(Boolean)
+  const modelsList=rows.map(r=>r.model?.trim()).filter(v=>v&&v!=='()')
+  const topAirline=count(airlinesList)[0]
+  const topAp=count(airportList)[0]
+  const topModel=count(modelsList)[0]
+  const topApCity=topAp?(tr(catalog?.ru?.[topAp[0]]?.[0],'')||ports[topAp[0]]?.[0]||''):''
+  const years=[...new Set(rows.map(r=>r.day?.slice(0,4)).filter(Boolean))].sort()
+  const fallbackRange=years.length===1?years[0]:years.length>1?years[0]+' – '+years.at(-1):tr('Все годы','All years')
+  return {
+    periodLabel:periodLabel||fallbackRange,
+    flightsCount:rows.length,
+    totalKm:kmTotal,
+    earthLaps:kmTotal/40075,
+    totalMinutes,
+    airportsCount:airports.length,
+    countriesCount:countries.length,
+    airlinesCount:new Set(airlinesList).size,
+    longestRoute:longestRoute||null,
+    longestKm:longestKm||null,
+    topAirline:topAirline?topAirline[0]+' · '+topAirline[1]:null,
+    topAirport:topAp?[topAp[0],topApCity].filter(Boolean).join(' · ')+' · '+topAp[1]:null,
+    topAircraft:topModel?topModel[0]+' · '+topModel[1]:null,
+  }
+}
+
+export function renderYearReviewCanvas(canvas,stats,portrait=false){
+  const w=1080,h=portrait?1920:1080
+  canvas.width=w;canvas.height=h
+  const ctx=canvas.getContext('2d')
+  const bg=ctx.createLinearGradient(0,0,w,h)
+  bg.addColorStop(0,'#07111F');bg.addColorStop(.5,'#0F2442');bg.addColorStop(1,'#081527')
+  ctx.fillStyle=bg;ctx.fillRect(0,0,w,h)
+  const glow=ctx.createRadialGradient(w*.85,h*.16,10,w*.85,h*.16,w*.7)
+  glow.addColorStop(0,'rgba(56,189,248,.26)');glow.addColorStop(1,'rgba(56,189,248,0)')
+  ctx.fillStyle=glow;ctx.fillRect(0,0,w,h)
+  const strip=ctx.createLinearGradient(0,0,w,0)
+  strip.addColorStop(0,'#38BDF8');strip.addColorStop(.5,'#A855F7');strip.addColorStop(1,'#FBBF24')
+  ctx.fillStyle=strip;ctx.fillRect(0,0,w,14)
+  ctx.strokeStyle='rgba(56,189,248,.14)';ctx.lineWidth=3
+  ctx.beginPath()
+  ctx.moveTo(-40,h*.72);ctx.quadraticCurveTo(w*.45,h*.48,w+40,h*.62)
+  ctx.moveTo(-20,h*.82);ctx.quadraticCurveTo(w*.52,h*.58,w+20,h*.76)
+  ctx.stroke()
+  const pad=72,topY=portrait?150:92
+  ctx.fillStyle='#38BDF8';ctx.font='700 34px Mulish, system-ui, sans-serif'
+  ctx.fillText('SKYOBS',pad,topY)
+  ctx.fillStyle='#FFFFFF';ctx.font=`700 ${portrait?74:60}px Mulish, system-ui, sans-serif`
+  ctx.fillText(tr('Обзор полётов','Flight Review'),pad,topY+(portrait?94:76))
+  ctx.fillStyle='#FBBF24';ctx.font=`700 ${portrait?42:36}px Mulish, system-ui, sans-serif`
+  ctx.fillText(stats.periodLabel,pad,topY+(portrait?152:126))
+  const gridTop=topY+(portrait?220:168),gap=22,colW=(w-pad*2-gap)/2,rowH=portrait?196:140
+  const kmStr=stats.totalKm>0?format(stats.totalKm)+tr(' км',' km'):'—'
+  const laps=stats.earthLaps>=0.05?stats.earthLaps.toFixed(1)+'× '+tr('вокруг Земли','around Earth'):tr('По дуге','Great circle')
+  const timeStr=stats.totalMinutes>0?time(stats.totalMinutes):'—'
+  const tiles=[
+    [String(stats.flightsCount),tr('Перелёты','Flights'),'#FFFFFF'],
+    [kmStr,laps,'#38BDF8'],
+    [timeStr,tr('Время в пути','Travel time'),'#FFFFFF'],
+    [String(stats.airportsCount),tr('Аэропорты','Airports'),'#38BDF8'],
+    [String(stats.countriesCount),tr('Страны','Countries'),'#FBBF24'],
+    [String(stats.airlinesCount),tr('Авиакомпании','Airlines'),'#FFFFFF'],
+  ]
+  tiles.forEach(([val,lbl,tint],i)=>{
+    const col=i%2,row=Math.floor(i/2),x=pad+col*(colW+gap),y=gridTop+row*(rowH+gap)
+    ctx.fillStyle='#142640';ctx.fillRect(x,y,colW,rowH)
+    ctx.strokeStyle='#25436B';ctx.lineWidth=2;ctx.strokeRect(x,y,colW,rowH)
+    ctx.fillStyle=tint;ctx.font=`700 ${portrait?54:42}px Mulish, system-ui, sans-serif`
+    ctx.fillText(val,x+28,y+(portrait?94:70))
+    ctx.fillStyle='#94A3B8';ctx.font=`500 ${portrait?26:23}px Mulish, system-ui, sans-serif`
+    ctx.fillText(lbl,x+28,y+(portrait?144:108))
+  })
+  const hiTop=gridTop+3*(rowH+gap)+(portrait?26:12)
+  const hiRows=[
+    stats.longestRoute&&[tr('Самый длинный маршрут','Longest route'),stats.longestRoute+(stats.longestKm?' · '+format(stats.longestKm)+tr(' км',' km'):'')],
+    stats.topAirline&&[tr('Любимая авиакомпания','Top airline'),stats.topAirline],
+    stats.topAirport&&[tr('Частый аэропорт','Top airport'),stats.topAirport],
+    stats.topAircraft&&[tr('Частый самолёт','Top aircraft'),stats.topAircraft],
+  ].filter(Boolean)
+  if(hiRows.length){
+    const step=portrait?106:60,hiH=Math.min(hiRows.length*step+40,h-hiTop-104)
+    ctx.fillStyle='#142640';ctx.fillRect(pad,hiTop,w-pad*2,hiH)
+    ctx.strokeStyle='#25436B';ctx.lineWidth=2;ctx.strokeRect(pad,hiTop,w-pad*2,hiH)
+    hiRows.forEach(([k,v],i)=>{
+      const ly=hiTop+42+i*step
+      if(ly+28<hiTop+hiH){
+        ctx.fillStyle='#94A3B8';ctx.font=`500 ${portrait?24:20}px Mulish, system-ui, sans-serif`
+        ctx.fillText(k,pad+28,ly+(portrait?0:8))
+        ctx.fillStyle='#FFFFFF';ctx.font=`700 ${portrait?32:26}px Mulish, system-ui, sans-serif`
+        const txt=String(v).slice(0,portrait?36:30)
+        if(portrait)ctx.fillText(txt,pad+28,ly+40)
+        else ctx.fillText(txt,w-pad-28-ctx.measureText(txt).width,ly+8)
+      }
+    })
+  }
+  ctx.fillStyle='#94A3B8';ctx.font='500 24px Mulish, system-ui, sans-serif'
+  ctx.fillText('skyobs.fly · '+tr('Личный журнал перелётов','Personal flight logbook'),pad,h-48)
+}
+
+export function openYearReviewDialog(rows,catalog,periodLabel=''){
+  const stats=buildYearReviewStats(rows,catalog,periodLabel)
+  const dlg=document.createElement('dialog')
+  dlg.className='yearReviewDlg'
+  const head=el(dlg,'div','','bar keyTitle')
+  el(head,'h2',tr('Обзор года · карточка','Year in Review · card'))
+  const closeBtn=action(head,'×',()=>dlg.close(),'quiet')
+  closeBtn.setAttribute('aria-label',tr('Закрыть','Close'))
+  const modeBar=el(dlg,'div','','actions')
+  let portrait=false
+  const sqBtn=action(modeBar,tr('1:1 Квадрат','1:1 Square'),()=>{portrait=false;redraw()})
+  const stBtn=action(modeBar,tr('9:16 Сторис','9:16 Stories'),()=>{portrait=true;redraw()},'quiet')
+  const wrap=el(dlg,'div','','yearReviewPreview')
+  const canvas=document.createElement('canvas')
+  wrap.append(canvas)
+  const msg=el(dlg,'p','','statsNote')
+  const acts=el(dlg,'div','','actions')
+  const redraw=()=>{
+    toggle(sqBtn,!portrait);toggle(stBtn,portrait)
+    sqBtn.className=portrait?'quiet':''
+    stBtn.className=portrait?'':'quiet'
+    canvas.className=portrait?'portrait':''
+    renderYearReviewCanvas(canvas,stats,portrait)
+  }
+  const fileName=()=>`SkyObs_Review_${stats.periodLabel.replace(/[^A-Za-z0-9_-]/g,'_')||'all'}_${portrait?'9x16':'1x1'}.png`
+  const download=()=>{
+    const a=document.createElement('a')
+    a.download=fileName();a.href=canvas.toDataURL('image/png');a.click()
+    msg.textContent=tr('✓ Карточка PNG сохранена','✓ PNG card saved')
+  }
+  action(acts,tr('Поделиться','Share'),async()=>{
+    try{
+      const blob=await new Promise(res=>canvas.toBlob(res,'image/png'))
+      const file=blob&&new File([blob],fileName(),{type:'image/png'})
+      if(file&&navigator.canShare?.({files:[file]})){
+        await navigator.share({files:[file],title:'SkyObs · '+stats.periodLabel})
+        msg.textContent=tr('✓ Готово к отправке','✓ Shared')
+        return
+      }
+    }catch{}
+    download()
+  })
+  action(acts,tr('Скачать PNG','Download PNG'),download,'quiet')
+  dlg.onclose=()=>dlg.remove()
+  document.body.append(dlg)
+  redraw()
+  dlg.showModal()
+}
+
 export function drawProfile(parent,{rows,future,catalog,totals,analytics,months}){
   const profile=el(parent,'section','','profile')
   const years=[...new Set(rows.map(r=>r.day.slice(0,4)))].sort()
   const range=[years[0],years.at(-1)].filter((v,i,all)=>!i||v!==all[0]).join(' – ')
-  el(profile,'small',(future?tr('ПЛАНЫ','PLANS'):tr('МОИ ПОЛЁТЫ','MY FLIGHTS'))+'   /   '+range,'profileStamp')
+  const stampBar=el(profile,'div','','bar')
+  el(stampBar,'small',(future?tr('ПЛАНЫ','PLANS'):tr('МОИ ПОЛЁТЫ','MY FLIGHTS'))+'   /   '+range,'profileStamp')
+  if(!future&&rows.length){
+    action(stampBar,tr('Обзор года · 1:1 / 9:16','Year in Review · 1:1 / 9:16'),()=>openYearReviewDialog(rows,catalog,range),'quiet miniBtn')
+  }
   const first=el(profile,'div','','statGrid three heroStats')
   value(first,rows.length,tr('Перелёты','Flights'))
   value(first,totals.codes.length,tr('Аэропорты','Airports'),'sky')

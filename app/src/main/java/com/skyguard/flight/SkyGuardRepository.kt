@@ -1410,7 +1410,9 @@ class SkyGuardRepository(context: Context) {
 
     suspend fun notifyKnownAircraft() = withContext(Dispatchers.IO) {
         aircraftNoticeMutex.withLock {
+            val now = System.currentTimeMillis()
             for (flight in getSavedFlights()) {
+                if (flight.isDemo || flight.hasLandedAtDestination(now)) continue
                 val notice = SkyGuardNotifications.aircraftAssignment(flight, appContext) ?: continue
                 val registration = normalizeRegKey(flight.aircraftReg.orEmpty())
                 val key = "notified_aircraft_${flight.id}"
@@ -2818,6 +2820,12 @@ class SkyGuardRepository(context: Context) {
 
     suspend fun addFlight(flight: TrackedFlight): List<TrackedFlight> =
         withContext(Dispatchers.IO) {
+            val initialReg = normalizeRegKey(flight.aircraftReg.orEmpty())
+            if (initialReg.isNotBlank() && !flight.isDemo) {
+                val key = "notified_aircraft_${flight.id}"
+                val sent = prefs.getStringSet(key, emptySet()).orEmpty()
+                if (initialReg !in sent) prefs.edit { putStringSet(key, sent + initialReg) }
+            }
             updateFlights { list -> upsertFlight(list, flight).map { saved ->
                 if (saved.journalOwner != null && saved.legKey == flight.legKey) saved.copy(journalOwner = null) else saved
             } }.also { scheduleAirborne(it) }

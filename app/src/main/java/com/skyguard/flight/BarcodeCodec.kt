@@ -102,6 +102,52 @@ object BarcodeCodec {
     }
 
     /**
+     * Извлекает текст из PDF (до 4 страниц) или изображения через локальный ML Kit OCR для формы «Из брони / билета».
+     */
+    suspend fun extractTextFromDocument(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+        val ocrReader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            if (isPdfUri(context, uri)) {
+                val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return@withContext ""
+                pfd.use { fd ->
+                    PdfRenderer(fd).use { renderer ->
+                        val pages = minOf(renderer.pageCount, 4)
+                        val sb = StringBuilder()
+                        for (i in 0 until pages) {
+                            renderer.openPage(i).use { page ->
+                                val scale = (1600f / page.width.coerceAtLeast(1)).coerceIn(1.5f, 3.0f)
+                                val bmpW = (page.width * scale).toInt().coerceIn(400, 2000)
+                                val bmpH = (page.height * scale).toInt().coerceIn(400, 2800)
+                                val bitmap = createBitmap(bmpW, bmpH)
+                                try {
+                                    Canvas(bitmap).drawColor(Color.WHITE)
+                                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    val txt = runCatching { ocrReader.awaitText(InputImage.fromBitmap(bitmap, 0)) }.getOrDefault("")
+                                    if (txt.isNotBlank()) sb.appendLine(txt)
+                                } finally {
+                                    bitmap.recycle()
+                                }
+                            }
+                        }
+                        sb.toString().trim()
+                    }
+                }
+            } else {
+                val direct = runCatching { ocrReader.awaitText(InputImage.fromFilePath(context, uri)) }.getOrDefault("")
+                if (direct.isNotBlank()) return@withContext direct.trim()
+                val bitmap = decodeSampledBitmap(context, uri, maxDim = 2200) ?: return@withContext ""
+                try {
+                    runCatching { ocrReader.awaitText(InputImage.fromBitmap(bitmap, 0)) }.getOrDefault("").trim()
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        } finally {
+            runCatching { ocrReader.close() }
+        }
+    }
+
+    /**
      * Считывает штрих-коды (QR, PDF417, Aztec, 1D) из выбранного изображения или PDF-документа.
      */
     suspend fun decodeFromUri(context: Context, uri: Uri): List<DecodedBarcode> = decodeDocument(context, uri).codes

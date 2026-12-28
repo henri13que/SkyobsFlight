@@ -433,7 +433,7 @@ private fun DataSection(viewModel: FlightDashboardViewModel, keys: ApiKeys, onEx
         }
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.accent)
     }
-    HubCard { WalletBackupPanel(lounges) }
+    HubCard { WalletBackupPanel(lounges, onRestored = viewModel::reloadWalletFromStorage) }
     HubCard {
         ApiKeysBackupPanel(keys)
         TextButton(onClick = onOpenKeys, shape = MaterialTheme.shapes.small) { Text(tr("Открыть «Мои API»", "Open My APIs")) }

@@ -7,6 +7,7 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
   try{
     tg.ready?.()
     tg.expand?.()
+    window.skyobsTheme?.useTelegram?.(tg)
     const syncBack=()=>{
       const openDlg=[...document.querySelectorAll('dialog[open]')].pop()
       if(openDlg||currentTab!=='flights')tg.BackButton?.show?.()
@@ -24,12 +25,12 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 })()
 const canPublish=location.origin==='https://skyobs.pages.dev'
 const checksByFlight=new Map()
-import {chains,estimateMct} from './routes.mjs'
+import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,formatFreshnessState} from './routes.mjs'
 import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs,statusPauseMs} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
-import {renderWalletView,loadPasses,savePasses,PASS_STORE} from './wallet.mjs'
+import {renderWalletView,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
@@ -486,6 +487,47 @@ function checkKey(r){return [r.number,r.from,r.to,r.departure].join("/")}
 // Values are functions, so that a language switch also translates earlier checks.
 function lastCheckText(r){return checksByFlight.get(checkKey(r))?.()}
 const openCardFolds=new Set()
+let webLastSyncAt=0
+function openGroupFlightsDialog(){
+  const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
+  if(sorted.length<2)return
+  const dlg=document.createElement('dialog')
+  dlg.className='inlinePromptDlg'
+  const form=document.createElement('form')
+  const h=document.createElement('h3');h.textContent=tr('Объединить рейсы в поездку','Group flights into a trip')
+  const hint=document.createElement('small');hint.className='muted';hint.textContent=tr('Выберите 2 или более рейсов — они будут показаны единой карточкой поездки.','Select 2 or more flights to display them together as one trip.')
+  const titleIn=document.createElement('input');titleIn.type='text';titleIn.maxLength=60;titleIn.placeholder=tr('Название поездки (необязательно) · Рим · декабрь','Trip name (optional) · Rome · Dec')
+  const list=document.createElement('div');list.className='groupPickList'
+  const selected=new Set()
+  const ok=document.createElement('button');ok.type='submit';ok.disabled=true
+  const syncOk=()=>{ok.disabled=selected.size<2;ok.textContent=tr(`Объединить (${selected.size})`,`Group (${selected.size})`)}
+  syncOk()
+  for(const r of sorted){
+    const lbl=document.createElement('label');lbl.className='tkTrackCheck'
+    const cb=document.createElement('input');cb.type='checkbox'
+    cb.onchange=()=>{if(cb.checked)selected.add(r.id);else selected.delete(r.id);syncOk()}
+    const day=wall(r.departure,tz(r.from)).slice(0,10)
+    lbl.append(cb,' ',[r.number,(r.from||'?')+' → '+(r.to||'?'),day].filter(Boolean).join(' · '))
+    list.append(lbl)
+  }
+  const acts=document.createElement('div');acts.className='actions'
+  const cancel=document.createElement('button');cancel.type='button';cancel.className='quiet';cancel.textContent=tr('Отмена','Cancel')
+  cancel.onclick=()=>dlg.close()
+  acts.append(ok,cancel)
+  form.append(h,hint,titleIn,list,acts)
+  form.onsubmit=e=>{
+    e.preventDefault()
+    if(selected.size<2)return
+    const next=createManualTripGroup(loadTripGrouping(),titleIn.value,[...selected])
+    saveTripGrouping(next)
+    dlg.close()
+    render()
+    notice(tr('Поездка объединена','Trip grouped'))
+  }
+  dlg.append(form)
+  dlg.onclose=()=>dlg.remove()
+  document.body.append(dlg);dlg.showModal()
+}
 function render(){
   const host=$('#cards')
   for(const d of host.querySelectorAll('details')){
@@ -495,6 +537,28 @@ function render(){
   host.replaceChildren()
   $('#intro').hidden=!!viewKey||rows.length>0
   if(viewKey){if(shared && shared.expires>Date.now())show(shared);return}
+  const now=Date.now()
+  if(rows.length){
+    const latestSync=Math.max(webLastSyncAt,...rows.map(r=>Math.max(r.updated||0,r.live?.fetchedAt||0)))
+    const fresh=formatFreshnessState({
+      online:typeof navigator==='undefined'||navigator.onLine!==false,
+      lastSyncAt:latestSync,
+      now,
+      hasRealFlights:rows.some(r=>!r.demo),
+      en:en(),
+    })
+    const bar=document.createElement('div');bar.className='freshnessBar '+fresh.tone
+    const dot=document.createElement('span');dot.className='freshnessDot';dot.setAttribute('aria-hidden','true')
+    const txt=document.createElement('span');txt.className='freshnessText';txt.textContent=fresh.label
+    bar.append(dot,txt)
+    if(fresh.showRefresh){
+      const refBtn=document.createElement('button');refBtn.type='button';refBtn.className='quiet miniBtn'
+      refBtn.textContent=tr('Обновить','Refresh')
+      refBtn.onclick=()=>{webLastSyncAt=Date.now();autoRefreshStatuses(true);pollApproachingFlights();loadFavtIfNeeded(true);render()}
+      bar.append(refBtn)
+    }
+    host.append(bar)
+  }
   const demoCount=rows.filter(r=>r.demo).length
   if(demoCount){
     const bar=document.createElement('div');bar.className='demoBanner'
@@ -506,22 +570,49 @@ function render(){
     bar.append(txt,clearBtn)
     host.append(bar)
   }
-  const now=Date.now()
-  const groups=chains(rows,now)
-  const activeGroups=groups.filter(g=>g.some(r=>(r.arr?.time??r.arrival)>now))
-  const archivedGroups=groups.filter(g=>g.every(r=>(r.arr?.time??r.arrival)<=now))
-  const paintGroup=(group,target)=>{
+  if(rows.length>=2){
+    const toolRow=document.createElement('div');toolRow.className='tripToolsBar'
+    const grpBtn=document.createElement('button');grpBtn.type='button';grpBtn.className='quiet miniBtn'
+    grpBtn.textContent=tr('Собрать поездку','Group trip')
+    grpBtn.onclick=openGroupFlightsDialog
+    toolRow.append(grpBtn)
+    host.append(toolRow)
+  }
+  const groupingState=loadTripGrouping()
+  const groups=buildTripGroups(rows,now,groupingState)
+  const activeGroups=groups.filter(g=>g.legs.some(r=>(r.arr?.time??r.arrival)>now))
+  const archivedGroups=groups.filter(g=>g.legs.every(r=>(r.arr?.time??r.arrival)<=now))
+  const paintGroup=(groupObj,target)=>{
+    const group=groupObj.legs
     let groupHost=target
     if(group.length>1){
       const wrap=document.createElement('section')
       wrap.className='tripGroup'
       const hdr=document.createElement('div')
       hdr.className='tripGroupHeader'
+      const titleBox=document.createElement('div')
       const title=document.createElement('strong')
-      title.textContent=(group[0].from||'?')+' → '+(group[group.length-1].to||'?')
+      const routeTxt=(group[0].from||'?')+' → '+(group[group.length-1].to||'?')
+      title.textContent=groupObj.title||routeTxt
+      titleBox.append(title)
+      if(groupObj.title){
+        const sub=document.createElement('small');sub.className='muted';sub.textContent=' · '+routeTxt
+        titleBox.append(sub)
+      }
+      const right=document.createElement('div');right.className='tripGroupRight'
       const meta=document.createElement('span')
       meta.textContent=tr(group.length+' рейса',group.length+' legs')
-      hdr.append(title,meta)
+      const splitBtn=document.createElement('button');splitBtn.type='button';splitBtn.className='quiet miniBtn'
+      splitBtn.textContent=tr('Разделить','Split')
+      splitBtn.onclick=()=>{
+        const cur=loadTripGrouping()
+        const next=groupObj.manualGroupId?ungroupManualTrip(cur,groupObj.manualGroupId):detachAutoTrip(cur,group.map(x=>x.id))
+        saveTripGrouping(next)
+        render()
+        notice(tr('Рейсы разделены','Flights split'))
+      }
+      right.append(meta,splitBtn)
+      hdr.append(titleBox,right)
       wrap.append(hdr)
       target.append(wrap)
       groupHost=wrap
@@ -573,7 +664,7 @@ function render(){
   }
   for(const group of activeGroups)paintGroup(group,$('#cards'))
   if(archivedGroups.length){
-    const count=archivedGroups.reduce((n,g)=>n+g.length,0)
+    const count=archivedGroups.reduce((n,g)=>n+g.legs.length,0)
     const fold=document.createElement('details')
     fold.className='archiveFold'
     const sum=document.createElement('summary')
@@ -1209,6 +1300,7 @@ async function autoRefreshStatuses(returned=false){
   if(statusRunning||viewKey||document.hidden||navigator.onLine===false||!enabled.has('oag')||!client.has('oag')&&!client.has('rapid'))return
   const now=Date.now()
   const due=rows.filter(r=>{
+    if(r.demo)return false
     const pause=statusPauseMs(r,now,returned)
     return pause!==null&&now-Math.max(r.updated||0,statusTried.get(checkKey(r))||0)>=pause
   }).sort((a,b)=>a.departure-b.departure)
@@ -1416,20 +1508,22 @@ function ensureFlightsForPass(pass){
     const fromTz=tz(from),toTz=tz(to)
     const exists=nextRows.some(r=>canonical(r.number)===num&&r.from===from&&r.to===to&&wall(r.departure,fromTz).slice(0,10)===dateIso)
     if(exists)continue
-    const hasTime=Boolean(s.boarding&&/^\d{2}:\d{2}$/.test(s.boarding))
-    const depClock=hasTime?s.boarding:'12:00'
+    const depRaw=s.boarding||s.departureTime||''
+    const hasTime=Boolean(depRaw&&/^\d{2}:\d{2}$/.test(depRaw))
+    const depClock=hasTime?depRaw:'12:00'
     let depMs=null
     try{depMs=instant(dateIso+'T'+depClock,fromTz)}catch{depMs=Date.parse(dateIso+'T12:00:00Z')}
     if(!Number.isFinite(depMs))continue
     const arrMs=depMs+2*3600000
+    const isBooking=s.source==='Booking'
     const row=flight({
       number:num,
       from,
       to,
       departure:depMs,
       arrival:arrMs,
-      status:hasTime?'Из посадочного · статус не проверялся':'Время не указано · уточните из билета',
-      source:'BoardingPass',
+      status:hasTime?(isBooking?'Из брони · статус не проверялся':'Из посадочного · статус не проверялся'):'Время не указано · уточните из билета',
+      source:isBooking?'Booking':'BoardingPass',
       gate:s.gate||undefined,
       departureTerminal:s.terminal||undefined,
     })
@@ -1463,7 +1557,8 @@ function renderWallet(){
 }
 
 async function loadFavtIfNeeded(force=false){
-  if(favtLoading||viewKey)return
+  if(favtLoading||viewKey||navigator.onLine===false)return
+  if(!force&&currentTab!=='flights'&&currentTab!=='boards')return
   if(!force&&favtState.loaded&&Date.now()-favtState.fetchedAt<300000)return
   favtLoading=true
   try{
@@ -1878,6 +1973,43 @@ function paintInlineResults(items){
     })
   }
 }
+if($('#inlineSmartForm'))$('#inlineSmartForm').onsubmit=e=>{
+  e.preventDefault()
+  const inp=$('#inlineSmartQuery')
+  const q=String(inp?.value||'').trim()
+  if(!q)return
+  const f=$('#inlineFind')?.elements
+  if(!f)return
+  const flightRe=/^([A-Z0-9]{2,3})\s*(\d{1,4}[A-Z]?)$/i
+  const routeSep=/^(.+?)\s*(?:→|->|-|–|—)\s*(.+)$/
+  const fm=flightRe.exec(q)
+  if(fm&&!(q.length===3&&port(q.toUpperCase()))){
+    setInlineMode('number')
+    f.number.value=(fm[1]+fm[2]).toUpperCase()
+    $('#inlineFind').requestSubmit()
+    return
+  }
+  const rm=routeSep.exec(q)
+  const parts=rm?[rm[1].trim(),rm[2].trim()]:(q.split(/\s+/).filter(Boolean).length===2?q.split(/\s+/).filter(Boolean):null)
+  if(parts&&parts.length===2){
+    const c1=resolvePortCode(parts[0]),c2=resolvePortCode(parts[1])
+    setInlineMode('route')
+    f.from.value=c1||parts[0]
+    f.to.value=c2||parts[1]
+    if(c1&&c2&&c1!==c2)$('#inlineFind').requestSubmit()
+    return
+  }
+  const single=resolvePortCode(q)
+  if(single){
+    setInlineMode('board')
+    f.station.value=single
+    $('#inlineFind').requestSubmit()
+  }else{
+    setInlineMode('number')
+    f.number.value=q.toUpperCase()
+    $('#inlineFind').requestSubmit()
+  }
+}
 if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   e.preventDefault()
   const k=$('#inlineProvider').value
@@ -1927,7 +2059,7 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
 const lastSkyPoll=new Map()
 const lastTouchdownConfirm=new Map()
 async function pollApproachingFlights(){
-  if(document.hidden||viewKey)return
+  if(document.hidden||viewKey||navigator.onLine===false)return
   const now=Date.now()
   for(const row of rows){
     if(row.demo||/отмен|прибыл|приземлился|cancel|arrived|landed/i.test(row.status||''))continue
@@ -2054,14 +2186,17 @@ function setupSettingsHub(){
         baggageItems:loadBaggageItems(),
         loungeCards:readArr('skyobs.loungeCards.v1'),
         travelWalletItems:readArr('skyobs.travelWallet.v1'),
+        boardingPasses:readArr('skyobs_passes_v1'),
+        tickets:readArr('skyobs.tickets.v1'),
+        guestPassIds:readArr('skyobs.guestPasses.v1'),
       }
       const bytes=await encodeWalletBackup(bundle,pwd?.value||'')
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
       const a=document.createElement('a');a.href=url;a.download='skyobs-wallet.skyobs-wallet';a.click()
       setTimeout(()=>URL.revokeObjectURL(url),1000)
-      showHubStatus('Копия кошелька .skyobs-wallet сохранена.','ok')
+      showHubStatus(tr('✓ Копия кошелька .skyobs-wallet сохранена.','✓ Wallet backup .skyobs-wallet saved.'),'ok')
     }catch(e){
-      showHubStatus(e?.message==='password'?'Пароль должен быть не короче 12 символов.':'Не удалось создать копию кошелька.','error')
+      showHubStatus(e?.message==='password'?tr('Пароль должен быть не короче 12 символов.','Password must be at least 12 characters.'):tr('Не удалось создать копию кошелька.','Could not create wallet backup.'),'error')
     }
   }
   if($('#dhImportWallet'))$('#dhImportWallet').onchange=async()=>{
@@ -2072,11 +2207,15 @@ function setupSettingsHub(){
       saveBaggageItems(decoded.baggageItems)
       localStorage.setItem('skyobs.loungeCards.v1',JSON.stringify(decoded.loungeCards))
       localStorage.setItem('skyobs.travelWallet.v1',JSON.stringify(decoded.travelWalletItems))
+      const restoredPasses=decoded.boardingPasses?.length?restorePassesFromBackup(decoded.boardingPasses):0
+      if(decoded.tickets?.length)localStorage.setItem('skyobs.tickets.v1',JSON.stringify(decoded.tickets))
+      if(decoded.guestPassIds?.length)localStorage.setItem('skyobs.guestPasses.v1',JSON.stringify(decoded.guestPassIds))
       refreshHubCounts()
-      showHubStatus(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`,'ok')
+      const extra=[restoredPasses?tr(`, талоны ${restoredPasses}`,`, passes ${restoredPasses}`):'',decoded.tickets?.length?tr(`, билеты ${decoded.tickets.length}`,`, tickets ${decoded.tickets.length}`):''].join('')
+      showHubStatus(tr(`✓ Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}${extra}`,`✓ Restored: bags ${decoded.baggageItems.length}, lounge ${decoded.loungeCards.length}, cards ${decoded.travelWalletItems.length}${extra}`),'ok')
       if(currentTab==='wallet')renderWallet()
     }catch{
-      showHubStatus('Неверный пароль или повреждённый файл .skyobs-wallet.','error')
+      showHubStatus(tr('Неверный пароль или повреждённый файл .skyobs-wallet.','Wrong password or damaged .skyobs-wallet file.'),'error')
     }
   }
 }
@@ -2106,5 +2245,7 @@ if($('#langSelect'))$('#langSelect').onchange=e=>{
 }
 if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just created
 start()
-setInterval(()=>{if(!document.hidden){refresh();loadFavtIfNeeded();pollApproachingFlights();autoRefreshStatuses()}},30000)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();autoRefreshStatuses(true)}})
+setInterval(()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();pollApproachingFlights();autoRefreshStatuses()}},30000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();autoRefreshStatuses(true)}})
+window.addEventListener('online',()=>render())
+window.addEventListener('offline',()=>render())

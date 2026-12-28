@@ -8,7 +8,7 @@
   const resolve = () => mode !== 'auto' ? mode : telegram || (system?.matches ? 'dark' : 'light')
   const paintTelegram = color => {
     const tg = window.Telegram?.WebApp
-    if (!telegram || !tg) return
+    if (!tg) return
     try { tg.setHeaderColor?.(color); tg.setBackgroundColor?.(color) } catch {}
   }
   const syncPickers = () => {

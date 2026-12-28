@@ -197,6 +197,8 @@ export const RU_TO_EN_EXACT = {
   // Search tab & Finder dialog
   'Поиск': 'Search',
   'Поиск и табло': 'Search & boards',
+  'Умный поиск: SU2404, SVO-IST или Москва': 'Smart search: SU2404, SVO-IST or Moscow',
+  'Умный поиск: рейс, маршрут или аэропорт': 'Smart search: flight, route or airport',
   'Режим поиска': 'Search mode',
   'По номеру': 'By number',
   'По маршруту': 'By route',
@@ -712,6 +714,8 @@ export const STATIC_EN = {
   'Действующие визы / ВНЖ': 'Valid visas / residence permits',
   'Действующие визы и ВНЖ': 'Valid visas and residence permits',
   'Сохранить профиль': 'Save profile',
+  'Умный поиск: SU2404, SVO-IST или Москва': 'Smart search: SU2404, SVO-IST or Moscow',
+  'Умный поиск: рейс, маршрут или аэропорт': 'Smart search: flight, route or airport',
 }
 
 // Settings dialogs whose text comes from RU_TO_EN_EXACT and not from STATIC_EN.

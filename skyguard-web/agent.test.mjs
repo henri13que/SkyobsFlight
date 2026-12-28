@@ -706,3 +706,45 @@ test('the link is found in pasted text',async()=>{
  assert.equal(linkToken(token),token)
  for(const text of ['','https://skyobs.pages.dev/track','#abc',null])assert.equal(linkToken(text),null)
 })
+
+test('boarding pass brand CSS never nests gradients (prevents IACVT transparent passes)',async()=>{
+ const {airlineBrand,resolveBrandCssVars}=await import('./agent.mjs')
+ const fs=await import('node:fs')
+ const catalog={
+  brands:{
+   SU:['#013570','#E41E26','aeroflot'],
+   LH:['#05164D','#FFAD00','lufthansa'],
+   BA:['#0F2B57','#EF3340','britishairways'],
+   QR:['#5C0632','#FFFFFF','qatarairways'],
+   W6:['#C6007E','#312782','wizzair'],
+   S7:['#A8D941','#0C1B2C','s7'],
+   TK:['#C70A0C','#FFFFFF','turkishairlines'],
+   KL:['#00A1DE','#FFFFFF','klm'],
+  }
+ }
+ for(const num of ['SU2404','LH112','BA235','QR230','W64211','S71005','TK414','KL861']){
+  const brand=airlineBrand(num,'',catalog)
+  const vars=resolveBrandCssVars(brand)
+  assert.ok(vars&&vars.bg,num)
+  assert.equal((vars.bg.match(/linear-gradient\(/g)||[]).length,1,'single gradient only for '+num)
+  assert.ok(!/color-mix\([^)]*linear-gradient/i.test(vars.bg),'no gradient inside color-mix for '+num)
+  assert.match(vars.primary,/^#[0-9a-f]{6}$/i,'solid hex primary for '+num)
+  assert.match(vars.badgeFg,/^#[0-9a-f]{6}$/i,'solid hex badgeFg for '+num)
+ }
+ // Light .pkpass rgb background without explicit foreground gets dark readable text
+ const lightPk=resolveBrandCssVars(null,'rgb(245, 245, 245)','')
+ assert.equal(lightPk.fg,'#0c1b2c')
+ assert.equal(lightPk.badgeFg,'#ffffff')
+ // Lufthansa high-contrast yellow accent becomes heading color (matching Android WalletTab)
+ const lh=resolveBrandCssVars(airlineBrand('LH112','',catalog))
+ assert.equal(lh.heading,'#FFAD00')
+ assert.equal(lh.leftBar,false)
+ // style.css must never pass var(--brand-bg) into color-mix() or linear-gradient()
+ const css=fs.readFileSync(new URL('./style.css',import.meta.url),'utf8')
+ assert.ok(!/color-mix\([^)]*var\(--brand-bg/i.test(css),'style.css must not nest var(--brand-bg) inside color-mix()')
+ assert.ok(!/linear-gradient\([^;\n]*var\(--brand-bg/i.test(css),'style.css must not nest var(--brand-bg) inside linear-gradient()')
+ assert.match(css,/article\.passFace\{[^}]*padding:0!important[^}]*border-radius:18px!important[^}]*border:0!important/s)
+ assert.match(css,/article\.passFace\.hasNotch\{[^}]*mask-image:/s)
+ assert.match(css,/article\.passFace \.passTearLine::before[\s\S]*content:none!important/)
+ assert.match(css,/article\.passDetailsCard\{[^}]*border-radius:18px!important/s)
+})

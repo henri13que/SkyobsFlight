@@ -7,9 +7,19 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import kotlin.math.abs
+
+/** Проверяет разрешение с учётом Android 10–12 (API 29–32), где runtime POST_NOTIFICATIONS не существует. */
+internal fun canPostNotifications(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= 33 &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) return false
+    return NotificationManagerCompat.from(context).areNotificationsEnabled()
+}
 
 /** Событие по рейсу, о котором стоит уведомить. */
 data class FlightChange(val flightId: String, val kind: Kind, val title: String, val text: String) {
@@ -24,20 +34,43 @@ object FlightChangeDetector {
         return new.flatMap { n -> oldById[n.id]?.let { o -> detect(o, n, context) }.orEmpty() }
     }
 
+    private val LEADING_ZERO_RUN = Regex("(?<=^|[A-Z])0+(?=\\d)")
+    // Unicode escapes keep source pure ASCII for UiTextTest.
+    private val GATE_PREFIX = Regex("^(?:GATE|\\u0412\\u042b\\u0425\\u041e\\u0414|\\u0413\\u0415\\u0419\\u0422)\\s+", RegexOption.IGNORE_CASE)
+    private val TERMINAL_PREFIX = Regex("^(?:TERMINAL|TERM\\.?|\\u0422\\u0415\\u0420\\u041c\\u0418\\u041d\\u0410\\u041b|\\u0422\\u0415\\u0420\\u041c\\.?|T)\\s*(?=\\d)", RegexOption.IGNORE_CASE)
+
+    internal fun normalizeGateKey(raw: String?): String = raw.orEmpty()
+        .trim().uppercase()
+        .replace(GATE_PREFIX, "")
+        .replace(Regex("\\s+"), "")
+        .replace(LEADING_ZERO_RUN, "")
+
+    internal fun normalizeTerminalKey(raw: String?): String = raw.orEmpty()
+        .trim().uppercase()
+        .replace(TERMINAL_PREFIX, "")
+        .replace(Regex("\\s+"), "")
+        .replace(LEADING_ZERO_RUN, "")
+
     fun detect(o: TrackedFlight, n: TrackedFlight, context: Context? = null): List<FlightChange> = buildList {
+        if (o.isDemo || n.isDemo) return@buildList
+        if (o.status?.isFinal == true && n.status == o.status) return@buildList
+
         val name = displayFlightNumber(n.flightNumber)
         val route = listOfNotNull(n.departure?.iata, n.arrival?.iata).joinToString(" → ")
         fun status(status: FlightStatus) = context?.flightStatus(status) ?: status.title
 
-        if (n.status != null && n.status != o.status && n.status != FlightStatus.UNKNOWN) {
-            val to = status(n.status)
+        val initialScheduledHydration = (o.status == null || o.status == FlightStatus.UNKNOWN) && n.status == FlightStatus.EXPECTED
+        val statusChanged = n.status != null && n.status != o.status && n.status != FlightStatus.UNKNOWN && !initialScheduledHydration
+        if (statusChanged) {
+            val to = status(n.status!!)
             add(FlightChange(n.id, FlightChange.Kind.STATUS, "$name · $to", route))
         }
 
         val departure = n.departure
         val newDelay = departure?.delayMinutes ?: 0
         val oldDelay = o.departure?.delayMinutes ?: 0
-        val delayAlert = newDelay >= DELAY_THRESHOLD_MIN &&
+        val delayAlert = n.status != FlightStatus.CANCELED &&
+            newDelay >= DELAY_THRESHOLD_MIN &&
             (oldDelay < DELAY_THRESHOLD_MIN || newDelay - oldDelay >= DELAY_THRESHOLD_MIN)
         if (delayAlert) {
             val duration = context?.durationText(newDelay) ?: formatDelay(newDelay)
@@ -54,9 +87,9 @@ object FlightChangeDetector {
         }
 
         val previous = o.departure
-        if (previous != null && departure != null) {
-            fun changed(before: java.time.Instant?, after: java.time.Instant?): Boolean =
-                before != null && after != null && Math.floorDiv(before.epochSecond, 60L) != Math.floorDiv(after.epochSecond, 60L)
+        if (previous != null && departure != null && n.status != FlightStatus.CANCELED) {
+            fun changed(before: java.time.Instant?, after: java.time.Instant?, minDiffSec: Long): Boolean =
+                before != null && after != null && abs(after.epochSecond - before.epochSecond) >= minDiffSec
             fun timestamp(point: FlightEndpoint, date: java.time.Instant?, clock: String?): String? {
                 val day = date?.let {
                     val zone = point.effectiveTimeZoneId
@@ -64,10 +97,12 @@ object FlightChangeDetector {
                 }
                 return clock?.let { listOfNotNull(day?.let { value -> context?.dateText(value) ?: value }, it).joinToString(" ") }
             }
-            val planned = changed(previous.scheduledInstant, departure.scheduledInstant)
+            val planned = changed(previous.scheduledInstant, departure.scheduledInstant, 60L)
+            // Ignore 1..4 min API jitter on estimated departure times; alert at >= 5 min shift.
             val estimated = departure.actualInstant == null &&
-                changed(previous.expectedInstant, departure.expectedInstant) && !delayAlert
-            val actual = departure.actualInstant != null && previous.actualInstant == null && !delayAlert
+                changed(previous.expectedInstant, departure.expectedInstant, 300L) && !delayAlert
+            val alreadyNotifiedDeparted = statusChanged && n.status == FlightStatus.DEPARTED
+            val actual = departure.actualInstant != null && previous.actualInstant == null && !delayAlert && !alreadyNotifiedDeparted
             val title = when {
                 planned -> {
                     val after = timestamp(departure, departure.scheduledInstant, departure.scheduledClock()).orEmpty()
@@ -88,25 +123,31 @@ object FlightChangeDetector {
             }
         }
 
-        val oldGate = o.departure?.displayGate
-        val newGate = departure?.displayGate
-        if (!newGate.isNullOrBlank() && newGate != oldGate) {
-            val title = context?.getString(R.string.notification_gate, name, newGate) ?: tr("$name · выход $newGate", "$name · gate $newGate")
-            val changed = oldGate?.takeIf(String::isNotBlank)?.let {
-                context?.getString(R.string.notification_gate_changed, it, newGate) ?: "$it → $newGate"
+        val departureActive = n.status !in setOf(
+            FlightStatus.DEPARTED, FlightStatus.EN_ROUTE, FlightStatus.APPROACHING,
+            FlightStatus.ARRIVED, FlightStatus.CANCELED,
+        ) && o.status?.isFinal != true
+        if (departureActive) {
+            val oldGate = o.departure?.displayGate
+            val newGate = departure?.displayGate
+            if (!newGate.isNullOrBlank() && normalizeGateKey(newGate) != normalizeGateKey(oldGate)) {
+                val title = context?.getString(R.string.notification_gate, name, newGate) ?: tr("$name · выход $newGate", "$name · gate $newGate")
+                val changed = oldGate?.takeIf(String::isNotBlank)?.let {
+                    context?.getString(R.string.notification_gate_changed, it, newGate) ?: "$it → $newGate"
+                }
+                add(FlightChange(n.id, FlightChange.Kind.GATE, title, listOfNotNull(route, changed).joinToString(" · ")))
             }
-            add(FlightChange(n.id, FlightChange.Kind.GATE, title, listOfNotNull(route, changed).joinToString(" · ")))
-        }
 
-        val oldTerminal = o.departure?.displayTerminal
-        val newTerminal = departure?.displayTerminal
-        if (!newTerminal.isNullOrBlank() && newTerminal != oldTerminal) {
-            val title = context?.getString(R.string.notification_terminal, name, newTerminal)
-                ?: tr("$name · терминал $newTerminal", "$name · terminal $newTerminal")
-            val changed = oldTerminal?.takeIf(String::isNotBlank)?.let {
-                context?.getString(R.string.notification_terminal_changed, it, newTerminal) ?: "$it → $newTerminal"
+            val oldTerminal = o.departure?.displayTerminal
+            val newTerminal = departure?.displayTerminal
+            if (!newTerminal.isNullOrBlank() && normalizeTerminalKey(newTerminal) != normalizeTerminalKey(oldTerminal)) {
+                val title = context?.getString(R.string.notification_terminal, name, newTerminal)
+                    ?: tr("$name · терминал $newTerminal", "$name · terminal $newTerminal")
+                val changed = oldTerminal?.takeIf(String::isNotBlank)?.let {
+                    context?.getString(R.string.notification_terminal_changed, it, newTerminal) ?: "$it → $newTerminal"
+                }
+                add(FlightChange(n.id, FlightChange.Kind.TERMINAL, title, listOfNotNull(route, changed).joinToString(" · ")))
             }
-            add(FlightChange(n.id, FlightChange.Kind.TERMINAL, title, listOfNotNull(route, changed).joinToString(" · ")))
         }
     }
 }
@@ -118,6 +159,7 @@ object SkyGuardNotifications {
     internal const val EXTRA_TRIP_ID = "trip_id"
     private const val CHANNEL_REMINDERS = "skyguard_trip_reminders"
     private const val CHANNEL_FLIGHTS = "skyguard_flights"
+    private const val CHANNEL_FLIGHTS_INFO = "skyguard_flights_info"
     private const val CHANNEL_AIRPORTS = "skyguard_airports"
 
     fun ensureChannels(context: Context) {
@@ -128,19 +170,21 @@ object SkyGuardNotifications {
             }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_REMINDERS, context.getString(R.string.trip_reminder_channel), NotificationManager.IMPORTANCE_HIGH).apply {
-                description = context.getString(R.string.trip_reminder_channel_summary)
-            },
+            NotificationChannel(CHANNEL_FLIGHTS_INFO, context.getString(R.string.channel_flights_info), NotificationManager.IMPORTANCE_LOW).apply {
+                description = context.getString(R.string.channel_flights_info_description)
+            }
         )
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_AIRPORTS, context.getString(R.string.channel_airports), NotificationManager.IMPORTANCE_HIGH).apply {
                 description = context.getString(R.string.channel_airports_description)
             }
         )
+        // Remove retired trip-reminders channel so Settings does not show a dead entry.
+        runCatching { nm.deleteNotificationChannel(CHANNEL_REMINDERS) }
     }
 
     internal fun aircraftAssignment(flight: TrackedFlight, context: Context? = null): FlightChange? {
-        if (flight.status?.isFinal == true) return null
+        if (flight.isDemo || flight.status?.isFinal == true) return null
         val registration = flight.aircraftReg?.takeIf { SkyGuardRepository.normalizeRegKey(it).isNotBlank() } ?: return null
         val age = (context?.localizedAircraftAge(flight) ?: flight.ageLabel)?.takeIf(String::isNotBlank) ?: return null
         val name = displayFlightNumber(flight.flightNumber)
@@ -153,7 +197,7 @@ object SkyGuardNotifications {
     }
 
     internal fun postAircraftAssignment(context: Context, change: FlightChange): Boolean =
-        post(context, CHANNEL_FLIGHTS, (change.flightId + change.kind.name).hashCode(), change.title, change.text, change.flightId)
+        post(context, CHANNEL_FLIGHTS_INFO, (change.flightId + change.kind.name).hashCode(), change.title, change.text, change.flightId)
 
     fun notifyFlightChanges(context: Context, changes: List<FlightChange>) {
         flightAlertSummaries(changes).forEach { (flightId, alert) ->
@@ -164,24 +208,21 @@ object SkyGuardNotifications {
     fun notifyAirport(context: Context, id: Int, title: String, text: String) =
         post(context, CHANNEL_AIRPORTS, id, title, text)
 
-    internal fun tripReminderAllowed(context: Context): Boolean {
-        val manager = NotificationManagerCompat.from(context)
-        return ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
-            manager.areNotificationsEnabled() &&
-            manager.getNotificationChannel(CHANNEL_REMINDERS)?.importance != NotificationManager.IMPORTANCE_NONE
-    }
+    fun notifyAirportInfo(context: Context, id: Int, title: String, text: String) =
+        post(context, CHANNEL_FLIGHTS_INFO, id, title, text)
+
+    internal fun tripReminderAllowed(context: Context): Boolean = canPostNotifications(context)
 
     internal fun notifyTripReminder(context: Context, trip: PassengerTrip, reminder: TripReminder): Boolean =
-        post(context, CHANNEL_REMINDERS, ("trip_" + reminder.id).hashCode(),
+        post(context, CHANNEL_FLIGHTS_INFO, ("trip_" + reminder.id).hashCode(),
             reminder.kind.title(context), trip.name, tripId = trip.id)
 
     private fun post(
         context: Context, channel: String, id: Int, title: String, text: String,
         flightId: String? = null, tripId: String? = null,
     ): Boolean {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        if (!canPostNotifications(context)) return false
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return false
         ensureChannels(context)
         if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val destination = Intent(context, MainActivity::class.java)
@@ -195,7 +236,11 @@ object SkyGuardNotifications {
             destination.identifier = "trip_$tripId"
             destination.putExtra(EXTRA_TRIP_ID, tripId)
         }
-        val intent = PendingIntent.getActivity(context, id, destination, PendingIntent.FLAG_IMMUTABLE)
+        val intent = PendingIntent.getActivity(
+            context, id, destination,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val quiet = channel == CHANNEL_FLIGHTS_INFO
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_plane)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -203,7 +248,8 @@ object SkyGuardNotifications {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setSilent(quiet)
             .setContentIntent(intent)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)

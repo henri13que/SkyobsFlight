@@ -53,6 +53,15 @@ fun FlightMap(flight: TrackedFlight, modifier: Modifier = Modifier, onVisibility
     val mapView = remember { createMapView(context) }
     val viewport = remember(mapView) { MapViewport() }
     val tick = sourceClock()
+    val animEnabled = remember(context) {
+        runCatching {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
+        }.getOrDefault(true)
+    }
 
     val visibilityCallback by rememberUpdatedState(onVisibilityChanged)
     DisposableEffect(mapView) {
@@ -65,6 +74,18 @@ fun FlightMap(flight: TrackedFlight, modifier: Modifier = Modifier, onVisibility
     DisposableEffect(flight.id, active) {
         visibilityCallback(active)
         onDispose { visibilityCallback(false) }
+    }
+    androidx.compose.runtime.LaunchedEffect(mapView, active, animEnabled) {
+        if (!active || !animEnabled) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(90L)
+            viewport.animPhase = (viewport.animPhase + 1.4f) % 26f
+            viewport.pulsePhase = (viewport.pulsePhase + 0.03f) % 1f
+            viewport.animatedDash?.let { line ->
+                line.outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(14f, 12f), -viewport.animPhase)
+            }
+            if (viewport.animatedDash != null || viewport.hasLivePulse) mapView.postInvalidate()
+        }
     }
 
     val uriHandler = LocalUriHandler.current
@@ -125,10 +146,16 @@ private fun createMapView(context: Context): MapView {
 private class MapViewport {
     val trail = com.skyguard.flight.SignalTrail()
     var routeKey: List<Any?>? = null
+    var animPhase: Float = 0f
+    var pulsePhase: Float = 0f
+    var animatedDash: Polyline? = null
+    var hasLivePulse: Boolean = false
 }
 
 private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, now: Long, past: List<List<com.skyguard.flight.PastPoint>>, sky: SkyColors) {
     map.overlays.clear()
+    viewport.animatedDash = null
+    viewport.hasLivePulse = false
     val ctx = map.context
 
     val dep = flight.departure?.let { e -> if (e.effectiveLat != null && e.effectiveLon != null) GeoPoint(e.effectiveLat!!, e.effectiveLon!!) else null }
@@ -143,13 +170,15 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
         outlinePaint.strokeWidth = 6f
     }
     if (dep != null && arr != null && plane == null && past.isEmpty() && sections.isEmpty()) {
-        map.overlays += Polyline(map).apply {
+        val dashLine = Polyline(map).apply {
             isGeodesic = true
             setPoints(listOf(dep, arr))
             outlinePaint.color = 0x99537490.toInt()
             outlinePaint.strokeWidth = 5f
-            outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(14f, 12f), 0f)
+            outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(14f, 12f), -viewport.animPhase)
         }
+        viewport.animatedDash = dashLine
+        map.overlays += dashLine
     }
 
     val samples = viewport.trail.update(flight, now)
@@ -206,6 +235,22 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
         }
     }
     plane?.takeIf { current }?.let { p ->
+        viewport.hasLivePulse = true
+        val density = ctx.resources.displayMetrics.density
+        val pulsePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 2.2f * density
+        }
+        map.overlays += object : org.osmdroid.views.overlay.Overlay() {
+            override fun draw(canvas: android.graphics.Canvas, view: MapView, shadow: Boolean) {
+                if (shadow) return
+                val pt = view.projection.toPixels(p, null)
+                val radius = (12f + 22f * viewport.pulsePhase) * density
+                val alpha = ((1f - viewport.pulsePhase) * 110f).toInt().coerceIn(0, 255)
+                pulsePaint.color = android.graphics.Color.argb(alpha, 0, 148, 255)
+                canvas.drawCircle(pt.x.toFloat(), pt.y.toFloat(), radius, pulsePaint)
+            }
+        }
         map.overlays += Marker(map).apply {
             position = p
             title = flight.flightNumber

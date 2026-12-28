@@ -85,7 +85,7 @@ export function createCarrierLogo(rawCode,brand,catalog,className='carrierLogo',
   }
   img.onload=applyContrast
   img.onerror=()=>{
-    if(!img.dataset.fb){img.dataset.fb='1';img.src='https://pics.avs.io/200/200/'+code+'.png'}
+    if(!img.dataset.fb){img.dataset.fb='1';img.removeAttribute('crossorigin');img.src='https://pics.avs.io/200/200/'+code+'.png'}
     else img.remove()
   }
   img.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+code+'.png'
@@ -146,6 +146,56 @@ export function airlineBrand(number,airlineName,catalog){
   const light=colorLuminance(pair[0])>0.179
   const gradient=BRAND_GRADIENTS[code]||null
   return {primary:pair[0],gradient,background:gradient||pair[0],accent:pair[1]||null,mark:pair[2]||null,foreground:light?'#0c1b2c':'#ffffff',light}
+}
+function cssColorIsLight(color){
+  const s=String(color||'').trim()
+  if(/^#[0-9a-f]{6}$/i.test(s))return colorLuminance(s)>0.179
+  const rgb=/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(s)
+  if(rgb){
+    const hex='#'+[rgb[1],rgb[2],rgb[3]].map(v=>Math.min(255,Number(v)).toString(16).padStart(2,'0')).join('')
+    return colorLuminance(hex)>0.179
+  }
+  return false
+}
+function contrastRatio(hexA,hexB){
+  const a=colorLuminance(hexA)+0.05,b=colorLuminance(hexB)+0.05
+  return Math.max(a,b)/Math.min(a,b)
+}
+/** Builds IACVT-safe CSS custom properties for boarding passes & wallet spines (never nests gradients inside color-mix). */
+export function resolveBrandCssVars(brand,customBg='',customFg=''){
+  const cBg=String(customBg||'').trim()
+  if(cBg&&!/gradient/i.test(cBg)){
+    const lightBg=cssColorIsLight(cBg)
+    const fg=String(customFg||'').trim()||(lightBg?'#0c1b2c':'#ffffff')
+    const mixTarget=lightBg?'#ffffff':'#0b192c'
+    return {
+      bg:`linear-gradient(155deg,${cBg} 0%,color-mix(in srgb,${cBg} 82%,${mixTarget} 18%) 100%)`,
+      primary:cBg,
+      fg,
+      heading:fg,
+      badgeFg:cssColorIsLight(fg)?'#0c1829':'#ffffff',
+      accent:'',
+      leftBar:false,
+    }
+  }
+  if(!brand)return null
+  const primary=brand.primary
+  const fg=brand.foreground||'#ffffff'
+  const rawAccent=brand.accent&&/^#[0-9a-f]{6}$/i.test(brand.accent)?brand.accent:''
+  const heading=rawAccent&&contrastRatio(rawAccent,primary)>=4.5?rawAccent:fg
+  const hasAccent=Boolean(rawAccent&&rawAccent.toLowerCase()!==primary.toLowerCase()&&rawAccent.toLowerCase()!==fg.toLowerCase())
+  const leftBar=Boolean(hasAccent&&heading.toLowerCase()!==rawAccent.toLowerCase())
+  const mixEnd=hasAccent?rawAccent:(brand.light?'#ffffff':'#0b192c')
+  const bg=brand.gradient||`linear-gradient(155deg,${primary} 0%,color-mix(in srgb,${primary} 66%,${mixEnd} 34%) 100%)`
+  return {
+    bg,
+    primary,
+    fg,
+    heading,
+    badgeFg:cssColorIsLight(fg)?'#0c1829':'#ffffff',
+    accent:hasAccent?rawAccent:'',
+    leftBar,
+  }
 }
 const significantWxRe=/дожд|снег|туман|дым|мгл|гроз|град|метел|ливень|шторм|пыль|rain|snow|fog|haze|mist|storm|drizzle|sleet|thunder/i
 function compactWeather(raw){

@@ -4,7 +4,7 @@
 // validating carrier lookup (airlineNumericCode), offline seat/sun hint, live binding,
 // and local ICAO 9303 MRZ + visa/self-transfer verification.
 
-import { airlineBrand, createCarrierLogo } from './agent.mjs'
+import { airlineBrand, createCarrierLogo, resolveBrandCssVars } from './agent.mjs'
 import { wall } from './routes.mjs'
 import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
 import { loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
@@ -316,6 +316,8 @@ export function parsePkPassObject(json, extras = {}) {
     from: bcbp?.from || sem.departureAirportCode || '',
     to: bcbp?.to || sem.destinationAirportCode || '',
     date: bcbp?.date || refDateStr,
+    departureTime: isoClock(sem.currentDepartureDate || sem.originalDepartureDate || json.relevantDate) || textExtra.departureTime || '',
+    arrivalTime: isoClock(sem.currentArrivalDate || sem.originalArrivalDate) || textExtra.arrivalTime || '',
     boarding: isoClock(sem.currentBoardingDate || sem.originalBoardingDate) || textExtra.boarding || (/^\d{2}:\d{2}$/.test(findField(/board|посадк/i)) ? findField(/board|посадк/i) : ''),
     boardingGroup: sem.boardingGroup || sem.boardingZone || findField(/group|zone|группа|зона/i) || textExtra.boardingGroup || '',
     passenger: bcbp?.passenger || paxName,
@@ -398,6 +400,8 @@ export function normalizePass(input) {
     from,
     to,
     date: /^\d{4}-\d{2}-\d{2}$/.test(String(input.date || '')) ? input.date : '',
+    departureTime: /^\d{2}:\d{2}$/.test(String(input.departureTime || '')) ? input.departureTime : '',
+    arrivalTime: /^\d{2}:\d{2}$/.test(String(input.arrivalTime || '')) ? input.arrivalTime : '',
     boarding: /^\d{2}:\d{2}$/.test(String(input.boarding || '')) ? input.boarding : '',
     boardingGroup: String(input.boardingGroup || '').trim().toUpperCase().slice(0, 12),
     passenger: String(input.passenger || '').trim().slice(0, 64),
@@ -455,6 +459,48 @@ export function savePasses(list) {
   }
 }
 
+export function restorePassesFromBackup(wirePasses) {
+  if (!Array.isArray(wirePasses) || !wirePasses.length) return 0
+  const normDisp = v => {
+    const s = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    return s === 'pdf417' || s === 'aztec' || s === 'qr' ? s : undefined
+  }
+  const restored = wirePasses.map(w => {
+    if (!w || typeof w !== 'object') return null
+    const raw = String(w.raw || w.rawValue || '').trim()
+    const dateStr = w.date || w.flightDateIso || ''
+    const refDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(dateStr + 'T12:00:00Z') : new Date()
+    const parsed = raw ? parseBcbp(raw, refDate) : null
+    return normalizePass({
+      ...(parsed || {}),
+      ...w,
+      id: w.id || undefined,
+      raw,
+      number: w.number || w.flightNumber || parsed?.number || '',
+      from: w.from || w.fromIata || parsed?.from || '',
+      to: w.to || w.toIata || parsed?.to || '',
+      date: dateStr || parsed?.date || '',
+      passenger: w.passenger || w.passengerName || parsed?.passenger || '',
+      pnr: w.pnr || parsed?.pnr || '',
+      seat: w.seat || parsed?.seat || '',
+      source: w.source || 'Backup',
+      barcodeFormat: w.barcodeFormat || w.format || 'QR',
+      displayFormat: normDisp(w.displayFormat || w.barcodeFormat || w.format),
+      archivedAt: Number.isFinite(w.archivedAt) ? w.archivedAt : 0,
+      createdAt: Number.isFinite(w.createdAt) ? w.createdAt : (Number.isFinite(w.addedAt) ? w.addedAt : Date.now()),
+      fastTrackCode: w.fastTrackCode || '',
+      loungeAccessCode: w.loungeAccessCode || '',
+      loungeProvider: w.loungeProvider || '',
+      baggageInfo: w.baggageInfo || parsed?.baggageInfo || '',
+    })
+  }).filter(Boolean)
+  if (!restored.length) return 0
+  const byId = new Map(loadPasses().map(p => [p.id, p]))
+  for (const rp of restored) byId.set(rp.id, rp)
+  savePasses([...byId.values()])
+  return restored.length
+}
+
 function el(parent, tag, text = '', cls = '') {
   const node = document.createElement(tag)
   if (text) node.textContent = text
@@ -500,6 +546,36 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       statusBox.hidden = !display
       onNotice?.(display)
     }
+
+    const askInlineInput = (title, placeholder = '', secret = false) => new Promise(resolve => {
+      const dlg = document.createElement('dialog')
+      dlg.className = 'inlinePromptDlg'
+      const form = el(dlg, 'form')
+      el(form, 'h3', title)
+      const inp = el(form, 'input')
+      inp.type = secret ? 'password' : 'text'
+      inp.placeholder = placeholder
+      inp.autocomplete = 'off'
+      const row = el(form, 'div', '', 'actions')
+      const okBtn = el(row, 'button', t('Готово', 'Done'), '')
+      okBtn.type = 'submit'
+      const cancelBtn = el(row, 'button', t('Отмена', 'Cancel'), 'quiet')
+      cancelBtn.type = 'button'
+      let settled = false
+      const finish = val => {
+        if (settled) return
+        settled = true
+        dlg.close()
+        dlg.remove()
+        resolve(val)
+      }
+      form.onsubmit = ev => { ev.preventDefault(); finish(inp.value) }
+      cancelBtn.onclick = () => finish(null)
+      dlg.oncancel = () => finish(null)
+      document.body.append(dlg)
+      dlg.showModal()
+      inp.focus()
+    })
 
     const formWrap = el(container, 'details', '', 'walletFormFold walletImportCard')
     const formSum = el(formWrap, 'summary', 'Добавить посадочный талон')
@@ -765,15 +841,16 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const repBrand = airlineBrand(rep.number, catalog?.airlines?.[repCode] || '', catalog)
         const btn = el(spineBox, 'button', '', 'walletSpine')
         btn.type = 'button'
-        if (rep.passBg) { btn.style.setProperty('--brand-bg', rep.passBg); btn.style.setProperty('--brand-fg', rep.passFg || '#fff') }
-        else if (repBrand) {
-          btn.style.setProperty('--brand-bg', repBrand.background || repBrand.primary)
-          btn.style.setProperty('--brand-fg', repBrand.foreground)
-          if (repBrand.accent) btn.style.setProperty('--brand-accent', repBrand.accent)
+        const spineVars = resolveBrandCssVars(repBrand, rep.passBg, rep.passFg)
+        if (spineVars) {
+          btn.style.setProperty('--brand-bg', spineVars.bg)
+          btn.style.setProperty('--brand-primary', spineVars.primary)
+          btn.style.setProperty('--brand-fg', spineVars.fg)
+          if (spineVars.accent) btn.style.setProperty('--brand-accent', spineVars.accent)
         }
         const spineLeft = el(btn, 'span', '', 'walletSpineLeft')
         const repLogoCode = String(rep.carrier || repCode || '').trim().toUpperCase()
-        const sLogo = createCarrierLogo(repLogoCode, repBrand, catalog, 'walletSpineLogo', rep.passBg ? (rep.passFg || '#ffffff') : '')
+        const sLogo = createCarrierLogo(repLogoCode, repBrand, catalog, 'walletSpineLogo', spineVars ? spineVars.fg : '')
         if (sLogo) spineLeft.append(sLogo)
         el(spineLeft, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
         if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
@@ -805,8 +882,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const toCode = view.to || matched?.to || ''
       const fromPort = catalog?.airports?.[fromCode]
       const toPort = catalog?.airports?.[toCode]
-      const fromCity = (lang === 'en' ? fromPort?.[1] : fromPort?.[0]) || fromPort?.[0] || ''
-      const toCity = (lang === 'en' ? toPort?.[1] : toPort?.[0]) || toPort?.[0] || ''
+      const fromCity = (lang === 'en' ? fromPort?.[0] : (catalog?.ru?.[fromCode]?.[0] || fromPort?.[0])) || ''
+      const toCity = (lang === 'en' ? toPort?.[0] : (catalog?.ru?.[toCode]?.[0] || toPort?.[0])) || ''
       const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
       const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
       const arrMs = matched ? (matched.arr?.time ?? matched.arrival) : NaN
@@ -826,17 +903,20 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         ? '≈' + wall(depMs - boardingLeadMin * 60000, fromPort?.[2] || 'UTC').slice(11, 16)
         : '')
 
-      // --- 1. BoardingPassFace (full-bleed brand gradient ticket, 1:1 with Android APK) ---
-      const face = el(list, 'article', '', 'passFace' + (brand || pass.passBg ? ' branded' : ''))
-      if (pass.passBg) {
-        face.style.setProperty('--brand-bg', pass.passBg)
-        face.style.setProperty('--brand-fg', pass.passFg || '#ffffff')
-      } else if (brand) {
-        face.style.setProperty('--brand-bg', brand.background || brand.primary)
-        face.style.setProperty('--brand-fg', brand.foreground)
-        if (brand.accent && brand.accent.toLowerCase() !== brand.primary.toLowerCase() && brand.accent.toLowerCase() !== brand.foreground.toLowerCase()) {
-          face.style.setProperty('--brand-accent', brand.accent)
-          face.classList.add('hasAccent')
+      // --- 1. BoardingPassFace (full-bleed brand gradient ticket, 1:1 with Android TicketShape) ---
+      const faceVars = resolveBrandCssVars(brand, pass.passBg, pass.passFg)
+      const faceWrap = el(list, 'div', '', 'passFaceShadow')
+      const face = el(faceWrap, 'article', '', 'passFace' + (faceVars ? ' branded' : ''))
+      const isWizz = /^(W6|W4|W9|5W|WZZ|WMT|WUK|WAZ)$/.test(passLogoCode)
+      if (faceVars) {
+        face.style.setProperty('--brand-bg', faceVars.bg)
+        face.style.setProperty('--brand-primary', faceVars.primary)
+        face.style.setProperty('--brand-fg', faceVars.fg)
+        face.style.setProperty('--brand-heading', faceVars.heading)
+        face.style.setProperty('--brand-badge-fg', faceVars.badgeFg)
+        if (faceVars.accent) {
+          face.style.setProperty('--brand-accent', faceVars.accent)
+          if (!isWizz && faceVars.leftBar) face.classList.add('hasAccent')
         }
       }
 
@@ -849,12 +929,12 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         img.className = 'passPkLogo'
         left.append(img)
       } else {
-        const logo = createCarrierLogo(passLogoCode, brand, catalog, 'passPkLogo', pass.passBg ? (pass.passFg || '#ffffff') : '')
+        const logo = createCarrierLogo(passLogoCode, brand, catalog, 'passPkLogo', faceVars ? faceVars.heading : '')
         if (logo) left.append(logo)
       }
       el(left, 'strong', airlineName || passLogoCode || t('Посадочный талон', 'Boarding pass'), 'passCarrierName')
       const right = el(top, 'div', '', 'passDate')
-      el(right, 'strong', view.number, 'passFlightNum')
+      el(right, 'strong', view.number, 'passFlightNum' + (isWizz && faceVars?.accent ? ' isAccentPill' : ''))
       el(right, 'small', view.date ? view.date.split('-').reverse().join('.') : (matched ? wall(matched.departure, fromPort?.[2] || 'UTC').slice(0, 10).split('-').reverse().join('.') : '—'))
 
       const route = el(face, 'div', '', 'passFaceRoute')
@@ -862,14 +942,46 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (fromCity) el(depCol, 'small', fromCity)
       el(depCol, 'b', fromCode || '—')
       if (depClock) el(depCol, 'span', depClock, 'passTimeMain')
-      el(route, 'span', '✈︎', 'passRouteIcon')
+      if (typeof document.createElementNS === 'function') {
+        const ns = 'http://www.w3.org/2000/svg'
+        const plane = document.createElementNS(ns, 'svg')
+        plane.setAttribute('viewBox', '0 0 24 24')
+        plane.setAttribute('width', '22')
+        plane.setAttribute('height', '22')
+        plane.setAttribute('aria-hidden', 'true')
+        plane.setAttribute('class', 'passRouteIcon')
+        const p = document.createElementNS(ns, 'path')
+        p.setAttribute('fill', 'currentColor')
+        p.setAttribute('d', 'M2.5 19h19v2h-19v-2zm19.57-9.36c-.21-.8-1.04-1.28-1.84-1.06L14.92 10l-6.9-6.43-1.93.51 4.14 7.17-4.97 1.33-1.97-1.54-1.45.39 1.82 3.16.77 1.33 1.6-.43 5.31-1.42 4.35-1.16L21 11.49c.81-.23 1.28-1.05 1.07-1.85z')
+        plane.append(p)
+        route.append(plane)
+      } else {
+        el(route, 'span', '✈', 'passRouteIcon')
+      }
       const arrCol = el(route, 'div', '', 'passPortCol arr')
       if (toCity) el(arrCol, 'small', toCity)
       el(arrCol, 'b', toCode || '—')
       if (arrClock) el(arrCol, 'span', arrClock, 'passTimeSub')
 
-      // Perforation tear line with side cutouts
-      el(face, 'div', '', 'passTearLine')
+      // Geometric ticket cutout spacer (measured dynamically to punch real CSS mask notches)
+      let tearNode = null
+      if (fromCode || toCode) {
+        tearNode = el(face, 'div', '', 'passTearLine')
+        const syncNotch = () => {
+          if (!tearNode || !face.isConnected) return
+          const y = tearNode.offsetTop + tearNode.offsetHeight / 2
+          if (y > 0) {
+            face.style.setProperty('--notch-y', `${Math.round(y * 2) / 2}px`)
+            face.classList.add('hasNotch')
+          }
+        }
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(syncNotch)
+        else syncNotch()
+        if (typeof ResizeObserver === 'function') {
+          const ro = new ResizeObserver(syncNotch)
+          ro.observe(face)
+        }
+      }
 
       const body = el(face, 'div', '', 'passFaceBody')
       // Family ticket switcher (×N passengers on the same flight)
@@ -920,7 +1032,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (pass.raw) {
         const qrWrap = el(body, 'div', '', 'passQrFrame')
         qrWrap.title = t('Нажмите, чтобы открыть талон для сканера на весь экран', 'Tap to open full-screen pass for scanner')
-        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 132)) {
+        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 160)) {
           qrWrap.onclick = () => onOpenPassViewer?.(view)
           qrWrap.ondblclick = (ev) => {
             ev.stopPropagation()
@@ -930,6 +1042,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             const next = passes.map(p => p.id === pass.id ? { ...p, displayFormat: nextFmt } : p)
             if (savePasses(next)) { passes = next; paint() }
           }
+          const curCodeLabel = String(pass.displayFormat || pass.barcodeFormat || 'qr').replace(/^pkbarcodeformat/i, '').toUpperCase()
+          el(body, 'small', t('Открыть код на весь экран', 'Open code full screen'), 'passQrHint')
+          el(body, 'small', `${curCodeLabel} · ${t('Дважды нажмите на код для смены формата (QR / PDF417 / Aztec)', 'Double-tap code to switch format (QR / PDF417 / Aztec)')}`, 'passQrSubHint')
         } else qrWrap.remove()
       }
 
@@ -1016,29 +1131,29 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const revKey = revealedAccessByPass.get(pass.id) || ''
         const ftBtn = el(accRow, 'button', pass.fastTrackCode ? '✓ Fast Track' : '+ Fast Track', 'accessBtn' + (pass.fastTrackCode ? ' active' : ''))
         ftBtn.type = 'button'
-        ftBtn.onclick = () => {
+        ftBtn.onclick = async () => {
           if (pass.fastTrackCode) {
             revealedAccessByPass.set(pass.id, revKey === 'ft' ? '' : 'ft')
             paint()
           } else {
-            const val = prompt(tr('Вставьте код Fast Track (QR):', 'Paste the Fast Track code (QR):'))
+            const val = await askInlineInput(tr('Код Fast Track (QR)', 'Fast Track code (QR)'), tr('Вставьте строку кода', 'Paste code payload'))
             if (val && val.trim()) {
               passes = passes.map(p => p.id === pass.id ? { ...p, fastTrackCode: val.trim().slice(0, 240) } : p)
-              savePasses(passes); paint()
+              savePasses(passes); report(tr('Код Fast Track сохранён.', 'Fast Track code saved.'), 'ok'); paint()
             }
           }
         }
         const lgBtn = el(accRow, 'button', pass.loungeAccessCode ? '✓ ' + (pass.loungeProvider || 'Lounge') : '+ Lounge', 'accessBtn' + (pass.loungeAccessCode ? ' active' : ''))
         lgBtn.type = 'button'
-        lgBtn.onclick = () => {
+        lgBtn.onclick = async () => {
           if (pass.loungeAccessCode) {
             revealedAccessByPass.set(pass.id, revKey === 'lg' ? '' : 'lg')
             paint()
           } else {
-            const val = prompt(tr('Вставьте код доступа в бизнес-зал (QR):', 'Paste the lounge access code (QR):'))
+            const val = await askInlineInput(tr('Код доступа в бизнес-зал (QR)', 'Lounge access code (QR)'), tr('Вставьте строку кода', 'Paste code payload'))
             if (val && val.trim()) {
               passes = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val.trim().slice(0, 240), loungeProvider: 'Lounge' } : p)
-              savePasses(passes); paint()
+              savePasses(passes); report(tr('Код бизнес-зала сохранён.', 'Lounge code saved.'), 'ok'); paint()
             }
           }
         }
@@ -1280,8 +1395,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           const ac = el(archList, 'article', '', 'passCard archivePassCard')
           const fp = catalog?.airports?.[ap.from]
           const tp = catalog?.airports?.[ap.to]
-          const fCity = (lang === 'en' ? fp?.[1] : fp?.[0]) || fp?.[0] || ''
-          const tCity = (lang === 'en' ? tp?.[1] : tp?.[0]) || tp?.[0] || ''
+          const fCity = (lang === 'en' ? fp?.[0] : (catalog?.ru?.[ap.from]?.[0] || fp?.[0])) || ''
+          const tCity = (lang === 'en' ? tp?.[0] : (catalog?.ru?.[ap.to]?.[0] || tp?.[0])) || ''
           const routeCities = [ap.from ? (fCity ? `${fCity} (${ap.from})` : ap.from) : '', ap.to ? (tCity ? `${tCity} (${ap.to})` : ap.to) : ''].filter(Boolean).join(' → ')
           el(ac, 'strong', [ap.number, ap.date ? ap.date.split('-').reverse().join('.') : ''].filter(Boolean).join(' · '))
           if (routeCities) el(ac, 'div', routeCities, 'archiveRouteLine')
@@ -1439,33 +1554,65 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const tkRaw = document.createElement('textarea')
     tkRaw.rows = 3
     tkRaw.placeholder = tr('Вставьте текст подтверждения брони (PNR, билет, маршрут, цена)…', 'Paste booking confirmation text (PNR, e-ticket, route, price)…')
-    const tkParseBtn = document.createElement('button')
+    const tkPdfRow = el(tkForm, 'div', '', 'actions')
+    const tkPdfLbl = el(tkPdfRow, 'label', tr('Загрузить PDF квитанции', 'Load receipt PDF'), 'quiet fileBtn')
+    const tkPdfIn = document.createElement('input')
+    tkPdfIn.type = 'file'; tkPdfIn.accept = 'application/pdf,.pdf'; tkPdfIn.hidden = true
+    tkPdfLbl.append(tkPdfIn)
+    const tkParseBtn = el(tkPdfRow, 'button', tr('Распознать текст брони', 'Parse booking text'), 'quiet')
     tkParseBtn.type = 'button'
-    tkParseBtn.className = 'quiet'
-    tkParseBtn.textContent = tr('Распознать текст брони', 'Parse booking text')
     const tkPnr = mkInput(tr('PNR / код брони · ABC123', 'PNR / booking code · ABC123'))
     const tkNo = mkInput(tr('Номер эл. билета (13 цифр)', 'E-ticket number (13 digits)'))
     const tkRoute = mkInput(tr('Маршрут или поездка · SVO → FCO', 'Route or trip · SVO → FCO'))
+    const tkFlight = mkInput(tr('Номер рейса · SU2404 (необязательно)', 'Flight number · SU2404 (optional)'))
+    const tkDate = document.createElement('input'); tkDate.type = 'date'; tkDate.setAttribute('aria-label', tr('Дата вылета', 'Departure date'))
+    const tkTime = document.createElement('input'); tkTime.type = 'time'; tkTime.setAttribute('aria-label', tr('Время вылета', 'Departure time'))
     const tkVendor = mkInput(tr('Авиакомпания или агентство', 'Airline or agency'))
     const tkBag = mkInput(tr('Тариф и багаж', 'Fare & baggage'))
     const tkPrice = mkInput(tr('Цена и валюта (необязательно)', 'Price & currency (optional)'))
-    tkParseBtn.onclick = () => {
-      const txt = tkRaw.value.trim()
-      if (!txt) return
+    const tkTrackLbl = document.createElement('label')
+    tkTrackLbl.className = 'tkTrackCheck'
+    const tkTrackBox = document.createElement('input'); tkTrackBox.type = 'checkbox'; tkTrackBox.checked = true
+    tkTrackLbl.append(tkTrackBox, ' ', tr('Также добавить рейс в «Рейсы» (если указаны номер, маршрут и дата)', 'Also add flight to Flights (when flight, route and date are set)'))
+    const parseTicketText = txt => {
       const pnrM = txt.match(/(?:pnr|booking\s*(?:ref(?:erence)?|code)|record\s*locator|confirmation(?:\s*code)?|код\s*брони(?:рования)?|номер\s*брони(?:рования)?|бронь)\s*[:#\-]?\s*([A-Z0-9]{6})\b/i)
       const tkM = txt.match(/(?:e-?ticket|ticket\s*(?:no|number|#)|электронн\w*\s*билет|номер\s*билета)\s*[:#№\-]?\s*(\d{3}[-\s]?\d{10})\b/i) || txt.match(/\b(\d{3}-\d{10})\b/)
       const rtM = txt.toUpperCase().match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
+      const flM = txt.toUpperCase().match(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b/)
+      const isoM = txt.match(/\b(20\d{2}-\d{2}-\d{2})\b/)
+      const dotM = txt.match(/\b(\d{2})\.(\d{2})\.(20\d{2})\b/)
+      const clkM = txt.match(/\b([01]\d|2[0-3]):([0-5]\d)\b/)
       const prM = txt.match(/(?:€|₽|\$|£)\s?\d[\d\s.,]{0,12}|\d[\d\s.,]{0,12}\s?(?:₽|€|\$|£|RUB|EUR|USD|GBP|руб\.?)/i)
       let found = false
       if (pnrM) { tkPnr.value = pnrM[1].toUpperCase(); found = true }
       if (tkM) { tkNo.value = tkM[1].replace(/\s+/g, ''); found = true }
       if (rtM && rtM[1] !== rtM[2]) { tkRoute.value = `${rtM[1]} → ${rtM[2]}`; found = true }
+      if (flM && !['PN', 'NO', 'ID', 'KM', 'KG'].includes(flM[1])) { tkFlight.value = flM[1] + flM[2]; found = true }
+      if (isoM && !tkDate.value) { tkDate.value = isoM[1]; found = true }
+      else if (dotM && !tkDate.value) { tkDate.value = `${dotM[3]}-${dotM[2]}-${dotM[1]}`; found = true }
+      if (clkM && !tkTime.value) { tkTime.value = clkM[0]; found = true }
       if (prM) { tkPrice.value = prM[0].trim().replace(/\s+/g, ' '); found = true }
       report(found ? tr('Поля заполнены из текста. Проверьте перед сохранением.', 'Fields filled from text. Review before saving.') : tr('Не удалось распознать PNR, билет или маршрут.', 'Could not detect PNR, ticket number or route.'), found ? 'ok' : 'warn')
     }
+    tkParseBtn.onclick = () => { const txt = tkRaw.value.trim(); if (txt) parseTicketText(txt) }
+    tkPdfIn.onchange = async () => {
+      const f = tkPdfIn.files?.[0]; tkPdfIn.value = ''
+      if (!f) return
+      try {
+        const pdfText = await extractPdfTextBestEffort(new Uint8Array(await f.arrayBuffer()))
+        if (!pdfText || !pdfText.trim()) {
+          report(tr('Текст в PDF не найден — попробуйте скопировать текст письма вручную.', 'No text found in PDF — try pasting confirmation text manually.'), 'warn')
+          return
+        }
+        tkRaw.value = pdfText.slice(0, 4000)
+        parseTicketText(pdfText)
+      } catch {
+        report(tr('Не удалось прочитать PDF.', 'Could not read the PDF.'), 'error')
+      }
+    }
     const tkBtn = el(tkForm, 'button', tr('Сохранить билет', 'Save ticket'), ''); tkBtn.type = 'button'
     tkBtn.onclick = () => {
-      if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim()) return
+      if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim() && !tkFlight.value.trim()) return
       const next = [{
         id: 'tk-' + Date.now(),
         pnr: tkPnr.value.trim().toUpperCase().slice(0, 12),
@@ -1476,9 +1623,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         price: tkPrice.value.trim().slice(0, 32),
         addedAt: Date.now(),
       }, ...loadTickets()]
-      if (saveTickets(next)) { report(tr('Билет сохранён локально.', 'Ticket saved locally.'), 'ok'); paint() }
+      if (saveTickets(next)) {
+        const rtM = tkRoute.value.toUpperCase().match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
+        if (tkTrackBox.checked && onTrackPass && tkFlight.value.trim() && rtM && rtM[1] !== rtM[2] && tkDate.value) {
+          onTrackPass({
+            number: normNum(tkFlight.value.trim()),
+            from: rtM[1],
+            to: rtM[2],
+            date: tkDate.value,
+            boarding: tkTime.value || '',
+            source: 'Booking',
+          })
+        }
+        report(tr('Билет сохранён локально.', 'Ticket saved locally.'), 'ok')
+        paint()
+      }
     }
-    tkForm.append(tkRaw, tkParseBtn, tkPnr, tkNo, tkRoute, tkVendor, tkBag, tkPrice, tkBtn)
+    tkForm.append(tkRaw, tkPdfRow, tkPnr, tkNo, tkRoute, tkFlight, tkDate, tkTime, tkVendor, tkBag, tkPrice, tkTrackLbl, tkBtn)
     if (tickets.length) {
       const tkList = el(tkWrap, 'div', '', 'passList')
       for (const tk of tickets) {
@@ -1700,12 +1861,26 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       wbStatus.style.color = kind === 'error' ? 'var(--err)' : kind === 'ok' ? 'var(--ok)' : ''
       report(display, kind)
     }
+    const loadGuestArr = () => { try { const r = JSON.parse(localStorage.getItem('skyobs.guestPasses.v1') || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
     wbExp.onclick = async () => {
       try {
         const bundle = {
           baggageItems: loadBaggageItems(),
           loungeCards: loadLounges(),
           travelWalletItems: loadTw(),
+          boardingPasses: passes.map(p => ({
+            id: p.id, rawValue: p.raw || '', raw: p.raw || '',
+            format: p.barcodeFormat || 'QR', displayFormat: p.displayFormat || p.barcodeFormat || 'QR',
+            source: p.source || 'BCBP', addedAt: p.addedAt || Date.now(), archivedAt: p.archivedAt || 0,
+            passengerName: p.passenger || '', passenger: p.passenger || '',
+            pnr: p.pnr || '', fromIata: p.from || '', from: p.from || '',
+            toIata: p.to || '', to: p.to || '', flightNumber: p.number || '', number: p.number || '',
+            flightDateIso: p.date || '', date: p.date || '', seat: p.seat || '',
+            fastTrackCode: p.fastTrackCode || '', loungeAccessCode: p.loungeAccessCode || '',
+            loungeProvider: p.loungeProvider || '', baggageInfo: p.baggageInfo || '',
+          })),
+          tickets: loadTickets(),
+          guestPassIds: loadGuestArr(),
         }
         const bytes = await encodeWalletBackup(bundle, wbPwd.value)
         const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
@@ -1721,7 +1896,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (!file) return
       let pwd = wbPwd.value
       if (!pwd) {
-        pwd = prompt('Введите пароль от резервной копии кошелька (.skyobs-wallet):') || ''
+        pwd = (await askInlineInput(t('Пароль от копии (.skyobs-wallet)', 'Backup password (.skyobs-wallet)'), t('Введите пароль', 'Enter password'), true)) || ''
         if (!pwd) { showWb('Импорт отменён: пароль не введён', 'error'); return }
       }
       try {
@@ -1729,7 +1904,17 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         saveBaggageItems(decoded.baggageItems)
         saveLounges(decoded.loungeCards)
         saveTw(decoded.travelWalletItems)
-        showWb(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}`, 'ok')
+        if (decoded.boardingPasses?.length) {
+          restorePassesFromBackup(decoded.boardingPasses)
+          passes = loadPasses()
+        }
+        if (decoded.tickets?.length) saveTickets(decoded.tickets)
+        if (decoded.guestPassIds?.length) {
+          try { localStorage.setItem('skyobs.guestPasses.v1', JSON.stringify(decoded.guestPassIds)) } catch {}
+        }
+        const passPart = decoded.boardingPasses?.length ? `, талоны ${decoded.boardingPasses.length}` : ''
+        const tkPart = decoded.tickets?.length ? `, билеты ${decoded.tickets.length}` : ''
+        showWb(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}${passPart}${tkPart}`, 'ok')
         paint()
       } catch {
         showWb('Неверный пароль или повреждённый файл', 'error')

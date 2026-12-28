@@ -412,8 +412,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             _ui.update { it.copy(isRefreshing = true) }
             try {
                 val (flights, changes) = repo.refreshTracked(force)
-                SkyGuardNotifications.notifyFlightChanges(app, changes)
-                repo.syncTripReminders()
+                // Only fire system heads-up notifications when the app is in background; in foreground show in-app snackbar.
+                if (!foreground) SkyGuardNotifications.notifyFlightChanges(app, changes)
                 val before = _ui.value
                 val activeIds = flights.mapTo(mutableSetOf(), TrackedFlight::id)
                 val removedIds = before.flights.map(TrackedFlight::id).filter { it !in activeIds }.toSet()
@@ -435,7 +435,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                             ?.takeIf { time -> time > 0 } ?: it.lastRefresh,
                         snackbar = when {
                             force && repo.refreshNotice != null -> repo.refreshNotice
-                            force && changes.isNotEmpty() -> changes.joinToString("\n") { c -> c.title }
+                            changes.isNotEmpty() -> changes.joinToString("\n") { c -> c.title }
                             force && flights.isNotEmpty() && flights.none { f ->
                                 val before = it.flights.firstOrNull { old -> old.id == f.id }
                                 f.statusUpdatedAt != before?.statusUpdatedAt || f.scheduleUpdatedAt != before?.scheduleUpdatedAt
@@ -457,12 +457,12 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         if (visible) {
             viewModelScope.launch {
                 FlightLiveNotifications.sync(app, repo)
-                repo.syncTripReminders()
             }
             monitorJob = viewModelScope.launch {
                 while (isActive && foreground) {
-                    refreshVisibleAirports()
-                    launch { refreshAirspace() }
+                    val tab = _ui.value.tab
+                    if (tab == AppTab.AIRPORTS) refreshVisibleAirports()
+                    if (tab == AppTab.FLIGHTS || tab == AppTab.AIRPORTS) launch { refreshAirspace() }
                     delay(if (_ui.value.flights.any { it.transitionWindow(System.currentTimeMillis()) }) 30_000L else 60_000L)
                     FlightLiveNotifications.sync(app, repo)
                     refresh(force = false)
@@ -496,15 +496,80 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     fun requestStatistics(): String = repo.requestStatistics()
     internal fun aeroDataBoxLimit(): ProviderQuotaObservation? = repo.aeroDataBoxLimit()
 
-    /** Пример рейса для знакомства с приложением без ключей. */
+    /** Расширенный пример (8 рейсов с пересадками) для знакомства с приложением без ключей. */
     fun addDemoFlight() {
         viewModelScope.launch {
-            // Без справочника у аэропортов нет города, пояса и координат.
             if (!AviationRegistry.hasImportedAirports) repo.loadCachedAirportRegistry()
-            saveTrackedFlight(withContext(Dispatchers.Default) { demoFlight(System.currentTimeMillis()) })
+            val batch = withContext(Dispatchers.Default) { demoFlights(System.currentTimeMillis()) }
+            var saved: List<TrackedFlight> = _ui.value.flights
+            for (f in batch) saved = repo.addFlight(f)
+            _ui.update {
+                it.copy(
+                    flights = sort(saved),
+                    snackbar = tr("\u2713 Добавлен пример: 8 рейсов с пересадками", "\u2713 Sample loaded: 8 flights with transfers"),
+                )
+            }
+        }
+    }
+
+    /** Удаляет все демо-рейсы одним нажатием, не затрагивая реальные рейсы пользователя. */
+    fun clearDemoFlights() {
+        viewModelScope.launch {
+            val demos = _ui.value.flights.filter { it.isDemo }
+            if (demos.isEmpty()) return@launch
+            var latest = _ui.value.flights
+            for (d in demos) latest = repo.deleteFlight(d.id)
+            _ui.update {
+                it.copy(
+                    flights = sort(latest),
+                    selectedFlightId = it.selectedFlightId?.takeUnless { sel -> demos.any { d -> d.id == sel } },
+                    snackbar = tr("\u2713 Пример очищен", "\u2713 Sample cleared"),
+                )
+            }
+        }
+    }
+
+    fun importBcbpText(raw: String) {
+        val clean = raw.trim()
+        if (clean.length < 58 || !clean.startsWith("M")) {
+            _ui.update {
+                it.copy(snackbar = tr("Строка не похожа на IATA BCBP (M1… / M2…)", "Not a valid IATA BCBP string (M1… / M2…)"))
+            }
+            return
+        }
+        viewModelScope.launch {
+            val pass = IataBcbpParser.parse(clean, originalFormat = BarcodeDisplayFormat.QR, source = "BCBP")
+            if (!pass.isIataBcbp) {
+                _ui.update {
+                    it.copy(snackbar = tr("Не удалось распознать строку BCBP", "Could not parse BCBP string"))
+                }
+                return@launch
+            }
+            val updated = repo.saveBoardingPass(pass)
+            val isPast = pass.isCompletedForWallet(_ui.value.flights, java.time.Instant.now())
+            val archiveHint = if (isPast) tr(" · в разделе «Архив»", " · in Archive") else ""
+            val label = listOfNotNull(pass.flightNumber, pass.routeLabel).joinToString(" · ").ifBlank { "BCBP" }
+            _ui.update {
+                it.copy(
+                    boardingPasses = updated,
+                    tab = AppTab.WALLET,
+                    snackbar = "\u2713 " + app.getString(R.string.pass_saved, label) + archiveHint,
+                )
+            }
+            if (!isPast) autoTrackBoardingPass(pass)
         }
     }
     fun getProfileLoungeCodes(): List<ProfileLoungeCode> = repo.getProfileLoungeCodes()
+
+    /** Перечитывает сохранённые талоны и лаунж-карты после восстановления .skyobs-wallet v2. */
+    fun reloadWalletFromStorage() {
+        viewModelScope.launch {
+            val passes = withContext(Dispatchers.IO) { repo.getSavedBoardingPasses() }
+            val lounges = withContext(Dispatchers.IO) { repo.getProfileLoungeCodes() }
+            _ui.update { it.copy(boardingPasses = passes, profileLoungeCodes = lounges) }
+        }
+    }
+    fun notifySnackbar(message: String) = _ui.update { it.copy(snackbar = message) }
     fun variFlightUsage(): Pair<Int, Int> = repo.variFlightUsage()
 
     suspend fun boostFlightData(flightId: String): String {

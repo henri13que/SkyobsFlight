@@ -42,12 +42,16 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Cross-platform encrypted wallet backup (.skyobs-wallet), wire-compatible with
  * skyguard-web/skyobs-backup.mjs ("SkyWal01" + 16B salt + 12B IV + AES-256-GCM, PBKDF2 600k).
- * Transfers baggageItems, loungeCards, and 6-category travelWalletItems between Android and Web.
+ * Schema v2 transfers baggageItems, loungeCards, travelWalletItems, boardingPasses, tickets, and guestPassIds
+ * (backward-compatible with v1 files).
  */
 internal data class WalletBackupBundle(
     val baggageItems: List<BaggageItem>,
     val loungeCards: List<ProfileLoungeCode>,
     val travelWalletItems: List<TravelWalletItem>,
+    val boardingPasses: List<BoardingPass> = emptyList(),
+    val tickets: List<TicketRecord> = emptyList(),
+    val guestPassIds: Set<String> = emptySet(),
 )
 
 internal object WalletBackup {
@@ -89,12 +93,54 @@ internal object WalletBackup {
         val addedAt: Long? = null,
     )
 
+    private data class WirePass(
+        val id: String? = null,
+        val rawValue: String? = null,
+        val raw: String? = null,
+        val format: String? = null,
+        val barcodeFormat: String? = null,
+        val displayFormat: String? = null,
+        val source: String? = null,
+        val addedAt: Long? = null,
+        val archivedAt: Long? = null,
+        val passengerName: String? = null,
+        val passenger: String? = null,
+        val pnr: String? = null,
+        val fromIata: String? = null,
+        val from: String? = null,
+        val toIata: String? = null,
+        val to: String? = null,
+        val flightNumber: String? = null,
+        val number: String? = null,
+        val flightDateIso: String? = null,
+        val date: String? = null,
+        val seat: String? = null,
+        val fastTrackCode: String? = null,
+        val loungeAccessCode: String? = null,
+        val loungeProvider: String? = null,
+        val baggageInfo: String? = null,
+    )
+
+    private data class WireTicket(
+        val id: String? = null,
+        val pnr: String? = null,
+        val ticketNumber: String? = null,
+        val route: String? = null,
+        val vendor: String? = null,
+        val baggageFare: String? = null,
+        val price: String? = null,
+        val addedAt: Long? = null,
+    )
+
     private data class WireBundle(
-        val schemaVersion: Int = 1,
+        val schemaVersion: Int = 2,
         val timestamp: Long = System.currentTimeMillis(),
         val baggageItems: List<WireBaggage>? = null,
         val loungeCards: List<WireLounge>? = null,
         val travelWalletItems: List<WireTravelItem>? = null,
+        val boardingPasses: List<WirePass>? = null,
+        val tickets: List<WireTicket>? = null,
+        val guestPassIds: List<String>? = null,
     )
 
     private fun cipher(mode: Int, password: String, salt: ByteArray, iv: ByteArray): Cipher {
@@ -186,6 +232,47 @@ internal object WalletBackup {
                     addedAt = it.addedAt,
                 )
             },
+            boardingPasses = bundle.boardingPasses.map {
+                WirePass(
+                    id = it.id,
+                    rawValue = it.rawValue,
+                    raw = it.rawValue,
+                    format = it.safeOriginalFormat.name,
+                    displayFormat = it.safeDisplayFormat.name,
+                    source = it.source,
+                    addedAt = it.addedAt,
+                    archivedAt = it.archivedAt,
+                    passengerName = it.passengerName,
+                    passenger = it.passengerName,
+                    pnr = it.pnr,
+                    fromIata = it.fromIata,
+                    from = it.fromIata,
+                    toIata = it.toIata,
+                    to = it.toIata,
+                    flightNumber = it.flightNumber,
+                    number = it.flightNumber,
+                    flightDateIso = it.flightDateIso,
+                    date = it.flightDateIso,
+                    seat = it.seat,
+                    fastTrackCode = it.fastTrackCode,
+                    loungeAccessCode = it.loungeAccessCode,
+                    loungeProvider = it.loungeProvider,
+                    baggageInfo = it.baggageInfo,
+                )
+            },
+            tickets = bundle.tickets.map {
+                WireTicket(
+                    id = it.id,
+                    pnr = it.pnr,
+                    ticketNumber = it.ticketNumber,
+                    route = it.route,
+                    vendor = it.vendor,
+                    baggageFare = it.baggageFare,
+                    price = it.price,
+                    addedAt = it.addedAt,
+                )
+            },
+            guestPassIds = bundle.guestPassIds.toList(),
         )
         val bytes = gson.toJson(wire).toByteArray(Charsets.UTF_8)
         require(bytes.size + 52 <= LIMIT)
@@ -241,14 +328,84 @@ internal object WalletBackup {
                 addedAt = w.addedAt ?: System.currentTimeMillis(),
             )
         }
-        return WalletBackupBundle(baggageItems = baggage, loungeCards = lounge, travelWalletItems = travel)
+        val passes = wire.boardingPasses.orEmpty().mapNotNull { w ->
+            val raw = (w.rawValue ?: w.raw).orEmpty()
+            fun parseFmt(s: String?): BarcodeDisplayFormat? =
+                s?.uppercase()?.replace("_", "")?.replace("-", "")?.let {
+                    runCatching { BarcodeDisplayFormat.valueOf(it) }.getOrNull()
+                }
+            val fmt = parseFmt(w.barcodeFormat ?: w.format) ?: BarcodeDisplayFormat.QR
+            val dispFmt = parseFmt(w.displayFormat) ?: fmt
+            val dateIso = (w.flightDateIso ?: w.date)?.takeIf(String::isNotBlank)
+            val refDate = dateIso?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+                ?: java.time.LocalDate.now()
+            val base = if (raw.isNotBlank()) {
+                IataBcbpParser.parse(raw, fmt, w.source ?: "Backup", refDate)
+            } else {
+                val id = w.id?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                BoardingPass(id = id, rawValue = "", originalFormat = fmt, displayFormat = dispFmt, source = w.source ?: "Backup")
+            }
+            base.copy(
+                id = w.id?.takeIf(String::isNotBlank) ?: base.id,
+                displayFormat = dispFmt,
+                addedAt = w.addedAt ?: base.addedAt,
+                archivedAt = w.archivedAt?.takeIf { it > 0L },
+                passengerName = (w.passengerName ?: w.passenger)?.takeIf(String::isNotBlank) ?: base.passengerName,
+                pnr = w.pnr?.takeIf(String::isNotBlank) ?: base.pnr,
+                fromIata = (w.fromIata ?: w.from)?.takeIf(String::isNotBlank) ?: base.fromIata,
+                toIata = (w.toIata ?: w.to)?.takeIf(String::isNotBlank) ?: base.toIata,
+                flightNumber = (w.flightNumber ?: w.number)?.takeIf(String::isNotBlank) ?: base.flightNumber,
+                flightDateIso = dateIso ?: base.flightDateIso,
+                seat = w.seat?.takeIf(String::isNotBlank) ?: base.seat,
+                fastTrackCode = w.fastTrackCode?.takeIf(String::isNotBlank),
+                loungeAccessCode = w.loungeAccessCode?.takeIf(String::isNotBlank),
+                loungeProvider = w.loungeProvider?.takeIf(String::isNotBlank),
+                baggageInfo = w.baggageInfo?.takeIf(String::isNotBlank) ?: base.baggageInfo,
+            )
+        }
+        val tickets = wire.tickets.orEmpty().mapNotNull { w ->
+            val id = w.id?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            TicketRecord(
+                id = id,
+                pnr = w.pnr.orEmpty(),
+                ticketNumber = w.ticketNumber.orEmpty(),
+                route = w.route.orEmpty(),
+                vendor = w.vendor.orEmpty(),
+                baggageFare = w.baggageFare.orEmpty(),
+                price = w.price.orEmpty(),
+                addedAt = w.addedAt ?: System.currentTimeMillis(),
+            )
+        }
+        val guestIds = wire.guestPassIds.orEmpty().filter(String::isNotBlank).toSet()
+        return WalletBackupBundle(
+            baggageItems = baggage,
+            loungeCards = lounge,
+            travelWalletItems = travel,
+            boardingPasses = passes,
+            tickets = tickets,
+            guestPassIds = guestIds,
+        )
     }
 
     fun applyToDevice(context: android.content.Context, bundle: WalletBackupBundle) {
         BaggageStore.saveAll(context, bundle.baggageItems)
         TravelWalletStore.replaceAll(context, bundle.travelWalletItems)
+        if (bundle.tickets.isNotEmpty()) {
+            val existingTickets = TicketStore.load(context)
+            val mergedTickets = (existingTickets + bundle.tickets).associateBy { it.id }.values.toList()
+            TicketStore.save(context, mergedTickets)
+        }
+        if (bundle.guestPassIds.isNotEmpty()) {
+            val mergedGuests = GuestPassStore.load(context) + bundle.guestPassIds
+            GuestPassStore.replaceAll(context, mergedGuests)
+        }
         context.getSharedPreferences("skyguard_prefs", android.content.Context.MODE_PRIVATE).edit {
             putString("profile_lounge_codes_v1", gson.toJson(bundle.loungeCards))
+            if (bundle.boardingPasses.isNotEmpty()) {
+                val existing = SkyGuardRepository(context).getSavedBoardingPasses()
+                val merged = (existing + bundle.boardingPasses).associateBy { it.id }.values.toList()
+                putString("boarding_passes_v1", gson.toJson(merged))
+            }
         }
     }
 }
@@ -256,6 +413,7 @@ internal object WalletBackup {
 @Composable
 internal fun WalletBackupPanel(
     profileLoungeCodes: List<ProfileLoungeCode>,
+    onRestored: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val resolver = context.contentResolver
@@ -285,6 +443,9 @@ internal fun WalletBackupPanel(
                             baggageItems = BaggageStore.loadAll(context),
                             loungeCards = profileLoungeCodes,
                             travelWalletItems = TravelWalletStore.load(context),
+                            boardingPasses = SkyGuardRepository(context).getSavedBoardingPasses(),
+                            tickets = TicketStore.load(context),
+                            guestPassIds = GuestPassStore.load(context),
                         )
                         val bytes = WalletBackup.encode(bundle, secret)
                         requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
@@ -364,20 +525,28 @@ internal fun WalletBackupPanel(
             onDismissRequest = { pending = null },
             title = { Text(stringResource(R.string.wb_confirm_title)) },
             text = {
-                Text(
-                    stringResource(
-                        R.string.wb_confirm_body,
-                        bundle.baggageItems.size,
-                        bundle.loungeCards.size,
-                        bundle.travelWalletItems.size,
-                    ),
+                val base = stringResource(
+                    R.string.wb_confirm_body,
+                    bundle.baggageItems.size,
+                    bundle.loungeCards.size,
+                    bundle.travelWalletItems.size,
                 )
+                val extras = listOfNotNull(
+                    bundle.boardingPasses.takeIf { it.isNotEmpty() }?.let {
+                        tr("Посадочные талоны: ", "Boarding passes: ") + it.size
+                    },
+                    bundle.tickets.takeIf { it.isNotEmpty() }?.let {
+                        tr("Билеты и брони: ", "Tickets & bookings: ") + it.size
+                    },
+                ).joinToString("\n")
+                Text(if (extras.isNotBlank()) "$base\n\n$extras" else base)
             },
             confirmButton = {
                 TextButton(onClick = {
                     pending = null
                     WalletBackup.applyToDevice(context, bundle)
-                    statusText = msgRestored
+                    onRestored()
+                    statusText = "\u2713 $msgRestored"
                 }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.wb_restore)) }
             },
             dismissButton = { TextButton(onClick = { pending = null }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.bag_cancel)) } },

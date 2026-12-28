@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -168,11 +169,34 @@ internal fun FirstSteps(hasKey: Boolean, onConnect: () -> Unit, onDemo: () -> Un
 }
 
 @Composable
-internal fun DemoNotice() {
-    Text(tr("Демо-рейс. Номер, время и выход вымышлены, запросы к источникам не отправляются.",
-        "Demo flight. The number, times and gate are made up, and no requests are sent to flight data sources."),
-        Modifier.fillMaxWidth().background(SkyTheme.colors.infoBg).padding(12.dp),
-        style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.onInfoBg)
+internal fun DemoNotice(onClear: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().background(SkyTheme.colors.warnBg).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            tr(
+                "Показан пример. Запросы к API не отправляются, ваши реальные рейсы не затрагиваются.",
+                "Sample mode. No API requests are sent, and your real flights stay untouched.",
+            ),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = SkyTheme.colors.onWarnBg,
+        )
+        if (onClear != null) {
+            Button(
+                onClick = onClear,
+                shape = RoundedCornerShape(0.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = SkyTheme.colors.bad,
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                ),
+            ) {
+                Text(tr("Очистить пример", "Clear sample"), maxLines = 1)
+            }
+        }
+    }
 }
 
 /** AeroDataBox просит видимую ссылку рядом со своими данными. */

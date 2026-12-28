@@ -3,6 +3,7 @@ package com.skyguard.flight.ui
 import androidx.compose.ui.res.stringResource
 import com.skyguard.flight.R
 import com.skyguard.flight.flightStatus
+import com.skyguard.flight.ui.theme.SkyTheme
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -179,6 +180,9 @@ fun WalletTab(
     onDelete: (BoardingPass) -> Unit,
     onAttachFastTrack: (String) -> Unit,
     onAttachLounge: (String) -> Unit,
+    openImportRequest: Int = 0,
+    onImportBcbpText: ((String) -> Unit)? = null,
+    onWalletRestored: () -> Unit = {},
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
@@ -188,6 +192,10 @@ fun WalletTab(
     var accessCodeToShow by remember { mutableStateOf<Pair<String, DecodedBarcode>?>(null) }
     val walletListState = rememberLazyListState()
     var showImportSources by rememberSaveable { mutableStateOf(false) }
+    var bcbpDraft by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(openImportRequest) {
+        if (openImportRequest > 0) showImportSources = true
+    }
     var showShareHelp by rememberSaveable { mutableStateOf(false) }
     var showProfileScanner by remember { mutableStateOf(false) }
     var profileCodeToShow by remember { mutableStateOf<ProfileLoungeCode?>(null) }
@@ -237,7 +245,8 @@ fun WalletTab(
             }
         }
     }
-    var guestPassIds by remember { mutableStateOf(com.skyguard.flight.GuestPassStore.load(context)) }
+    val guestRev by com.skyguard.flight.GuestPassStore.revision.collectAsStateWithLifecycle()
+    var guestPassIds by remember(guestRev) { mutableStateOf(com.skyguard.flight.GuestPassStore.load(context)) }
     if (showVisaPdfDialog && archivedPasses.isNotEmpty()) {
         VisaPdfExportDialog(
             passes = archivedPasses,
@@ -343,6 +352,58 @@ fun WalletTab(
                 ImportSourceRow(Icons.Outlined.Share, R.string.wallet_from_other_apps, R.string.wallet_import_share_hint) {
                     showImportSources = false
                     showShareHelp = true
+                }
+                if (onImportBcbpText != null) {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text(
+                        com.skyguard.flight.tr("Вставить строку IATA BCBP (M1… / M2…)", "Paste IATA BCBP string (M1… / M2…)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = bcbpDraft,
+                        onValueChange = { bcbpDraft = it.take(1024) },
+                        placeholder = { Text("M1IVANOV/IVAN         EABC123 SVOISTTK 0414 ...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    val parsedBcbp = remember(bcbpDraft) {
+                        val s = bcbpDraft.trim()
+                        if (s.length >= 58 && s.startsWith("M")) com.skyguard.flight.IataBcbpParser.parse(s, source = "BCBP").takeIf { it.isIataBcbp } else null
+                    }
+                    if (bcbpDraft.isNotBlank()) {
+                        if (parsedBcbp != null) {
+                            val isPast = parsedBcbp.isCompletedForWallet(trackedFlights, now)
+                            val meta = listOfNotNull(
+                                parsedBcbp.flightNumber,
+                                parsedBcbp.routeLabel,
+                                parsedBcbp.flightDateIso,
+                                if (isPast) com.skyguard.flight.tr("попадёт в Архив", "goes to Archive") else null,
+                            ).joinToString(" · ")
+                            Text(
+                                "\u2713 " + com.skyguard.flight.tr("Готово к добавлению: ", "Ready to add: ") + meta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SkyTheme.colors.good,
+                            )
+                        } else {
+                            Text(
+                                com.skyguard.flight.tr("Строка не распознана (ожидается M1… / M2…)", "Not recognized (expected M1… / M2…)"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val raw = bcbpDraft.trim()
+                            bcbpDraft = ""
+                            showImportSources = false
+                            onImportBcbpText(raw)
+                        },
+                        enabled = parsedBcbp != null,
+                        shape = RoundedCornerShape(0.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(com.skyguard.flight.tr("Добавить из BCBP", "Add from BCBP")) }
                 }
             }
         }
@@ -700,7 +761,7 @@ fun WalletTab(
                     TravelWalletSection()
                 }
                 item(key = "wallet_backup_panel") {
-                    com.skyguard.flight.WalletBackupPanel(profileLoungeCodes)
+                    com.skyguard.flight.WalletBackupPanel(profileLoungeCodes, onRestored = onWalletRestored)
                 }
                 if (archivedPasses.isNotEmpty()) {
                     item {
@@ -1409,6 +1470,25 @@ internal fun BoardingPassFace(
         pass.seat?.let { R.string.ui_seat to it },
     )
     val headerBrush = remember(colors) { colors?.headerBrush() }
+    val foilSweep = remember(pass.id) { androidx.compose.animation.core.Animatable(-0.5f) }
+    LaunchedEffect(pass.id) {
+        val scale = runCatching {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+        }.getOrDefault(1f)
+        if (scale > 0f && (headerBrush != null || brand != null)) {
+            foilSweep.animateTo(
+                1.5f,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = 1400,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                ),
+            )
+        }
+    }
     var notchY by remember { mutableStateOf<Float?>(null) }
     val passShape = remember(notchY) { TicketShape(notchY) }
     CompositionLocalProvider(LocalContentColor provides foreground) {
@@ -1421,6 +1501,18 @@ internal fun BoardingPassFace(
                 .drawBehind {
                     if (numberBackground == null && accent != null && accent != heading) {
                         drawRect(accent, size = Size(5.dp.toPx(), size.height))
+                    }
+                    val p = foilSweep.value
+                    if (p in -0.35f..1.35f) {
+                        val bandW = size.width * 0.45f
+                        val startX = size.width * p - bandW * 0.5f
+                        drawRect(
+                            brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.22f), Color.Transparent),
+                                start = Offset(startX, 0f),
+                                end = Offset(startX + bandW, size.height * 0.45f),
+                            ),
+                        )
                     }
                 }
                 .border(0.75.dp, foreground.copy(alpha = 0.14f), passShape),

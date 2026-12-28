@@ -84,10 +84,11 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     val state by viewModel.uiState.collectAsState()
     var adding by rememberSaveable { mutableStateOf(false) }
     var source by rememberSaveable { mutableStateOf<AddSource?>(null) }
+    var showAddBooking by rememberSaveable { mutableStateOf(false) }
     if (adding) AddFlightSheet({ adding = false }) { choice ->
         adding = false
         when (choice) {
-            AddSource.BOOKING -> viewModel.selectTab(AppTab.WALLET)
+            AddSource.BOOKING -> showAddBooking = true
             AddSource.NUMBER -> viewModel.openSearch()
             AddSource.ROUTE -> {
                 viewModel.updateSchedule(mode = ScheduleSearchMode.ROUTE)
@@ -118,11 +119,19 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     val currentContext = androidx.compose.ui.platform.LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
 
+    var walletImportRequest by remember { mutableStateOf(0) }
+    val okRegex = remember {
+        Regex(
+            """^(?:\u0414\u043e\u0431\u0430\u0432\u043b\u0435\u043d|\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d|\u0421\u043e\u0445\u0440\u0430\u043d\u0451\u043d|\u041f\u0440\u0438\u043a\u0440\u0435\u043f\u043b|\u0422\u0430\u043b\u043e\u043d \u0441\u043e\u0445\u0440\u0430\u043d|\u041f\u0440\u0438\u043c\u0435\u0440 |Added|Saved|Attached|Sample)""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
     LaunchedEffect(state.snackbar) {
         state.snackbar?.let { message ->
             val deleted = state.deletedFlight?.takeIf { resources.getString(R.string.flight_removed, it.flightNumber) == message }
+            val shown = if (!message.startsWith("\u2713") && okRegex.containsMatchIn(message)) "\u2713 $message" else message
             val action = snackbar.showSnackbar(
-                message,
+                shown,
                 actionLabel = undoLabel.takeIf { deleted != null },
                 duration = if (deleted != null) SnackbarDuration.Long else SnackbarDuration.Short,
             )
@@ -206,6 +215,13 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                     icon = { Icon(Icons.Default.Add, null) },
                     text = { Text(stringResource(R.string.add_short)) },
                 )
+            } else if (state.tab == AppTab.WALLET) {
+                ExtendedFloatingActionButton(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                    onClick = { walletImportRequest++ },
+                    icon = { Icon(Icons.Default.Add, null) },
+                    text = { Text(stringResource(R.string.add_short)) },
+                )
             }
         },
         snackbarHost = { if (state.fids.airport == null) SnackbarHost(snackbar) },
@@ -228,6 +244,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onBackup = { openSources = false; openData = true; viewModel.openSettings(true) },
                 onBackupLater = { BackupReminder.snooze(context) },
                 oag = viewModel.oagConnections.takeIf { state.keys.oagConnectionsKey.isNotBlank() && moduleOn(AppModule.OAG) },
+                onClearDemo = viewModel::clearDemoFlights,
                 firstSteps = if (!Edition.play) null else {
                     { com.skyguard.flight.ui.FirstSteps(state.keys.rapidApi.isNotBlank(), { connecting = true }, viewModel::addDemoFlight) }
                 },
@@ -302,6 +319,9 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onDelete = { pass -> viewModel.deleteBoardingPass(pass.id) },
                 onAttachFastTrack = { id -> viewModel.openScannerForPass(id, ScanKind.FAST_TRACK) },
                 onAttachLounge = { id -> viewModel.openScannerForPass(id, ScanKind.LOUNGE) },
+                openImportRequest = walletImportRequest,
+                onImportBcbpText = viewModel::importBcbpText,
+                onWalletRestored = viewModel::reloadWalletFromStorage,
                 contentPadding = padding,
             )
         }
@@ -342,6 +362,21 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             profileLoungeCodes = state.profileLoungeCodes,
             onAttachLoungeFromProfile = viewModel::attachLoungeFromProfile,
             onDismiss = { viewModel.selectBoardingPass(null) },
+        )
+    }
+
+    if (showAddBooking) {
+        com.skyguard.flight.ui.AddBookingDialog(
+            onDismiss = { showAddBooking = false },
+            onSaved = { _, tracked ->
+                showAddBooking = false
+                if (tracked != null) {
+                    viewModel.trackManualFlight(tracked)
+                } else {
+                    viewModel.selectTab(AppTab.WALLET)
+                    viewModel.notifySnackbar(tr("\u2713 Билет сохранён в Кошелёк", "\u2713 Ticket saved to Wallet"))
+                }
+            },
         )
     }
 
@@ -394,6 +429,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 viewModel.selectBoardingPass(id, seg)
             },
             onMapVisibilityChanged = { visible -> viewModel.setLiveMapFlight(if (visible) flight.id else null) },
+            onClearDemo = viewModel::clearDemoFlights,
             isMapActive = state.archivedSelection == null && state.routeRepair == null &&
                 state.selectedAirportForDetails == null && state.fids.airport == null &&
                 !state.showSettings && !state.showScanner && !showManualFlight &&
