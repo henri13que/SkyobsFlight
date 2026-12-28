@@ -16,3 +16,7 @@
 bot.mjs
 provider.mjs
 setup.mjs
+
+!ocr-worker.js
+!ocr-core.js
+!*.traineddata.gz

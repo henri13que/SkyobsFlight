@@ -19,7 +19,7 @@ import {
   bcbpSourceRu,
   parsePassText,
   describeSeat,
-  extractPdfTextBestEffort,
+
 } from './pass-enrich.mjs'
 import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
 import { computeBoardingDeadlines, extractEmbeddedJpegsFromPdf, groupPassesByFlight, haversineKm } from './boarding-rules.mjs'
@@ -805,10 +805,19 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
       if (isPdf) {
         try {
+          if(file.size>16*1024*1024)throw Error('size')
           const pdfBytes = new Uint8Array(await file.arrayBuffer())
-          const pdfText = await extractPdfTextBestEffort(pdfBytes)
+          const {readDocument}=await import('./document-reader.mjs')
+          const {text:pdfText,hit:code}=await readDocument(pdfBytes,{scan:async blob=>{
+            const result=await decodeBarcodeFromFile(blob).catch(()=>null)
+            return result?.rawValue&&parseBcbp(result.rawValue)?result:null
+          }}).catch(()=>({text:'',hit:null}))
           const bcbpHit = /(M[1-9][A-Z /]{20}[A-Z0-9 ]{30,})/i.exec(pdfText || '')
           const extra = parsePassText(pdfText) || {}
+          if(code){
+            commitPass(normalizePass({...extra,...pendingMeta,...parseBcbp(code.rawValue),source:'PDF',barcodeFormat:code.format}),tr('Талон распознан из PDF','Pass recognized from PDF'))
+            return
+          }
           if (bcbpHit) {
             const parsed = parseBcbp(bcbpHit[1])
             if (parsed) {
@@ -1617,12 +1626,13 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const tkForm = el(tkFold, 'div', '', 'walletBcbp')
     const mkInput = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }
     const tkRaw = document.createElement('textarea')
-    tkRaw.rows = 3
+    tkRaw.rows = 6
+    tkRaw.style.cssText='width:100%;min-height:9rem;resize:vertical;box-sizing:border-box;font:inherit;padding:12px'
     tkRaw.placeholder = tr('Вставьте текст подтверждения брони (PNR, билет, маршрут, цена)…', 'Paste booking confirmation text (PNR, e-ticket, route, price)…')
     const tkPdfRow = el(tkForm, 'div', '', 'actions')
-    const tkPdfLbl = el(tkPdfRow, 'label', tr('Загрузить PDF квитанции', 'Load receipt PDF'), 'quiet fileBtn')
+    const tkPdfLbl = el(tkPdfRow, 'label', tr('Фото или PDF брони', 'Booking photo or PDF'), 'quiet fileBtn')
     const tkPdfIn = document.createElement('input')
-    tkPdfIn.type = 'file'; tkPdfIn.accept = 'application/pdf,.pdf'; tkPdfIn.hidden = true
+    tkPdfIn.type = 'file'; tkPdfIn.accept = 'application/pdf,.pdf,image/*'; tkPdfIn.hidden = true
     tkPdfLbl.append(tkPdfIn)
     const tkParseBtn = el(tkPdfRow, 'button', tr('Распознать текст брони', 'Parse booking text'), 'quiet')
     tkParseBtn.type = 'button'
@@ -1683,15 +1693,27 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const f = tkPdfIn.files?.[0]; tkPdfIn.value = ''
       if (!f) return
       try {
-        const pdfText = await extractPdfTextBestEffort(new Uint8Array(await f.arrayBuffer()))
+        tkPdfIn.disabled=true
+        tkParseBtn.disabled=true
+        tkBtn.disabled=true
+        tkRaw.readOnly=true
+        tkParseBtn.textContent=tr('Распознаю на устройстве…','Reading on device…')
+        const {readBooking}=await import('./document-reader.mjs')
+        const pdfText=await readBooking(f)
         if (!pdfText || !pdfText.trim()) {
-          report(tr('Текст в PDF не найден — попробуйте скопировать текст письма вручную.', 'No text found in PDF — try pasting confirmation text manually.'), 'warn')
+          report(tr('Текст в файле не найден — попробуйте скопировать текст письма вручную.', 'No text found in file — try pasting confirmation text manually.'), 'warn')
           return
         }
         tkRaw.value = pdfText.slice(0, 4000)
         parseTicketText(pdfText)
       } catch {
-        report(tr('Не удалось прочитать PDF.', 'Could not read the PDF.'), 'error')
+        report(tr('Не удалось прочитать файл. Попробуйте фото или PDF до 16 МБ.', 'Could not read the file. Try a photo or PDF up to 16 MB.'), 'error')
+      } finally {
+        tkPdfIn.disabled=false
+        tkParseBtn.disabled=false
+        tkBtn.disabled=false
+        tkRaw.readOnly=false
+        tkParseBtn.textContent=tr('Распознать текст брони','Parse booking text')
       }
     }
     const tkBtn = el(tkForm, 'button', tr('Сохранить билет', 'Save ticket'), ''); tkBtn.type = 'button'
@@ -1857,7 +1879,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       try {
         let hit = null
         if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-          const jpegs = extractEmbeddedJpegsFromPdf(new Uint8Array(await file.arrayBuffer()))
+          if(file.size>16*1024*1024)throw Error('size')
+          const bytes=new Uint8Array(await file.arrayBuffer())
+          const {readDocument}=await import('./document-reader.mjs')
+          hit=(await readDocument(bytes,{scan:async b=>decodeBarcodeFromFile(b).catch(()=>null)}).catch(()=>({hit:null}))).hit
+          const jpegs = hit?[]:extractEmbeddedJpegsFromPdf(bytes)
           for (const jpeg of jpegs) {
             try {
               const cand = await decodeBarcodeFromFile(new Blob([jpeg], { type: 'image/jpeg' }))

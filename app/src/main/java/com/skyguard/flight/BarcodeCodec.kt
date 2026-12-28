@@ -115,9 +115,7 @@ object BarcodeCodec {
                         val sb = StringBuilder()
                         for (i in 0 until pages) {
                             renderer.openPage(i).use { page ->
-                                val scale = (1600f / page.width.coerceAtLeast(1)).coerceIn(1.5f, 3.0f)
-                                val bmpW = (page.width * scale).toInt().coerceIn(400, 2000)
-                                val bmpH = (page.height * scale).toInt().coerceIn(400, 2800)
+                                val (bmpW, bmpH) = documentBitmapSize(page.width, page.height, 2000, 2800)
                                 val bitmap = createBitmap(bmpW, bmpH)
                                 try {
                                     Canvas(bitmap).drawColor(Color.WHITE)
@@ -204,10 +202,7 @@ object BarcodeCodec {
                 var ocrPages = 0
                 for (i in 0 until maxPages) {
                     renderer.openPage(i).use { page ->
-                        val targetWidth = 1800
-                        val scale = (targetWidth.toFloat() / page.width.coerceAtLeast(1)).coerceIn(1.5f, 4.0f)
-                        val bmpW = (page.width * scale).toInt().coerceIn(400, 2400)
-                        val bmpH = (page.height * scale).toInt().coerceIn(400, 3400)
+                        val (bmpW, bmpH) = documentBitmapSize(page.width, page.height, 2400, 3400)
                         val bitmap = createBitmap(bmpW, bmpH)
                         try {
                             Canvas(bitmap).drawColor(Color.WHITE)
@@ -377,4 +372,10 @@ object BarcodeCodec {
         }
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+}
+
+// Fit both axes with one scale. Independently clamping them distorts square QR modules.
+internal fun documentBitmapSize(width: Int, height: Int, maxWidth: Int, maxHeight: Int): Pair<Int, Int> {
+    val scale = minOf(4.0, maxWidth.toDouble() / width.coerceAtLeast(1), maxHeight.toDouble() / height.coerceAtLeast(1))
+    return (width * scale).toInt().coerceAtLeast(1) to (height * scale).toInt().coerceAtLeast(1)
 }

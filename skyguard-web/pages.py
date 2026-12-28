@@ -7,7 +7,7 @@ web = Path(__file__).resolve().parent
 output = web.parent / "build" / "skyobs-pages.zip"
 output.parent.mkdir(exist_ok=True)
 assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "theme.js", "sw.js", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","airport-zones.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","favt.mjs","boarding-rules.mjs","baggage.mjs","i18n.mjs","i18n-texts.mjs","i18n-bcsm.mjs","i18n-de-es.mjs","bot-i18n.mjs","terms.mjs","wallet.mjs","mrz.mjs","visa.mjs","visa-rules.json","pass-enrich.mjs","qr.mjs","pdf417.mjs","pass-code.mjs","barcode-scan.mjs","jsqr.js","zxing.js","country-info.mjs","airport-card.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
-binary_assets = ("apple-touch-icon.png", "mulish_regular.ttf", "mulish_semibold.ttf", "mulish_bold.ttf", "source_serif_semibold.ttf")
+binary_assets = ('pdf.min.mjs', 'pdf.worker.min.mjs', 'ocr.mjs', 'ocr-worker.js', 'ocr-core.js', 'eng.traineddata.gz', 'rus.traineddata.gz', 'document-reader.mjs', "apple-touch-icon.png", "mulish_regular.ttf", "mulish_semibold.ttf", "mulish_bold.ttf", "source_serif_semibold.ttf")
 assert (web / 'normalize.mjs').read_bytes() == (web.parent / 'backend/flight/normalize.mjs').read_bytes()
 assert (web / 'visa-rules.json').read_bytes() == (web.parent / 'data/visa-rules.json').read_bytes()
 assert '1.0.2' in (web / 'index.html').read_text('utf8')
@@ -45,7 +45,7 @@ with ZipFile(output, "w", ZIP_DEFLATED) as archive:
     archive.writestr("_headers", """/*
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com https://tile.openstreetmap.org https://airport-data.com https://cdn.planespotters.net https://t.planespotters.net https://thumb.wikimedia.org https://upload.wikimedia.org https://cdn.jsdelivr.net https://pics.avs.io; connect-src 'self' https://api.open-meteo.com https://air-quality-api.open-meteo.com https://services.swpc.noaa.gov https://api.oag.com https://api.rasp.yandex-net.ru https://opensky-network.org https://aerodatabox.p.rapidapi.com https://api.adsb.lol https://opendata.adsb.fi https://api.planespotters.net; frame-src https://yandex.st https://yastatic.net https://rasp.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://telegram.org; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com https://tile.openstreetmap.org https://airport-data.com https://cdn.planespotters.net https://t.planespotters.net https://thumb.wikimedia.org https://upload.wikimedia.org https://cdn.jsdelivr.net https://pics.avs.io; connect-src 'self' https://api.open-meteo.com https://air-quality-api.open-meteo.com https://services.swpc.noaa.gov https://api.oag.com https://api.rasp.yandex-net.ru https://opensky-network.org https://aerodatabox.p.rapidapi.com https://api.adsb.lol https://opendata.adsb.fi https://api.planespotters.net; frame-src https://yandex.st https://yastatic.net https://rasp.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'self'
   Cache-Control: no-cache
 """)
 print(output)
