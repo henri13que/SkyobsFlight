@@ -36,6 +36,8 @@ internal fun activeUiLang(locale: Locale = Locale.getDefault()): String {
             locale.toLanguageTag().contains("-Cyrl", ignoreCase = true)) "cnr-Cyrl" else "cnr-Latn"
         "sr" -> if (locale.script.equals("Latn", ignoreCase = true) ||
             locale.toLanguageTag().contains("-Latn", ignoreCase = true)) "sr-Latn" else "sr"
+        "de" -> "de"
+        "es" -> "es"
         "ru" -> "ru"
         else -> "ru"
     }

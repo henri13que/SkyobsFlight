@@ -1339,4 +1339,6 @@
         <item>Група препрека</item>
         <item>Линијска препрека</item>
     </string-array>
+    <string name="language_german">Deutsch</string>
+    <string name="language_spanish">Español</string>
 </resources>
