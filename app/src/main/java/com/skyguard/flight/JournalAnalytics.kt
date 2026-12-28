@@ -39,15 +39,32 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
                 Text(tr("Учтено ", "Counted ") + records.size + tr(" из ", " of ") + mine.size, style = MaterialTheme.typography.labelMedium,color = SkyTheme.colors.muted)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RecordTile(if (records.size == 1) tr("Перелёт", "Flight") else tr("Самый долгий", "Longest"), records.last(), SkyTheme.colors.warn)
-                if (records.size > 1) RecordTile(tr("Самый короткий", "Shortest"),records.first(),SkyTheme.colors.accent)
+            if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RecordTileBox(if (records.size == 1) tr("Перелёт", "Flight") else tr("Самый долгий", "Longest"), records.last(), SkyTheme.colors.warn)
+                    if (records.size > 1) RecordTileBox(tr("Самый короткий", "Shortest"), records.first(), SkyTheme.colors.accent)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RecordTile(if (records.size == 1) tr("Перелёт", "Flight") else tr("Самый долгий", "Longest"), records.last(), SkyTheme.colors.warn)
+                    if (records.size > 1) RecordTile(tr("Самый короткий", "Shortest"),records.first(),SkyTheme.colors.accent)
+                }
             }
         }
-        if (air.isNotEmpty() || observed.isNotEmpty()) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (air.isNotEmpty()) StatValue(profileTime(air.sumOf { it.toLong() }),tr("В воздухе · ", "In the air · ") + air.size + tr(" из ", " of ") + mine.size)
-            if (observed.isNotEmpty()) StatValue(tr("%,d км", "%,d km").format(observed.sumOf { it.toLong() }),
-                tr("Участки OpenSky · рейсов ", "OpenSky legs · flights ") + observed.size,SkyTheme.colors.accent)
+        if (air.isNotEmpty() || observed.isNotEmpty()) {
+            if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (air.isNotEmpty()) StatMetric(profileTime(air.sumOf { it.toLong() }), tr("В воздухе · ", "In the air · ") + air.size + tr(" из ", " of ") + mine.size)
+                    if (observed.isNotEmpty()) StatMetric(tr("%,d км", "%,d km").format(observed.sumOf { it.toLong() }),
+                        tr("Участки OpenSky · рейсов ", "OpenSky legs · flights ") + observed.size, color = SkyTheme.colors.accent)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (air.isNotEmpty()) StatValue(profileTime(air.sumOf { it.toLong() }),tr("В воздухе · ", "In the air · ") + air.size + tr(" из ", " of ") + mine.size)
+                    if (observed.isNotEmpty()) StatValue(tr("%,d км", "%,d km").format(observed.sumOf { it.toLong() }),
+                        tr("Участки OpenSky · рейсов ", "OpenSky legs · flights ") + observed.size,SkyTheme.colors.accent)
+                }
+            }
         }
     }
     val delays = remember(mine, future) { if (future) emptyList() else mine.mapNotNull { it.delay } }
@@ -153,9 +170,18 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
             }
         }
         StatsPages(first,data.size) { page = it }
-        if (regs.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatValue(regs.size.toString(),tr("Разных бортов", "Different aircraft"))
-            StatValue(regs.count { it.value > 1 }.toString(),tr("Повторных бортов", "Repeat aircraft"),SkyTheme.colors.accent)
+        if (regs.isNotEmpty()) {
+            if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatMetric(regs.size.toString(), tr("Разных бортов", "Different aircraft"))
+                    StatMetric(regs.count { it.value > 1 }.toString(), tr("Повторных бортов", "Repeat aircraft"), color = SkyTheme.colors.accent)
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatValue(regs.size.toString(),tr("Разных бортов", "Different aircraft"))
+                    StatValue(regs.count { it.value > 1 }.toString(),tr("Повторных бортов", "Repeat aircraft"),SkyTheme.colors.accent)
+                }
+            }
         }
     }
     if (!future && mine.isNotEmpty()) {
@@ -197,13 +223,18 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
 }
 
 @Composable
-private fun RowScope.RecordTile(title: String, leg: JournalLeg, color: Color) {
-    Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title,color = SkyTheme.colors.muted,style = MaterialTheme.typography.labelMedium)
-        Text(leg.from + " → " + leg.to,style = MaterialTheme.typography.titleMedium)
-        Text(profileTime(requireNotNull(leg.minutes).toLong()),color = color,style = MaterialTheme.typography.bodyMedium)
-        Text(leg.day,style = MaterialTheme.typography.bodySmall,color = SkyTheme.colors.muted)
+private fun RecordTileBox(title: String, leg: JournalLeg, color: Color, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, color = SkyTheme.colors.muted, style = MaterialTheme.typography.labelMedium)
+        Text(leg.from + " → " + leg.to, style = MaterialTheme.typography.titleMedium)
+        Text(profileTime(requireNotNull(leg.minutes).toLong()), color = color, style = MaterialTheme.typography.bodyMedium)
+        Text(leg.day, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
     }
+}
+
+@Composable
+private fun RowScope.RecordTile(title: String, leg: JournalLeg, color: Color) {
+    RecordTileBox(title, leg, color, Modifier.weight(1f))
 }
 
 /** Ключи рейтинга внутренние и всегда русские, на экран идёт перевод. */

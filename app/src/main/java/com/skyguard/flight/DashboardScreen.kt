@@ -171,27 +171,35 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                TABS.forEach { spec ->
-                    NavigationBarItem(
-                        selected = state.tab == spec.tab,
-                        onClick = { viewModel.selectTab(spec.tab) },
-                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                        ),
-                        icon = { Icon(spec.icon, null) },
-                        label = {
-                            Text(
-                                stringResource(spec.label),
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelSmall,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
-                        },
-                    )
+            val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                    density = baseDensity.density,
+                    fontScale = baseDensity.fontScale.coerceAtMost(1.15f),
+                ),
+            ) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    TABS.forEach { spec ->
+                        NavigationBarItem(
+                            selected = state.tab == spec.tab,
+                            onClick = { viewModel.selectTab(spec.tab) },
+                            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            icon = { Icon(spec.icon, null) },
+                            label = {
+                                Text(
+                                    stringResource(spec.label),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         },
