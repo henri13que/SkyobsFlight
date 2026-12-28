@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashlightOff
@@ -211,8 +210,8 @@ fun BoardingPassScannerDialog(
                             .align(Alignment.Center)
                             .fillMaxWidth(0.78f)
                             .height(210.dp)
-                            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
-                            .background(Color.Black.copy(alpha = 0.08f), RoundedCornerShape(18.dp)),
+                            .border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large)
+                            .background(Color.Black.copy(alpha = 0.08f), MaterialTheme.shapes.large),
                     )
                     Column(
                         modifier = Modifier
@@ -304,9 +303,9 @@ internal fun NextFlightQuickTile(
     val brush = remember(brandCode, matched?.airlineName) { carrierPalette(brandCode, matched?.airlineName)?.headerBrush() }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         color = if (brush != null) Color.Transparent else bg,
-        modifier = modifier.heightIn(min = 78.dp).then(if (brush != null) Modifier.background(brush, RoundedCornerShape(18.dp)) else Modifier),
+        modifier = modifier.heightIn(min = 78.dp).then(if (brush != null) Modifier.background(brush, MaterialTheme.shapes.large) else Modifier),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(14.dp),
@@ -348,7 +347,7 @@ internal fun LoungeQuickTile(
     val first = profileLoungeCodes.firstOrNull()
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.heightIn(min = 78.dp),
     ) {

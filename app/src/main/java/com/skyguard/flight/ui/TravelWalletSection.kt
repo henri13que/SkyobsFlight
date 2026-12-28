@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -133,7 +132,7 @@ internal fun TravelWalletSection() {
 
         if (shown.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(0.dp),
+                shape = androidx.compose.material3.MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
@@ -218,7 +217,7 @@ private fun TravelWalletCardRow(item: TravelWalletItem, onClick: () -> Unit) {
     val accent = item.kind.tint()
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(0.dp),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -230,7 +229,7 @@ private fun TravelWalletCardRow(item: TravelWalletItem, onClick: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(accent.copy(alpha = 0.16f), RoundedCornerShape(0.dp)),
+                    .background(accent.copy(alpha = 0.16f), androidx.compose.material3.MaterialTheme.shapes.small),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(item.kind.icon(), null, tint = accent, modifier = Modifier.size(22.dp))
@@ -477,7 +476,7 @@ private fun TravelWalletDetailDialog(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .background(Color.White, RoundedCornerShape(0.dp))
+                            .background(Color.White, androidx.compose.material3.MaterialTheme.shapes.small)
                             .padding(12.dp),
                         contentAlignment = Alignment.Center,
                     ) {

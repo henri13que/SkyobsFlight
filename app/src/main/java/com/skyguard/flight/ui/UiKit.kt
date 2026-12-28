@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material3.AssistChip
@@ -91,8 +90,8 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier, on
     val c = onColor ?: tone.color()
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(0.dp))
-            .then(if (onColor != null) Modifier.background(onColor.copy(alpha = 0.16f)) else Modifier)
+            .clip(CircleShape)
+            .background(c.copy(alpha = if (onColor == null) 0.10f else 0.16f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -186,13 +185,13 @@ fun SectionCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(0),
+        shape = MaterialTheme.shapes.medium,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (title != null) {
-                Text(title, fontSize = 20.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.primary)
+                Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }
             content()
         }
@@ -231,7 +230,7 @@ fun EmptyState(icon: ImageVector, title: String, subtitle: String, modifier: Mod
 @Composable
 fun MessageList(messages: List<String>, modifier: Modifier = Modifier) {
     if (messages.isEmpty()) return
-    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(0), color = SkyTheme.colors.warnBg) {
+    Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = SkyTheme.colors.warnBg) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             messages.forEach { Text("• $it", color = SkyTheme.colors.onWarnBg, fontSize = 13.sp) }
         }
@@ -280,12 +279,12 @@ fun DateSelector(date: String, onDate: (String) -> Unit, modifier: Modifier = Mo
 
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         presets.forEach { (label, d) ->
-            FilterChip(selected = date == d.toString(), onClick = { onDate(d.toString()) }, shape = RoundedCornerShape(0.dp), label = { Text(label) })
+            FilterChip(selected = date == d.toString(), onClick = { onDate(d.toString()) }, shape = MaterialTheme.shapes.small, label = { Text(label) })
         }
         val custom = presets.none { it.second.toString() == date }
         AssistChip(
             onClick = { showPicker = true },
-            shape = RoundedCornerShape(0.dp),
+            shape = MaterialTheme.shapes.small,
             label = { Text(if (custom) uiDate(date, withWeekday = true) ?: date else stringResource(R.string.text_custom_date)) },
             leadingIcon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp)) },
         )

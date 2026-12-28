@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -216,7 +215,7 @@ internal fun BaggageSection(
             file?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
         }
         Dialog(onDismissRequest = { viewingPhotoId = null }) {
-            Surface(shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.surface) {
+            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (bitmap != null) {
                         Image(
@@ -273,7 +272,7 @@ private fun BaggageItemCard(
         },
     )
     Surface(
-        shape = RoundedCornerShape(0.dp),
+        shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(0.75.dp, statusColor.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),
@@ -322,7 +321,7 @@ private fun BaggageItemCard(
             ) {
                 Surface(
                     onClick = onCycleStatus,
-                    shape = RoundedCornerShape(0.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = statusColor.copy(alpha = 0.16f),
                     border = BorderStroke(0.75.dp, statusColor.copy(alpha = 0.55f)),
                 ) {

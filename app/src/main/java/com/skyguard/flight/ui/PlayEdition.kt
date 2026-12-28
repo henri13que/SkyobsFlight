@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -187,7 +186,7 @@ internal fun DemoNotice(onClear: (() -> Unit)? = null) {
         if (onClear != null) {
             Button(
                 onClick = onClear,
-                shape = RoundedCornerShape(0.dp),
+                shape = MaterialTheme.shapes.small,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = SkyTheme.colors.bad,
                     contentColor = androidx.compose.ui.graphics.Color.White,

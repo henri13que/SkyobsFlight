@@ -2,10 +2,10 @@ package com.skyguard.flight.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
@@ -36,6 +36,13 @@ internal fun TrackedFlight.passOptions(passes: List<BoardingPass>): List<FlightP
         }
     }
 
+// PKPASS fields belong to the primary leg. A connecting barcode may cover other flights.
+internal fun TrackedFlight.boardingFields(passes: List<BoardingPass>): PkPassFlightFields? {
+    val match = passOptions(passes).singleOrNull() ?: return null
+    val pass = passes.first { it.id == match.passId }
+    return pass.pkPassFlightFields?.takeIf { match.segment == 0 && matchesBoardingPass(pass) }
+}
+
 @Composable
 internal fun FlightOptions(flight: TrackedFlight, onDelete: () -> Unit) {
     var expanded by remember(flight.id) { mutableStateOf(false) }
@@ -60,7 +67,7 @@ internal fun PassengerShortcuts(flight: TrackedFlight, passes: List<BoardingPass
             val only = options.singleOrNull()
             if (only == null) choose = true else open(only.passId, only.segment)
         },
-        shape = RoundedCornerShape(0.dp),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(stringResource(if (options.size == 1) R.string.sg_show_pass else R.string.sg_pick_pass))
@@ -78,7 +85,15 @@ internal fun PassengerShortcuts(flight: TrackedFlight, passes: List<BoardingPass
 }
 
 @Composable
-internal fun CompactFlight(flight: TrackedFlight, airspace: Map<String, AirspaceStatus?>, onOpen: () -> Unit, onDelete: (() -> Unit)? = null) {
+internal fun CompactFlight(
+    flight: TrackedFlight,
+    airspace: Map<String, AirspaceStatus?>,
+    onOpen: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+    featured: Boolean = false,
+    passes: List<BoardingPass> = emptyList(),
+    onPass: ((String, Int) -> Unit)? = null,
+) {
     val now = sourceClock()
     val accents by AviationRegistry.airlineBrandAccents.collectAsState()
     val brand = remember(flight.flightNumber, flight.airlineName, accents) { flight.brandStyle(accents) }
@@ -91,7 +106,12 @@ internal fun CompactFlight(flight: TrackedFlight, airspace: Map<String, Airspace
     val number = displayFlightNumber(flight.flightNumber)
     val route = context.flightHeaderRoute(flight)
     val headerBrush = remember(brand) { brand?.headerBrush() }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen), shape = RoundedCornerShape(0.dp)) {
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = sky.card),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (featured) sky.outline else sky.line),
+    ) {
         Column {
             CompositionLocalProvider(LocalContentColor provides headerFg) {
                 Row(
@@ -152,12 +172,39 @@ internal fun CompactFlight(flight: TrackedFlight, airspace: Map<String, Airspace
                     depClock != null && arrClock != null -> "$depClock → $arrClock$arrMark"
                     else -> depClock
                 }
-                Text(listOfNotNull(uiDate(depDate), timeRange,
+                if (featured) {
+                    val outbound = flight.departure
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        FlightPoint(outbound?.iata, depClock, Modifier.weight(1f), Alignment.Start)
+                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowForward, null, tint = sky.accent)
+                        FlightPoint(flight.arrival?.iata, arrClock?.plus(arrMark), Modifier.weight(1f), Alignment.End)
+                    }
+                }
+                Text(listOfNotNull(uiDate(depDate), timeRange.takeUnless { featured },
                     LocalContext.current.flightStatus(flight.status, flight.statusRaw)
                         ?: stringResource(R.string.plan321),
                     stringResource(R.string.source_saved).takeIf { flight.isSavedStatus(now) }
                 ).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                if (featured && !flight.hasDeparted(now)) {
+                    val issued = remember(flight, passes) { flight.boardingFields(passes) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InfoTile(stringResource(R.string.ui_terminal),
+                            flight.departure?.displayTerminal ?: issued?.departureTerminal ?: "—", Modifier.weight(1f))
+                        InfoTile(stringResource(R.string.ui_gate),
+                            flight.departure?.displayGate ?: issued?.departureGate ?: "—", Modifier.weight(1f), sky.accent)
+                        InfoTile(stringResource(R.string.wallet_boarding_time),
+                            issued?.boardingTime ?: "—", Modifier.weight(1f))
+                    }
+                }
                 AirspaceBriefRow(flight, airspace, now)
+                if (onPass != null && flight.status?.isFinal != true && !flight.hasLandedAtDestination(now)) {
+                    PassengerShortcuts(flight, passes, onPass)
+                }
+                if (featured) {
+                    OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
+                        Text(tr("Детали рейса", "Flight details"))
+                    }
+                }
                 if (flight.hasLandedAtDestination(now)) {
                     val arrived = flight.arrival?.actualInstant?.toEpochMilli() ?: flight.statusUpdatedAt ?: flight.lastUpdated
                     if (arrived != null) Text(stringResource(R.string.archive321,
@@ -166,5 +213,13 @@ internal fun CompactFlight(flight: TrackedFlight, airspace: Map<String, Airspace
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FlightPoint(code: String?, time: String?, modifier: Modifier, alignment: Alignment.Horizontal) {
+    Column(modifier, horizontalAlignment = alignment) {
+        Text(code ?: "—", style = MaterialTheme.typography.headlineLarge)
+        Text(time ?: "—", style = MaterialTheme.typography.titleMedium)
     }
 }

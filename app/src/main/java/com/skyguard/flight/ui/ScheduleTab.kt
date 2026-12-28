@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -223,7 +222,7 @@ fun ScheduleTab(
                                 if (fromAirport == null) onSelectFrom(code)
                                 else onSelectTo(code)
                             },
-                            shape = RoundedCornerShape(0.dp),
+                            shape = MaterialTheme.shapes.small,
                             label = { Text("$code ($name)") },
                         )
                     }
@@ -245,7 +244,7 @@ fun ScheduleTab(
                 onClick = onSearch,
                 enabled = !state.isLoading &&
                     (if (state.mode == ScheduleSearchMode.ROUTE) routeCanRun else state.flightNumber.isNotBlank()),
-                shape = RoundedCornerShape(0.dp),
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 if (state.isLoading) {
@@ -341,7 +340,7 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(0),
+        shape = MaterialTheme.shapes.small,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -352,7 +351,7 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
             ) {
                 if (!number.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(0),
+                        shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Text(
@@ -369,7 +368,7 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                 }
                 if (airlineCode != null) {
                     Surface(
-                        shape = RoundedCornerShape(0),
+                        shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.secondaryContainer,
                     ) {
                         Text(

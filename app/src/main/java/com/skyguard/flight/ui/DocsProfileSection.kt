@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -239,7 +238,7 @@ internal fun DocsProfileSection(showSwitch: Boolean = true) {
 
     val sky = SkyTheme.colors
     Surface(
-        shape = RoundedCornerShape(0.dp),
+        shape = MaterialTheme.shapes.small,
         color = if (saved.enabled) sky.goodBg else sky.card,
         border = BorderStroke(
             width = if (saved.enabled) 2.dp else 1.5.dp,
@@ -275,7 +274,7 @@ internal fun DocsProfileSection(showSwitch: Boolean = true) {
                             color = if (saved.enabled) sky.onGoodBg else sky.heading,
                         )
                         Surface(
-                            shape = RoundedCornerShape(0.dp),
+                            shape = MaterialTheme.shapes.small,
                             color = if (saved.enabled) sky.good else sky.track,
                         ) {
                             Text(
@@ -318,7 +317,7 @@ internal fun DocsProfileSection(showSwitch: Boolean = true) {
                 MetroFold(stringResource(R.string.dp_fold_title), open, summary) { open = !open }
                 if (open) {
                 Surface(
-                    shape = RoundedCornerShape(0.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = sky.infoBg,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -393,7 +392,7 @@ internal fun DocsProfileSection(showSwitch: Boolean = true) {
                                 this.controller = controller
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(0.dp)),
+                        modifier = Modifier.fillMaxWidth().height(200.dp).clip(MaterialTheme.shapes.small),
                     )
                     Text(
                         stringResource(R.string.dp_cam_hint),
@@ -409,7 +408,7 @@ internal fun DocsProfileSection(showSwitch: Boolean = true) {
                 // Shown ONLY for visas & residence permits (NOT passports).
                 benefitCode?.let { VisaBenefits.forCode(it) }?.let { guide ->
                     Surface(
-                        shape = RoundedCornerShape(0.dp),
+                        shape = MaterialTheme.shapes.small,
                         color = sky.infoBg,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -583,7 +582,7 @@ private fun MonthYearWheelPicker(
     val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Surface(
-        shape = RoundedCornerShape(0.dp),
+        shape = MaterialTheme.shapes.small,
         color = surfaceColor,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -593,7 +592,7 @@ private fun MonthYearWheelPicker(
                     .fillMaxWidth()
                     .height(itemHeight)
                     .align(Alignment.Center)
-                    .clip(RoundedCornerShape(0.dp))
+                    .clip(MaterialTheme.shapes.small)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

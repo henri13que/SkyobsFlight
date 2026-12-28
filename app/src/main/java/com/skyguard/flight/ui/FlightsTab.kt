@@ -238,7 +238,7 @@ internal fun FlightsTab(
                     subtitle = stringResource(R.string.ui_no_tracked_hint),
                     action = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Button(onClick = onAdd, shape = RoundedCornerShape(0.dp)) { Text(stringResource(R.string.add_title)) }
+                            Button(onClick = onAdd, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.add_title)) }
                             firstSteps?.invoke()
                         }
                     },
@@ -265,8 +265,12 @@ internal fun FlightsTab(
                 }
                 if (flights.any { it.isDemo }) item(key = "demo_notice") { DemoNotice(onClearDemo) }
                 val tripGroups = com.skyguard.flight.buildDisplayTripGroups(flights, pairs, groupingPrefs)
-                val (finishedTrips, upcomingTrips) = tripGroups.partition { group ->
+                val (finishedTrips, upcoming) = tripGroups.partition { group ->
                     group.legs.all { it.status?.isFinal == true || it.hasLandedAtDestination(now) }
+                }
+                // Lift the whole trip without changing the order of its connecting legs.
+                val upcomingTrips = upcoming.sortedByDescending { group ->
+                    group.legs.any { it.id == focus?.id }
                 }
                 if (flights.size >= 2) {
                     item(key = "group_trips_action") {
@@ -276,12 +280,12 @@ internal fun FlightsTab(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                if (upcomingTrips.isNotEmpty()) stringResource(R.string.sg_upcoming) else "",
+                                if (upcomingTrips.isNotEmpty()) com.skyguard.flight.tr("Ближайшие", "Upcoming") else "",
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             TextButton(
                                 onClick = { showGroupDialog = true },
-                                shape = RoundedCornerShape(0.dp),
+                                shape = MaterialTheme.shapes.small,
                             ) {
                                 Text(com.skyguard.flight.tr("Собрать поездку", "Group trip"))
                             }
@@ -311,7 +315,14 @@ internal fun FlightsTab(
                         if (chain.size == 1) {
                             val f = chain.first()
                             item(key = f.id) {
-                                CompactFlight(f, airspace, onOpen = { onOpen(f) }, onDelete = { onDelete(f) })
+                                CompactFlight(
+                                    f, airspace,
+                                    onOpen = { onOpen(f) },
+                                    onDelete = { onDelete(f) },
+                                    featured = f.id == focus?.id,
+                                    passes = passes,
+                                    onPass = onPass,
+                                )
                             }
                         } else {
                             val first = chain.first()
@@ -325,7 +336,7 @@ internal fun FlightsTab(
                                 Column(
                                     Modifier
                                         .fillMaxWidth()
-                                        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(0.dp))
+                                        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), MaterialTheme.shapes.small)
                                         .padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -359,14 +370,21 @@ internal fun FlightsTab(
                                                     com.skyguard.flight.ManualTripGroupStore.detachAutoChain(context, chain.map { it.id })
                                                 }
                                             },
-                                            shape = RoundedCornerShape(0.dp),
+                                            shape = MaterialTheme.shapes.small,
                                         ) {
                                             Text(com.skyguard.flight.tr("Разделить", "Split"), fontSize = 12.sp)
                                         }
                                     }
                                     chain.forEach { leg ->
                                         pairs[leg.id]?.let { pair -> AutoTransferCard(pair, now, oag) }
-                                        CompactFlight(leg, airspace, onOpen = { onOpen(leg) }, onDelete = { onDelete(leg) })
+                                        CompactFlight(
+                                            leg, airspace,
+                                            onOpen = { onOpen(leg) },
+                                            onDelete = { onDelete(leg) },
+                                            featured = leg.id == focus?.id,
+                                            passes = passes,
+                                            onPass = onPass,
+                                        )
                                     }
                                 }
                             }
@@ -430,7 +448,7 @@ private fun FlightCardContent(
     }
     Card(
         modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(0.dp),
+        shape = MaterialTheme.shapes.small,
         border = statusBorder,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
@@ -646,7 +664,7 @@ private fun FlightCardContent(
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(visaEval.iataUrl)))
                                     }
                                 },
-                                shape = RoundedCornerShape(0.dp),
+                                shape = MaterialTheme.shapes.small,
                                 color = bg,
                             ) {
                                 Text(
@@ -955,7 +973,7 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
             if (code != null || endpoint?.effectiveName.isNullOrBlank()) {
                 Row(
                     modifier = if (canOpenAirport) Modifier
-                        .clip(RoundedCornerShape(0.dp))
+                        .clip(MaterialTheme.shapes.small)
                         .clickable { onOpenAirportInfo!!(endpoint!!) }
                         .padding(vertical = 1.dp)
                     else Modifier,
@@ -1030,7 +1048,7 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
                 if (m == 0) "$sign$h $unit" else "$sign$h:$m $unit"
             } ?: "±12+"
             Surface(
-                shape = RoundedCornerShape(0.dp),
+                shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
                 modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
             ) {
@@ -1283,7 +1301,7 @@ private fun TelemetryLine(live: LiveTelemetry) {
     }
     if (parts.isEmpty()) return
     val emergency = live.squawk in setOf("7500", "7600", "7700")
-    Surface(shape = RoundedCornerShape(0), color = androidx.compose.ui.graphics.Color.Transparent) {
+    Surface(shape = MaterialTheme.shapes.small, color = androidx.compose.ui.graphics.Color.Transparent) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Map, null, tint = if (emergency) SkyTheme.colors.bad else MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
@@ -1603,12 +1621,12 @@ fun FlightDetailsDialog(
                                         FilledTonalButton(
                                             onClick = onCheckAircraft,
                                             enabled = (attempt == null || now - attempt.time !in 0 until 15_000L || flight.manualModeS != null || flight.manualCallsign != null),
-                                            shape = RoundedCornerShape(0.dp),
+                                            shape = MaterialTheme.shapes.small,
                                         ) {
                                             Text(stringResource(R.string.fl_find_in_sky))
                                         }
                                         if (onSetManualTracking != null) {
-                                            OutlinedButton(onClick = { editTracker = true }, shape = RoundedCornerShape(0.dp)) {
+                                            OutlinedButton(onClick = { editTracker = true }, shape = MaterialTheme.shapes.small) {
                                                 Text(stringResource(R.string.fl_icao_callsign_btn))
                                             }
                                         }
@@ -1675,7 +1693,7 @@ fun FlightDetailsDialog(
                                     confirmButton = {
                                         Button(
                                             enabled = hexValid && csValid,
-                                            shape = RoundedCornerShape(0.dp),
+                                            shape = MaterialTheme.shapes.small,
                                             onClick = {
                                                 editTracker = false
                                                 onSetManualTracking(cleanHex.ifBlank { null }, cleanCs.ifBlank { null })
@@ -1961,7 +1979,7 @@ private fun HistorySection(flight: TrackedFlight, history: FlightHistory?, state
             Text(stringResource(R.string.ui_history_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
         state?.error?.let { MessageList(listOf(it)) }
-        FilledTonalButton(onClick = onLoad, enabled = state?.isLoading != true, shape = RoundedCornerShape(0.dp), modifier = Modifier.fillMaxWidth()) {
+        FilledTonalButton(onClick = onLoad, enabled = state?.isLoading != true, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
             if (state?.isLoading == true) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
@@ -2002,7 +2020,7 @@ internal fun LazyListScope.flightSearchResults(
                         else onTrack(flight)
                     },
                     enabled = !tracked || (matchedTracked != null && onOpenTracked != null),
-                    shape = RoundedCornerShape(0.dp),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(if (tracked) Icons.Default.Check else Icons.Default.Add, null)
@@ -2076,7 +2094,7 @@ private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long, 
                     onClick = {
                         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tw.iataUrl))) }
                     },
-                    shape = RoundedCornerShape(0.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = bg,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 ) {

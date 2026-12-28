@@ -15,7 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Domain
 import androidx.compose.material.icons.outlined.Flight
 import androidx.compose.material.icons.outlined.QrCode2
@@ -24,7 +24,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,7 +71,7 @@ private data class TabSpec(val tab: AppTab, val label: Int, val icon: ImageVecto
 
 private val TABS = listOf(
     TabSpec(AppTab.FLIGHTS, R.string.tab_flights, Icons.Outlined.Flight),
-    TabSpec(AppTab.SCHEDULE, R.string.tab_schedule, Icons.Outlined.CalendarMonth),
+    TabSpec(AppTab.SCHEDULE, R.string.tab_schedule, Icons.Outlined.Search),
     TabSpec(AppTab.WALLET, R.string.tab_wallet, Icons.Outlined.QrCode2),
     TabSpec(AppTab.AIRPORTS, R.string.tab_airports, Icons.Outlined.Domain),
     TabSpec(AppTab.STATS, R.string.tab_stats, Icons.Outlined.BarChart),
@@ -119,7 +118,8 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     val currentContext = androidx.compose.ui.platform.LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
 
-    var walletImportRequest by remember { mutableStateOf(0) }
+    var walletImportRequest by remember { mutableStateOf(false) }
+    var walletDocuments by rememberSaveable { mutableStateOf(false) }
     val okRegex = remember {
         Regex(
             """^(?:\u0414\u043e\u0431\u0430\u0432\u043b\u0435\u043d|\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d|\u0421\u043e\u0445\u0440\u0430\u043d\u0451\u043d|\u041f\u0440\u0438\u043a\u0440\u0435\u043f\u043b|\u0422\u0430\u043b\u043e\u043d \u0441\u043e\u0445\u0440\u0430\u043d|\u041f\u0440\u0438\u043c\u0435\u0440 |Added|Saved|Attached|Sample)""",
@@ -154,6 +154,17 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     }
+                    if (state.tab == AppTab.WALLET || (state.tab == AppTab.FLIGHTS && state.flights.isNotEmpty())) {
+                        androidx.compose.material3.FilledIconButton(
+                            onClick = {
+                                if (state.tab == AppTab.WALLET) {
+                                    walletDocuments = false
+                                    walletImportRequest = true
+                                } else adding = true
+                            },
+                            shape = MaterialTheme.shapes.small,
+                        ) { Icon(Icons.Default.Add, stringResource(R.string.add_short)) }
+                    }
                     IconButton(onClick = { openSources = false; openData = false; viewModel.openSettings(true) }) { Icon(Icons.Outlined.Settings, stringResource(R.string.ui_settings)) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -166,62 +177,22 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                         selected = state.tab == spec.tab,
                         onClick = { viewModel.selectTab(spec.tab) },
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                            indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
                         ),
-                        icon = {
-                            if (spec.tab == AppTab.WALLET) {
-                                val active = state.tab == spec.tab
-                                val accent = if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-                                androidx.compose.material3.Surface(
-                                    color = accent.copy(alpha = 0.16f),
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
-                                ) {
-                                    androidx.compose.foundation.layout.Box(
-                                        Modifier
-                                            .size(56.dp, 36.dp)
-                                            .drawBehind {
-                                                drawRect(
-                                                    color = accent,
-                                                    size = androidx.compose.ui.geometry.Size(size.width, 2.5.dp.toPx()),
-                                                )
-                                            },
-                                        contentAlignment = androidx.compose.ui.Alignment.Center,
-                                    ) {
-                                        Icon(spec.icon, null, Modifier.size(24.dp), tint = accent)
-                                    }
-                                }
-                            } else Icon(spec.icon, null)
-                        },
+                        icon = { Icon(spec.icon, null) },
                         label = {
-                            if (spec.tab == AppTab.WALLET) Text(stringResource(spec.label),
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                color = if (state.tab == spec.tab) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
-                            else Text(stringResource(spec.label),maxLines = 1,softWrap = false,
+                            Text(
+                                stringResource(spec.label),
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.labelSmall,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
                         },
                     )
                 }
-            }
-        },
-        floatingActionButton = {
-            if (state.tab == AppTab.FLIGHTS && state.flights.isNotEmpty()) {
-                ExtendedFloatingActionButton(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                    onClick = { adding = true },
-                    icon = { Icon(Icons.Default.Add, null) },
-                    text = { Text(stringResource(R.string.add_short)) },
-                )
-            } else if (state.tab == AppTab.WALLET) {
-                ExtendedFloatingActionButton(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
-                    onClick = { walletImportRequest++ },
-                    icon = { Icon(Icons.Default.Add, null) },
-                    text = { Text(stringResource(R.string.add_short)) },
-                )
             }
         },
         snackbarHost = { if (state.fids.airport == null) SnackbarHost(snackbar) },
@@ -319,7 +290,10 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onDelete = { pass -> viewModel.deleteBoardingPass(pass.id) },
                 onAttachFastTrack = { id -> viewModel.openScannerForPass(id, ScanKind.FAST_TRACK) },
                 onAttachLounge = { id -> viewModel.openScannerForPass(id, ScanKind.LOUNGE) },
+                documents = walletDocuments,
+                onDocumentsChange = { walletDocuments = it },
                 openImportRequest = walletImportRequest,
+                onImportOpened = { walletImportRequest = false },
                 onImportBcbpText = viewModel::importBcbpText,
                 onWalletRestored = viewModel::reloadWalletFromStorage,
                 contentPadding = padding,
@@ -373,6 +347,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 if (tracked != null) {
                     viewModel.trackManualFlight(tracked)
                 } else {
+                    walletDocuments = true
                     viewModel.selectTab(AppTab.WALLET)
                     viewModel.notifySnackbar(tr("\u2713 Билет сохранён в Кошелёк", "\u2713 Ticket saved to Wallet"))
                 }
@@ -440,7 +415,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     state.routeRepair?.let { repair ->
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = viewModel::dismissFlightRouteRepair,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+            shape = MaterialTheme.shapes.small,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
@@ -455,7 +430,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                         items(repair.candidates) { candidate ->
                             TextButton(
                                 onClick = { viewModel.confirmFlightRoute(candidate) },
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                                shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(

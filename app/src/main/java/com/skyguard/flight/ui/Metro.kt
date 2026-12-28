@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,7 +35,7 @@ internal fun MetroTitle(label: String) {
 internal fun MetroFold(title: String, open: Boolean, detail: String? = null,
     accent: Color = MaterialTheme.colorScheme.primary, toggle: () -> Unit) {
     val description = stringResource(if (open) R.string.open321 else R.string.closed321)
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant)
         .semantics { stateDescription = description }.clickable(onClick = toggle).heightIn(min = 58.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -51,8 +52,8 @@ internal fun MetroFold(title: String, open: Boolean, detail: String? = null,
 
 @Composable
 internal fun MetroStat(label: String, value: String, modifier: Modifier, color: Color) {
-    Column(modifier.background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
+    Column(modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-        Text(value, color = color, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Light)
+        Text(value, color = color, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
     }
 }

@@ -30,7 +30,7 @@ import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normali
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
-import {renderWalletView,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE} from './wallet.mjs'
+import {renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
@@ -300,7 +300,28 @@ function renderFlightExtras(container,row){
   if(lastCheck)add(tr('Последняя проверка','Last check'),lastCheck)
   container.append(grid)
 }
-function show(row){
+function addBoardingShortcut(host,row,passes) {
+  if (!host || !passes.length || (row.arr?.time ?? row.arrival) <= Date.now()) return
+  const matches=passesForFlight(passes,row,wall(row.departure,tz(row.from)).slice(0,10))
+  if (!matches.length) return
+  const picker=document.createElement(matches.length===1?'div':'details')
+  picker.className='boardingShortcut'
+  if(matches.length>1){
+    const title=document.createElement('summary')
+    title.textContent=tr('Выбрать талон','Choose a pass')
+    picker.append(title)
+  }
+  matches.forEach((pass,i)=>{
+    const btn=document.createElement('button')
+    btn.type='button'
+    const label=matches.length===1?tr('Показать талон','Show boarding pass'):tr('Пассажир ','Passenger ')+(i+1)
+    btn.textContent=[label,pass.seat].filter(Boolean).join(' · ')
+    btn.addEventListener('click',()=>openPassViewer(pass))
+    picker.append(btn)
+  })
+  host.before(picker)
+}
+function show(row,passes=[]){
   const card=$('#card').content.firstElementChild.cloneNode(true)
   const put=(field,value)=>{const node=card.querySelector('.'+field);if(node)node.textContent=value}
   for(const k of ['number','from','to'])put(k,row[k])
@@ -478,6 +499,17 @@ function show(row){
     showTracking(card,data,catalog,'',false,{en:en(),map:enabled.has('map'),logos:true,zone:'local',history:Array.isArray(row.history)?row.history:[],favt:favtState,onAirport:openAirportInfo})
     if(active('weather'))queueWeather(row)
     queueAircraftPhoto(row)
+    // Keep the shared tracking page untouched. Prioritise gate and boarding on personal cards.
+    const route=card.querySelector('.clientRoute')
+    const facts=card.querySelector('.clientFacts')
+    const map=card.querySelector('.clientCard > .routeMapWrap')
+    if(map && route && facts)map.before(route,facts)
+    if(facts){
+      for(const field of facts.children) {
+        if(field.querySelector('.unknown'))field.classList.add('pendingFact')
+      }
+    }
+    addBoardingShortcut(facts,row,passes)
     card.append(detail,actions,meta)
     return
   }
@@ -578,6 +610,7 @@ function render(){
     toolRow.append(grpBtn)
     host.append(toolRow)
   }
+  const boardingPasses=loadPasses()
   const groupingState=loadTripGrouping()
   const groups=buildTripGroups(rows,now,groupingState)
   const activeGroups=groups.filter(g=>g.legs.some(r=>(r.arr?.time??r.arrival)>now))
@@ -658,7 +691,7 @@ function render(){
       }
       const prevParent=showTarget
       showTarget=groupHost
-      show(r)
+      show(r,boardingPasses)
       showTarget=prevParent
     })
   }
@@ -681,6 +714,7 @@ function render(){
 const icsInput=$('#icsFile')
 const openBookingEntry=()=>{
   if($('#finder')?.open)$('#finder').close()
+  $('#walletSection').dataset.panel='cards'
   switchTab('wallet')
   setTimeout(()=>{
     const fold=document.getElementById('ticketsAddFold')
@@ -1402,6 +1436,7 @@ function switchTab(tab){
   document.title=pageTitle(tab)
   window.scrollTo(0,0)
   if(tab==='boards'){renderBoards();loadFavtIfNeeded()}
+  if(tab==='flights')render()
   if(tab==='wallet')renderWallet()
   if(tab==='search')renderInlineSearchState()
 }

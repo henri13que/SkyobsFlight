@@ -24,7 +24,7 @@ export const WEB_DICT = {
   'flights.title': ['Рейсы', 'Flights'],
   'flights.add': ['＋ Добавить', '＋ Add'],
   'flights.searchBtn': ['Поиск и табло', 'Search & boards'],
-  'boards.title': ['Табло и аэропорты', 'Boards & airports'],
+  'boards.title': ['Аэропорты', 'Airports'],
   'boards.refresh': ['Обновить', 'Refresh'],
   'boards.all': ['Все', 'All'],
   'boards.fav': ['Избранные', 'Favorites'],
@@ -34,7 +34,7 @@ export const WEB_DICT = {
   'search.mode.route': ['По маршруту', 'By route'],
   'search.mode.board': ['Табло', 'Board'],
   'search.submit': ['Найти', 'Search'],
-  'stats.title': ['Мой профиль', 'My profile'],
+  'stats.title': ['Итоги', 'Stats'],
   'stats.past': ['Прошлые', 'Past'],
   'stats.future': ['Будущие', 'Upcoming'],
   'date.yesterday': ['Вчера', 'Yesterday'],
@@ -228,6 +228,7 @@ export const RU_TO_EN_EXACT = {
 
   // Profile / Journal / Stats / Docs & Visas
   'Мой профиль': 'My profile',
+  'Итоги': 'Stats',
   'Данные ▾': 'Data ▾',
   'Данные ▴': 'Data ▴',
   'Ваши отметки и импорт хранятся в этом браузере.': 'Your flights and imports are stored locally in this browser.',
@@ -297,6 +298,10 @@ export const RU_TO_EN_EXACT = {
 
   // Wallet
   'Кошелёк': 'Wallet',
+  'Талоны': 'Passes',
+  'Карты и брони': 'Cards & bookings',
+  'Показать талон': 'Show boarding pass',
+  'Выбрать талон': 'Choose a pass',
   'Кошелёк: посадочные, карты и проходы': 'Wallet: boarding passes, cards & lounges',
   'Импорт файла (.pkpass, PDF, фото)': 'Import file (.pkpass, PDF, photo)',
   'Сканировать код': 'Scan barcode',

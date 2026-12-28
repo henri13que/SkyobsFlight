@@ -1,6 +1,10 @@
 // English texts of the settings dialogs and the Wallet, keyed by the Russian source text.
 // i18n.mjs looks them up when it translates the page, so the Russian text stays the only one in the views.
 export const EXTRA_EN = {
+  'Талоны': 'Passes',
+  'Карты и брони': 'Cards & bookings',
+  'Показать талон': 'Show boarding pass',
+  'Выбрать талон': 'Choose a pass',
   'Язык': 'Language',
   'Русский': 'Russian',
   'Сообщить об ошибке (GitHub Issues) ↗': 'Report an issue (GitHub Issues) ↗',

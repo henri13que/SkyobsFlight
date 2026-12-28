@@ -33,7 +33,6 @@ import com.skyguard.flight.countdownDuration
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -100,7 +99,7 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
     val arrival = flight.arrival?.previewPoint()
     val colors = MaterialTheme.colorScheme
     val sky = SkyTheme.colors
-    val panel = modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(0))
+    val panel = modifier.fillMaxWidth().height(138.dp).clip(MaterialTheme.shapes.small)
         .background(sky.map)
 
     val first = departure ?: arrival
@@ -450,7 +449,7 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
     )
     Box {
         Canvas(Modifier.fillMaxWidth().aspectRatio(if (atlas.region == null) 2f else 1.5f)
-            .clip(RoundedCornerShape(0)).background(sky.map)
+            .clip(MaterialTheme.shapes.small).background(sky.map)
             .pointerInput(atlas,zoom,offset) {
                 detectTapGestures { p ->
                     val m=6.dp.toPx()

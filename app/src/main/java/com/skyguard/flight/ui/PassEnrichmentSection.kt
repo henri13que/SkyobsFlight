@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -140,7 +139,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!validatingCode.isNullOrBlank()) {
             val label = listOfNotNull(stringResource(R.string.pe_ticket_prefix, validatingCode), validatingName).joinToString(" · ")
-            Surface(shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 12.sp)
             }
         }
@@ -148,7 +147,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             Text("e-ticket: $et", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (selfTransferHint) {
-            Surface(shape = RoundedCornerShape(0.dp), color = SkyTheme.colors.badBg) {
+            Surface(shape = MaterialTheme.shapes.small, color = SkyTheme.colors.badBg) {
                 Text(
                     stringResource(if (docsProfile.enabled) R.string.pe_self_transfer_visa else R.string.pe_self_transfer),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -178,7 +177,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(visaEval.iataUrl.ifBlank { IATA_TIMATIC_URL })))
                     }
                 },
-                shape = RoundedCornerShape(0.dp),
+                shape = MaterialTheme.shapes.small,
                 color = bg,
             ) {
                 Row(
@@ -200,7 +199,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             if (docOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(0.dp),
+                        shape = MaterialTheme.shapes.small,
                         color = SkyTheme.colors.goodBg,
                         modifier = Modifier.fillMaxWidth(),
                     ) {

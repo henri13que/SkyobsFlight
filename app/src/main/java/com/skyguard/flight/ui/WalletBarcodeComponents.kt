@@ -62,7 +62,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
@@ -297,7 +296,7 @@ internal fun AccessCodeDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
-            shape = RoundedCornerShape(0.dp),
+            shape = MaterialTheme.shapes.small,
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(
@@ -352,7 +351,7 @@ internal fun AccessCodeValueBox(
     val shortCode = value.length <= 24
     if (compact) {
         Surface(
-            shape = RoundedCornerShape(0.dp),
+            shape = MaterialTheme.shapes.small,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -371,7 +370,7 @@ internal fun AccessCodeValueBox(
         return
     }
     Surface(
-        shape = RoundedCornerShape(0.dp),
+        shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -442,7 +441,7 @@ internal fun SmallAccessCodeBox(
 
     Surface(
         modifier = sizeModifier
-            .clip(RoundedCornerShape(0.dp))
+            .clip(MaterialTheme.shapes.small)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(onClickLabel = tapLabel, onClick = onClick)
@@ -450,7 +449,7 @@ internal fun SmallAccessCodeBox(
                     Modifier
                 },
             ),
-        shape = RoundedCornerShape(0.dp),
+        shape = MaterialTheme.shapes.small,
         color = Color.White,
         border = BorderStroke(
             width = if (revealed) 2.dp else 1.dp,
@@ -473,7 +472,7 @@ internal fun SmallAccessCodeBox(
             }
             if (!revealed) {
                 Surface(
-                    shape = RoundedCornerShape(0.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = Color(0xD90B1220),
                 ) {
                     Row(
@@ -579,14 +578,14 @@ internal fun BarcodePreviewBox(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(0.dp))
+            .clip(MaterialTheme.shapes.small)
             .pointerInput(rawValue, format) {
                 detectTapGestures(
                     onTap = { onTap() },
                     onDoubleTap = { onDoubleTap() },
                 )
             },
-        shape = RoundedCornerShape(0.dp),
+        shape = MaterialTheme.shapes.small,
         color = Color.White,
     ) {
         Column(
@@ -727,17 +726,17 @@ internal fun FullScreenBoardingPassDialog(
                 } }
                 if (accessOpen) item {
                     Surface(
-                        shape = RoundedCornerShape(0.dp),
+                        shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             // Fast Track
                             val hasFastTrack = !pass.fastTrackCode.isNullOrBlank()
                             Surface(
-                                shape = RoundedCornerShape(0.dp),
+                                shape = MaterialTheme.shapes.small,
                                 color = if (hasFastTrack) SkyTheme.colors.goodBg else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 border = if (hasFastTrack) BorderStroke(1.dp, SkyTheme.colors.good.copy(alpha = 0.50f)) else null,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(0.dp))
+                                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
                                     .then(if (!hasFastTrack) Modifier.clickable { onAttachFastTrack(pass.id) } else Modifier),
                             ) {
                                 Column(
@@ -778,10 +777,10 @@ internal fun FullScreenBoardingPassDialog(
                             // Lounge
                             val hasLounge = !pass.loungeAccessCode.isNullOrBlank()
                             Surface(
-                                shape = RoundedCornerShape(0.dp),
+                                shape = MaterialTheme.shapes.small,
                                 color = if (hasLounge) SkyTheme.colors.goodBg else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 border = if (hasLounge) BorderStroke(1.dp, SkyTheme.colors.good.copy(alpha = 0.50f)) else null,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(0.dp))
+                                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
                                     .then(if (!hasLounge) Modifier.clickable { onAttachLounge(pass.id) } else Modifier),
                             ) {
                                 Column(

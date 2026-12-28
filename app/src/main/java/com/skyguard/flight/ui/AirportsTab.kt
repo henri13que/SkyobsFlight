@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -278,7 +277,7 @@ fun AirportsTab(
                         item(key = "reg_${entry.registryKey}") {
                             Card(
                                 modifier = Modifier.fillMaxWidth().clickable { onOpenRegistryAirport(entry.lookupCode) },
-                                shape = RoundedCornerShape(0),
+                                shape = MaterialTheme.shapes.small,
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                             ) {
                                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -376,7 +375,7 @@ private fun AirportCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(0),
+        shape = MaterialTheme.shapes.small,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -484,7 +483,7 @@ private fun AirportCard(
                     }
                 }
             ap.koverDetails?.takeIf { ap.isRussianAirport }?.let {
-                Surface(shape = RoundedCornerShape(0), color = SkyTheme.colors.warnBg) {
+                Surface(shape = MaterialTheme.shapes.small, color = SkyTheme.colors.warnBg) {
                     Text(it, Modifier.padding(10.dp), fontSize = 13.sp, color = SkyTheme.colors.onWarnBg, maxLines = 6, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -696,7 +695,7 @@ fun FidsDialog(
                                         Text(stringResource(R.string.board_no_loaded_matches))
                                     }
                                     MessageList(listOf(direction.error))
-                                    Button(onClick = onRetry, shape = RoundedCornerShape(0.dp)) { Text(stringResource(R.string.ui_retry)) }
+                                    Button(onClick = onRetry, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_retry)) }
                                 }
                             }
                             visible.isEmpty() -> item {
@@ -755,7 +754,7 @@ private fun FidsRow(
             ) {
                 if (!normalizedNumber.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(0),
+                        shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         Text(
@@ -881,7 +880,6 @@ fun AirportDetailsDialog(
     var mapsFailed by rememberSaveable(airport.iata) { mutableStateOf(false) }
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(0.dp),
         containerColor = MaterialTheme.colorScheme.background,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
@@ -929,7 +927,7 @@ fun AirportDetailsDialog(
                             FilledTonalButton(
                                 onClick = { onOpenFids(airport) },
                                 modifier = Modifier.weight(1f).height(42.dp),
-                                shape = RoundedCornerShape(0.dp),
+                                shape = MaterialTheme.shapes.small,
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                             ) {
                                 Icon(Icons.Outlined.Schedule, null, modifier = Modifier.size(18.dp))
@@ -940,7 +938,7 @@ fun AirportDetailsDialog(
                                 OutlinedButton(
                                     onClick = { onSearchFromAirport(airport.iata) },
                                     modifier = Modifier.height(42.dp),
-                                    shape = RoundedCornerShape(0.dp),
+                                    shape = MaterialTheme.shapes.small,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 ) {
                                     Icon(Icons.Default.Search, stringResource(R.string.ui_search), modifier = Modifier.size(18.dp))
@@ -960,7 +958,7 @@ fun AirportDetailsDialog(
                                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, route)) }.isFailure
                                     },
                                     modifier = Modifier.height(42.dp),
-                                    shape = RoundedCornerShape(0.dp),
+                                    shape = MaterialTheme.shapes.small,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 ) {
                                     Image(
@@ -978,7 +976,7 @@ fun AirportDetailsDialog(
                 }
                 item {
                     Card(
-                        shape = RoundedCornerShape(0.dp),
+                        shape = MaterialTheme.shapes.small,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     ) {
                         val locale = context.uiLocale()
@@ -1021,7 +1019,7 @@ fun AirportDetailsDialog(
                                         pair.forEach { (icon, label, value) ->
                                             Surface(
                                                 modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(0.dp),
+                                                shape = MaterialTheme.shapes.small,
                                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                             ) {
                                                 Column(
@@ -1077,7 +1075,7 @@ fun AirportDetailsDialog(
                 item { AirportGuideSection(airport.iata, personal, onToggleLink, onSaveNote) }
                 item {
                     Card(
-                        shape = RoundedCornerShape(0),
+                        shape = MaterialTheme.shapes.small,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1191,10 +1189,10 @@ fun AirportDetailsDialog(
                                     airport.dailyForecast.forEachIndexed { idx, item ->
                                         val selected = idx == safeIndex
                                         Surface(
-                                            shape = RoundedCornerShape(0.dp),
+                                            shape = MaterialTheme.shapes.small,
                                             color = Color.Transparent,
                                             border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                                            modifier = Modifier.clip(RoundedCornerShape(0.dp)).clickable { selectedDayIndex = idx },
+                                            modifier = Modifier.clip(MaterialTheme.shapes.small).clickable { selectedDayIndex = idx },
                                         ) {
                                             Column(
                                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
@@ -1219,7 +1217,7 @@ fun AirportDetailsDialog(
                                 }
                                 val day = airport.dailyForecast[safeIndex]
                                 Surface(
-                                    shape = RoundedCornerShape(0.dp),
+                                    shape = MaterialTheme.shapes.small,
                                     color = Color.Transparent,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -1246,7 +1244,7 @@ fun AirportDetailsDialog(
                             if (!metarExpired && (airport.weatherSeverity == com.skyguard.flight.WeatherSeverity.SEVERE || airport.weatherSeverity == com.skyguard.flight.WeatherSeverity.MODERATE)) {
                                 val accent = if (airport.weatherSeverity == com.skyguard.flight.WeatherSeverity.SEVERE) SkyTheme.colors.onBadBg else SkyTheme.colors.onWarnBg
                                 val bg = if (airport.weatherSeverity == com.skyguard.flight.WeatherSeverity.SEVERE) SkyTheme.colors.badBg else SkyTheme.colors.warnBg
-                                Surface(shape = RoundedCornerShape(0.dp), color = bg, modifier = Modifier.fillMaxWidth()) {
+                                Surface(shape = MaterialTheme.shapes.small, color = bg, modifier = Modifier.fillMaxWidth()) {
                                     Text(
                                         com.skyguard.flight.formatSevereWeatherNoticeRu(airport),
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1307,7 +1305,7 @@ private fun DaylightTimeline(airport: AirportMonitorState) {
         }
         daylight?.let {
             Surface(
-                shape = RoundedCornerShape(0.dp),
+                shape = MaterialTheme.shapes.small,
                 color = sunColor.copy(alpha = 0.14f),
             ) {
                 Row(
@@ -1361,7 +1359,7 @@ private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
         modifier = Modifier
             .fillMaxWidth()
             .height(148.dp)
-            .clip(RoundedCornerShape(0.dp))
+            .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable {
                 runCatching { uriHandler.openUri("https://www.google.com/maps/search/?api=1&query=$lat,$lon") }
@@ -1375,7 +1373,7 @@ private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
             modifier = Modifier.fillMaxSize(),
         )
         Surface(
-            shape = RoundedCornerShape(0.dp),
+            shape = MaterialTheme.shapes.small,
             color = Color(0xD9071426),
             border = BorderStroke(1.dp, Color(0x8852C4FF)),
             modifier = Modifier.align(Alignment.Center),
@@ -1389,7 +1387,7 @@ private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
             )
         }
         Surface(
-            shape = RoundedCornerShape(0.dp),
+            shape = MaterialTheme.shapes.small,
             color = Color(0xB80B1221),
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
         ) {
