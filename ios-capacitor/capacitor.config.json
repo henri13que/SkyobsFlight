@@ -1,0 +1,23 @@
+{
+  "appId": "com.skyobs.flight",
+  "appName": "SkyObs",
+  "webDir": "../build/ios-web",
+  "bundledWebRuntime": false,
+  "server": {
+    "iosScheme": "https",
+    "hostname": "skyobs.local"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "preferredContentMode": "mobile",
+    "backgroundColor": "#0B1220",
+    "allowsLinkPreview": false,
+    "scrollEnabled": true
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DEFAULT"
+    }
+  }
+}

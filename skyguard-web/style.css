@@ -1349,3 +1349,10 @@ body[data-tab] .boardCardCode {font-size:24px}
 .statGrid:not(.three){grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));gap:10px 12px}
 .themePick>div{grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5rem),1fr))}
 .passKvRow{flex-wrap:wrap}
+
+/* iOS Safari standalone PWA & Capacitor WebView safe-area ergonomics */
+@media (display-mode: standalone) {
+  html,body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
+  body[data-tab] main{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  #mainTabs{padding-bottom:max(10px,env(safe-area-inset-bottom))}
+}
