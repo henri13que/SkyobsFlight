@@ -129,7 +129,7 @@ export function explain(provider,result,mode='gateway'){
       tr('Сайт доступен, но подключиться к '+p+' не удалось.','The site is available, but it could not connect to '+p+'.'),
     timeout:provider==='sky'?tr('OpenSky не ответил вовремя. В «Источник» выберите ADSB.lol, чтобы проверить этот HEX без токена.','OpenSky did not respond in time. Choose ADSB.lol as the source to check this hex code without a token.'):
       tr(p+' не ответил вовремя. Автоповтора нет.',p+' did not respond in time. There is no automatic retry.'),
-    origin:tr('Этот домен не разрешён. Откройте skyobs.pages.dev.','This domain is not allowed. Open skyobs.pages.dev.'),
+    origin:tr('Этот домен не разрешён. Откройте skyobs.fly.','This domain is not allowed. Open skyobs.fly.'),
     redirect:tr(p+' ответил перенаправлением. Ключ дальше не передавался.',p+' replied with a redirect. The key was not passed on.'),
     format:tr(p+' ответил, но данные не соответствуют формату. Ничего не сохранено.',p+' replied, but the data has an unexpected format. Nothing was saved.'),
     endpoint:tr('Эта операция не поддерживается.','This operation is not supported.')

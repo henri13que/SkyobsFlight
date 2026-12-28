@@ -55,7 +55,7 @@ import {tr} from './i18n.mjs'
 import {positionText,explain,providerLabels} from './api-client.mjs'
 export function transportHelp(k,direct,hostname){
   const local=hostname==='127.0.0.1'||hostname==='localhost'
-  const blocked=hostname==='skyobs.pages.dev'&&['oag','yandex','sky'].includes(k)
+  const blocked=['skyobs.fly','skyobs.pages.dev'].includes(hostname)&&['oag','yandex','sky'].includes(k)
   const label=blocked?'Напрямую · блокирует CORS':'Напрямую · зависит от CORS'
   const handler=local?'Локальный обработчик на этом компьютере':'Обработчик сайта на Cloudflare'
   const hint=blocked?providerLabels[k]+' не разрешил этому сайту читать ответ напрямую. Браузер блокирует доступ по правилам CORS.':

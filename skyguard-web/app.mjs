@@ -23,7 +23,7 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
     if(tg.themeParams?.bg_color)document.documentElement.style.setProperty('--tg-bg',tg.themeParams.bg_color)
   }catch{}
 })()
-const canPublish=location.origin==='https://skyobs.pages.dev'
+const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)
 const checksByFlight=new Map()
 import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState} from './routes.mjs'
 import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs,statusPauseMs} from './live-extras.mjs'

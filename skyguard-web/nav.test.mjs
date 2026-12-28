@@ -237,13 +237,13 @@ test('Telegram deep-link token encryption and inline keyboard buttons work safel
   const kb = buildAlertReplyMarkup('TK0414', ['SVO', 'IST'], raw)
   assert.equal(kb.inline_keyboard.length, 2)
   assert.equal(kb.inline_keyboard[0][0].text, '✈️ Открыть рейс TK414')
-  assert.equal(kb.inline_keyboard[0][0].url, 'https://skyobs.pages.dev/track#' + raw)
-  assert.equal(kb.inline_keyboard[1][0].url, 'https://skyobs.pages.dev/track#airport=SVO')
-  assert.equal(kb.inline_keyboard[1][1].url, 'https://skyobs.pages.dev/track#airport=IST')
+  assert.equal(kb.inline_keyboard[0][0].url, 'https://skyobs.fly/track#' + raw)
+  assert.equal(kb.inline_keyboard[1][0].url, 'https://skyobs.fly/track#airport=SVO')
+  assert.equal(kb.inline_keyboard[1][1].url, 'https://skyobs.fly/track#airport=IST')
 
   const noTok = buildAlertReplyMarkup('TK414', ['SVO'], null)
   assert.equal(noTok.inline_keyboard.length, 1)
-  assert.equal(noTok.inline_keyboard[0][0].url, 'https://skyobs.pages.dev/track#airport=SVO')
+  assert.equal(noTok.inline_keyboard[0][0].url, 'https://skyobs.fly/track#airport=SVO')
 })
 
 test('formatBaggageRu formats BCBP codes cleanly and flags missing baggage explicitly', () => {
