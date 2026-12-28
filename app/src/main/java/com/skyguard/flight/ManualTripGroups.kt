@@ -21,14 +21,130 @@ internal data class TripGroupingPrefs(
     val detachedIds: Set<String> = emptySet(),
 )
 
-/** Итоговая отображаемая группа (одиночный рейс, автоцепочка пересадки или ручная поездка). */
+/** Итоговая отображаемая группа (одиночный рейс, автоцепочка пересадки, туда-обратно или ручная поездка). */
 internal data class DisplayTripGroup(
     val key: String,
     val title: String?,
     val legs: List<TrackedFlight>,
     val manualGroupId: String? = null,
     val isAutoGrouped: Boolean = false,
+    val isRoundTrip: Boolean = false,
 )
+
+/** Предложение объединить пару туда-обратно, если разрыв больше 30 дней. */
+internal data class RoundTripPrompt(
+    val outbound: TrackedFlight,
+    val inbound: TrackedFlight,
+    val gapDays: Long,
+    val label: String,
+)
+
+private const val ROUND_TRIP_AUTO_MAX_MS = 30L * 86_400_000L
+
+private val METRO_GROUPS: List<Set<String>> = listOf(
+    setOf("SVO", "DME", "VKO", "ZIA"),
+    setOf("LHR", "LGW", "STN", "LTN", "LCY", "SEN"),
+    setOf("CDG", "ORY", "BVA"),
+    setOf("CTU", "TFU"),
+    setOf("PEK", "PKX"),
+    setOf("PVG", "SHA"),
+    setOf("HND", "NRT"),
+    setOf("ICN", "GMP"),
+    setOf("JFK", "EWR", "LGA"),
+    setOf("ORD", "MDW"),
+    setOf("IAD", "DCA", "BWI"),
+    setOf("FCO", "CIA"),
+    setOf("MXP", "LIN", "BGY"),
+    setOf("IST", "SAW"),
+    setOf("BKK", "DMK"),
+    setOf("ARN", "BMA", "NYO", "VST"),
+    setOf("OSL", "TRF"),
+    setOf("EZE", "AEP"),
+    setOf("GRU", "CGH", "VCP"),
+    setOf("GIG", "SDU"),
+    setOf("DXB", "DWC"),
+    setOf("TPE", "TSA"),
+    setOf("KIX", "ITM"),
+    setOf("DFW", "DAL"),
+    setOf("IAH", "HOU"),
+)
+
+internal fun sameMetroArea(a: FlightEndpoint?, b: FlightEndpoint?): Boolean {
+    val c1 = a?.iata?.uppercase().orEmpty()
+    val c2 = b?.iata?.uppercase().orEmpty()
+    if (c1.isBlank() || c2.isBlank()) return false
+    if (c1 == c2) return true
+    if (METRO_GROUPS.any { c1 in it && c2 in it }) return true
+    val city1 = a?.city?.trim()?.lowercase().orEmpty()
+    val city2 = b?.city?.trim()?.lowercase().orEmpty()
+    if (city1.isNotBlank() && city1 == city2) return true
+    val lat1 = a?.lat; val lon1 = a?.lon; val lat2 = b?.lat; val lon2 = b?.lon
+    if (lat1 != null && lon1 != null && lat2 != null && lon2 != null) {
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val s1 = Math.sin(dLat / 2); val s2 = Math.sin(dLon / 2)
+        val h = s1 * s1 + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * s2 * s2
+        if (2.0 * 6371.0 * Math.asin(Math.sqrt(h.coerceIn(0.0, 1.0))) <= 150.0) return true
+    }
+    return false
+}
+
+private fun isRoundTripPair(a: TrackedFlight, b: TrackedFlight): Boolean {
+    if (a.isDemo || b.isDemo || a.isTripLegDisrupted || b.isTripLegDisrupted) return false
+    val aDep = a.departure ?: return false
+    val aArr = a.arrival ?: return false
+    val bDep = b.departure ?: return false
+    val bArr = b.arrival ?: return false
+    if (sameMetroArea(aDep, aArr)) return false
+    return sameMetroArea(aArr, bDep) && sameMetroArea(aDep, bArr)
+}
+
+private fun roundTripGapMs(a: TrackedFlight, b: TrackedFlight): Long? {
+    val endA = (a.arrival?.expectedInstant ?: a.departure?.expectedInstant)?.toEpochMilli() ?: return null
+    val startB = b.departure?.expectedInstant?.toEpochMilli() ?: return null
+    val gap = startB - endA
+    return if (gap >= 0L) gap else null
+}
+
+/**
+ * Возвращает предложения объединить пары туда-обратно с интервалом более 30 дней,
+ * между которыми нет других рейсов по хронологии и которые пользователь ещё не разделял.
+ */
+internal fun findLongRoundTripPrompts(
+    flights: List<TrackedFlight>,
+    autoPairs: Map<String, TransferItem>,
+    prefs: TripGroupingPrefs,
+): List<RoundTripPrompt> {
+    val ordered = flights.sortedBy { it.departure?.expectedInstant?.toEpochMilli() ?: Long.MAX_VALUE }
+    val manualIds = prefs.groups.filter { it.flightIds.size >= 2 }.flatMap { it.flightIds }.toSet()
+    val transferIds = autoPairs.values.flatMap { listOf(it.inbound.reference.id, it.outbound.reference.id) }.toSet()
+    val prompts = mutableListOf<RoundTripPrompt>()
+    var i = 0
+    while (i + 1 < ordered.size) {
+        val a = ordered[i]
+        val b = ordered[i + 1]
+        val busy = a.id in manualIds || b.id in manualIds ||
+            a.id in transferIds || b.id in transferIds ||
+            a.id in prefs.detachedIds || b.id in prefs.detachedIds
+        if (!busy && isRoundTripPair(a, b)) {
+            val gap = roundTripGapMs(a, b)
+            if (gap != null && gap > ROUND_TRIP_AUTO_MAX_MS) {
+                val from = a.departure?.iata?.uppercase().orEmpty()
+                val to = a.arrival?.iata?.uppercase().orEmpty()
+                prompts += RoundTripPrompt(
+                    outbound = a,
+                    inbound = b,
+                    gapDays = (gap / 86_400_000L).coerceAtLeast(31L),
+                    label = if (from.isNotBlank() && to.isNotBlank()) "$from \u21c4 $to" else "${a.flightNumber} \u21c4 ${b.flightNumber}",
+                )
+                i += 2
+                continue
+            }
+        }
+        i += 1
+    }
+    return prompts
+}
 
 internal object ManualTripGroupStore {
     private const val PREFS = "skyobs_trip_groups_v1"
@@ -152,7 +268,7 @@ internal fun buildDisplayTripGroups(
     val hasInbound = allowedPairs.mapTo(mutableSetOf()) { it.outbound.reference.id }
 
     for (f in ordered) {
-        if (f.id in visited || f.id in hasInbound) continue
+        if (f.id in visited || f.id in hasInbound || f.id !in nextByInbound) continue
         val chain = mutableListOf<TrackedFlight>()
         var cur: TrackedFlight? = f
         while (cur != null && cur.id !in visited) {
@@ -161,18 +277,49 @@ internal fun buildDisplayTripGroups(
             val nextId = nextByInbound[cur.id]
             cur = if (nextId != null) byId[nextId] else null
         }
-        if (chain.isNotEmpty()) {
+        if (chain.size > 1) {
             result += DisplayTripGroup(
-                key = if (chain.size > 1) "auto_${chain.first().id}" else chain.first().id,
+                key = "auto_${chain.first().id}",
                 title = null,
                 legs = chain,
                 manualGroupId = null,
-                isAutoGrouped = chain.size > 1,
+                isAutoGrouped = true,
             )
         }
     }
 
-    // 3. Any remaining unvisited flights (e.g. broken cycle)
+    // 3. Auto round-trip grouping (chronologically adjacent A->B and B->A, incl. same-city airports, gap <= 30 days)
+    val transferIds = allowedPairs.flatMap { listOf(it.inbound.reference.id, it.outbound.reference.id) }.toSet()
+    var idx = 0
+    while (idx + 1 < ordered.size) {
+        val a = ordered[idx]
+        val b = ordered[idx + 1]
+        val eligible = a.id !in visited && b.id !in visited &&
+            a.id !in transferIds && b.id !in transferIds &&
+            a.id !in prefs.detachedIds && b.id !in prefs.detachedIds
+        if (eligible && isRoundTripPair(a, b)) {
+            val gap = roundTripGapMs(a, b)
+            if (gap != null && gap <= ROUND_TRIP_AUTO_MAX_MS) {
+                visited += a.id
+                visited += b.id
+                val from = a.departure?.iata?.uppercase().orEmpty()
+                val to = a.arrival?.iata?.uppercase().orEmpty()
+                result += DisplayTripGroup(
+                    key = "rt_${a.id}_${b.id}",
+                    title = if (from.isNotBlank() && to.isNotBlank()) "$from \u21c4 $to" else null,
+                    legs = listOf(a, b),
+                    manualGroupId = null,
+                    isAutoGrouped = true,
+                    isRoundTrip = true,
+                )
+                idx += 2
+                continue
+            }
+        }
+        idx += 1
+    }
+
+    // 4. Any remaining unvisited flights
     for (f in ordered) {
         if (f.id !in visited) {
             visited += f.id

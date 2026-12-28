@@ -265,6 +265,48 @@ internal fun FlightsTab(
                 }
                 if (flights.any { it.isDemo }) item(key = "demo_notice") { DemoNotice(onClearDemo) }
                 val tripGroups = com.skyguard.flight.buildDisplayTripGroups(flights, pairs, groupingPrefs)
+                val roundTripPrompts = com.skyguard.flight.findLongRoundTripPrompts(flights, pairs, groupingPrefs)
+                roundTripPrompts.forEach { prompt ->
+                    item(key = "rt_prompt_${prompt.outbound.id}_${prompt.inbound.id}") {
+                        Surface(
+                            Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    com.skyguard.flight.tr(
+                                        "Поездка туда-обратно ${prompt.label} (через ${prompt.gapDays} дн.). Объединить в одну поездку?",
+                                        "Round-trip ${prompt.label} (${prompt.gapDays} days apart). Group into one trip?",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = {
+                                            com.skyguard.flight.ManualTripGroupStore.createGroup(
+                                                context,
+                                                prompt.label,
+                                                listOf(prompt.outbound.id, prompt.inbound.id),
+                                            )
+                                        },
+                                        shape = MaterialTheme.shapes.small,
+                                    ) { Text(com.skyguard.flight.tr("Объединить", "Group")) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            com.skyguard.flight.ManualTripGroupStore.detachAutoChain(
+                                                context,
+                                                listOf(prompt.outbound.id, prompt.inbound.id),
+                                            )
+                                        },
+                                        shape = MaterialTheme.shapes.small,
+                                    ) { Text(com.skyguard.flight.tr("Не объединять", "Keep separate")) }
+                                }
+                            }
+                        }
+                    }
+                }
                 val (finishedTrips, upcoming) = tripGroups.partition { group ->
                     group.legs.all { it.status?.isFinal == true || it.hasLandedAtDestination(now) }
                 }

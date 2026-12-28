@@ -873,3 +873,24 @@ test('booking parser handles Russian cities with (IATA), 13-digit tickets, bagga
  assert.match(privacy,/PDF-квитанции/)
  assert.match(privacy,/December 28, 2026/)
 })
+
+test('round-trip auto-grouping handles multi-airport cities (Chengdu/London/Moscow/Paris), <=30d auto, >30d prompt',async()=>{
+ const {buildTripGroups,findLongRoundTripPrompts}=await import('./routes.mjs')
+ const t0=Date.parse('2026-12-29T10:00:00Z')
+ const day=86400000
+ const out={id:'rt1',number:'CA423',from:'CTU',to:'LHR',departure:t0,arrival:t0+11*3600000}
+ const back={id:'rt2',number:'CA424',from:'LGW',to:'TFU',departure:t0+10*day,arrival:t0+10*day+11*3600000}
+ const grouped=buildTripGroups([out,back],t0-3600000,{groups:[],detachedIds:[]},{})
+ assert.equal(grouped.length,1)
+ assert.equal(grouped[0].isRoundTrip,true)
+ assert.deepEqual(grouped[0].legs.map(r=>r.id),['rt1','rt2'])
+ const mid={id:'mid',number:'BA304',from:'LHR',to:'CDG',departure:t0+5*day,arrival:t0+5*day+2*3600000}
+ assert.equal(buildTripGroups([out,mid,back],t0-3600000,{groups:[],detachedIds:[]},{}).length,3)
+ const mOut={id:'lp1',number:'SU2450',from:'SVO',to:'CDG',departure:t0,arrival:t0+4*3600000}
+ const mBack={id:'lp2',number:'AF1144',from:'ORY',to:'DME',departure:t0+45*day,arrival:t0+45*day+4*3600000}
+ assert.equal(buildTripGroups([mOut,mBack],t0-3600000,{groups:[],detachedIds:[]},{}).length,2)
+ const prompts=findLongRoundTripPrompts([mOut,mBack],{groups:[],detachedIds:[]},{})
+ assert.equal(prompts.length,1)
+ assert.ok(prompts[0].gapDays>=44)
+ assert.equal(findLongRoundTripPrompts([mOut,mBack],{groups:[],detachedIds:['lp1','lp2']},{}).length,0)
+})

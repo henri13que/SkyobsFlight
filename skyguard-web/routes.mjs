@@ -352,6 +352,65 @@ export function detachAutoTrip(state,flightIds){
   }
 }
 
+const ROUND_TRIP_AUTO_MAX_MS=30*86400000
+const METRO_GROUPS=[
+  ['SVO','DME','VKO','ZIA'],['LHR','LGW','STN','LTN','LCY','SEN'],['CDG','ORY','BVA'],
+  ['CTU','TFU'],['PEK','PKX'],['PVG','SHA'],['HND','NRT'],['ICN','GMP'],
+  ['JFK','EWR','LGA'],['ORD','MDW'],['IAD','DCA','BWI'],['FCO','CIA'],
+  ['MXP','LIN','BGY'],['IST','SAW'],['BKK','DMK'],['ARN','BMA','NYO','VST'],
+  ['OSL','TRF'],['EZE','AEP'],['GRU','CGH','VCP'],['GIG','SDU'],
+  ['DXB','DWC'],['TPE','TSA'],['KIX','ITM'],['DFW','DAL'],['IAH','HOU'],
+]
+export function sameMetroArea(c1,c2,airports={}){
+  const a=String(c1||'').toUpperCase(),b=String(c2||'').toUpperCase()
+  if(!a||!b)return false
+  if(a===b)return true
+  if(METRO_GROUPS.some(g=>g.includes(a)&&g.includes(b)))return true
+  const p1=airports?.[a],p2=airports?.[b]
+  if(p1&&p2){
+    if(p1[0]&&p2[0]&&String(p1[0]).toLowerCase()===String(p2[0]).toLowerCase())return true
+    if(km(p1,p2)<=150)return true
+  }
+  return false
+}
+function isRoundTripPair(a,b,airports={}){
+  if(!a||!b||a.demo||b.demo||a.timeUnknown||b.timeUnknown)return false
+  if([a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return false
+  if(sameMetroArea(a.from,a.to,airports))return false
+  return sameMetroArea(a.to,b.from,airports)&&sameMetroArea(a.from,b.to,airports)
+}
+function roundTripGapMs(a,b){
+  const endA=a.arr?.time??a.arrival??a.dep?.time??a.departure
+  const startB=b.dep?.time??b.departure
+  const gap=startB-endA
+  return Number.isFinite(gap)&&gap>=0?gap:null
+}
+
+export function findLongRoundTripPrompts(rows,state={groups:[],detachedIds:[]},airports={}){
+  const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
+  const manualIds=new Set((state.groups||[]).filter(g=>g.flightIds?.length>=2).flatMap(g=>g.flightIds))
+  const detached=new Set(state.detachedIds||[])
+  const prompts=[]
+  for(let i=0;i+1<sorted.length;i++){
+    const a=sorted[i],b=sorted[i+1]
+    if(manualIds.has(a.id)||manualIds.has(b.id)||detached.has(a.id)||detached.has(b.id))continue
+    if(connection(a,b,airports))continue
+    if(isRoundTripPair(a,b,airports)){
+      const gap=roundTripGapMs(a,b)
+      if(gap!=null&&gap>ROUND_TRIP_AUTO_MAX_MS){
+        prompts.push({
+          outbound:a,
+          inbound:b,
+          gapDays:Math.max(31,Math.floor(gap/86400000)),
+          label:(a.from||'?')+' ⇄ '+(a.to||'?'),
+        })
+        i++
+      }
+    }
+  }
+  return prompts
+}
+
 export function buildTripGroups(rows,now,state={groups:[],detachedIds:[]},airports={}){
   const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
   const byId=new Map(sorted.map(r=>[r.id,r]))
@@ -372,9 +431,25 @@ export function buildTripGroups(rows,now,state={groups:[],detachedIds:[]},airpor
     if(prev&&!detached.has(prev.id)&&!detached.has(row.id)&&connection(prev,row,airports))prevGroup.push(row)
     else auto.push([row])
   }
-  for(const legs of auto){
-    out.push({key:(legs.length>1?'auto_':'')+legs[0].id,title:null,legs,manualGroupId:null,isAutoGrouped:legs.length>1})
+  // Auto-merge chronologically adjacent singletons that form a round-trip (incl. same-city airports) with gap <= 30 days
+  const posInSorted=new Map(sorted.map((r,idx)=>[r.id,idx]))
+  const merged=[]
+  for(let i=0;i<auto.length;i++){
+    const cur=auto[i],nxt=auto[i+1]
+    if(cur.length===1&&nxt?.length===1){
+      const a=cur[0],b=nxt[0]
+      const adjacent=posInSorted.get(b.id)===posInSorted.get(a.id)+1
+      const eligible=adjacent&&!detached.has(a.id)&&!detached.has(b.id)&&isRoundTripPair(a,b,airports)
+      const gap=eligible?roundTripGapMs(a,b):null
+      if(gap!=null&&gap<=ROUND_TRIP_AUTO_MAX_MS){
+        merged.push({key:`rt_${a.id}_${b.id}`,title:(a.from||'?')+' ⇄ '+(a.to||'?'),legs:[a,b],manualGroupId:null,isAutoGrouped:true,isRoundTrip:true})
+        i++
+        continue
+      }
+    }
+    merged.push({key:(cur.length>1?'auto_':'')+cur[0].id,title:null,legs:cur,manualGroupId:null,isAutoGrouped:cur.length>1})
   }
+  out.push(...merged)
   const ended=g=>g.legs.every(r=>(r.arr?.time??r.arrival)<=now)
   return out.sort((a,b)=>Number(ended(a))-Number(ended(b))||((a.legs[0].dep?.time??a.legs[0].departure)-(b.legs[0].dep?.time??b.legs[0].departure)))
 }

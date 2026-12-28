@@ -72,6 +72,55 @@ class TripGroupingAndReviewTest {
         assertEquals(1, automaticTransfers(listOf(svoArr, dmeDep), now, emptyList()).size)
     }
 
+    @Test fun roundTripAutoGroupsUpTo30DaysInclMultiAirportCitiesAndPromptsOver30Days() {
+        // Chengdu (CTU/TFU) <-> London (LHR/LGW), 10 days apart, no flights in between -> auto-grouped
+        val dep1 = Instant.ofEpochMilli(now + 24 * 3_600_000L)
+        val dep2 = Instant.ofEpochMilli(now + 10 * 24 * 3_600_000L)
+        val outLeg = TrackedFlight(
+            id = "rt1", flightNumber = "CA423", date = "2026-12-29",
+            departure = FlightEndpoint(iata = "CTU", scheduledUtc = dep1.toString()),
+            arrival = FlightEndpoint(iata = "LHR", scheduledUtc = dep1.plusSeconds(11 * 3600).toString()),
+        )
+        val backLeg = TrackedFlight(
+            id = "rt2", flightNumber = "CA424", date = "2027-01-07",
+            departure = FlightEndpoint(iata = "LGW", scheduledUtc = dep2.toString()),
+            arrival = FlightEndpoint(iata = "TFU", scheduledUtc = dep2.plusSeconds(11 * 3600).toString()),
+        )
+        val grouped = buildDisplayTripGroups(listOf(outLeg, backLeg), emptyMap(), TripGroupingPrefs())
+        assertEquals(1, grouped.size)
+        assertTrue(grouped.first().isRoundTrip)
+        assertEquals(listOf("rt1", "rt2"), grouped.first().legs.map { it.id })
+
+        // With another flight in between chronologically -> NOT grouped
+        val midDep = Instant.ofEpochMilli(now + 5 * 24 * 3_600_000L)
+        val midLeg = TrackedFlight(
+            id = "mid", flightNumber = "BA304", date = "2027-01-02",
+            departure = FlightEndpoint(iata = "LHR", scheduledUtc = midDep.toString()),
+            arrival = FlightEndpoint(iata = "CDG", scheduledUtc = midDep.plusSeconds(2 * 3600).toString()),
+        )
+        val withMid = buildDisplayTripGroups(listOf(outLeg, midLeg, backLeg), emptyMap(), TripGroupingPrefs())
+        assertEquals(3, withMid.size)
+        assertTrue(findLongRoundTripPrompts(listOf(outLeg, midLeg, backLeg), emptyMap(), TripGroupingPrefs()).isEmpty())
+
+        // > 30 days apart (Moscow SVO <-> Paris ORY, 45 days) -> NOT auto-grouped, returns prompt!
+        val depLongBack = Instant.ofEpochMilli(now + 46 * 24 * 3_600_000L)
+        val mscOut = TrackedFlight(
+            id = "lp1", flightNumber = "SU2450", date = "2026-12-29",
+            departure = FlightEndpoint(iata = "SVO", scheduledUtc = dep1.toString()),
+            arrival = FlightEndpoint(iata = "CDG", scheduledUtc = dep1.plusSeconds(4 * 3600).toString()),
+        )
+        val mscBack = TrackedFlight(
+            id = "lp2", flightNumber = "AF1144", date = "2027-02-12",
+            departure = FlightEndpoint(iata = "ORY", scheduledUtc = depLongBack.toString()),
+            arrival = FlightEndpoint(iata = "DME", scheduledUtc = depLongBack.plusSeconds(4 * 3600).toString()),
+        )
+        val longGroups = buildDisplayTripGroups(listOf(mscOut, mscBack), emptyMap(), TripGroupingPrefs())
+        assertEquals(2, longGroups.size)
+        val prompts = findLongRoundTripPrompts(listOf(mscOut, mscBack), emptyMap(), TripGroupingPrefs())
+        assertEquals(1, prompts.size)
+        assertTrue(prompts.first().gapDays >= 44L)
+    }
+
     @Test fun yearReviewComputesDistanceLapsAndHighlights() {
         val svo = AirportEntry("SVO", "UUEE", "Шереметьево", "Sheremetyevo", "Москва", "Moscow", "RU", 55.9726, 37.4146, timeZoneId = "Europe/Moscow")
         val fco = AirportEntry("FCO", "LIRF", "Фьюмичино", "Fiumicino", "Рим", "Rome", "IT", 41.8003, 12.2389, timeZoneId = "Europe/Rome")
