@@ -186,8 +186,20 @@ form.onsubmit=e=>{
   }catch(e){$('#error').textContent=e.message!=='flight'?timeError(e.message):tr('Проверьте номер, трёхбуквенные коды и время. Прилёт должен быть позже вылета в пределах суток.','Check the number, the three-letter codes and the times. Arrival must be within 24 hours after departure.')}
 }
 $('#demo').onclick=()=>{
-  const dep=Math.floor(Date.now()/60000)*60000-5400000
-  save([{number:'ZZ101',from:'CDG',to:'HKG',terminal:'1',departure:dep,arrival:dep+41400000,demo:true}])
+  const now=Math.floor(Date.now()/60000)*60000
+  const d=hours=>now+hours*3600000
+  const demoFlights=[
+    {number:'SU2404',from:'SVO',to:'FCO',terminal:'C',departure:d(-1.5),arrival:d(2.2),demo:true},
+    {number:'TK414',from:'LED',to:'IST',terminal:'1',departure:d(28),arrival:d(32.1),demo:true},
+    {number:'TK720',from:'IST',to:'SIN',terminal:'1',departure:d(34.5),arrival:d(45.2),demo:true},
+    {number:'LH112',from:'FRA',to:'MUC',terminal:'2',departure:d(96),arrival:d(97),demo:true},
+    {number:'KL861',from:'AMS',to:'HND',terminal:'3',departure:d(144),arrival:d(156.5),demo:true},
+    {number:'QR230',from:'DOH',to:'BKK',terminal:'1',departure:d(240),arrival:d(247),demo:true},
+    {number:'OS719',from:'VIE',to:'BEG',terminal:'3',departure:d(336),arrival:d(337.2),demo:true},
+    {number:'JU170',from:'BEG',to:'TGD',terminal:'2',departure:d(339.5),arrival:d(340.5),demo:true},
+  ]
+  save(demoFlights)
+  notice(tr('Добавлен пример: 8 рейсов с пересадками','Sample loaded: 8 flights with transfers'))
 }
 function action(node,label,fn,style='quiet'){
   const b=document.createElement('button')
@@ -244,7 +256,6 @@ function preview(row){
       $('#copied').textContent=tr('Выберите «Копировать» для выделенного текста.','Choose Copy for the selected text.')
     }
   }
-  const dismissBtn=$('#dismiss');if(dismissBtn)dismissBtn.onclick=()=>$('#share').close()
   $('#share').showModal()
 }
 function exportCalendar(items){
@@ -1103,7 +1114,6 @@ $('#findKeys').onclick=()=>{
 selectProvider.onchange=setProvider
 finder.onclose=()=>{requestId++}
 $('#find').oninput=ev=>{if(ev.target!==selectProvider)clearResults()}
-const closeFindBtn=$('#closeFind');if(closeFindBtn)closeFindBtn.onclick=()=>finder.close()
 $('#manualAdd').onclick=()=>{finder.close();edit(null)}
 function results(items){
   if(!Array.isArray(items))return
@@ -1577,7 +1587,7 @@ function renderBoards(){
 if($('#boardsAll'))$('#boardsAll').onclick=()=>{boardsOnlyFav=false;$('#boardsAll').setAttribute('aria-pressed','true');$('#boardsAll').classList.remove('quiet');$('#boardsFav').setAttribute('aria-pressed','false');$('#boardsFav').classList.add('quiet');renderBoards()}
 if($('#boardsFav'))$('#boardsFav').onclick=()=>{boardsOnlyFav=true;$('#boardsFav').setAttribute('aria-pressed','true');$('#boardsFav').classList.remove('quiet');$('#boardsAll').setAttribute('aria-pressed','false');$('#boardsAll').classList.add('quiet');renderBoards()}
 if($('#boardSearch'))$('#boardSearch').oninput=()=>renderBoards()
-if($('#refreshBoards'))$('#refreshBoards').onclick=()=>{loadFavtIfNeeded(true);renderBoards()}
+if($('#refreshBoards'))$('#refreshBoards').onclick=()=>{const b=$('#refreshBoards');b.classList.remove('is-spinning');void b.offsetWidth;b.classList.add('is-spinning');setTimeout(()=>b.classList.remove('is-spinning'),600);loadFavtIfNeeded(true);renderBoards()}
 
 let inlineBoardDir='departure',inlineBoardItems=null,inlineBoardStation=''
 function setInlineBoardDir(dir){

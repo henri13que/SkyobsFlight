@@ -18,7 +18,7 @@
   --err:#991B1B;--err-bg:#FDECEC;--err-line:#C8102E;
   --ticket:#DCEBFA;--bar:rgba(255,255,255,.96);--float:rgba(255,255,255,.94);--backdrop:rgba(12,24,41,.45);
   --card-shadow:0 8px 24px rgba(12,24,41,.10);--logo-halo:rgba(12,24,41,.18);
-  --map-bg:#DCE8F5;--map-land:#426587;--map-route:#0062CC;--map-from:#0B6B63;--map-to:#6B2FB3;--map-plane:#0C1829;--map-stale:#B45309;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.94);--map-near:rgba(180,83,9,.14);
+  --map-bg:#E6EFF7;--map-land:#4A6E8F;--map-route:#0062CC;--map-from:#0B6B63;--map-to:#6B2FB3;--map-plane:#0C1829;--map-stale:#B45309;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.94);--map-near:rgba(180,83,9,.14);
 }
 :root[data-theme=dark]{
   color-scheme:dark;
@@ -32,7 +32,7 @@
   --err:#FFB4AA;--err-bg:#38191E;--err-line:#FF6B6B;
   --ticket:#17344F;--bar:rgba(11,16,28,.96);--float:rgba(11,16,28,.94);--backdrop:rgba(3,8,17,.8);
   --card-shadow:0 8px 24px rgba(0,0,0,.35);--logo-halo:rgba(255,255,255,.65);
-  --map-bg:#0B2239;--map-land:#6FA8C6;--map-route:#55C7FF;--map-from:#5FDCC4;--map-to:#C3A6FF;--map-plane:#FFFFFF;--map-stale:#FFBC56;--map-halo:#0B101C;--map-label:rgba(11,16,28,.94);--map-near:rgba(255,188,86,.14);
+  --map-bg:#0E1D2D;--map-land:#5D92B0;--map-route:#55C7FF;--map-from:#5FDCC4;--map-to:#C3A6FF;--map-plane:#FFFFFF;--map-stale:#FFBC56;--map-halo:#0B101C;--map-label:rgba(11,16,28,.94);--map-near:rgba(255,188,86,.14);
 }
 
 canvas{display:block;width:100%;background:var(--map-bg)}
@@ -843,6 +843,61 @@ article,#intro,dialog,.boardCard,.passCard,.dataHubCard{border:1px solid var(--l
 article:first-child{border-top:2px solid var(--blue)}
 #notice.noticeOk{color:var(--ok);font-weight:600}
 #mainTabs button[data-tab-btn=wallet]{font-weight:700;color:var(--blue)}
+
+/* --- Calm SkyObs 4.0.30 animations (respects OS reduced-motion) --- */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes skyobsFadeSlide {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes skyobsFoilSweep {
+    0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
+    20% { opacity: .28; }
+    80% { opacity: .18; }
+    100% { transform: translateX(220%) skewX(-18deg); opacity: 0; }
+  }
+  @keyframes skyobsCalmPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .58; }
+  }
+  @keyframes skyobsSpinOnce {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .passFace, .passDetailsCard {
+    animation: skyobsFadeSlide .26s ease-out both;
+  }
+  .passFace.branded::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 48%;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.32), transparent);
+    animation: skyobsFoilSweep 1.5s ease-out .15s 1 both;
+  }
+  .accessQrBlur { transition: filter .22s ease-out, opacity .22s ease-out; }
+  .accessQrBlur canvas, .accessQrBlur svg { transition: filter .22s ease-out; }
+  #inlineOptions > button, #options > button {
+    animation: skyobsFadeSlide .22s ease-out both;
+  }
+  #inlineOptions > button:nth-child(2), #options > button:nth-child(2) { animation-delay: 30ms; }
+  #inlineOptions > button:nth-child(3), #options > button:nth-child(3) { animation-delay: 60ms; }
+  #inlineOptions > button:nth-child(4), #options > button:nth-child(4) { animation-delay: 90ms; }
+  #inlineOptions > button:nth-child(5), #options > button:nth-child(5) { animation-delay: 120ms; }
+  .boardBadge.restricted, .boardBadge.approval {
+    animation: skyobsCalmPulse 4s ease-in-out infinite;
+  }
+  #refreshBoards.is-spinning {
+    animation: skyobsSpinOnce .55s ease-out 1;
+  }
+  #cards article progress {
+    transition: opacity .3s ease;
+  }
+  #statsData .barFill, #statsData progress {
+    transition: width .35s ease-out;
+  }
+}
 #mainTabs button[data-tab-btn=wallet] svg{outline:1.5px solid var(--blue);outline-offset:4px;padding:1px}
 #mainTabs button[data-tab-btn=wallet][aria-pressed=true]{color:var(--gold)}
 #mainTabs button[data-tab-btn=wallet][aria-pressed=true] svg{outline-color:var(--gold)}

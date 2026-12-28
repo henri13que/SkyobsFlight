@@ -367,7 +367,7 @@ export function setupJournal(catalog,flights,save,zone){
     unlink.onclick=()=>{
       if(!confirm(tr('Вернуть исходный код '+code.value+' во всех связанных записях?','Restore the original code '+code.value+' in all linked entries?')))return
       try{commit(repairRows(saved,ports(),code.value,code.value).next,true)}
-      catch{alert(tr('Изменение создаёт дубль или совпадающие аэропорты.','This change creates a duplicate or identical airports.'))}
+      catch{msg(tr('Изменение создаёт дубль или совпадающие аэропорты.','This change creates a duplicate or identical airports.'))}
     }
     const search=line(body,'input','')
     search.placeholder=tr('Город, IATA или ICAO','City, IATA or ICAO')
@@ -386,7 +386,7 @@ export function setupJournal(catalog,flights,save,zone){
         pick.onclick=()=>{
           let change
           try{change=repairRows(saved,ports(),code.value,id)}
-          catch{return alert(tr('Проверьте привязку. Она создаст дубль или одинаковые аэропорты.','Check the link. It would create a duplicate or identical airports.'))}
+          catch{return msg(tr('Проверьте привязку. Она создаст дубль или одинаковые аэропорты.','Check the link. It would create a duplicate or identical airports.'))}
           if(confirm(tr('Заменить '+code.value+' на '+id+' во всём журнале? Пересчитаются расстояния. Изменится длительность · '+change.changed+'.','Replace '+code.value+' with '+id+' throughout the logbook? Distances will be recalculated. Durations changed · '+change.changed+'.')))commit(change.next,true)
         }
       }
@@ -513,8 +513,8 @@ export function setupJournal(catalog,flights,save,zone){
       if(!stored.kept||stored.damaged[0]===text&&text!==null)throw Error('journal')
       if(stored.damaged.length)localStorage.setItem(key,JSON.stringify(stored.rows))
       saved=stored.rows
-    }catch{return alert(tr('Не удалось прочитать журнал.','Could not read the logbook.'))}
-    if(!Object.keys(ports()).length){alert(tr('Дождитесь загрузки справочника аэропортов.','Wait for the airport directory to load.'));return}
+    }catch{return msg(tr('Не удалось прочитать журнал.','Could not read the logbook.'))}
+    if(!Object.keys(ports()).length){msg(tr('Дождитесь загрузки справочника аэропортов.','Wait for the airport directory to load.'));return}
     undo=null
     try{
       const last=JSON.parse(localStorage.getItem(key+'-undo'))
