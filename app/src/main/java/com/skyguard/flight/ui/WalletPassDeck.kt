@@ -235,7 +235,7 @@ private fun RearPassCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (BuildConfig.DEBUG) CarrierLogo(brandCode, palette?.mark, ink)
+            CarrierLogo(brandCode, palette?.mark, ink)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, color = ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

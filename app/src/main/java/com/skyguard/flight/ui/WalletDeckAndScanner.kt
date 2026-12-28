@@ -313,9 +313,7 @@ internal fun NextFlightQuickTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (BuildConfig.DEBUG) {
-                CarrierLogo(brandCode, carrierPalette(brandCode, matched?.airlineName)?.mark, fg)
-            }
+            CarrierLogo(brandCode, carrierPalette(brandCode, matched?.airlineName)?.mark, fg)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     if (totalOthers > 1) stringResource(R.string.wallet_more_flights, totalOthers) else (pass.flightNumber ?: stringResource(R.string.wallet_next_flight)),

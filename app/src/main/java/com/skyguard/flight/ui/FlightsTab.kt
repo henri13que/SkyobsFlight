@@ -1560,7 +1560,9 @@ fun FlightDetailsDialog(
                                 }
                                 attempt?.let { Text(flightSourceTimestamp(it.time, flight.departure?.effectiveTimeZoneId),
                                     style = MaterialTheme.typography.labelSmall) }
-                                if (!archived && flight.status?.isFinal != true && !flight.hasLandedAtDestination(now)) {
+                                val depMs = flight.departure?.expectedInstant?.toEpochMilli() ?: flight.departure?.scheduledInstant?.toEpochMilli()
+                                val withinSkyWindow = depMs == null || depMs - now <= 6 * 3_600_000L || flight.manualModeS != null || flight.manualCallsign != null || flight.live != null
+                                if (!archived && flight.status?.isFinal != true && !flight.hasLandedAtDestination(now) && withinSkyWindow) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilledTonalButton(
                                             onClick = onCheckAircraft,

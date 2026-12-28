@@ -21,6 +21,76 @@ function element(parent,tag,txt='',cls=''){
 function button(parent,txt,fn,cls='quiet'){
   const b=element(parent,'button',txt,cls);b.type='button';b.onclick=fn;return b
 }
+const logoTintCache=new Map()
+function isLightHex(hex){
+  const m=/^#?([0-9a-f]{6})$/i.exec(String(hex||'').trim())
+  if(!m)return true
+  const n=parseInt(m[1],16),r=(n>>16)&255,g=(n>>8)&255,b=n&255
+  return (0.299*r+0.587*g+0.114*b)>145
+}
+function isTintableImg(img,key){
+  if(logoTintCache.has(key))return logoTintCache.get(key)
+  try{
+    const w=32,h=32
+    const c=document.createElement('canvas');c.width=w;c.height=h
+    const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)return null
+    ctx.drawImage(img,0,0,w,h)
+    const d=ctx.getImageData(0,0,w,h).data
+    const alpha=(x,y)=>d[(y*w+x)*4+3]
+    const corners=[alpha(0,0),alpha(w-1,0),alpha(0,h-1),alpha(w-1,h-1)]
+    if(corners.filter(a=>a>100).length>=2){logoTintCache.set(key,false);return false}
+    let total=0,opaque=0
+    for(let y=0;y<h;y+=3)for(let x=0;x<w;x+=3){total++;if(alpha(x,y)>200)opaque++}
+    const ok=total>0&&opaque/total<=0.85
+    logoTintCache.set(key,ok);return ok
+  }catch{return null}
+}
+/** APK-parity airline emblem: S7 badge, catalog vector mark, or alpha-analyzed PNG tinted to brand foreground. */
+export function createCarrierLogo(rawCode,brand,catalog,className='carrierLogo',fgOverride=''){
+  const carrierId=String(rawCode||'').trim().toUpperCase()
+  const markPath=brand?.mark&&catalog?.marks?.[brand.mark]
+  if((carrierId==='S7'||carrierId==='SBI')&&typeof document.createElementNS==='function'){
+    const ns='http://www.w3.org/2000/svg'
+    const svg=document.createElementNS(ns,'svg')
+    svg.setAttribute('viewBox','0 0 36 36');svg.setAttribute('aria-hidden','true');svg.setAttribute('class',className+' carrierCircle')
+    const c=document.createElementNS(ns,'circle')
+    c.setAttribute('cx','18');c.setAttribute('cy','18');c.setAttribute('r','17');c.setAttribute('fill','#FFFFFF')
+    const txt=document.createElementNS(ns,'text')
+    txt.setAttribute('x','18');txt.setAttribute('y','23.5');txt.setAttribute('text-anchor','middle')
+    txt.setAttribute('font-family','system-ui,-apple-system,Segoe UI,Arial,sans-serif')
+    txt.setAttribute('font-size','16.5');txt.setAttribute('font-weight','900');txt.setAttribute('font-style','italic')
+    txt.setAttribute('letter-spacing','-0.8');txt.setAttribute('fill','#72A818')
+    txt.textContent='S7'
+    svg.append(c,txt);return svg
+  }
+  if(markPath&&typeof document.createElementNS==='function'){
+    const ns='http://www.w3.org/2000/svg'
+    const svg=document.createElementNS(ns,'svg')
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('class',className+' carrierMark')
+    const path=document.createElementNS(ns,'path')
+    path.setAttribute('d',markPath);svg.append(path);return svg
+  }
+  const code=carrierId.slice(0,2)
+  if(!/^[A-Z0-9]{2}$/.test(code)||code==='4O'||code==='MW')return null
+  const img=new Image()
+  img.alt=code;img.className=className;img.referrerPolicy='no-referrer';img.crossOrigin='anonymous'
+  const onBrand=Boolean(brand||fgOverride)
+  const fg=fgOverride||brand?.foreground||'#ffffff'
+  const applyContrast=()=>{
+    if(!onBrand)return
+    const tintable=isTintableImg(img,code+(img.dataset.fb?'_fb':''))
+    img.classList.remove('logoTintLight','logoTintDark','logoFramed')
+    if(tintable===true)img.classList.add(isLightHex(fg)?'logoTintLight':'logoTintDark')
+    else img.classList.add('logoFramed')
+  }
+  img.onload=applyContrast
+  img.onerror=()=>{
+    if(!img.dataset.fb){img.dataset.fb='1';img.src='https://pics.avs.io/200/200/'+code+'.png'}
+    else img.remove()
+  }
+  img.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+code+'.png'
+  return img
+}
 export function forClient(r,catalog){
   const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated,age,year,firstFlight,signal,lat,lon,approx,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license}=r
   const derivedAge=age||formatAircraftAge(firstFlight||year||curatedAircraftInfo(registration)?.firstFlight||curatedAircraftInfo(registration)?.year)||undefined
@@ -140,33 +210,9 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
   if(!preview&&opts.logos!==false&&/^[A-Z0-9]{2}\d/.test(r.number)){
-    const markPath=brand?.mark&&catalog?.marks?.[brand.mark]
     const carrierId=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
-    if((carrierId==='S7'||carrierId==='SBI')&&typeof document.createElementNS==='function'){
-      const ns='http://www.w3.org/2000/svg'
-      const svg=document.createElementNS(ns,'svg')
-      svg.setAttribute('viewBox','0 0 36 36');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','carrierCircle')
-      const c=document.createElementNS(ns,'circle')
-      c.setAttribute('cx','18');c.setAttribute('cy','18');c.setAttribute('r','17');c.setAttribute('fill','#FFFFFF')
-      const txt=document.createElementNS(ns,'text')
-      txt.setAttribute('x','18');txt.setAttribute('y','23.5');txt.setAttribute('text-anchor','middle')
-      txt.setAttribute('font-family','system-ui,-apple-system,Segoe UI,Arial,sans-serif')
-      txt.setAttribute('font-size','16.5');txt.setAttribute('font-weight','900');txt.setAttribute('font-style','italic')
-      txt.setAttribute('letter-spacing','-0.8');txt.setAttribute('fill','#72A818')
-      txt.textContent='S7'
-      svg.append(c,txt);h.prepend(svg)
-    }else if(markPath&&typeof document.createElementNS==='function'){
-      const ns='http://www.w3.org/2000/svg'
-      const svg=document.createElementNS(ns,'svg')
-      svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('class','carrierMark')
-      const path=document.createElementNS(ns,'path')
-      path.setAttribute('d',markPath);svg.append(path);h.prepend(svg)
-    }else{
-      const img=new Image();img.alt='';img.className='carrierLogo';img.referrerPolicy='no-referrer'
-      const code=r.number.slice(0,2)
-      img.onerror=()=>{if(!img.dataset.fb){img.dataset.fb='1';img.src='https://pics.avs.io/200/200/'+code+'.png'}else img.remove()}
-      img.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+code+'.png';h.prepend(img)
-    }
+    const emblem=createCarrierLogo(carrierId,brand,catalog,'carrierLogo')
+    if(emblem)h.prepend(emblem)
   }
   if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')
   const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000,Boolean(r.approx)]:null

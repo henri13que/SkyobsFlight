@@ -17,7 +17,7 @@ internal enum class TrialSource { OAG, RAPID, YANDEX, VARIFLIGHT, ADSB }
 
 internal enum class ModulePreset(val modules: Set<AppModule>) {
     MINIMUM(emptySet()),
-    TRAVEL(setOf(AppModule.MAP, AppModule.WEATHER, AppModule.GUEST, AppModule.OAG, AppModule.YANDEX, AppModule.SKY, AppModule.ALERTS)),
+    TRAVEL(setOf(AppModule.MAP, AppModule.WEATHER, AppModule.GUEST, AppModule.LOGOS, AppModule.OAG, AppModule.YANDEX, AppModule.SKY, AppModule.ALERTS)),
     ALL(AppModule.entries.toSet());
 
     /** Состав набора в этой версии приложения. */

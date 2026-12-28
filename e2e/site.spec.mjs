@@ -121,7 +121,7 @@ test('без ключей и без сети открываются все ра�
     await tab(page,name).click()
     await expect(tab(page,name)).toHaveAttribute('aria-pressed','true')
   }
-  await expect(page.locator('#cards article')).toHaveCount(1)
+  await expect(page.locator('#cards article')).toHaveCount(8)
 })
 
 test('язык и тема переключаются и запоминаются',async({page})=>{
