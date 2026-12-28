@@ -741,7 +741,11 @@ private fun FidsRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+            .then(when {
+                onOpen != null -> Modifier.clickable(onClick = onOpen)
+                !item.number.isNullOrBlank() -> Modifier.clickable(onClick = onTrack)
+                else -> Modifier
+            })
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

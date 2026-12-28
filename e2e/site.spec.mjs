@@ -209,3 +209,25 @@ test('interface shape updates dialogs, buttons and stats panels and survives a r
     await expect(page.locator('#journal .periodFilters')).toHaveCSS('border-top-left-radius',panel)
   }
 })
+
+test('add menu opens booking and boarding inputs directly',async({page})=>{
+  await page.goto('/')
+  await page.locator('#add').click()
+  const menu=page.locator('.addChoices')
+  await menu.getByText(/Из брони/).click()
+  await expect(page.locator('#ticketsAddFold textarea')).toBeVisible()
+  await tab(page,'flights').click()
+  await page.locator('#add').click()
+  await menu.getByText(/Посадочный/).click()
+  await expect(page.getByPlaceholder(/^M1IVANOV/)).toBeVisible()
+})
+test('each demo card can be collapsed independently',async({page})=>{
+  await page.goto('/')
+  await page.locator('#demo').click()
+  const buttons=page.locator('#cards .flightDisclosure')
+  await buttons.first().click()
+  await expect(buttons.first()).toHaveAttribute('aria-expanded','false')
+  await expect(buttons.nth(1)).toHaveAttribute('aria-expanded','true')
+  await buttons.first().click()
+  await expect(buttons.first()).toHaveAttribute('aria-expanded','true')
+})

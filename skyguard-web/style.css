@@ -1365,3 +1365,13 @@ input.fieldUnparsed{border-color:#d97706!important;box-shadow:0 0 0 2px rgba(217
 button.expandCode {background:white;padding:8px;cursor:zoom-in}
 .journalToolsToggle {width:100%;margin-block:.65rem}
 .passFacePax button {white-space:normal;overflow-wrap:anywhere}
+
+.addChoices[open]{display:grid;gap:.65rem;width:min(92vw,430px)}
+.addChoices button{min-height:44px;text-align:start;white-space:normal}
+.flightDisclosure{padding:.42rem .8rem;font-size:.83rem;margin:0 0 .35rem auto;display:block}
+.flightFolded>:not(.flightDisclosure){display:none!important}
+.flightFolded{min-height:0!important;height:auto!important;display:block!important;padding:.35rem!important}
+.flightFolded .flightDisclosure{width:100%;margin:0;text-align:start;white-space:normal;min-height:44px}
+.trackedCard .clientFacts {row-gap:.5rem}
+.trackedCard .clientCard {gap:.7rem}
+.walletImportChoices{flex-wrap:wrap}

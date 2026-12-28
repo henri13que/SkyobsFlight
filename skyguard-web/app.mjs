@@ -171,7 +171,34 @@ function edit(row){
   }
   $('#editor').showModal()
 }
-$('#add').onclick=()=>supported().length?$('#search').click():edit(null)
+function openAddMenu(){
+  const dlg=document.createElement('dialog')
+  dlg.className='inlinePromptDlg addChoices'
+  const heading=document.createElement('h2')
+  heading.textContent=tr('Добавить','Add')
+  dlg.setAttribute('aria-label',heading.textContent)
+  dlg.append(heading)
+  const choice=(label,run)=>{
+    const btn=document.createElement('button')
+    btn.type='button';btn.className='quiet';btn.textContent=label
+    btn.onclick=()=>{dlg.close();run()}
+    dlg.append(btn)
+    return btn
+  }
+  choice(tr('Поиск и табло','Search and boards'),()=>switchTab('search'))
+  choice(tr('Из брони · PDF, фото или текст','Booking · PDF, photo or text'),openBookingEntry)
+  choice(tr('Посадочный · QR, PDF или .pkpass','Boarding pass · QR, PDF or .pkpass'),()=>{
+    switchTab('wallet')
+    $('#walletSection .walletHead button')?.click()
+  })
+  choice(tr('Календарь .ics','Calendar .ics'),()=>icsInput.click())
+  choice(tr('Ввести вручную','Enter manually'),()=>edit(null)).id='manualAdd'
+  choice(tr('Закрыть','Close'),()=>{})
+  document.body.append(dlg)
+  dlg.onclose=()=>dlg.remove()
+  dlg.showModal()
+}
+$('#add').onclick=openAddMenu
 // instant() in routes.mjs reports these errors in Russian.
 const timeError=message=>tr(message,({'Введите дату и время.':'Enter a date and time.',
   'При переводе часов это время неоднозначно или пропущено. Выберите UTC и введите оба времени в UTC.':'This time is ambiguous or skipped because of a clock change. Choose UTC and enter both times in UTC.'})[message]||message)
@@ -328,6 +355,22 @@ function addBoardingShortcut(host,row,passes) {
     picker.append(btn)
   })
   host.before(picker)
+}
+const foldedFlights=new Set()
+function flightDisclosure(card,row){
+  if(viewKey)return
+  const id=row.id||checkKey(row)
+  const button=document.createElement('button')
+  button.type='button';button.className='quiet flightDisclosure'
+  function paint(){
+    const folded=foldedFlights.has(id)
+    card.classList.toggle('flightFolded',folded)
+    button.setAttribute('aria-expanded',String(!folded))
+    button.textContent=folded?[row.number,row.from+' → '+row.to,local(row.departure,row.from).replace('\n',' '),statusLabel(row.status),'▾'].filter(Boolean).join(' · '):tr('Свернуть рейс ▴','Collapse flight ▴')
+  }
+  button.onclick=()=>{if(foldedFlights.has(id))foldedFlights.delete(id);else foldedFlights.add(id);paint()}
+  paint()
+  card.prepend(button)
 }
 function show(row,passes=[]){
   const card=$('#card').content.firstElementChild.cloneNode(true)
@@ -523,9 +566,11 @@ function show(row,passes=[]){
     }
     addBoardingShortcut(facts,row,passes)
     card.append(detail,actions,meta)
+    flightDisclosure(card,row)
     return
   }
-  (showTarget||$('#cards')).append(card)
+  flightDisclosure(card,row)
+  ;(showTarget||$('#cards')).append(card)
 }
 function checkKey(r){return [r.number,r.from,r.to,r.departure].join("/")}
 // Values are functions, so that a language switch also translates earlier checks.
@@ -1274,7 +1319,7 @@ $('#findKeys').onclick=()=>{
 selectProvider.onchange=setProvider
 finder.onclose=()=>{requestId++}
 $('#find').oninput=ev=>{if(ev.target!==selectProvider)clearResults()}
-$('#manualAdd').onclick=()=>{finder.close();edit(null)}
+$('#finderManualAdd').onclick=()=>{finder.close();edit(null)}
 function results(items){
   if(!Array.isArray(items))return
   clearResults()
@@ -1762,6 +1807,36 @@ function setInlineBoardDir(dir){
 function displayNumShort(n){
   return String(n||'').replace(/\s+/g,'').toUpperCase().replace(/^([A-Z]{3}|[A-Z]\d|\d[A-Z]|[A-Z]{2})0+(?=\d)/,'$1')
 }
+function boardSelection(item,station,dir,date){
+  ++inlineReqId
+  $('#inlineOptions').replaceChildren()
+  $('#inlineSubmit').disabled=false
+  $('#inlineResult').textContent=''
+  $('#inlineBoardFilterWrap').hidden=true
+  inlineBoardItems=null
+  const number=displayNumShort(item.number)
+  const from=item.from||(dir==='departure'?station:'')
+  const to=item.to||(dir==='arrival'?station:'')
+  const eligible=supported().find(k=>k!=='yandex'&&client.has(k))
+  if(!eligible){
+    edit(null)
+    Object.assign(form.elements.number,{value:number})
+    form.elements.from.value=from
+    form.elements.to.value=to
+    if(item.time)form.elements[dir==='arrival'?'arrival':'departure'].value=item.time.slice(0,16)
+    places()
+    return
+  }
+  switchTab('search')
+  setInlineMode('number')
+  $('#inlineProvider').value=eligible
+  const f=$('#inlineFind').elements
+  f.number.value=number
+  f.from.value=from
+  f.to.value=to
+  f.date.value=date
+  $('#inlineFind').requestSubmit()
+}
 function paintYandexBoard(items,station){
   const list=$('#inlineOptions'),filterWrap=$('#inlineBoardFilterWrap'),filterEl=$('#inlineBoardFilter')
   list.classList.add('board');list.replaceChildren()
@@ -1782,12 +1857,7 @@ function paintYandexBoard(items,station){
     btn.onclick=()=>{
       const clean=displayNumShort(x.number)
       if(!clean)return
-      setInlineMode('number')
-      const f=$('#inlineFind').elements
-      f.number.value=clean
-      if(inlineBoardDir==='departure')f.from.value=station
-      else f.to.value=station
-      $('#inlineResult').textContent=tr('Выбран рейс '+clean+' · нажмите «Найти» для статуса','Flight '+clean+' selected · press Search to get its status')
+      boardSelection(x,station,inlineBoardDir,$('#inlineFind').elements.date.value)
     }
     list.append(btn)
   }
@@ -1881,7 +1951,7 @@ function renderFidsRows(){
     const addBtn=document.createElement('button');addBtn.type='button';addBtn.className='quiet fAdd';addBtn.textContent='＋'
     addBtn.ariaLabel=tr('Добавить ','Add ')+badge.textContent
     addBtn.onclick=()=>{
-      if(fidsState.provider==='oag'&&x.from&&x.to&&x.departure){
+      if(x.from&&x.to&&x.departure&&x.arrival){
         const existing=rows.find(r=>canonical(r.number)===canonical(x.number)&&r.departure===x.departure&&r.from===x.from&&r.to===x.to)
         if(existing?.grant?.expires>Date.now()){$('#fidsMeta').textContent=tr('Сначала отзовите ссылку.','Revoke the link first.');return}
         if(existing&&!confirm(tr('Заменить данные этого участка?','Replace the data of this leg?')))return
@@ -1892,17 +1962,12 @@ function renderFidsRows(){
         const clean=displayNumShort(x.number)
         if(!clean)return
         $('#fidsDialog')?.close()
-        switchTab('search')
-        setInlineMode('number')
-        const f=$('#inlineFind').elements
-        f.number.value=clean
-        if(fidsState.dir==='departure')f.from.value=fidsState.code
-        else f.to.value=fidsState.code
-        f.date.value=fidsState.date
-        $('#inlineResult').textContent=tr('Выбран рейс '+clean+' · нажмите «Найти» для статуса','Flight '+clean+' selected · press Search to get its status')
+        boardSelection(x,fidsState.code,fidsState.dir,fidsState.date)
       }
     }
-    rowEl.append(tm,main,addBtn);list.append(rowEl)
+    rowEl.append(tm,main,addBtn)
+    rowEl.onclick=e=>{if(!e.target.closest('button,a'))addBtn.click()}
+    list.append(rowEl)
   }
 }
 function syncFidsHeader(){
@@ -2072,6 +2137,14 @@ if($('#inlineSmartForm'))$('#inlineSmartForm').onsubmit=e=>{
     $('#inlineFind').requestSubmit()
   }
 }
+$('#inlineFind')?.addEventListener('input',e=>{
+  if(e.target.id==='inlineBoardFilter')return
+  ++inlineReqId
+  $('#inlineSubmit').disabled=false
+  $('#inlineOptions').replaceChildren()
+  $('#inlineResult').textContent=''
+  inlineBoardItems=null
+})
 if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   e.preventDefault()
   const k=$('#inlineProvider').value
@@ -2116,7 +2189,7 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
     }else paintInlineResults(data.rows)
     if(response.cached)resEl.textContent+=tr(' · из памяти вкладки',' · from this tab’s cache')
   }catch{if(rev===inlineReqId)resEl.textContent=tr('Ошибка обработки ответа.','Could not process the response.')}
-  finally{$('#inlineSubmit').disabled=false;renderInlineSearchState()}
+  finally{if(rev===inlineReqId){$('#inlineSubmit').disabled=false;renderInlineSearchState()}}
 }
 const lastSkyPoll=new Map()
 const lastTouchdownConfirm=new Map()

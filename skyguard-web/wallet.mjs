@@ -639,6 +639,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const formSum = el(formWrap, 'summary', 'Добавить посадочный талон')
     addBtn.onclick = () => {
       selectPanel('passes')
+      switcher.after(formWrap)
       formWrap.open = true
       formWrap.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
@@ -1616,12 +1617,30 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const tickets = loadTickets()
     // Keep the next pass above the fold. The header action opens the same import form.
     if (selectedGroup && !formWrap.open) list.after(formWrap)
+    formWrap.addEventListener('toggle',()=>{
+      if(!formWrap.open && selectedGroup)list.after(formWrap)
+    })
     const tkWrap = el(container, 'section', '', 'walletTravelSection')
     tkWrap.id = 'ticketsSection'
     el(tkWrap, 'h2', tr('Билеты и брони', 'Tickets & bookings'))
     el(tkWrap, 'small', tr('PNR, номер электронного билета, багаж и цена · хранятся локально.', 'PNR, e-ticket number, baggage and price · stored locally.'), 'muted')
     const tkFold = el(tkWrap, 'details', '', 'walletTextFold')
     tkFold.id = 'ticketsAddFold'
+    const alternatives=el(formWrap,'div','','actions walletImportChoices')
+    const jump=(label,getFold)=>{
+      const button=el(alternatives,'button',label,'quiet')
+      button.type='button'
+      button.onclick=()=>{
+        selectPanel('cards')
+        const fold=getFold()
+        fold.open=true
+        fold.scrollIntoView({block:'start'})
+        fold.querySelector('textarea,input,select')?.focus({preventScroll:true})
+      }
+    }
+    jump(tr('Билет или бронь','Ticket or booking'),()=>tkFold)
+    jump(tr('Бизнес-зал','Lounge'),()=>lgFold)
+    jump(tr('Карта или полис','Card or policy'),()=>twFold)
     el(tkFold, 'summary', tr('＋ Добавить билет или бронь', '＋ Add ticket or booking'))
     const tkForm = el(tkFold, 'div', '', 'walletBcbp')
     const mkInput = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }

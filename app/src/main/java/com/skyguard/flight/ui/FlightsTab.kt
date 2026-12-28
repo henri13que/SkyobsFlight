@@ -479,6 +479,7 @@ private fun FlightCardContent(
     val headerBg = brand?.background ?: sky.header[1]
     val headerFg = brand?.foreground ?: sky.onHeader
     val headerSub = headerFg.copy(alpha = if (brand != null) 0.82f else 0.78f)
+    var folded by rememberSaveable(flight.id) { mutableStateOf(false) }
     val headerPrefix = remember(flight.flightNumber) { carrierPrefix(flight.flightNumber) }
     val now = sourceClock()
     val depDelay = flight.departure?.delayMinutes ?: 0
@@ -577,7 +578,17 @@ private fun FlightCardContent(
                     }
                 }
             }
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (!detailed) {
+                val brief = listOfNotNull(flight.date, flight.departure?.departureClock(),
+                    flight.departure?.iata, flight.arrival?.iata).joinToString(" · ")
+                androidx.compose.material3.TextButton(
+                    onClick = { folded = !folded }, modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(if (folded) "$brief ▾" else com.skyguard.flight.tr("Свернуть рейс ▴", "Collapse flight ▴"))
+                }
+            }
+            if (detailed || !folded) Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
             if (flight.archivedByEstimate == true) {
                 Text(
