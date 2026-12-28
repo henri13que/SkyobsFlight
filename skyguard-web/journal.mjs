@@ -486,6 +486,7 @@ export function setupJournal(catalog,flights,save,zone){
       }
       append()
     }
+    return section
   }
   function commit(next,batch=false,sync=true){
     try{
@@ -514,7 +515,7 @@ export function setupJournal(catalog,flights,save,zone){
   function showTools(on){
     $('journalTools').hidden=!on
     $('dataToggle').setAttribute('aria-expanded',String(on))
-    text('dataToggle',on?tr('Данные ▴','Data ▴'):tr('Данные ▾','Data ▾'))
+    text('dataToggle',on?tr('Ввод и импорт ▴','Entry and import ▴'):tr('Ввод и импорт ▾','Entry and import ▾'))
   }
   $('dataToggle').onclick=()=>{
     if(!$('review').hidden||!form.hidden)return
@@ -642,9 +643,21 @@ export function setupJournal(catalog,flights,save,zone){
     }
     foldRows(list,tr('Из файла','From file'),selected.filter(r=>r.imported),entryRow)
     foldRows(list,tr('Мои отметки и ручные записи','My entries'),selected.filter(r=>!r.imported),entryRow)
-    foldRows(list,future?tr('Добавить из отслеживания','Add from tracking'):tr('Добавить из архива','Add from archive'),available,(parent,r)=>{
-      check(parent,label(r),false,()=>commit([...saved,r],false,false))
-    })
+    const picked=new Set()
+    let apply
+    const fold=foldRows(list,future?tr('Добавить из отслеживания','Add from tracking'):tr('Добавить из архива','Add from archive'),available,(parent,r,refreshCount)=>{
+      check(parent,label(r),picked.has(r),on=>{
+        if(on)picked.add(r);else picked.delete(r)
+        refreshCount()
+        if(!apply){
+          apply=line(fold,'button','')
+          apply.type='button'
+          apply.onclick=()=>commit(appendSelectedLegs(saved,picked),true,false)
+        }
+        apply.disabled=!picked.size
+        apply.textContent=tr('Добавить выбранные','Add selected')+' ('+picked.size+')'
+      })
+    },()=>picked.size)
   }
   const form=$('editLeg')
   let target=null
@@ -946,4 +959,10 @@ export function exportCsv(rows){
   const named=(s,code)=>s&&code?s+' ('+code+')':s
   return '\uFEFF'+[header,...rows.map(r=>[r.day,r.number,r.from,r.to,r.clock,r.landing,
     r.minutes?Math.floor(r.minutes/60)+':'+String(r.minutes%60).padStart(2,'0'):'',named(r.airline,r.airlineCodes),named(r.model,r.equipmentCode),r.registration,r.seat,r.cabin,r.seatNumber,r.reason,r.note,r.depId,r.arrId,r.airlineId,r.aircraftId,r.sourceFrom,r.sourceTo,r.csvMinutes].map(field).join(','))].join('\r\n')+'\r\n'
+}
+
+export function appendSelectedLegs(saved,picked){
+  const result=[...saved]
+  for(const r of picked)if(!result.some(x=>same(x,r)))result.push(r)
+  return result
 }

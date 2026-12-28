@@ -441,3 +441,18 @@ internal fun parseMyFr24(text: String, today: LocalDate, existing: List<JournalL
     }
     return JournalPreview(result, skipped, repeats, all, source)
 }
+
+internal fun TrackedFlight.plannedJournalEntry(now: Long): JournalLeg? {
+    val start = departure?.scheduledInstant ?: return null
+    if (start.toEpochMilli() <= now || status == FlightStatus.CANCELED || archivedByEstimate == true) return null
+    val zone = departure?.effectiveTimeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return null
+    val local = start.atZone(zone)
+    val duration = arrival?.scheduledInstant?.let { java.time.Duration.between(start, it).toMinutes() }
+    return JournalLeg(local.toLocalDate().toString(), departure.airportKey() ?: return null,
+        arrival.airportKey() ?: return null, flightNumber, local.toLocalTime().toString().take(5),
+        duration?.takeIf { it in 1..1440 }?.toInt(), imported = false, planned = true,
+        km = distanceKm, airline = airlineName, model = aircraftModel, registration = aircraftReg)
+}
+
+internal fun selectedJournalLegs(rows: List<JournalLeg>, picked: Set<String>) =
+    rows.filter { it.key in picked }.distinctBy { it.key }

@@ -70,7 +70,7 @@
 <div id="inlineCredit" hidden></div>
 </section>
 <section id="journal" hidden aria-labelledby="statsTitle">
-<div class="bar"><h1 id="statsTitle">Итоги</h1><button class="quiet" id="dataToggle" aria-expanded="false">Данные ▾</button></div>
+<div class="bar"><h1 id="statsTitle">Итоги</h1></div>
 <p class="statsNote">Ваши отметки и импорт хранятся в этом браузере.</p>
 <details id="docsProfileFold" class="docsProfileFold" hidden><summary>Мои документы и визы <small id="docsProfileSummary" class="muted">· РФ · тип паспорта не указан</small></summary>
 <p class="privacyNote">🔒 Считывание нужно только для удобства ввода. Оно просто смотрит цифры в нижней строчке, чтобы подставить страну, месяц/год окончания или флаг визы — сам документ, ФИО, дата рождения и номер <strong>не сохраняются и никуда не отправляются</strong>.</p>
@@ -113,7 +113,7 @@
 <label>Регистрация борта<input name="registration" maxlength="14"></label>
 <p>После правки запись защищена от замены через CSV.</p><p id="legError" role="alert"></p>
 <button>Сохранить</button> <button id="dismissLeg" type="button" class="quiet">Отмена</button></form>
-<div id="resultsPanel"><section id="journalTools"><button id="addLeg" class="quiet">Добавить перелёт вручную</button>
+<div id="resultsPanel"><button class="quiet journalToolsToggle" id="dataToggle" aria-expanded="false">Данные ▾</button><section id="journalTools"><button id="addLeg" class="quiet">Добавить перелёт вручную</button>
 <p><a href="https://my.flightradar24.com/settings/export" target="_blank" rel="noreferrer">Скачать историю myFlightradar24 ↗</a></p><label>Импорт CSV / TXT (myFlightradar24, Flighty, byAir, OpenFlights, App in the Air) · до 4 МБ<input id="csv" type="file" accept=".csv,.txt,text/csv,text/plain"></label>
 <details><summary>Если файл недоступен в Telegram</summary><p>Сохраните CSV в «Файлы» или «Загрузки». Если выбор по-прежнему недоступен, откройте CSV текстовым редактором и вставьте весь текст вместе с заголовком.</p><textarea id="csvText" rows="5" spellcheck="false" aria-label="Текст CSV"></textarea><button id="readText">Проверить CSV</button></details>
 <div class="actions"><button id="exportSkyobs" type="button" class="quiet">Экспорт .skyobs</button><label class="quiet fileBtn">Импорт .skyobs<input id="skyobsFile" type="file" accept=".skyobs,application/octet-stream" hidden></label><button id="restorePart" hidden class="quiet">Восстановить раздел</button><button id="rollback" hidden class="quiet">Отменить весь импорт</button></div>
