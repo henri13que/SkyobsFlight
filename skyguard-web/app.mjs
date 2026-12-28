@@ -25,7 +25,7 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 })()
 const canPublish=location.origin==='https://skyobs.pages.dev'
 const checksByFlight=new Map()
-import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,formatFreshnessState} from './routes.mjs'
+import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState} from './routes.mjs'
 import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs,statusPauseMs} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
@@ -616,6 +616,28 @@ function render(){
   }
   const boardingPasses=loadPasses()
   const groupingState=loadTripGrouping()
+  const rtPrompts=findLongRoundTripPrompts(rows,groupingState,catalog.airports)
+  for(const p of rtPrompts){
+    const bar=document.createElement('div');bar.className='demoBanner'
+    const txt=document.createElement('span')
+    txt.textContent=tr(`Поездка туда-обратно ${p.label} (через ${p.gapDays} дн.). Объединить в одну поездку?`,`Round-trip ${p.label} (${p.gapDays} days apart). Group into one trip?`)
+    const acts=document.createElement('div');acts.className='actions'
+    const yesBtn=document.createElement('button');yesBtn.type='button';yesBtn.className='miniBtn'
+    yesBtn.textContent=tr('Объединить','Group')
+    yesBtn.onclick=()=>{
+      const next=createManualTripGroup(loadTripGrouping(),p.label,[p.outbound.id,p.inbound.id])
+      saveTripGrouping(next);render();notice(tr('Поездка объединена','Trip grouped'))
+    }
+    const noBtn=document.createElement('button');noBtn.type='button';noBtn.className='quiet miniBtn'
+    noBtn.textContent=tr('Не объединять','Keep separate')
+    noBtn.onclick=()=>{
+      const next=detachAutoTrip(loadTripGrouping(),[p.outbound.id,p.inbound.id])
+      saveTripGrouping(next);render()
+    }
+    acts.append(yesBtn,noBtn)
+    bar.append(txt,acts)
+    host.append(bar)
+  }
   const groups=buildTripGroups(rows,now,groupingState,catalog.airports)
   const activeGroups=groups.filter(g=>g.legs.some(r=>(r.arr?.time??r.arrival)>now))
   const archivedGroups=groups.filter(g=>g.legs.every(r=>(r.arr?.time??r.arrival)<=now))
