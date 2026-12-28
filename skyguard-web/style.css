@@ -245,14 +245,13 @@ body[data-tab="stats"] #journal{display:block!important}
 .passTimeMain{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
 .passTimeSub{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px;opacity:.92}
 .passRouteIcon{width:22px;height:22px;font-size:22px;opacity:.92;flex-shrink:0;display:block}
-.passTearLine{position:relative;height:18px;display:flex;align-items:center}
+.passTearLine{position:relative;height:16px;display:flex;align-items:center}
 .passTearLine::before,.passTearLine::after{
   content:"";position:absolute;top:50%;width:16px;height:16px;border-radius:50%;
   background:var(--bg);transform:translateY(-50%);z-index:2;
 }
 .passTearLine::before{left:-8px}
 .passTearLine::after{right:-8px}
-.passTearLine{background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--brand-fg,var(--text)) 30%,transparent) 0 6px,transparent 6px 12px);background-size:calc(100% - 28px) 1px;background-position:center;background-repeat:no-repeat}
 .passFaceBody{padding:6px 16px 16px;display:grid;gap:10px}
 .passFacePax{font-size:16px;font-weight:700;letter-spacing:.01em}
 .passFacePaxBar{margin:0}
@@ -1078,8 +1077,7 @@ article.passFace{
   padding:0!important;
   margin:0!important;
   border-radius:18px!important;
-  border:1px solid color-mix(in srgb,var(--brand-fg,var(--text)) 16%,transparent)!important;
-  border-top:1px solid color-mix(in srgb,var(--brand-fg,var(--text)) 16%,transparent)!important;
+  border:0!important;
   box-shadow:0 10px 26px rgba(12,24,41,.22)!important;
   overflow:hidden!important;
   background:var(--brand-bg,var(--ticket));
@@ -1095,14 +1093,11 @@ article.passFace .passFaceTop{padding:16px 16px 10px}
 article.passFace .passFaceRoute{padding:2px 16px 12px}
 article.passFace .passTearLine{
   position:relative;
-  height:18px;
+  height:16px;
   margin:0;
   display:flex;
   align-items:center;
-  background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--brand-fg,var(--text)) 32%,transparent) 0 6px,transparent 6px 12px);
-  background-size:calc(100% - 28px) 1px;
-  background-position:center;
-  background-repeat:no-repeat;
+  background:none;
 }
 article.passFace .passTearLine::before,
 article.passFace .passTearLine::after{

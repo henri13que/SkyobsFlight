@@ -739,6 +739,7 @@ test('boarding pass brand CSS never nests gradients (prevents IACVT transparent 
  const css=fs.readFileSync(new URL('./style.css',import.meta.url),'utf8')
  assert.ok(!/color-mix\([^)]*var\(--brand-bg/i.test(css),'style.css must not nest var(--brand-bg) inside color-mix()')
  assert.ok(!/linear-gradient\([^;\n]*var\(--brand-bg/i.test(css),'style.css must not nest var(--brand-bg) inside linear-gradient()')
- assert.match(css,/article\.passFace\{[^}]*padding:0!important[^}]*border-radius:18px!important/s)
+ assert.match(css,/article\.passFace\{[^}]*padding:0!important[^}]*border-radius:18px!important[^}]*border:0!important/s)
+ assert.match(css,/article\.passFace \.passTearLine\{[^}]*background:none/s)
  assert.match(css,/article\.passDetailsCard\{[^}]*border-radius:18px!important/s)
 })
