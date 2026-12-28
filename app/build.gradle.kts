@@ -25,6 +25,7 @@ val uploadProps = Properties().apply {
 val uploadEnv = listOf("KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
     .associateWith {
         providers.environmentVariable("SKYOBS_UPLOAD_$it").orNull?.takeIf { v -> v.isNotEmpty() }
+            ?: uploadProps.getProperty("SKYOBS_UPLOAD_$it")?.takeIf { v -> v.isNotEmpty() }
             ?: uploadProps.getProperty(it).orEmpty()
     }
 val hasUploadKey = uploadEnv.values.all { it.isNotEmpty() }
