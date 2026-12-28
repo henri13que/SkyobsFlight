@@ -2,7 +2,41 @@ import {wall,duration,draw,km,localPort,friendlyTimeZone} from './routes.mjs'
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
 import {openRichAirportDialog,renderFavtBrief} from './airport-card.mjs'
-import {ageLabel,getWebLang,statusLabel,tr,weatherLabel} from './i18n.mjs'
+import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,SUPPORTED_LANGS,tr,weatherLabel} from './i18n.mjs'
+const TRACK_LANG_OPTIONS=[
+  ['ru','Русский'],
+  ['en','English'],
+  ['hr','Hrvatski'],
+  ['bs','Bosanski'],
+  ['cnr-Latn','Crnogorski (Lat)'],
+  ['cnr-Cyrl','Црногорски (Ћир)'],
+  ['sr-Latn','Srpski (Lat)'],
+  ['sr','Српски (Ћир)'],
+  ['de','Deutsch'],
+  ['es','Español'],
+]
+function trackLocale(lang){
+  if(lang==='ru')return 'ru'
+  if(lang==='en')return 'en-GB'
+  if(lang==='cnr-Latn')return 'bs'
+  if(lang==='cnr-Cyrl'||lang==='sr')return 'sr-Cyrl'
+  if(lang==='sr-Latn')return 'sr-Latn'
+  return lang||'ru'
+}
+function detectInitialTrackLang(){
+  try{
+    const q=new URLSearchParams(location.search).get('lang')
+    if(q&&(q==='cnr'||SUPPORTED_LANGS.includes(q)))return setWebLang(q)
+  }catch{}
+  try{
+    const saved=localStorage.getItem('skyobs.lang.v1')
+    if(saved&&(saved==='cnr'||SUPPORTED_LANGS.includes(saved)))return getWebLang()
+    const legacy=localStorage.getItem('skyobs-language')
+    if(legacy==='en')return 'en'
+    if(legacy==='ru')return 'ru'
+  }catch{}
+  return getWebLang()
+}
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
@@ -217,12 +251,13 @@ function compactWeather(raw){
   return s
 }
 export function showTracking(parent,r,catalog,signature='',preview=false,opts={}){
-  const en=opts.en,t=(ru,eng)=>en?eng:ru
+  const lang=typeof opts.lang==='string'&&SUPPORTED_LANGS.includes(opts.lang)?opts.lang:(opts.en===true?(getWebLang()==='ru'?'en':getWebLang()):opts.en===false?'ru':getWebLang())
+  const en=lang!=='ru',loc=trackLocale(lang),t=(ru,eng)=>tr(ru,eng,lang)
   const a=catalog.airports[r.from],b=catalog.airports[r.to],now=Date.now()
   const src=r.zone||a?.[2]||'UTC',dest=r.destinationZone||b?.[2]||'UTC'
   const zone=opts.zone==='device'?Intl.DateTimeFormat().resolvedOptions().timeZone:src
   const dayOf=(v,z=zone)=>wall(v,z).slice(0,10)
-  const shortDate=(v,z=zone)=>new Date(v).toLocaleDateString(en?'en-GB':'ru',{timeZone:z,day:'numeric',month:'short'})
+  const shortDate=(v,z=zone)=>new Date(v).toLocaleDateString(loc,{timeZone:z,day:'numeric',month:'short'})
   const timeOnly=(v,z=zone)=>wall(v,z).slice(11)
   const stamp=(v,z=zone)=>timeOnly(v,z)+' · '+shortDate(v,z)
   const dep=r.depActual||r.depEstimate||r.departure,arr=r.arrActual||r.arrEstimate||r.arrival
@@ -239,7 +274,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const card=element(parent,'section','','clientCard'+(isAlert?' alert':isWarn?' warn':''))
   const head=element(card,'div','','clientHead')
   element(head,'small',signature||t('ОТСЛЕЖИВАНИЕ РЕЙСА','FLIGHT TRACKING'))
-  element(head,'strong',statusLabel(r.status,Boolean(en))||t('По плану','Scheduled'))
+  element(head,'strong',statusLabel(r.status,lang)||t('По плану','Scheduled'))
   const cityFor=(code,port)=>en?(port?.[0]||code):(catalog?.ru?.[code]?.[0]||port?.[0]||code)
   const airportFor=(code,port)=>en?(port?.[1]||''):(catalog?.ru?.[code]?.[1]||port?.[1]||'')
   const brand=airlineBrand(r.number,r.airline,catalog)
@@ -718,8 +753,9 @@ function loadClientFavt(){
     .finally(()=>{clientFavtPending=null})
   return clientFavtPending
 }
-function openClientAirportInfo(code,catalog,en,favtByAirport={}){
-  const show=notice=>openRichAirportDialog({code,catalog,en,favtNotice:notice||null})
+function openClientAirportInfo(code,catalog,lang,favtByAirport={}){
+  const en=lang!=='ru'
+  const show=notice=>openRichAirportDialog({code,catalog,en,lang,favtNotice:notice||null})
   if(favtByAirport?.[code])show(favtByAirport[code])
   else if(isRuAirportCode(code)&&!clientFavtCache){
     loadClientFavt().then(map=>show(map?.[code]||null))
@@ -728,57 +764,67 @@ function openClientAirportInfo(code,catalog,en,favtByAirport={}){
 export function startViewer(target){
   const token=location.hash.slice(1)
   const airportMatch=/^airport=([A-Za-z]{3})$/.exec(token)
-  let last,busy=false,expiration,opened=false,en=false,zone='departure',stale=false,favtByAirport={}
-  try{en=localStorage.getItem('skyobs-language')==='en';zone=localStorage.getItem('skyobs-zone')||zone}catch{}
+  let last,busy=false,expiration,opened=false,lang=detectInitialTrackLang(),zone='departure',stale=false,favtByAirport={}
+  try{zone=localStorage.getItem('skyobs-zone')||zone}catch{}
+  const t=(ru,eng)=>tr(ru,eng,lang)
   const catalog=fetch('/catalog.json').then(r=>r.json()).catch(()=>({airports:{},lines:[]}))
   if(airportMatch){
     const code=airportMatch[1].toUpperCase()
     if(isRuAirportCode(code))loadClientFavt().then(m=>{favtByAirport=m||{}})
     catalog.then(async data=>{
+      const en=lang!=='ru'
       const p=data?.airports?.[code]
-      if(!p){target.textContent=en?'Airport not found.':'Аэропорт не найден.';return}
+      if(!p){target.textContent=t('Аэропорт не найден.','Airport not found.');return}
       const ru=data?.ru?.[code]
       const city=en?(p[0]||code):(ru?.[0]||p[0]||code)
       const name=en?(p[1]||''):(ru?.[1]||p[1]||'')
       target.replaceChildren()
       const card=element(target,'section','','clientCard')
       const head=element(card,'div','','clientHead')
-      element(head,'small',en?'AIRPORT INFO':'КАРТОЧКА АЭРОПОРТА')
+      element(head,'small',t('КАРТОЧКА АЭРОПОРТА','AIRPORT INFO'))
       element(head,'strong',code+' / '+(p[5]||'—'))
       element(card,'h2',city+' ('+code+')')
       if(name&&name!==city)element(card,'p',name)
       const tip=formatCountryTip(code,p[6],en)
       if(tip)element(card,'p',tip)
       const acts=element(card,'div','','actions')
-      button(acts,en?'Open full airport card':'Открыть карточку и погоду',()=>openClientAirportInfo(code,data,en,favtByAirport),'')
-      const back=element(acts,'a',en?'Open SkyObs ↗':'Открыть SkyObs ↗')
+      button(acts,t('Открыть карточку и погоду','Open full airport card'),()=>openClientAirportInfo(code,data,lang,favtByAirport),'')
+      const back=element(acts,'a',t('Открыть SkyObs ↗','Open SkyObs ↗'))
       back.href='/';back.className='quiet';back.style.cssText='display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;text-decoration:none;font-size:13px'
       if(isRuAirportCode(code))favtByAirport=await loadClientFavt()
-      openClientAirportInfo(code,data,en,favtByAirport)
+      openClientAirportInfo(code,data,lang,favtByAirport)
     })
     return
   }
   let themeRow=null
-  const themeBar=()=>{const next=globalThis.skyobsTheme?.picker(en);if(!next)return;themeRow?.remove();target.before(next);themeRow=next}
+  const themeBar=()=>{const next=globalThis.skyobsTheme?.picker(lang!=='ru');if(!next)return;themeRow?.remove();target.before(next);themeRow=next}
   themeBar()
-  const clear=()=>{last=null;stale=false;target.textContent=en?'Access expired or revoked':'Доступ завершён или ссылка недействительна.'}
+  const clear=()=>{last=null;stale=false;target.textContent=t('Доступ завершён или ссылка недействительна.','Access expired or revoked')}
   async function render(){
     const data=await catalog
     if(!last||Date.now()>=last.expires)return clear()
-    const t=(ru,eng)=>en?eng:ru
-    document.documentElement.lang=en?'en':'ru'
+    const en=lang!=='ru',loc=trackLocale(lang)
+    document.documentElement.lang=lang
     themeBar()
     target.replaceChildren()
     if(stale)element(target,'div',t('Нет связи · показаны последние сохранённые данные. Повторим автоматически.','Connection lost · showing last received data. Retrying automatically.'),'clientNote staleNotice')
     const tools=element(target,'div','','clientHead')
-    button(tools,en?'RU':'EN',()=>{en=!en;try{localStorage.setItem('skyobs-language',en?'en':'ru')}catch{}render()})
+    const langSel=element(tools,'select','','trackLangSelect')
+    langSel.ariaLabel=t('Язык интерфейса','App language')
+    for(const [code,name] of TRACK_LANG_OPTIONS)langSel.append(new Option(name,code,false,code===lang))
+    langSel.onchange=()=>{
+      lang=setWebLang(langSel.value)
+      try{localStorage.setItem('skyobs-language',lang==='ru'?'ru':'en')}catch{}
+      applyWebLang(document,lang)
+      render()
+    }
     const select=element(tools,'select')
     for(const [k,name] of [['departure',t('Время вылета','Departure zone')],['local',t('Местное время','Airport time')],['device',t('Время устройства','Device time')]])select.append(new Option(name,k,false,k===zone))
     select.onchange=()=>{zone=select.value;try{localStorage.setItem('skyobs-zone',zone)}catch{}render()}
     if(last.contact){const a=element(tools,'a',t('Связаться','Contact'));a.href=last.contact;a.rel='noreferrer';a.target='_blank'}
     if(last.message){
       const note=element(target,'aside','','clientNote')
-      element(note,'small',(last.signature||'SkyObs')+' · '+new Date(last.edited).toLocaleString(en?'en-GB':'ru'))
+      element(note,'small',(last.signature||'SkyObs')+' · '+new Date(last.edited).toLocaleString(loc))
       element(note,'div',last.message)
     }
     const legs=[last.card,...(last.card.legs||[])]
@@ -792,7 +838,7 @@ export function startViewer(target){
         const gap=(delta<0?'−':'')+(en?[d?d+'d':'',hr?hr+'h':'',mn||(!d&&!hr)?mn+'m':''].filter(Boolean):[d?d+' д':'',hr?hr+' ч':'',mn||(!d&&!hr)?mn+' мин':''].filter(Boolean)).join(' ')
         element(target,'div',title+' · '+prev.to+(cross?' → '+leg.from:'')+(cancelled?'':' · '+gap),cross||delta<=0||cancelled?'gateNotice':'clientNote')
       }
-      showTracking(target,leg,data,last.signature,false,{en,zone,history:(last.card.history||[]).filter(e=>e.i===i),favt:clientFavt,onAirport:code=>openClientAirportInfo(code,data,en,favtByAirport)})
+      showTracking(target,leg,data,last.signature,false,{en,lang,zone,history:(last.card.history||[]).filter(e=>e.i===i),favt:clientFavt,onAirport:code=>openClientAirportInfo(code,data,lang,favtByAirport)})
     })
     if(Date.now()-clientFavtFetchedAt>=300000&&legs.some(l=>isRuAirportCode(l.from)||isRuAirportCode(l.to))){
       loadClientFavt().then(map=>{favtByAirport=map||{};if(last)render()})
@@ -801,7 +847,7 @@ export function startViewer(target){
       const subWrap=element(target,'div','','tgSubscribe')
       button(subWrap,t('Включить уведомления Telegram','Enable Telegram alerts'),async()=>{
         try{
-          const {url,command}=await exchange({op:'subscribe',token,lang:en?'en':'ru'})
+          const {url,command}=await exchange({op:'subscribe',token,lang})
           subWrap.replaceChildren()
           const open=element(subWrap,'a',t('Открыть бота Telegram ↗','Open Telegram bot ↗'))
           open.href=url;open.target='_blank';open.rel='noreferrer'
@@ -815,7 +861,7 @@ export function startViewer(target){
         }catch{refresh()}
       })
     }
-    element(target,'small',t('Доступ до ','Available until ')+new Date(last.expires).toLocaleString(en?'en-GB':'ru')+t(' · время устройства',' · device time'))
+    element(target,'small',t('Доступ до ','Available until ')+new Date(last.expires).toLocaleString(loc)+t(' · время устройства',' · device time'))
   }
   async function refresh(){
     if(document.hidden||busy)return
@@ -833,7 +879,7 @@ export function startViewer(target){
     }catch(e){
       if(e.status===410||!last||Date.now()>=last.expires){
         clear()
-        if(e.status!==410)target.textContent=en?'Connection lost. Retrying…':'Не удалось получить обновление. Повторим автоматически.'
+        if(e.status!==410)target.textContent=t('Не удалось получить обновление. Повторим автоматически.','Connection lost. Retrying…')
       }else{
         stale=true
         await render()

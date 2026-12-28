@@ -894,3 +894,38 @@ test('round-trip auto-grouping handles multi-airport cities (Chengdu/London/Mosc
  assert.ok(prompts[0].gapDays>=44)
  assert.equal(findLongRoundTripPrompts([mOut,mBack],{groups:[],detachedIds:['lp1','lp2']},{}).length,0)
 })
+
+test('client tracking cards and Telegram bot localize cleanly across all 10 languages',async()=>{
+ const {BOT_LANGS,botTr,normalizeBotLang}=await import('./bot-i18n.mjs')
+ const {buildAlertReplyMarkup,formatFavtDepartureAlert}=await import('./agent-api.mjs')
+ const {showTracking}=await import('./agent.mjs')
+ assert.equal(BOT_LANGS.length,10)
+ assert.equal(normalizeBotLang('cnr'),'cnr-Latn')
+ assert.equal(normalizeBotLang('de-AT'),'de')
+ assert.equal(normalizeBotLang('es-MX'),'es')
+ assert.equal(normalizeBotLang('hr-HR'),'hr')
+ assert.equal(botTr('Выход: ','Gate: ','es'),'Puerta: ')
+ assert.equal(botTr('Выход: ','Gate: ','hr'),'Izlaz: ')
+ const tok='a'.repeat(64)
+ const deBtns=buildAlertReplyMarkup('LH123',['FRA','SVO'],tok,'https://skyobs.fly','de')
+ assert.equal(deBtns.inline_keyboard[0][0].text,'✈️ Flug öffnen LH123')
+ assert.equal(deBtns.inline_keyboard[1][0].text,'ⓘ Flughafen FRA')
+ const esBtns=buildAlertReplyMarkup('IB3100',['MAD'],tok,'https://skyobs.fly','es')
+ assert.equal(esBtns.inline_keyboard[0][0].text,'✈️ Abrir vuelo IB3100')
+ assert.equal(esBtns.inline_keyboard[1][0].text,'ⓘ Aeropuerto MAD')
+ const favtDe=formatFavtDepartureAlert('SU100','SVO',{state:'restricted',at:Date.parse('2026-12-28T10:00:00Z'),text:'Ограничения'},'de')
+ assert.match(favtDe,/Abfliegender Flug: SU100/)
+ assert.match(favtDe,/Ankünfte und Abflüge sind eingeschränkt/)
+ const airports={SVO:['Moscow','Sheremetyevo','Europe/Moscow',55.97,37.41],FRA:['Frankfurt','Frankfurt','Europe/Berlin',50.03,8.57]}
+ const texts=[]
+ const mkNode=()=>({append(...a){for(const x of a)if(typeof x==='string')texts.push(x)},prepend(){},replaceChildren(){},set textContent(v){if(v!=null)texts.push(String(v))},style:{setProperty(){}}})
+ const prevDoc=globalThis.document
+ globalThis.document={createElement:mkNode}
+ try{
+  const t0=Date.parse('2026-12-29T10:00:00Z')
+  showTracking(mkNode(),{number:'LH1445',from:'SVO',to:'FRA',departure:t0,arrival:t0+3*3600000,status:'По расписанию',gate:'C12',departureTerminal:'C',arrivalTerminal:'1'},{airports,airlines:{LH:'Lufthansa'}},'',false,{lang:'de',map:false,logos:false})
+ }finally{globalThis.document=prevDoc}
+ const rendered=texts.join(' ')
+ assert.match(rendered,/Abflugterminal/)
+ assert.match(rendered,/Ankunftsterminal/)
+})

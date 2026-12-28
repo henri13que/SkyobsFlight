@@ -6,7 +6,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 web = Path(__file__).resolve().parent
 output = web.parent / "build" / "skyobs-pages.zip"
 output.parent.mkdir(exist_ok=True)
-assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "theme.js", "sw.js", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","airport-zones.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","favt.mjs","boarding-rules.mjs","baggage.mjs","i18n.mjs","i18n-texts.mjs","i18n-bcsm.mjs","i18n-de-es.mjs","terms.mjs","wallet.mjs","mrz.mjs","visa.mjs","visa-rules.json","pass-enrich.mjs","qr.mjs","pdf417.mjs","pass-code.mjs","barcode-scan.mjs","jsqr.js","zxing.js","country-info.mjs","airport-card.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
+assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "theme.js", "sw.js", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","airport-zones.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","favt.mjs","boarding-rules.mjs","baggage.mjs","i18n.mjs","i18n-texts.mjs","i18n-bcsm.mjs","i18n-de-es.mjs","bot-i18n.mjs","terms.mjs","wallet.mjs","mrz.mjs","visa.mjs","visa-rules.json","pass-enrich.mjs","qr.mjs","pdf417.mjs","pass-code.mjs","barcode-scan.mjs","jsqr.js","zxing.js","country-info.mjs","airport-card.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
 binary_assets = ("apple-touch-icon.png", "mulish_regular.ttf", "mulish_semibold.ttf", "mulish_bold.ttf", "source_serif_semibold.ttf")
 assert (web / 'normalize.mjs').read_bytes() == (web.parent / 'backend/flight/normalize.mjs').read_bytes()
 assert (web / 'visa-rules.json').read_bytes() == (web.parent / 'data/visa-rules.json').read_bytes()
@@ -14,11 +14,11 @@ assert '1.0.2' in (web / 'index.html').read_text('utf8')
 # Pages Direct Upload accepts a single Worker module. Bundle only local pure source files.
 def bundle(name):
     text = (web / name).read_text(encoding="utf8")
-    text = re.sub(r"^import \{[^\n]+\} from '\./(?:normalize|airport-zones|personal-api|agent-api|favt|country-info|terms)\.mjs'\s*$", "", text, flags=re.M)
+    text = re.sub(r"^import \{[^\n]+\} from '\./(?:normalize|airport-zones|personal-api|agent-api|favt|country-info|terms|bot-i18n)\.mjs'\s*$", "", text, flags=re.M)
     assert not re.search(r"^import ", text, re.M)
     return text.replace('export const ', 'const ').replace('export function ', 'function ').replace('export async function ', 'async function ')
 
-worker = "\n".join(bundle(n) for n in ("normalize.mjs","airport-zones.mjs","personal-api.mjs","country-info.mjs","terms.mjs","agent-api.mjs","favt.mjs","gateway.mjs"))
+worker = "\n".join(bundle(n) for n in ("normalize.mjs","airport-zones.mjs","personal-api.mjs","country-info.mjs","terms.mjs","bot-i18n.mjs","agent-api.mjs","favt.mjs","gateway.mjs"))
 assert worker.count('export default') == 1
 assert "siteVersion='1.0.2'" in worker
 assert "personalVersion='0.7.5'" in worker

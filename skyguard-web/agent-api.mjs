@@ -2,6 +2,7 @@
 import {formatCountryTip,formatCountryShortTip,isRuAirportCode} from './country-info.mjs'
 import {oagQuery,parseFlights} from './normalize.mjs'
 import {statusEn,weatherEn} from './terms.mjs'
+import {botIntlLocale,botTr,normalizeBotLang} from './bot-i18n.mjs'
 const agentDay=86400000
 const PRE_DEP_WINDOW_MS=3*3600000
 const AUTO_POLL_LANDING_LEAD_MS=15*60000
@@ -151,7 +152,7 @@ export async function agentGateway(request,env,now=Date.now()){
         if(!botReady(env))return reply(503)
         const ticket=crypto.randomUUID().replaceAll('-','')
         const linkEnc=await encryptLinkToken(x.token,env.LINK_KEY?.trim()||env.HOOK_SECRET.trim())
-        await sql('INSERT INTO notes(viewer,ticket,untilMs,link_enc,ticket_lang) VALUES(?,?,?,?,?) ON CONFLICT(viewer) DO UPDATE SET ticket=excluded.ticket,untilMs=excluded.untilMs,link_enc=excluded.link_enc,ticket_lang=excluded.ticket_lang',token,await agentDigest(ticket),now+300000,linkEnc,x.lang==='en'?'en':'ru').run()
+        await sql('INSERT INTO notes(viewer,ticket,untilMs,link_enc,ticket_lang) VALUES(?,?,?,?,?) ON CONFLICT(viewer) DO UPDATE SET ticket=excluded.ticket,untilMs=excluded.untilMs,link_enc=excluded.link_enc,ticket_lang=excluded.ticket_lang',token,await agentDigest(ticket),now+300000,linkEnc,normalizeBotLang(x.lang)).run()
         return reply(200,{url:'https://t.me/'+env.BOT_USERNAME.trim()+'?start='+ticket,command:'/start '+ticket})
       }
       if(x.open===true)await sql('INSERT INTO notes(viewer,opens) VALUES(?,1) ON CONFLICT(viewer) DO UPDATE SET opens=opens+1',token).run()
@@ -195,7 +196,7 @@ export async function agentGateway(request,env,now=Date.now()){
       const [removed]=await db.batch([sql('DELETE FROM viewers WHERE id=? AND stream=?',token,owner),
         sql('DELETE FROM streams WHERE id=? AND NOT EXISTS (SELECT 1 FROM viewers WHERE stream=?)',owner,owner)])
       if(removed?.meta?.changes&&subscriber?.chat){
-        const send=telegramSend(env,subscriber.chat,subscriber.lang==='en'?'The flight tracking link has been revoked. Notifications have stopped.':'Ссылка на отслеживание рейса отозвана. Уведомления остановлены.').catch(()=>false)
+        const send=telegramSend(env,subscriber.chat,botTr('Ссылка на отслеживание рейса отозвана. Уведомления остановлены.','The flight tracking link has been revoked. Notifications have stopped.',subscriber.lang)).catch(()=>false)
         if(env.wait)env.wait(send);else await send
       }
       return reply(200,{ok:true})
@@ -292,11 +293,12 @@ export async function decryptLinkToken(enc,secret){
   }catch{return null}
 }
 const PUBLIC_BASE='https://skyobs.pages.dev'
-export function buildAlertReplyMarkup(flightNumber,airports,viewerToken,baseUrl=PUBLIC_BASE,english=false){
+export function buildAlertReplyMarkup(flightNumber,airports,viewerToken,baseUrl=PUBLIC_BASE,lang=false){
+  const activeLang=normalizeBotLang(lang)
   const rows=[]
   const num=displayNo(flightNumber)
   if(viewerToken&&/^[a-f0-9]{64}$/.test(viewerToken)){
-    rows.push([{text:(english?'✈️ Open flight ':'✈️ Открыть рейс ')+num,url:baseUrl+'/track#'+viewerToken}])
+    rows.push([{text:botTr('✈️ Открыть рейс ','✈️ Open flight ',activeLang)+num,url:baseUrl+'/track#'+viewerToken}])
   }
   const apBtns=[]
   const seen=new Set()
@@ -304,7 +306,7 @@ export function buildAlertReplyMarkup(flightNumber,airports,viewerToken,baseUrl=
     const c=String(code||'').trim().toUpperCase()
     if(!/^[A-Z]{3}$/.test(c)||seen.has(c))continue
     seen.add(c)
-    apBtns.push({text:(english?'ⓘ Airport ':'ⓘ Аэропорт ')+c,url:baseUrl+'/track#airport='+c})
+    apBtns.push({text:botTr('ⓘ Аэропорт ','ⓘ Airport ',activeLang)+c,url:baseUrl+'/track#airport='+c})
   }
   if(apBtns.length)rows.push(apBtns.slice(0,2))
   return rows.length?{inline_keyboard:rows}:undefined
@@ -328,17 +330,20 @@ function hm(ms,zone){
 function dayKey(ms,zone){
   return new Intl.DateTimeFormat('sv-SE',{timeZone:zone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(ms)
 }
-function shortDay(ms,zone,english=false){
-  return new Intl.DateTimeFormat(english?'en-GB':'ru-RU',{timeZone:zone||'UTC',day:'numeric',month:'short'}).format(ms)
+function shortDay(ms,zone,lang=false){
+  return new Intl.DateTimeFormat(botIntlLocale(lang),{timeZone:zone||'UTC',day:'numeric',month:'short'}).format(ms)
 }
-function briefDuration(ms,english){
+function briefDuration(ms,lang){
+  const nonRu=normalizeBotLang(lang)!=='ru'
   const m=Math.max(1,Math.round(Math.abs(ms)/60000))
   const h=Math.floor(m/60),min=m%60
-  return [h?h+(english?'h':' ч'):'',min||!h?min+(english?'m':' мин'):''].filter(Boolean).join(' ')
+  return [h?h+(nonRu?'h':' ч'):'',min||!h?min+(nonRu?'m':' мин'):''].filter(Boolean).join(' ')
 }
-function formatAlertText(changes,legs,english=false){
-  const t=(ru,en)=>english?en:ru
-  const status=v=>english?statusEn(v):v,weather=v=>english?weatherEn(v):v
+function formatAlertText(changes,legs,lang=false){
+  const activeLang=normalizeBotLang(lang)
+  const nonRu=activeLang!=='ru'
+  const t=(ru,en)=>botTr(ru,en,activeLang)
+  const status=v=>nonRu?statusEn(v):v,weather=v=>nonRu?weatherEn(v):v
   const byLeg=new Map()
   for(const e of changes){
     if(!byLeg.has(e.i))byLeg.set(e.i,[])
@@ -352,7 +357,7 @@ function formatAlertText(changes,legs,english=false){
     const depZone=leg.zone||'UTC'
     const arrZone=leg.destinationZone||depZone
     const baseDay=dayKey(leg.depActual||leg.depEstimate||leg.departure,depZone)
-    const fmtTime=(ms,z)=>hm(ms,z)+(dayKey(ms,z)!==baseDay?' ('+shortDay(ms,z,english)+')':'')
+    const fmtTime=(ms,z)=>hm(ms,z)+(dayKey(ms,z)!==baseDay?' ('+shortDay(ms,z,activeLang)+')':'')
     const depT=leg.depActual||leg.depEstimate||leg.departure
     const arrT=leg.arrActual||leg.arrEstimate||leg.arrival
     const landedEvent=items.find(e=>e.field==='arrActual')||items.find(e=>e.field==='status'&&/прибыл|приземлился|arrived|landed/i.test(String(e.to)))
@@ -363,16 +368,18 @@ function formatAlertText(changes,legs,english=false){
     const critical=criticalStatus(statusEvent?.to)
     if(critical){
       const route=leg.from+' → '+leg.to
-      const plan=shortDay(leg.departure,depZone,english)+', '+hm(leg.departure,depZone)
+      const plan=shortDay(leg.departure,depZone,activeLang)+', '+hm(leg.departure,depZone)
       blocks.push(critical==='cancelled'
-        ?t('❌ Рейс '+num+' отменён\n'+route+' · вылет по плану '+plan+'\nУточните у авиакомпании замену рейса или возврат.',
-          '❌ Flight '+num+' is cancelled\n'+route+' · scheduled departure '+plan+'\nAsk the airline about another flight or a refund.')
-        :t('⚠️ У рейса '+num+' изменён маршрут\n'+route+' · самолёт не следует в '+leg.to+' по плану. Новый аэропорт прилёта уточняйте у авиакомпании.',
-          '⚠️ Flight '+num+' is diverted\n'+route+' · the aircraft is not going to '+leg.to+' as planned. Ask the airline for the new arrival airport.'))
+        ?(nonRu
+          ?'❌ Flight '+num+' '+t('отменён','is cancelled')+'\n'+route+' · '+t('вылет по плану','scheduled departure')+' '+plan+'\n'+t('Уточните у авиакомпании замену рейса или возврат.','Ask the airline about another flight or a refund.')
+          :'❌ Рейс '+num+' отменён\n'+route+' · вылет по плану '+plan+'\nУточните у авиакомпании замену рейса или возврат.')
+        :(nonRu
+          ?'⚠️ Flight '+num+' '+t('изменён маршрут','is diverted')+'\n'+route+' · the aircraft is not going to '+leg.to+' as planned. Ask the airline for the new arrival airport.'
+          :'⚠️ У рейса '+num+' изменён маршрут\n'+route+' · самолёт не следует в '+leg.to+' по плану. Новый аэропорт прилёта уточняйте у авиакомпании.'))
       continue
     }
     if(criticalStatus(statusEvent?.from)==='cancelled'&&!landedEvent&&!takeoffEvent){
-      lines.push(t('✅ Рейс '+num+' снова выполняется, отмена снята','✅ Flight '+num+' is operating again, the cancellation is withdrawn'),t('Вылет: ','Departure: ')+fmtTime(depT,depZone))
+      lines.push(nonRu?'✅ Flight '+num+' '+t('снова выполняется, отмена снята','is operating again, the cancellation is withdrawn'):'✅ Рейс '+num+' снова выполняется, отмена снята',t('Вылет: ','Departure: ')+fmtTime(depT,depZone))
       headerShown=true
     }
     if(landedEvent){
@@ -380,16 +387,16 @@ function formatAlertText(changes,legs,english=false){
       const extras=[leg.arrivalTerminal?t('терм. ','term. ')+leg.arrivalTerminal:null,leg.baggage?t('багаж ','baggage belt ')+leg.baggage:null].filter(Boolean).join(' · ')
       lines.push('🛬 '+num+t(' прибыл в ',' arrived at ')+fmtTime(arrAt,arrZone)+(extras?' · '+extras:''))
       if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+weather(leg.destinationWeather))
-      const tip=formatCountryShortTip(leg.to,undefined,english)
+      const tip=formatCountryShortTip(leg.to,undefined,nonRu)
       if(tip)lines.push(tip)
       headerShown=true
     }else if(takeoffEvent){
       const depAt=leg.depActual||depT
-      const durText=arrT>depAt?t(' · в пути ~',' · flight time ~')+briefDuration(arrT-depAt,english):''
+      const durText=arrT>depAt?t(' · в пути ~',' · flight time ~')+briefDuration(arrT-depAt,activeLang):''
       const etaText=arrT>depAt?t(' · прилёт около ',' · arrival around ')+fmtTime(arrT,arrZone):''
       lines.push('🛫 '+num+t(' вылетел в ',' departed at ')+fmtTime(depAt,depZone)+durText+etaText)
       if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+weather(leg.destinationWeather))
-      const tip=formatCountryTip(leg.to,undefined,english)
+      const tip=formatCountryTip(leg.to,undefined,nonRu)
       if(tip)lines.push(tip)
       headerShown=true
     }
@@ -422,21 +429,23 @@ function formatAlertText(changes,legs,english=false){
   }
   return blocks.join('\n\n')
 }
-export function formatFavtDepartureAlert(flightNumber,airport,notice,english=false){
-  const t=(ru,en)=>english?en:ru
+export function formatFavtDepartureAlert(flightNumber,airport,notice,lang=false){
+  const activeLang=normalizeBotLang(lang)
+  const nonRu=activeLang!=='ru'
+  const t=(ru,en)=>botTr(ru,en,activeLang)
   const num=displayNo(flightNumber)
   const code=String(airport||'').toUpperCase()
   const excerpt=String(notice?.text||'').trim().slice(0,220)
   const head=notice?.state==='lifted'
-    ?t('✅ Росавиация · '+code+': ограничения сняты, аэропорт возобновляет работу','✅ Rosaviatsia · '+code+': restrictions lifted, the airport is resuming work')
+    ?(nonRu?'✅ Rosaviatsia · '+code+': '+t('ограничения сняты, аэропорт возобновляет работу','restrictions lifted, the airport is resuming work'):'✅ Росавиация · '+code+': ограничения сняты, аэропорт возобновляет работу')
     :notice?.partial
-    ?t('✅ Росавиация · '+code+': вылеты разрешены, ограничения на приём рейсов ещё действуют','✅ Rosaviatsia · '+code+': departures are allowed, arrivals are still restricted')
+    ?(nonRu?'✅ Rosaviatsia · '+code+': '+t('вылеты разрешены, ограничения на приём рейсов ещё действуют','departures are allowed, arrivals are still restricted'):'✅ Росавиация · '+code+': вылеты разрешены, ограничения на приём рейсов ещё действуют')
     :notice?.state==='approval'
-    ?t('⚠️ Росавиация · '+code+': аэропорт принимает и выпускает рейсы по согласованию','⚠️ Rosaviatsia · '+code+': arrivals and departures only by approval')
-    :t('⚠️ Росавиация · '+code+': введены ограничения на приём и выпуск ВС','⚠️ Rosaviatsia · '+code+': arrivals and departures are restricted')
-  const when=notice?.at?shortDay(notice.at,'Europe/Moscow',english)+', '+hm(notice.at,'Europe/Moscow'):''
-  const posted=when?t('Сообщение от '+when+' МСК','Posted '+when+' Moscow time'):''
-  return [head,t('Рейс вылета: ','Departing flight: ')+num,posted,excerpt&&t('','Original message in Russian: ')+excerpt].filter(Boolean).join('\n')
+    ?(nonRu?'⚠️ Rosaviatsia · '+code+': '+t('аэропорт принимает и выпускает рейсы по согласованию','arrivals and departures only by approval'):'⚠️ Росавиация · '+code+': аэропорт принимает и выпускает рейсы по согласованию')
+    :(nonRu?'⚠️ Rosaviatsia · '+code+': '+t('введены ограничения на приём и выпуск ВС','arrivals and departures are restricted'):'⚠️ Росавиация · '+code+': введены ограничения на приём и выпуск ВС')
+  const when=notice?.at?shortDay(notice.at,'Europe/Moscow',activeLang)+', '+hm(notice.at,'Europe/Moscow'):''
+  const posted=when?(nonRu?t('Сообщение от ','Posted ')+when+t(' МСК',' Moscow time'):'Сообщение от '+when+' МСК'):''
+  return [head,t('Рейс вылета: ','Departing flight: ')+num,posted,excerpt&&(nonRu?t('','Original message in Russian: '):'')+excerpt].filter(Boolean).join('\n')
 }
 export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(),sendFn=telegramSend){
   if(!db||!favtData?.ok||!favtData?.byAirport)return 0
@@ -477,7 +486,7 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
         let delivered=false
         try{
           const rawTok=await decryptLinkToken(c.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
-          delivered=await sendFn(env,c.chat,formatFavtDepartureAlert(leg.number,from,notice,c.lang==='en'),buildAlertReplyMarkup(leg.number,[from],rawTok,PUBLIC_BASE,c.lang==='en'))
+          delivered=await sendFn(env,c.chat,formatFavtDepartureAlert(leg.number,from,notice,c.lang),buildAlertReplyMarkup(leg.number,[from],rawTok,PUBLIC_BASE,c.lang))
         }finally{
           // Not delivered: the next check tries again.
           if(!delivered)await db.prepare('DELETE FROM favt_sent WHERE stream=? AND airport=? AND fingerprint=?').bind(target,from,fp).run()
@@ -501,8 +510,8 @@ async function notifyChats(db,owner,changes,legs,env,sendFn=telegramSend){
   for(const r of results||[])if(!uniqueByChat.has(r.chat)||r.link_enc)uniqueByChat.set(r.chat,r)
   const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async r=>{
     const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
-    const markup=leg?buildAlertReplyMarkup(leg.number,airports,rawTok,PUBLIC_BASE,r.lang==='en'):undefined
-    return sendFn(env,r.chat,formatAlertText(changes,legs,r.lang==='en'),markup)
+    const markup=leg?buildAlertReplyMarkup(leg.number,airports,rawTok,PUBLIC_BASE,r.lang):undefined
+    return sendFn(env,r.chat,formatAlertText(changes,legs,r.lang),markup)
   }))
   return outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
 }
@@ -622,9 +631,9 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
   }
   return {ok:true,polled,updated,notified,usedToday,dailyCap}
 }
-/** Telegram may leave the code out. Russian stays the default for it and for the countries around Russia. */
+/** Telegram may leave the code out. Maps user language_code to one of the 10 supported SkyObs languages. */
 function botLanguage(code){
-  return !code||/^(?:ru|be|uk|kk|ky|uz|tg)\b/i.test(code)?'ru':'en'
+  return normalizeBotLang(code)
 }
 export async function clientBot(request,env){
   if(!botReady(env)||request.method!=='POST'||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.HOOK_SECRET.trim())return new Response(null,{status:403})
@@ -637,14 +646,14 @@ export async function clientBot(request,env){
     await viewerSchema(db)
     // The subscription remembers the language of the tracking page. Without one, Telegram's own language decides.
     const stored=(await db.prepare('SELECT lang FROM notes WHERE chat=? AND lang IS NOT NULL ORDER BY rowid DESC LIMIT 1').bind(id).first())?.lang
-    const english=(stored||botLanguage(m.from.language_code))==='en'
-    const t=(ru,en)=>english?en:ru
+    const activeLang=normalizeBotLang(stored||botLanguage(m.from.language_code))
+    const t=(ru,en)=>botTr(ru,en,activeLang)
     if(text==='/stop'){
       await db.prepare('UPDATE notes SET chat=NULL,link_enc=NULL WHERE chat=?').bind(id).run()
       await telegramSend(env,id,t('Подписки на рейсы отключены.','Flight notifications are off.'))
     }else if(text==='/start'||text==='/help'){
-      await telegramSend(env,id,t(
-        '✈️ SkyObs — трекер рейсов, посадочных талонов и статистики полётов\n\n'+
+      await telegramSend(env,id,activeLang==='ru'
+        ?'✈️ SkyObs — трекер рейсов, посадочных талонов и статистики полётов\n\n'+
         '• Статус, выходы, стойки, терминалы и багаж\n'+
         '• Позиция борта, погода и пересадки (MCT)\n'+
         '• Уникальная статистика по CSV из myFR24 / Flightradar24\n'+
@@ -652,8 +661,8 @@ export async function clientBot(request,env){
         'Чтобы включить уведомления по рейсу, откройте ссылку отслеживания SkyObs и нажмите «Включить уведомления Telegram».\n\n'+
         'Сайт: https://skyobs.fly\n'+
         'Поддержка: support@skyobs.fly\n'+
-        'Отключить все уведомления — /stop',
-        '✈️ SkyObs — flight tracker, boarding pass wallet & flight stats\n\n'+
+        'Отключить все уведомления — /stop'
+        :'✈️ SkyObs — flight tracker, boarding pass wallet & flight stats\n\n'+
         '• Status, gates, check-in desks, terminals and baggage\n'+
         '• Aircraft position, airport weather & connections (MCT)\n'+
         '• Personal stats from myFR24 / Flightradar24 CSV import\n'+
@@ -661,14 +670,14 @@ export async function clientBot(request,env){
         'To turn on notifications for a flight, open its SkyObs tracking link and press “Enable Telegram alerts”.\n\n'+
         'Web: https://skyobs.fly\n'+
         'Support: support@skyobs.fly\n'+
-        'To turn off all notifications, send /stop'))
+        'To turn off all notifications, send /stop')
     }else{
       const ticket=/^\/start ([a-f0-9]{32})$/.exec(text)
       if(ticket){
         const now=Date.now()
         const hash=await agentDigest(ticket[1])
         const asked=(await db.prepare('SELECT ticket_lang FROM notes WHERE ticket=?').bind(hash).first())?.ticket_lang
-        const say=(ru,en)=>asked?asked==='en'?en:ru:t(ru,en)
+        const say=(ru,en)=>botTr(ru,en,asked||activeLang)
         const result=await db.prepare('UPDATE notes SET chat=?,ticket=NULL,lang=ticket_lang WHERE ticket=? AND untilMs>? AND viewer IN (SELECT viewers.id FROM viewers JOIN streams ON stream=streams.id WHERE expires>?) AND (chat IS NULL OR chat=?)').bind(id,hash,now,now,id).run()
         await telegramSend(env,id,result.meta.changes?say('Уведомления о рейсе включены. Отключить все — /stop','Flight notifications are on. To turn them all off, send /stop'):say('Ссылка недействительна или подписка уже занята.','The link is not valid or the subscription is already taken.'))
       }
