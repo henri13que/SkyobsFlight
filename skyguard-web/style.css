@@ -227,15 +227,15 @@ body[data-tab="stats"] #journal{display:block!important}
 }
 .passFace.branded{
   background:var(--brand-bg);
-  background:linear-gradient(155deg,var(--brand-bg) 0%,color-mix(in srgb,var(--brand-bg) 60%,var(--brand-accent,#0b192c) 40%) 100%);
   color:var(--brand-fg,#fff);
 }
 .passFace.branded.hasAccent{box-shadow:inset 5px 0 0 var(--brand-accent)}
-.passFace.branded *{color:var(--brand-fg,#fff)}
 .passFaceTop{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 16px 10px}
-.passCarrierName{font-size:15px;font-weight:700;line-height:1.2}
-.passFlightNum{display:block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
-.passDate{text-align:right}
+.passBrandLeft{flex:1;min-width:0}
+.passCarrierName{font-size:15px;font-weight:700;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.passFlightNum{display:inline-block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
+.passFlightNum.isAccentPill{background:var(--brand-accent);color:#fff!important;padding:2px 8px;border-radius:7px!important}
+.passDate{text-align:right;flex-shrink:0;white-space:nowrap}
 .passDate small{display:block;font-size:11.5px;opacity:.88;margin-top:2px}
 .passFaceRoute{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 16px 12px}
 .passPortCol{display:flex;flex-direction:column;min-width:0;flex:1}
@@ -244,7 +244,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .passPortCol b{font-size:clamp(30px,9vw,42px);line-height:1.06;font-weight:900;letter-spacing:.01em;font-variant-numeric:tabular-nums}
 .passTimeMain{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
 .passTimeSub{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px;opacity:.92}
-.passRouteIcon{font-size:22px;opacity:.92;flex-shrink:0}
+.passRouteIcon{width:22px;height:22px;font-size:22px;opacity:.92;flex-shrink:0;display:block}
 .passTearLine{position:relative;height:18px;display:flex;align-items:center}
 .passTearLine::before,.passTearLine::after{
   content:"";position:absolute;top:50%;width:16px;height:16px;border-radius:50%;
@@ -252,16 +252,16 @@ body[data-tab="stats"] #journal{display:block!important}
 }
 .passTearLine::before{left:-8px}
 .passTearLine::after{right:-8px}
-.passTearLine{background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.38) 0 6px,transparent 6px 12px);background-size:calc(100% - 28px) 1px;background-position:center;background-repeat:no-repeat}
+.passTearLine{background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--brand-fg,var(--text)) 30%,transparent) 0 6px,transparent 6px 12px);background-size:calc(100% - 28px) 1px;background-position:center;background-repeat:no-repeat}
 .passFaceBody{padding:6px 16px 16px;display:grid;gap:10px}
 .passFacePax{font-size:16px;font-weight:700;letter-spacing:.01em}
 .passFacePaxBar{margin:0}
 .passFaceChip{padding:4px 10px;border-radius:0;font-size:12px;background:rgba(255,255,255,.16);color:inherit;border:1px solid rgba(255,255,255,.28);cursor:pointer}
 .passFaceChip.active{background:#fff;color:#0b1624!important;font-weight:700}
 .passFaceBadges{display:flex;flex-wrap:wrap;gap:6px}
-.passFaceBadge{background:var(--brand-fg,#fff);color:var(--brand-bg,#0f294a)!important;font-size:11px;font-weight:700;padding:3px 8px;border-radius:0}
-.passFaceFields{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding-top:2px}
-@media(max-width:420px){.passFaceFields{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.passFaceBadge{background:var(--brand-fg,var(--text));color:var(--brand-badge-fg,var(--surface))!important;font-size:11px;font-weight:700;padding:3px 8px;border-radius:0}
+.passFaceFields{display:flex;flex-wrap:wrap;gap:10px 14px;padding-top:2px}
+.passFaceField{flex:1 1 56px;min-width:54px}
 .passFaceField small{display:block;font-size:10.5px;text-transform:uppercase;opacity:.82;letter-spacing:.04em}
 .passFaceField strong{display:block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:1px}
 .passFaceSec{text-align:center;font-size:11.5px;opacity:.9;font-weight:600}
@@ -280,7 +280,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .archiveRouteLine{font-size:14px;color:var(--text)}
 .passCard{background:var(--surface);border-radius:14px;overflow:hidden;border:1px solid var(--line)}
 .passTop{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;background:var(--ticket);color:var(--text)}
-.passTop.branded{background:var(--brand-bg);background:linear-gradient(125deg,var(--brand-bg) 0%,color-mix(in srgb,var(--brand-bg) 68%,var(--brand-accent,#0b192c) 32%) 100%);color:var(--brand-fg)}
+.passTop.branded{background:var(--brand-bg);color:var(--brand-fg)}
 .passTop strong{display:block;font-size:20px;font-variant-numeric:tabular-nums}
 .passTop small{display:block;color:inherit;opacity:.85;font-size:12px;letter-spacing:0}
 .passDate{text-align:right}
@@ -746,7 +746,7 @@ img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!import
 .visaBenefitBox small{display:block;font-size:11.5px;margin-top:4px}
 .privacyNote{margin:6px 0 8px;padding:8px 10px;border-radius:10px;background:var(--ok-bg);border-left:3px solid var(--ok-line);font-size:12px;line-height:1.42;color:var(--ok)}
 .walletDeckSpines{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
-.walletSpine{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:9px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.16);background:var(--brand-bg,#1d3557);background:linear-gradient(110deg,var(--brand-bg,#1d3557) 0%,color-mix(in srgb,var(--brand-bg,#1d3557) 68%,var(--brand-accent,#0b192c) 32%) 100%);color:var(--brand-fg,#fff);font-size:13px;font-weight:600;cursor:pointer;text-align:left}
+.walletSpine{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:9px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.16);background:var(--brand-bg,#1d3557);color:var(--brand-fg,#fff);font-size:13px;font-weight:600;cursor:pointer;text-align:left}
 .walletSpine.selected{outline:2px solid var(--blue)}
 .walletSpineCount{padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.22);font-size:12px;font-weight:700}
 .accessBtnRow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
@@ -758,7 +758,7 @@ img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!import
 .accessQrBlur small{color:#1e293b;font-size:11px;font-weight:600}
 
 /* Прямоугольная форма всех элементов. Здесь только геометрия, цвета берутся из темы. */
-*:not(.pin):not(.apPin):not(.favtDot):not(.freshnessDot):not(.passFace):not(.passTearLine):not(.passQrFrame):not(.passViewerBright):not(.accessQrBlur):not(.walletSpine):not(.scannerCard){border-radius:0!important}
+*:not(.pin):not(.apPin):not(.favtDot):not(.freshnessDot):not(.passFace):not(.passDetailsCard):not(.passFlightNum):not(.passTearLine):not(.passQrFrame):not(.passViewerBright):not(.accessQrBlur):not(.walletSpine):not(.scannerCard){border-radius:0!important}
 .passCard,.walletSpine,.scannerCard{border-radius:16px!important;box-shadow:var(--card-shadow)}
 .passCard .passTop{border-top-left-radius:16px!important;border-top-right-radius:16px!important}
 .passQrFrame,.passViewerBright,.accessQrBlur{border-radius:12px!important}
@@ -900,6 +900,7 @@ article:first-child{border-top:2px solid var(--blue)}
     position: absolute;
     inset: 0;
     width: 48%;
+    opacity: 0;
     pointer-events: none;
     background: linear-gradient(90deg, transparent, rgba(255,255,255,.32), transparent);
     animation: skyobsFoilSweep 1.5s ease-out .15s 1 both;
@@ -1077,8 +1078,8 @@ article.passFace{
   padding:0!important;
   margin:0!important;
   border-radius:18px!important;
-  border:1px solid rgba(255,255,255,.18)!important;
-  border-top:1px solid rgba(255,255,255,.18)!important;
+  border:1px solid color-mix(in srgb,var(--brand-fg,var(--text)) 16%,transparent)!important;
+  border-top:1px solid color-mix(in srgb,var(--brand-fg,var(--text)) 16%,transparent)!important;
   box-shadow:0 10px 26px rgba(12,24,41,.22)!important;
   overflow:hidden!important;
   background:var(--brand-bg,var(--ticket));
@@ -1086,11 +1087,10 @@ article.passFace{
 }
 article.passFace.branded{
   background:var(--brand-bg);
-  background:linear-gradient(155deg,var(--brand-bg) 0%,color-mix(in srgb,var(--brand-bg) 62%,var(--brand-accent,#0b192c) 38%) 100%);
   color:var(--brand-fg,#fff);
 }
 article.passFace.branded.hasAccent{box-shadow:inset 5px 0 0 var(--brand-accent),0 10px 26px rgba(12,24,41,.22)!important}
-article.passFace.branded :not(.passQrFrame):not(.passQrFrame *):not(.passFaceBadge):not(.passFaceChip.active){color:var(--brand-fg,#fff)}
+article.passFace.branded :not(.passQrFrame):not(.passQrFrame *):not(.passFaceBadge):not(.passFaceChip.active):not(.isAccentPill):not(svg.carrierCircle):not(svg.carrierCircle *){color:var(--brand-fg,#fff)}
 article.passFace .passFaceTop{padding:16px 16px 10px}
 article.passFace .passFaceRoute{padding:2px 16px 12px}
 article.passFace .passTearLine{
@@ -1099,7 +1099,7 @@ article.passFace .passTearLine{
   margin:0;
   display:flex;
   align-items:center;
-  background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.42) 0 6px,transparent 6px 12px);
+  background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--brand-fg,var(--text)) 32%,transparent) 0 6px,transparent 6px 12px);
   background-size:calc(100% - 28px) 1px;
   background-position:center;
   background-repeat:no-repeat;
@@ -1136,14 +1136,17 @@ article.passFace .passQrFrame{
 article.passFace .passQrFrame svg{display:block;max-width:100%;height:auto}
 article.passDetailsCard{
   margin:0!important;
-  padding:14px 16px!important;
+  padding:16px!important;
   background:var(--surface)!important;
   border:1px solid var(--line)!important;
   border-top:1px solid var(--line)!important;
-  border-radius:0!important;
+  border-radius:18px!important;
   box-shadow:none!important;
   display:grid;
   gap:10px;
+}
+article.passDetailsCard .walletDocCheck{
+  margin:0!important;
 }
 article.archivePassCard{
   margin:0!important;
@@ -1151,15 +1154,18 @@ article.archivePassCard{
   border-top:1px solid var(--line)!important;
 }
 /* Stacked overlapping wallet deck matching Android WalletPassDeck */
-.walletDeckSpines{display:flex;flex-direction:column;gap:0;margin:0 0 -10px;padding:0 2px}
+.walletDeckSpines{display:flex;flex-direction:column;gap:0;margin:12px 0 -14px;padding:0 4px;position:relative;z-index:1}
+.walletDeckSpines + .passList{margin-top:0;position:relative;z-index:3}
 .walletSpine{
   position:relative;
-  min-height:44px;
-  padding:10px 16px 18px!important;
-  margin-top:-10px;
+  min-height:46px;
+  padding:10px 16px 20px!important;
+  margin-top:-12px;
   border-radius:16px 16px 0 0!important;
   border:1px solid rgba(255,255,255,.2)!important;
   border-bottom:0!important;
+  background:var(--brand-bg,#1d3557)!important;
+  color:var(--brand-fg,#fff)!important;
   box-shadow:0 -3px 12px rgba(12,24,41,.18)!important;
   transition:transform .16s ease-out;
 }

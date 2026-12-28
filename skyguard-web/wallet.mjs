@@ -4,7 +4,7 @@
 // validating carrier lookup (airlineNumericCode), offline seat/sun hint, live binding,
 // and local ICAO 9303 MRZ + visa/self-transfer verification.
 
-import { airlineBrand, createCarrierLogo } from './agent.mjs'
+import { airlineBrand, createCarrierLogo, resolveBrandCssVars } from './agent.mjs'
 import { wall } from './routes.mjs'
 import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
 import { loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
@@ -316,6 +316,8 @@ export function parsePkPassObject(json, extras = {}) {
     from: bcbp?.from || sem.departureAirportCode || '',
     to: bcbp?.to || sem.destinationAirportCode || '',
     date: bcbp?.date || refDateStr,
+    departureTime: isoClock(sem.currentDepartureDate || sem.originalDepartureDate || json.relevantDate) || textExtra.departureTime || '',
+    arrivalTime: isoClock(sem.currentArrivalDate || sem.originalArrivalDate) || textExtra.arrivalTime || '',
     boarding: isoClock(sem.currentBoardingDate || sem.originalBoardingDate) || textExtra.boarding || (/^\d{2}:\d{2}$/.test(findField(/board|посадк/i)) ? findField(/board|посадк/i) : ''),
     boardingGroup: sem.boardingGroup || sem.boardingZone || findField(/group|zone|группа|зона/i) || textExtra.boardingGroup || '',
     passenger: bcbp?.passenger || paxName,
@@ -398,6 +400,8 @@ export function normalizePass(input) {
     from,
     to,
     date: /^\d{4}-\d{2}-\d{2}$/.test(String(input.date || '')) ? input.date : '',
+    departureTime: /^\d{2}:\d{2}$/.test(String(input.departureTime || '')) ? input.departureTime : '',
+    arrivalTime: /^\d{2}:\d{2}$/.test(String(input.arrivalTime || '')) ? input.arrivalTime : '',
     boarding: /^\d{2}:\d{2}$/.test(String(input.boarding || '')) ? input.boarding : '',
     boardingGroup: String(input.boardingGroup || '').trim().toUpperCase().slice(0, 12),
     passenger: String(input.passenger || '').trim().slice(0, 64),
@@ -837,15 +841,16 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const repBrand = airlineBrand(rep.number, catalog?.airlines?.[repCode] || '', catalog)
         const btn = el(spineBox, 'button', '', 'walletSpine')
         btn.type = 'button'
-        if (rep.passBg) { btn.style.setProperty('--brand-bg', rep.passBg); btn.style.setProperty('--brand-fg', rep.passFg || '#fff') }
-        else if (repBrand) {
-          btn.style.setProperty('--brand-bg', repBrand.background || repBrand.primary)
-          btn.style.setProperty('--brand-fg', repBrand.foreground)
-          if (repBrand.accent) btn.style.setProperty('--brand-accent', repBrand.accent)
+        const spineVars = resolveBrandCssVars(repBrand, rep.passBg, rep.passFg)
+        if (spineVars) {
+          btn.style.setProperty('--brand-bg', spineVars.bg)
+          btn.style.setProperty('--brand-primary', spineVars.primary)
+          btn.style.setProperty('--brand-fg', spineVars.fg)
+          if (spineVars.accent) btn.style.setProperty('--brand-accent', spineVars.accent)
         }
         const spineLeft = el(btn, 'span', '', 'walletSpineLeft')
         const repLogoCode = String(rep.carrier || repCode || '').trim().toUpperCase()
-        const sLogo = createCarrierLogo(repLogoCode, repBrand, catalog, 'walletSpineLogo', rep.passBg ? (rep.passFg || '#ffffff') : '')
+        const sLogo = createCarrierLogo(repLogoCode, repBrand, catalog, 'walletSpineLogo', spineVars ? spineVars.fg : '')
         if (sLogo) spineLeft.append(sLogo)
         el(spineLeft, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
         if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
@@ -877,8 +882,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const toCode = view.to || matched?.to || ''
       const fromPort = catalog?.airports?.[fromCode]
       const toPort = catalog?.airports?.[toCode]
-      const fromCity = (lang === 'en' ? fromPort?.[1] : fromPort?.[0]) || fromPort?.[0] || ''
-      const toCity = (lang === 'en' ? toPort?.[1] : toPort?.[0]) || toPort?.[0] || ''
+      const fromCity = (lang === 'en' ? fromPort?.[0] : (catalog?.ru?.[fromCode]?.[0] || fromPort?.[0])) || ''
+      const toCity = (lang === 'en' ? toPort?.[0] : (catalog?.ru?.[toCode]?.[0] || toPort?.[0])) || ''
       const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
       const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
       const arrMs = matched ? (matched.arr?.time ?? matched.arrival) : NaN
@@ -899,16 +904,17 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         : '')
 
       // --- 1. BoardingPassFace (full-bleed brand gradient ticket, 1:1 with Android APK) ---
-      const face = el(list, 'article', '', 'passFace' + (brand || pass.passBg ? ' branded' : ''))
-      if (pass.passBg) {
-        face.style.setProperty('--brand-bg', pass.passBg)
-        face.style.setProperty('--brand-fg', pass.passFg || '#ffffff')
-      } else if (brand) {
-        face.style.setProperty('--brand-bg', brand.background || brand.primary)
-        face.style.setProperty('--brand-fg', brand.foreground)
-        if (brand.accent && brand.accent.toLowerCase() !== brand.primary.toLowerCase() && brand.accent.toLowerCase() !== brand.foreground.toLowerCase()) {
-          face.style.setProperty('--brand-accent', brand.accent)
-          face.classList.add('hasAccent')
+      const faceVars = resolveBrandCssVars(brand, pass.passBg, pass.passFg)
+      const face = el(list, 'article', '', 'passFace' + (faceVars ? ' branded' : ''))
+      const isWizz = /^(W6|W4|W9|5W|WZZ|WMT|WUK|WAZ)$/.test(passLogoCode)
+      if (faceVars) {
+        face.style.setProperty('--brand-bg', faceVars.bg)
+        face.style.setProperty('--brand-primary', faceVars.primary)
+        face.style.setProperty('--brand-fg', faceVars.fg)
+        face.style.setProperty('--brand-badge-fg', faceVars.badgeFg)
+        if (faceVars.accent) {
+          face.style.setProperty('--brand-accent', faceVars.accent)
+          if (!isWizz) face.classList.add('hasAccent')
         }
       }
 
@@ -921,12 +927,12 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         img.className = 'passPkLogo'
         left.append(img)
       } else {
-        const logo = createCarrierLogo(passLogoCode, brand, catalog, 'passPkLogo', pass.passBg ? (pass.passFg || '#ffffff') : '')
+        const logo = createCarrierLogo(passLogoCode, brand, catalog, 'passPkLogo', faceVars ? faceVars.fg : '')
         if (logo) left.append(logo)
       }
       el(left, 'strong', airlineName || passLogoCode || t('Посадочный талон', 'Boarding pass'), 'passCarrierName')
       const right = el(top, 'div', '', 'passDate')
-      el(right, 'strong', view.number, 'passFlightNum')
+      el(right, 'strong', view.number, 'passFlightNum' + (isWizz && faceVars?.accent ? ' isAccentPill' : ''))
       el(right, 'small', view.date ? view.date.split('-').reverse().join('.') : (matched ? wall(matched.departure, fromPort?.[2] || 'UTC').slice(0, 10).split('-').reverse().join('.') : '—'))
 
       const route = el(face, 'div', '', 'passFaceRoute')
@@ -934,14 +940,29 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (fromCity) el(depCol, 'small', fromCity)
       el(depCol, 'b', fromCode || '—')
       if (depClock) el(depCol, 'span', depClock, 'passTimeMain')
-      el(route, 'span', '✈︎', 'passRouteIcon')
+      if (typeof document.createElementNS === 'function') {
+        const ns = 'http://www.w3.org/2000/svg'
+        const plane = document.createElementNS(ns, 'svg')
+        plane.setAttribute('viewBox', '0 0 24 24')
+        plane.setAttribute('width', '22')
+        plane.setAttribute('height', '22')
+        plane.setAttribute('aria-hidden', 'true')
+        plane.setAttribute('class', 'passRouteIcon')
+        const p = document.createElementNS(ns, 'path')
+        p.setAttribute('fill', 'currentColor')
+        p.setAttribute('d', 'M2.5 19h19v2h-19v-2zm19.57-9.36c-.21-.8-1.04-1.28-1.84-1.06L14.92 10l-6.9-6.43-1.93.51 4.14 7.17-4.97 1.33-1.97-1.54-1.45.39 1.82 3.16.77 1.33 1.6-.43 5.31-1.42 4.35-1.16L21 11.49c.81-.23 1.28-1.05 1.07-1.85z')
+        plane.append(p)
+        route.append(plane)
+      } else {
+        el(route, 'span', '✈', 'passRouteIcon')
+      }
       const arrCol = el(route, 'div', '', 'passPortCol arr')
       if (toCity) el(arrCol, 'small', toCity)
       el(arrCol, 'b', toCode || '—')
       if (arrClock) el(arrCol, 'span', arrClock, 'passTimeSub')
 
       // Perforation tear line with side cutouts
-      el(face, 'div', '', 'passTearLine')
+      if (fromCode || toCode) el(face, 'div', '', 'passTearLine')
 
       const body = el(face, 'div', '', 'passFaceBody')
       // Family ticket switcher (×N passengers on the same flight)
@@ -1352,8 +1373,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           const ac = el(archList, 'article', '', 'passCard archivePassCard')
           const fp = catalog?.airports?.[ap.from]
           const tp = catalog?.airports?.[ap.to]
-          const fCity = (lang === 'en' ? fp?.[1] : fp?.[0]) || fp?.[0] || ''
-          const tCity = (lang === 'en' ? tp?.[1] : tp?.[0]) || tp?.[0] || ''
+          const fCity = (lang === 'en' ? fp?.[0] : (catalog?.ru?.[ap.from]?.[0] || fp?.[0])) || ''
+          const tCity = (lang === 'en' ? tp?.[0] : (catalog?.ru?.[ap.to]?.[0] || tp?.[0])) || ''
           const routeCities = [ap.from ? (fCity ? `${fCity} (${ap.from})` : ap.from) : '', ap.to ? (tCity ? `${tCity} (${ap.to})` : ap.to) : ''].filter(Boolean).join(' → ')
           el(ac, 'strong', [ap.number, ap.date ? ap.date.split('-').reverse().join('.') : ''].filter(Boolean).join(' · '))
           if (routeCities) el(ac, 'div', routeCities, 'archiveRouteLine')
