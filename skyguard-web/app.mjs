@@ -60,7 +60,7 @@ const dateFormats=Object.fromEntries(['ru','en-GB'].map(l=>[l,new Intl.DateTimeF
 const format=t=>dateFormats[dateLocale()].format(t)
 const cityName=code=>tr(catalog.ru?.[code]?.[0],'')||port(code)?.[0]||''
 let noticeTimer=0
-const OK_NOTICE_RE=/^(✓|Добавлен|Сохранен|Сохранён|Автоматически добавлен|Экспорт|Импорт|Восстановлен|Обновл|Профиль документов сохран|Копия |Added |Saved |Export|Import|Restored |Updated )/i
+const OK_NOTICE_RE=/^(✓|Добавлен|Сохранен|Сохранён|Автоматически добавлен|Экспорт|Импорт|Восстановлен|Обновл|Профиль документов сохран|Копия |Пример очищен|Added |Saved |Export|Import|Restored |Updated |Sample )/i
 const ERR_NOTICE_RE=/(ошибк|недоступн|не сохранен|не сохранён|не найден|не удалось|отменён|error|fail|could not|not available|not found)/i
 const notice=text=>{
   const el=$('#notice');if(!el)return
@@ -498,6 +498,17 @@ function render(){
   host.replaceChildren()
   $('#intro').hidden=!!viewKey||rows.length>0
   if(viewKey){if(shared && shared.expires>Date.now())show(shared);return}
+  const demoCount=rows.filter(r=>r.demo).length
+  if(demoCount){
+    const bar=document.createElement('div');bar.className='demoBanner'
+    const txt=document.createElement('span')
+    txt.textContent=tr(`Показан пример (${demoCount}) — ваши реальные рейсы не затрагиваются`,`Sample mode (${demoCount}) — your real flights stay untouched`)
+    const clearBtn=document.createElement('button');clearBtn.type='button';clearBtn.className='demoClearBtn'
+    clearBtn.textContent=tr('Очистить пример','Clear sample')
+    clearBtn.onclick=()=>{save(rows.filter(r=>!r.demo));notice(tr('Пример очищен','Sample cleared'))}
+    bar.append(txt,clearBtn)
+    host.append(bar)
+  }
   const now=Date.now()
   const groups=chains(rows,now)
   const activeGroups=groups.filter(g=>g.some(r=>(r.arr?.time??r.arrival)>now))
