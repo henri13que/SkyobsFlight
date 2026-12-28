@@ -693,9 +693,16 @@ body[data-tab="stats"] #journal{display:block!important}
 .transferVisa.warn{background:var(--warn-bg);color:var(--warn);border-left:3px solid var(--warn-line)}
 .transferVisa.error{background:var(--err-bg);color:var(--err);border-left:3px solid var(--err-line)}
 .passBrandLeft{display:flex;align-items:center;gap:10px}
-.passPkLogo{max-height:30px;max-width:84px;object-fit:contain;border-radius:0;flex-shrink:0;filter:drop-shadow(0 0 1px rgba(255,255,255,.55))}
+.passPkLogo{height:28px;width:auto;max-width:72px;object-fit:contain;border-radius:0;flex-shrink:0}
+.cardCarrierLogo{height:28px;width:auto;max-width:60px;object-fit:contain;flex-shrink:0}
+.cardCarrierLogo.carrierMark,.passPkLogo.carrierMark,.walletSpineLogo.carrierMark{width:28px;height:28px;fill:currentColor}
+.walletSpineLogo.carrierMark,.walletSpineLogo.carrierCircle{width:20px;height:20px}
+.cardCarrierLogo.carrierCircle,.passPkLogo.carrierCircle{width:28px;height:28px}
+img.logoTintLight{filter:brightness(0) invert(1)!important;background:transparent!important;padding:0!important;box-shadow:none!important}
+img.logoTintDark{filter:brightness(0)!important;background:transparent!important;padding:0!important;box-shadow:none!important}
+img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!important;border:1px solid rgba(255,255,255,.3)!important;filter:none!important}
 .walletSpineLeft{display:inline-flex;align-items:center;gap:8px;min-width:0}
-.walletSpineLogo{height:20px;width:auto;max-width:44px;object-fit:contain;flex-shrink:0;filter:drop-shadow(0 0 1px rgba(255,255,255,.55))}
+.walletSpineLogo{height:20px;width:auto;max-width:44px;object-fit:contain;flex-shrink:0}
 .passSegBar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .segChip{padding:4px 10px;border-radius:999px;font-size:12px;background:var(--quiet);color:var(--text-soft);border:1px solid var(--line-strong)}
 .segChip.active{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent);font-weight:700}

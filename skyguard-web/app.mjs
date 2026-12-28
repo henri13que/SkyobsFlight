@@ -1,4 +1,4 @@
-import {airlineBrand,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
+import {airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
 document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
 // Native Telegram Mini App integration (safe no-op outside Telegram WebView).
 ;(function initTgMiniApp(){
@@ -318,12 +318,9 @@ function show(row){
       topBar.classList.add('hasAccent')
     }
   }
-  if(!viewKey&&/^[A-Z0-9]{2}$/.test(carrier)){
-    const logo=new Image()
-    logo.alt=carrier;logo.referrerPolicy='no-referrer'
-    logo.onerror=()=>{if(!logo.dataset.fb){logo.dataset.fb='1';logo.src='https://pics.avs.io/200/200/'+carrier+'.png'}else logo.remove()}
-    logo.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+carrier+'.png'
-    card.querySelector('.number').prepend(logo)
+  if(!viewKey&&/^[A-Z0-9]{2,3}$/.test(carrier)){
+    const logo=createCarrierLogo(carrier,brand,catalog,'cardCarrierLogo')
+    if(logo)card.querySelector('.number').prepend(logo)
   }
   put('carrier',[catalog.airlines[carrier],a?.[0],b?.[0]].filter(Boolean).join(' · '))
   const canvas=card.querySelector('canvas')

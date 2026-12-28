@@ -4,7 +4,7 @@
 // validating carrier lookup (airlineNumericCode), offline seat/sun hint, live binding,
 // and local ICAO 9303 MRZ + visa/self-transfer verification.
 
-import { airlineBrand } from './agent.mjs'
+import { airlineBrand, createCarrierLogo } from './agent.mjs'
 import { wall } from './routes.mjs'
 import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
 import { loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
@@ -773,15 +773,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
         const spineLeft = el(btn, 'span', '', 'walletSpineLeft')
         const repLogoCode = String(rep.carrier || repCode || '').trim().toUpperCase()
-        if (/^[A-Z0-9]{2}$/.test(repLogoCode)) {
-          const sImg = document.createElement('img')
-          sImg.src = `https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/${repLogoCode}.png`
-          sImg.alt = repLogoCode
-          sImg.referrerPolicy = 'no-referrer'
-          sImg.className = 'walletSpineLogo'
-          sImg.onerror = () => { if (!sImg.dataset.fb) { sImg.dataset.fb = '1'; sImg.src = `https://pics.avs.io/200/200/${repLogoCode}.png` } else sImg.remove() }
-          spineLeft.append(sImg)
-        }
+        const sLogo = createCarrierLogo(repLogoCode, repBrand, catalog, 'walletSpineLogo', rep.passBg ? (rep.passFg || '#ffffff') : '')
+        if (sLogo) spineLeft.append(sLogo)
         el(spineLeft, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
         if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
         else if (rep.date) el(btn, 'small', rep.date.split('-').reverse().join('.'))
@@ -855,14 +848,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         img.alt = ''
         img.className = 'passPkLogo'
         left.append(img)
-      } else if (/^[A-Z0-9]{2}$/.test(passLogoCode)) {
-        const img = document.createElement('img')
-        img.src = `https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/${passLogoCode}.png`
-        img.alt = passLogoCode
-        img.referrerPolicy = 'no-referrer'
-        img.className = 'passPkLogo'
-        img.onerror = () => { if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = `https://pics.avs.io/200/200/${passLogoCode}.png` } else img.remove() }
-        left.append(img)
+      } else {
+        const logo = createCarrierLogo(passLogoCode, brand, catalog, 'passPkLogo', pass.passBg ? (pass.passFg || '#ffffff') : '')
+        if (logo) left.append(logo)
       }
       el(left, 'strong', airlineName || passLogoCode || t('Посадочный талон', 'Boarding pass'), 'passCarrierName')
       const right = el(top, 'div', '', 'passDate')
