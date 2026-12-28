@@ -851,6 +851,12 @@ article:first-child{border-top:2px solid var(--blue)}
 #notice.noticeOk{color:var(--ok);font-weight:600}
 .demoBanner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;background:var(--warn-bg);border:1px solid var(--warn-line);border-left:4px solid var(--warn);color:var(--warn);font-size:13px;font-weight:600}
 .demoClearBtn{min-height:34px;padding:6px 12px;font-size:12.5px;font-weight:700;background:var(--err);color:#fff;border:0;cursor:pointer}
+.inlinePromptDlg{width:min(92%,420px);padding:18px;border:1px solid var(--line-strong);background:var(--surface);color:var(--text)}
+.inlinePromptDlg form{display:grid;gap:12px}
+.inlinePromptDlg h3{margin:0;font-size:16px}
+.tkTrackCheck{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-soft);cursor:pointer}
+.smartSearchRow{display:flex;gap:8px;margin-bottom:10px}
+.smartSearchRow input{flex:1;min-width:0}
 #mainTabs button[data-tab-btn=wallet]{font-weight:700;color:var(--blue)}
 
 /* --- Calm SkyObs 4.0.30 animations (respects OS reduced-motion) --- */

@@ -455,6 +455,48 @@ export function savePasses(list) {
   }
 }
 
+export function restorePassesFromBackup(wirePasses) {
+  if (!Array.isArray(wirePasses) || !wirePasses.length) return 0
+  const normDisp = v => {
+    const s = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    return s === 'pdf417' || s === 'aztec' || s === 'qr' ? s : undefined
+  }
+  const restored = wirePasses.map(w => {
+    if (!w || typeof w !== 'object') return null
+    const raw = String(w.raw || w.rawValue || '').trim()
+    const dateStr = w.date || w.flightDateIso || ''
+    const refDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(dateStr + 'T12:00:00Z') : new Date()
+    const parsed = raw ? parseBcbp(raw, refDate) : null
+    return normalizePass({
+      ...(parsed || {}),
+      ...w,
+      id: w.id || undefined,
+      raw,
+      number: w.number || w.flightNumber || parsed?.number || '',
+      from: w.from || w.fromIata || parsed?.from || '',
+      to: w.to || w.toIata || parsed?.to || '',
+      date: dateStr || parsed?.date || '',
+      passenger: w.passenger || w.passengerName || parsed?.passenger || '',
+      pnr: w.pnr || parsed?.pnr || '',
+      seat: w.seat || parsed?.seat || '',
+      source: w.source || 'Backup',
+      barcodeFormat: w.barcodeFormat || w.format || 'QR',
+      displayFormat: normDisp(w.displayFormat || w.barcodeFormat || w.format),
+      archivedAt: Number.isFinite(w.archivedAt) ? w.archivedAt : 0,
+      createdAt: Number.isFinite(w.createdAt) ? w.createdAt : (Number.isFinite(w.addedAt) ? w.addedAt : Date.now()),
+      fastTrackCode: w.fastTrackCode || '',
+      loungeAccessCode: w.loungeAccessCode || '',
+      loungeProvider: w.loungeProvider || '',
+      baggageInfo: w.baggageInfo || parsed?.baggageInfo || '',
+    })
+  }).filter(Boolean)
+  if (!restored.length) return 0
+  const byId = new Map(loadPasses().map(p => [p.id, p]))
+  for (const rp of restored) byId.set(rp.id, rp)
+  savePasses([...byId.values()])
+  return restored.length
+}
+
 function el(parent, tag, text = '', cls = '') {
   const node = document.createElement(tag)
   if (text) node.textContent = text
@@ -1469,33 +1511,65 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const tkRaw = document.createElement('textarea')
     tkRaw.rows = 3
     tkRaw.placeholder = tr('Вставьте текст подтверждения брони (PNR, билет, маршрут, цена)…', 'Paste booking confirmation text (PNR, e-ticket, route, price)…')
-    const tkParseBtn = document.createElement('button')
+    const tkPdfRow = el(tkForm, 'div', '', 'actions')
+    const tkPdfLbl = el(tkPdfRow, 'label', tr('Загрузить PDF квитанции', 'Load receipt PDF'), 'quiet fileBtn')
+    const tkPdfIn = document.createElement('input')
+    tkPdfIn.type = 'file'; tkPdfIn.accept = 'application/pdf,.pdf'; tkPdfIn.hidden = true
+    tkPdfLbl.append(tkPdfIn)
+    const tkParseBtn = el(tkPdfRow, 'button', tr('Распознать текст брони', 'Parse booking text'), 'quiet')
     tkParseBtn.type = 'button'
-    tkParseBtn.className = 'quiet'
-    tkParseBtn.textContent = tr('Распознать текст брони', 'Parse booking text')
     const tkPnr = mkInput(tr('PNR / код брони · ABC123', 'PNR / booking code · ABC123'))
     const tkNo = mkInput(tr('Номер эл. билета (13 цифр)', 'E-ticket number (13 digits)'))
     const tkRoute = mkInput(tr('Маршрут или поездка · SVO → FCO', 'Route or trip · SVO → FCO'))
+    const tkFlight = mkInput(tr('Номер рейса · SU2404 (необязательно)', 'Flight number · SU2404 (optional)'))
+    const tkDate = document.createElement('input'); tkDate.type = 'date'; tkDate.setAttribute('aria-label', tr('Дата вылета', 'Departure date'))
+    const tkTime = document.createElement('input'); tkTime.type = 'time'; tkTime.setAttribute('aria-label', tr('Время вылета', 'Departure time'))
     const tkVendor = mkInput(tr('Авиакомпания или агентство', 'Airline or agency'))
     const tkBag = mkInput(tr('Тариф и багаж', 'Fare & baggage'))
     const tkPrice = mkInput(tr('Цена и валюта (необязательно)', 'Price & currency (optional)'))
-    tkParseBtn.onclick = () => {
-      const txt = tkRaw.value.trim()
-      if (!txt) return
+    const tkTrackLbl = document.createElement('label')
+    tkTrackLbl.className = 'tkTrackCheck'
+    const tkTrackBox = document.createElement('input'); tkTrackBox.type = 'checkbox'; tkTrackBox.checked = true
+    tkTrackLbl.append(tkTrackBox, ' ', tr('Также добавить рейс в «Рейсы» (если указаны номер, маршрут и дата)', 'Also add flight to Flights (when flight, route and date are set)'))
+    const parseTicketText = txt => {
       const pnrM = txt.match(/(?:pnr|booking\s*(?:ref(?:erence)?|code)|record\s*locator|confirmation(?:\s*code)?|код\s*брони(?:рования)?|номер\s*брони(?:рования)?|бронь)\s*[:#\-]?\s*([A-Z0-9]{6})\b/i)
       const tkM = txt.match(/(?:e-?ticket|ticket\s*(?:no|number|#)|электронн\w*\s*билет|номер\s*билета)\s*[:#№\-]?\s*(\d{3}[-\s]?\d{10})\b/i) || txt.match(/\b(\d{3}-\d{10})\b/)
       const rtM = txt.toUpperCase().match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
+      const flM = txt.toUpperCase().match(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b/)
+      const isoM = txt.match(/\b(20\d{2}-\d{2}-\d{2})\b/)
+      const dotM = txt.match(/\b(\d{2})\.(\d{2})\.(20\d{2})\b/)
+      const clkM = txt.match(/\b([01]\d|2[0-3]):([0-5]\d)\b/)
       const prM = txt.match(/(?:€|₽|\$|£)\s?\d[\d\s.,]{0,12}|\d[\d\s.,]{0,12}\s?(?:₽|€|\$|£|RUB|EUR|USD|GBP|руб\.?)/i)
       let found = false
       if (pnrM) { tkPnr.value = pnrM[1].toUpperCase(); found = true }
       if (tkM) { tkNo.value = tkM[1].replace(/\s+/g, ''); found = true }
       if (rtM && rtM[1] !== rtM[2]) { tkRoute.value = `${rtM[1]} → ${rtM[2]}`; found = true }
+      if (flM && !['PN', 'NO', 'ID', 'KM', 'KG'].includes(flM[1])) { tkFlight.value = flM[1] + flM[2]; found = true }
+      if (isoM && !tkDate.value) { tkDate.value = isoM[1]; found = true }
+      else if (dotM && !tkDate.value) { tkDate.value = `${dotM[3]}-${dotM[2]}-${dotM[1]}`; found = true }
+      if (clkM && !tkTime.value) { tkTime.value = clkM[0]; found = true }
       if (prM) { tkPrice.value = prM[0].trim().replace(/\s+/g, ' '); found = true }
       report(found ? tr('Поля заполнены из текста. Проверьте перед сохранением.', 'Fields filled from text. Review before saving.') : tr('Не удалось распознать PNR, билет или маршрут.', 'Could not detect PNR, ticket number or route.'), found ? 'ok' : 'warn')
     }
+    tkParseBtn.onclick = () => { const txt = tkRaw.value.trim(); if (txt) parseTicketText(txt) }
+    tkPdfIn.onchange = async () => {
+      const f = tkPdfIn.files?.[0]; tkPdfIn.value = ''
+      if (!f) return
+      try {
+        const pdfText = await extractPdfTextBestEffort(new Uint8Array(await f.arrayBuffer()))
+        if (!pdfText || !pdfText.trim()) {
+          report(tr('Текст в PDF не найден — попробуйте скопировать текст письма вручную.', 'No text found in PDF — try pasting confirmation text manually.'), 'warn')
+          return
+        }
+        tkRaw.value = pdfText.slice(0, 4000)
+        parseTicketText(pdfText)
+      } catch {
+        report(tr('Не удалось прочитать PDF.', 'Could not read the PDF.'), 'error')
+      }
+    }
     const tkBtn = el(tkForm, 'button', tr('Сохранить билет', 'Save ticket'), ''); tkBtn.type = 'button'
     tkBtn.onclick = () => {
-      if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim()) return
+      if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim() && !tkFlight.value.trim()) return
       const next = [{
         id: 'tk-' + Date.now(),
         pnr: tkPnr.value.trim().toUpperCase().slice(0, 12),
@@ -1506,9 +1580,23 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         price: tkPrice.value.trim().slice(0, 32),
         addedAt: Date.now(),
       }, ...loadTickets()]
-      if (saveTickets(next)) { report(tr('Билет сохранён локально.', 'Ticket saved locally.'), 'ok'); paint() }
+      if (saveTickets(next)) {
+        const rtM = tkRoute.value.toUpperCase().match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
+        if (tkTrackBox.checked && onTrackPass && tkFlight.value.trim() && rtM && rtM[1] !== rtM[2] && tkDate.value) {
+          onTrackPass({
+            number: normNum(tkFlight.value.trim()),
+            from: rtM[1],
+            to: rtM[2],
+            date: tkDate.value,
+            boarding: tkTime.value || '',
+            source: 'Booking',
+          })
+        }
+        report(tr('Билет сохранён локально.', 'Ticket saved locally.'), 'ok')
+        paint()
+      }
     }
-    tkForm.append(tkRaw, tkParseBtn, tkPnr, tkNo, tkRoute, tkVendor, tkBag, tkPrice, tkBtn)
+    tkForm.append(tkRaw, tkPdfRow, tkPnr, tkNo, tkRoute, tkFlight, tkDate, tkTime, tkVendor, tkBag, tkPrice, tkTrackLbl, tkBtn)
     if (tickets.length) {
       const tkList = el(tkWrap, 'div', '', 'passList')
       for (const tk of tickets) {
@@ -1774,36 +1862,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         saveLounges(decoded.loungeCards)
         saveTw(decoded.travelWalletItems)
         if (decoded.boardingPasses?.length) {
-          const restored = decoded.boardingPasses.map(w => {
-            const raw = w.raw || w.rawValue || ''
-            const parsed = raw ? parseBcbp(raw, w.date || w.flightDateIso ? new Date((w.date || w.flightDateIso) + 'T12:00:00Z') : new Date()) : null
-            return normalizePass({
-              ...(parsed || {}),
-              id: w.id || undefined,
-              raw,
-              number: w.number || w.flightNumber || parsed?.number || '',
-              from: w.from || w.fromIata || parsed?.from || '',
-              to: w.to || w.toIata || parsed?.to || '',
-              date: w.date || w.flightDateIso || parsed?.date || '',
-              passenger: w.passenger || w.passengerName || parsed?.passenger || '',
-              pnr: w.pnr || parsed?.pnr || '',
-              seat: w.seat || parsed?.seat || '',
-              source: w.source || 'Backup',
-              barcodeFormat: w.format || 'QR',
-              displayFormat: w.displayFormat || w.format || 'QR',
-              archivedAt: w.archivedAt || 0,
-              fastTrackCode: w.fastTrackCode || '',
-              loungeAccessCode: w.loungeAccessCode || '',
-              loungeProvider: w.loungeProvider || '',
-              baggageInfo: w.baggageInfo || parsed?.baggageInfo || '',
-            })
-          }).filter(Boolean)
-          if (restored.length) {
-            const byId = new Map(passes.map(p => [p.id, p]))
-            for (const rp of restored) byId.set(rp.id, rp)
-            passes = [...byId.values()]
-            savePasses(passes)
-          }
+          restorePassesFromBackup(decoded.boardingPasses)
+          passes = loadPasses()
         }
         if (decoded.tickets?.length) saveTickets(decoded.tickets)
         if (decoded.guestPassIds?.length) {

@@ -253,6 +253,11 @@ export const EXTRA_EN = {
   'Пока нет посадочных талонов': 'No boarding passes yet',
   'Добавьте талон вручную, вставьте строку IATA BCBP (M1/M2), загрузите .pkpass, PDF или скриншот QR/PDF417.': 'Add a pass by hand, paste an IATA BCBP string (M1/M2), or upload a .pkpass, a PDF or a screenshot of the QR/PDF417 code.',
 
+  // Smart search
+  'Умный поиск: SU2404, SVO-IST или Москва': 'Smart search: SU2404, SVO-IST or Moscow',
+  'Умный поиск: рейс, маршрут или аэропорт': 'Smart search: flight, route or airport',
+  'Из брони · статус не проверялся': 'From booking · status not checked',
+
   // Wallet: pass card
   'Зона/группа': 'Zone/group',
   'Ручн. кладь': 'Cabin bag',

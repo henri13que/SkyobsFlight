@@ -29,7 +29,7 @@ import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normali
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
-import {renderWalletView,loadPasses,savePasses,PASS_STORE} from './wallet.mjs'
+import {renderWalletView,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
@@ -1416,20 +1416,22 @@ function ensureFlightsForPass(pass){
     const fromTz=tz(from),toTz=tz(to)
     const exists=nextRows.some(r=>canonical(r.number)===num&&r.from===from&&r.to===to&&wall(r.departure,fromTz).slice(0,10)===dateIso)
     if(exists)continue
-    const hasTime=Boolean(s.boarding&&/^\d{2}:\d{2}$/.test(s.boarding))
-    const depClock=hasTime?s.boarding:'12:00'
+    const depRaw=s.boarding||s.departureTime||''
+    const hasTime=Boolean(depRaw&&/^\d{2}:\d{2}$/.test(depRaw))
+    const depClock=hasTime?depRaw:'12:00'
     let depMs=null
     try{depMs=instant(dateIso+'T'+depClock,fromTz)}catch{depMs=Date.parse(dateIso+'T12:00:00Z')}
     if(!Number.isFinite(depMs))continue
     const arrMs=depMs+2*3600000
+    const isBooking=s.source==='Booking'
     const row=flight({
       number:num,
       from,
       to,
       departure:depMs,
       arrival:arrMs,
-      status:hasTime?'Из посадочного · статус не проверялся':'Время не указано · уточните из билета',
-      source:'BoardingPass',
+      status:hasTime?(isBooking?'Из брони · статус не проверялся':'Из посадочного · статус не проверялся'):'Время не указано · уточните из билета',
+      source:isBooking?'Booking':'BoardingPass',
       gate:s.gate||undefined,
       departureTerminal:s.terminal||undefined,
     })
@@ -1878,6 +1880,43 @@ function paintInlineResults(items){
     })
   }
 }
+if($('#inlineSmartForm'))$('#inlineSmartForm').onsubmit=e=>{
+  e.preventDefault()
+  const inp=$('#inlineSmartQuery')
+  const q=String(inp?.value||'').trim()
+  if(!q)return
+  const f=$('#inlineFind')?.elements
+  if(!f)return
+  const flightRe=/^([A-Z0-9]{2,3})\s*(\d{1,4}[A-Z]?)$/i
+  const routeSep=/^(.+?)\s*(?:→|->|-|–|—)\s*(.+)$/
+  const fm=flightRe.exec(q)
+  if(fm&&!(q.length===3&&port(q.toUpperCase()))){
+    setInlineMode('number')
+    f.number.value=(fm[1]+fm[2]).toUpperCase()
+    $('#inlineFind').requestSubmit()
+    return
+  }
+  const rm=routeSep.exec(q)
+  const parts=rm?[rm[1].trim(),rm[2].trim()]:(q.split(/\s+/).filter(Boolean).length===2?q.split(/\s+/).filter(Boolean):null)
+  if(parts&&parts.length===2){
+    const c1=resolvePortCode(parts[0]),c2=resolvePortCode(parts[1])
+    setInlineMode('route')
+    f.from.value=c1||parts[0]
+    f.to.value=c2||parts[1]
+    if(c1&&c2&&c1!==c2)$('#inlineFind').requestSubmit()
+    return
+  }
+  const single=resolvePortCode(q)
+  if(single){
+    setInlineMode('board')
+    f.station.value=single
+    $('#inlineFind').requestSubmit()
+  }else{
+    setInlineMode('number')
+    f.number.value=q.toUpperCase()
+    $('#inlineFind').requestSubmit()
+  }
+}
 if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   e.preventDefault()
   const k=$('#inlineProvider').value
@@ -2062,9 +2101,9 @@ function setupSettingsHub(){
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
       const a=document.createElement('a');a.href=url;a.download='skyobs-wallet.skyobs-wallet';a.click()
       setTimeout(()=>URL.revokeObjectURL(url),1000)
-      showHubStatus('Копия кошелька .skyobs-wallet сохранена.','ok')
+      showHubStatus(tr('✓ Копия кошелька .skyobs-wallet сохранена.','✓ Wallet backup .skyobs-wallet saved.'),'ok')
     }catch(e){
-      showHubStatus(e?.message==='password'?'Пароль должен быть не короче 12 символов.':'Не удалось создать копию кошелька.','error')
+      showHubStatus(e?.message==='password'?tr('Пароль должен быть не короче 12 символов.','Password must be at least 12 characters.'):tr('Не удалось создать копию кошелька.','Could not create wallet backup.'),'error')
     }
   }
   if($('#dhImportWallet'))$('#dhImportWallet').onchange=async()=>{
@@ -2075,15 +2114,15 @@ function setupSettingsHub(){
       saveBaggageItems(decoded.baggageItems)
       localStorage.setItem('skyobs.loungeCards.v1',JSON.stringify(decoded.loungeCards))
       localStorage.setItem('skyobs.travelWallet.v1',JSON.stringify(decoded.travelWalletItems))
-      if(decoded.boardingPasses?.length)localStorage.setItem('skyobs_passes_v1',JSON.stringify(decoded.boardingPasses))
+      const restoredPasses=decoded.boardingPasses?.length?restorePassesFromBackup(decoded.boardingPasses):0
       if(decoded.tickets?.length)localStorage.setItem('skyobs.tickets.v1',JSON.stringify(decoded.tickets))
       if(decoded.guestPassIds?.length)localStorage.setItem('skyobs.guestPasses.v1',JSON.stringify(decoded.guestPassIds))
       refreshHubCounts()
-      const extra=[decoded.boardingPasses?.length?`, талоны ${decoded.boardingPasses.length}`:'',decoded.tickets?.length?`, билеты ${decoded.tickets.length}`:''].join('')
-      showHubStatus(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}${extra}`,'ok')
+      const extra=[restoredPasses?tr(`, талоны ${restoredPasses}`,`, passes ${restoredPasses}`):'',decoded.tickets?.length?tr(`, билеты ${decoded.tickets.length}`,`, tickets ${decoded.tickets.length}`):''].join('')
+      showHubStatus(tr(`✓ Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}${extra}`,`✓ Restored: bags ${decoded.baggageItems.length}, lounge ${decoded.loungeCards.length}, cards ${decoded.travelWalletItems.length}${extra}`),'ok')
       if(currentTab==='wallet')renderWallet()
     }catch{
-      showHubStatus('Неверный пароль или повреждённый файл .skyobs-wallet.','error')
+      showHubStatus(tr('Неверный пароль или повреждённый файл .skyobs-wallet.','Wrong password or damaged .skyobs-wallet file.'),'error')
     }
   }
 }

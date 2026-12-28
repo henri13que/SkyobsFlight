@@ -25,11 +25,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +58,8 @@ internal data class TicketRecord(
 internal object TicketStore {
     private const val PREFS = "skyobs_tickets_v1"
     private const val KEY = "items"
+    private val _revision = MutableStateFlow(0)
+    val revision: StateFlow<Int> = _revision.asStateFlow()
 
     fun load(context: Context): List<TicketRecord> = runCatching {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]").orEmpty()
@@ -89,13 +95,15 @@ internal object TicketStore {
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+        _revision.value++
     }
 }
 
 @Composable
 internal fun TicketsSection() {
     val context = LocalContext.current
-    var tickets by remember { mutableStateOf(TicketStore.load(context)) }
+    val rev by TicketStore.revision.collectAsState()
+    var tickets by remember(rev) { mutableStateOf(TicketStore.load(context)) }
     var formOpen by rememberSaveable { mutableStateOf(false) }
     var pnr by rememberSaveable { mutableStateOf("") }
     var ticketNo by rememberSaveable { mutableStateOf("") }

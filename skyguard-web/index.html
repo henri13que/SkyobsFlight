@@ -27,6 +27,10 @@
 <section id="walletSection" hidden aria-label="Кошелёк: посадочные, карты и проходы"></section>
 <section id="searchSection" hidden aria-labelledby="searchTitle">
 <div class="bar"><h1 id="searchTitle">Поиск</h1><button id="searchManualBtn" type="button" class="quiet">Ввести вручную</button></div>
+<form id="inlineSmartForm" class="smartSearchRow">
+<input type="search" id="inlineSmartQuery" placeholder="Умный поиск: SU2404, SVO-IST или Москва" aria-label="Умный поиск: рейс, маршрут или аэропорт" autocomplete="off">
+<button type="submit" class="quiet">Найти</button>
+</form>
 <div class="subTabs" role="tablist" aria-label="Режим поиска">
 <button type="button" data-search-mode="number" aria-pressed="true">По номеру</button>
 <button type="button" data-search-mode="route" aria-pressed="false">По маршруту</button>

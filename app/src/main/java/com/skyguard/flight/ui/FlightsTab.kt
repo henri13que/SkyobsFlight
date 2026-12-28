@@ -1295,6 +1295,7 @@ fun FlightDetailsDialog(
     onLookupInbound: () -> Unit = {},
     onSetPassengerDeadlines: ((String, PassengerDeadlineOverrides?) -> Unit)? = null,
     yandexCopyright: YandexCopyright? = null,
+    onClearDemo: (() -> Unit)? = null,
 ) {
     val now = sourceClock()
     androidx.compose.runtime.LaunchedEffect(flight.id, archived, flight.status, flight.hasLandedAtDestination(now)) {
@@ -1396,7 +1397,9 @@ fun FlightDetailsDialog(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (flight.isDemo) item(key = "demo_notice") { DemoNotice() }
+                    if (flight.isDemo) item(key = "demo_notice") {
+                        DemoNotice(onClearDemo?.let { clear -> { clear(); onDismiss() } })
+                    }
                     item(key = "routeMap") {
                         val route = flight.copy(live = flight.routeObservation(now))
                         val obs = flight.routeObservation(now)

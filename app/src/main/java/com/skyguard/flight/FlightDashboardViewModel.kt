@@ -502,7 +502,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             if (!AviationRegistry.hasImportedAirports) repo.loadCachedAirportRegistry()
             val batch = withContext(Dispatchers.Default) { demoFlights(System.currentTimeMillis()) }
             var saved: List<TrackedFlight> = _ui.value.flights
-            for (f in batch) saved = repo.saveFlight(f)
+            for (f in batch) saved = repo.addFlight(f)
             _ui.update {
                 it.copy(
                     flights = sort(saved),
@@ -560,6 +560,16 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         }
     }
     fun getProfileLoungeCodes(): List<ProfileLoungeCode> = repo.getProfileLoungeCodes()
+
+    /** Перечитывает сохранённые талоны и лаунж-карты после восстановления .skyobs-wallet v2. */
+    fun reloadWalletFromStorage() {
+        viewModelScope.launch {
+            val passes = withContext(Dispatchers.IO) { repo.getSavedBoardingPasses() }
+            val lounges = withContext(Dispatchers.IO) { repo.getProfileLoungeCodes() }
+            _ui.update { it.copy(boardingPasses = passes, profileLoungeCodes = lounges) }
+        }
+    }
+    fun notifySnackbar(message: String) = _ui.update { it.copy(snackbar = message) }
     fun variFlightUsage(): Pair<Int, Int> = repo.variFlightUsage()
 
     suspend fun boostFlightData(flightId: String): String {

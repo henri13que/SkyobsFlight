@@ -321,6 +321,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onAttachLounge = { id -> viewModel.openScannerForPass(id, ScanKind.LOUNGE) },
                 openImportRequest = walletImportRequest,
                 onImportBcbpText = viewModel::importBcbpText,
+                onWalletRestored = viewModel::reloadWalletFromStorage,
                 contentPadding = padding,
             )
         }
@@ -373,6 +374,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                     viewModel.trackManualFlight(tracked)
                 } else {
                     viewModel.selectTab(AppTab.WALLET)
+                    viewModel.notifySnackbar(tr("\u2713 Билет сохранён в Кошелёк", "\u2713 Ticket saved to Wallet"))
                 }
             },
         )
@@ -427,6 +429,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 viewModel.selectBoardingPass(id, seg)
             },
             onMapVisibilityChanged = { visible -> viewModel.setLiveMapFlight(if (visible) flight.id else null) },
+            onClearDemo = viewModel::clearDemoFlights,
             isMapActive = state.archivedSelection == null && state.routeRepair == null &&
                 state.selectedAirportForDetails == null && state.fids.airport == null &&
                 !state.showSettings && !state.showScanner && !showManualFlight &&

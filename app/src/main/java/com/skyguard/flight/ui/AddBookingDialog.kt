@@ -139,7 +139,10 @@ internal fun AddBookingDialog(
     }
 
     val routeMatch = ROUTE_PAIR_RE.find(route.uppercase())
-    val canAlsoTrack = flightNo.isNotBlank() && routeMatch != null && date.matches(Regex("""\d{4}-\d{2}-\d{2}"""))
+    val validRoute = routeMatch != null && routeMatch.groupValues[1] != routeMatch.groupValues[2]
+    val validDate = date.matches(Regex("""\d{4}-\d{2}-\d{2}""")) &&
+        runCatching { java.time.LocalDate.parse(date) }.isSuccess
+    val canAlsoTrack = flightNo.isNotBlank() && validRoute && validDate
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(

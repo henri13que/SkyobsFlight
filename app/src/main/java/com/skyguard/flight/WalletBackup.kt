@@ -98,6 +98,7 @@ internal object WalletBackup {
         val rawValue: String? = null,
         val raw: String? = null,
         val format: String? = null,
+        val barcodeFormat: String? = null,
         val displayFormat: String? = null,
         val source: String? = null,
         val addedAt: Long? = null,
@@ -329,10 +330,12 @@ internal object WalletBackup {
         }
         val passes = wire.boardingPasses.orEmpty().mapNotNull { w ->
             val raw = (w.rawValue ?: w.raw).orEmpty()
-            val fmt = w.format?.let { runCatching { BarcodeDisplayFormat.valueOf(it.uppercase()) }.getOrNull() }
-                ?: BarcodeDisplayFormat.QR
-            val dispFmt = w.displayFormat?.let { runCatching { BarcodeDisplayFormat.valueOf(it.uppercase()) }.getOrNull() }
-                ?: fmt
+            fun parseFmt(s: String?): BarcodeDisplayFormat? =
+                s?.uppercase()?.replace("_", "")?.replace("-", "")?.let {
+                    runCatching { BarcodeDisplayFormat.valueOf(it) }.getOrNull()
+                }
+            val fmt = parseFmt(w.barcodeFormat ?: w.format) ?: BarcodeDisplayFormat.QR
+            val dispFmt = parseFmt(w.displayFormat) ?: fmt
             val dateIso = (w.flightDateIso ?: w.date)?.takeIf(String::isNotBlank)
             val refDate = dateIso?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
                 ?: java.time.LocalDate.now()
@@ -387,8 +390,15 @@ internal object WalletBackup {
     fun applyToDevice(context: android.content.Context, bundle: WalletBackupBundle) {
         BaggageStore.saveAll(context, bundle.baggageItems)
         TravelWalletStore.replaceAll(context, bundle.travelWalletItems)
-        if (bundle.tickets.isNotEmpty()) TicketStore.save(context, bundle.tickets)
-        if (bundle.guestPassIds.isNotEmpty()) GuestPassStore.replaceAll(context, bundle.guestPassIds)
+        if (bundle.tickets.isNotEmpty()) {
+            val existingTickets = TicketStore.load(context)
+            val mergedTickets = (existingTickets + bundle.tickets).associateBy { it.id }.values.toList()
+            TicketStore.save(context, mergedTickets)
+        }
+        if (bundle.guestPassIds.isNotEmpty()) {
+            val mergedGuests = GuestPassStore.load(context) + bundle.guestPassIds
+            GuestPassStore.replaceAll(context, mergedGuests)
+        }
         context.getSharedPreferences("skyguard_prefs", android.content.Context.MODE_PRIVATE).edit {
             putString("profile_lounge_codes_v1", gson.toJson(bundle.loungeCards))
             if (bundle.boardingPasses.isNotEmpty()) {
@@ -403,6 +413,7 @@ internal object WalletBackup {
 @Composable
 internal fun WalletBackupPanel(
     profileLoungeCodes: List<ProfileLoungeCode>,
+    onRestored: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val resolver = context.contentResolver
@@ -514,20 +525,28 @@ internal fun WalletBackupPanel(
             onDismissRequest = { pending = null },
             title = { Text(stringResource(R.string.wb_confirm_title)) },
             text = {
-                Text(
-                    stringResource(
-                        R.string.wb_confirm_body,
-                        bundle.baggageItems.size,
-                        bundle.loungeCards.size,
-                        bundle.travelWalletItems.size,
-                    ),
+                val base = stringResource(
+                    R.string.wb_confirm_body,
+                    bundle.baggageItems.size,
+                    bundle.loungeCards.size,
+                    bundle.travelWalletItems.size,
                 )
+                val extras = listOfNotNull(
+                    bundle.boardingPasses.takeIf { it.isNotEmpty() }?.let {
+                        tr("Посадочные талоны: ", "Boarding passes: ") + it.size
+                    },
+                    bundle.tickets.takeIf { it.isNotEmpty() }?.let {
+                        tr("Билеты и брони: ", "Tickets & bookings: ") + it.size
+                    },
+                ).joinToString("\n")
+                Text(if (extras.isNotBlank()) "$base\n\n$extras" else base)
             },
             confirmButton = {
                 TextButton(onClick = {
                     pending = null
                     WalletBackup.applyToDevice(context, bundle)
-                    statusText = msgRestored
+                    onRestored()
+                    statusText = "\u2713 $msgRestored"
                 }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.wb_restore)) }
             },
             dismissButton = { TextButton(onClick = { pending = null }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.bag_cancel)) } },

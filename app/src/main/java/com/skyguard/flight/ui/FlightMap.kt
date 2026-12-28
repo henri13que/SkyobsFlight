@@ -236,19 +236,19 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
     }
     plane?.takeIf { current }?.let { p ->
         viewport.hasLivePulse = true
+        val density = ctx.resources.displayMetrics.density
+        val pulsePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 2.2f * density
+        }
         map.overlays += object : org.osmdroid.views.overlay.Overlay() {
             override fun draw(canvas: android.graphics.Canvas, view: MapView, shadow: Boolean) {
                 if (shadow) return
                 val pt = view.projection.toPixels(p, null)
-                val density = ctx.resources.displayMetrics.density
                 val radius = (12f + 22f * viewport.pulsePhase) * density
                 val alpha = ((1f - viewport.pulsePhase) * 110f).toInt().coerceIn(0, 255)
-                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    style = android.graphics.Paint.Style.STROKE
-                    strokeWidth = 2.2f * density
-                    color = android.graphics.Color.argb(alpha, 0, 148, 255)
-                }
-                canvas.drawCircle(pt.x.toFloat(), pt.y.toFloat(), radius, paint)
+                pulsePaint.color = android.graphics.Color.argb(alpha, 0, 148, 255)
+                canvas.drawCircle(pt.x.toFloat(), pt.y.toFloat(), radius, pulsePaint)
             }
         }
         map.overlays += Marker(map).apply {

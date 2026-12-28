@@ -181,6 +181,7 @@ fun WalletTab(
     onAttachLounge: (String) -> Unit,
     openImportRequest: Int = 0,
     onImportBcbpText: ((String) -> Unit)? = null,
+    onWalletRestored: () -> Unit = {},
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
@@ -243,7 +244,8 @@ fun WalletTab(
             }
         }
     }
-    var guestPassIds by remember { mutableStateOf(com.skyguard.flight.GuestPassStore.load(context)) }
+    val guestRev by com.skyguard.flight.GuestPassStore.revision.collectAsStateWithLifecycle()
+    var guestPassIds by remember(guestRev) { mutableStateOf(com.skyguard.flight.GuestPassStore.load(context)) }
     if (showVisaPdfDialog && archivedPasses.isNotEmpty()) {
         VisaPdfExportDialog(
             passes = archivedPasses,
@@ -758,7 +760,7 @@ fun WalletTab(
                     TravelWalletSection()
                 }
                 item(key = "wallet_backup_panel") {
-                    com.skyguard.flight.WalletBackupPanel(profileLoungeCodes)
+                    com.skyguard.flight.WalletBackupPanel(profileLoungeCodes, onRestored = onWalletRestored)
                 }
                 if (archivedPasses.isNotEmpty()) {
                     item {

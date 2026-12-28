@@ -256,6 +256,34 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     client.clear(k);removeLocalKey(k);transport.value=client.mode(k);describe();field.value='';onChange(k)
     await store()('removeItem',k);report('Ключ удалён из Telegram, браузера и вкладки.')
   })
+  const askKeySecret=(title,confirmTwice=false)=>new Promise(resolve=>{
+    const dlg=document.createElement('dialog')
+    dlg.className='inlinePromptDlg'
+    const form=document.createElement('form')
+    const h=document.createElement('h3');h.textContent=title
+    const p1=document.createElement('input');p1.type='password';p1.autocomplete='off';p1.placeholder=tr('Пароль (от 12 символов)','Password (12+ chars)')
+    form.append(h,p1)
+    let p2=null
+    if(confirmTwice){p2=document.createElement('input');p2.type='password';p2.autocomplete='off';p2.placeholder=tr('Повторите пароль','Repeat password');form.append(p2)}
+    const err=document.createElement('small');err.className='muted';err.style.color='var(--err)';err.hidden=true
+    form.append(err)
+    const acts=document.createElement('div');acts.className='actions'
+    const ok=document.createElement('button');ok.type='submit';ok.textContent=tr('Продолжить','Continue')
+    const cancel=document.createElement('button');cancel.type='button';cancel.className='quiet';cancel.textContent=tr('Отмена','Cancel')
+    acts.append(ok,cancel);form.append(acts);dlg.append(form)
+    let done=false
+    const finish=v=>{if(done)return;done=true;dlg.close();dlg.remove();resolve(v)}
+    cancel.onclick=()=>finish(null)
+    dlg.oncancel=e=>{e.preventDefault();finish(null)}
+    form.onsubmit=e=>{
+      e.preventDefault()
+      if(confirmTwice&&p1.value.length<12){err.textContent=tr('Пароль должен быть не короче 12 символов.','Password must be at least 12 characters.');err.hidden=false;return}
+      if(confirmTwice&&p1.value!==p2.value){err.textContent=tr('Пароли не совпадают.','Passwords do not match.');err.hidden=false;return}
+      if(!p1.value){err.textContent=tr('Введите пароль.','Enter password.');err.hidden=false;return}
+      finish(p1.value)
+    }
+    document.body.append(dlg);dlg.showModal();p1.focus()
+  })
   if($('#exportKeys'))$('#exportKeys').onclick=async()=>{
     const saved=readLocalKeys()
     const payload={}
@@ -265,11 +293,8 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     }
     const count=Object.keys(payload).length
     if(!count)return show('Нет ключей для выгрузки. Сначала примените хотя бы один ключ.')
-    const pass=prompt(tr('Задайте пароль для шифрования файла ключей (не менее 12 символов):','Choose a password to encrypt the key file (at least 12 characters):'))
+    const pass=await askKeySecret(tr('Пароль для шифрования .skyobs-keys','Password to encrypt .skyobs-keys'),true)
     if(pass===null)return
-    if(pass.length<12)return show('Пароль должен быть не короче 12 символов.')
-    const again=prompt(tr('Повторите пароль:','Repeat the password:'))
-    if(again!==pass)return show('Пароли не совпадают.')
     try{
       show('Шифрование ключей…')
       const bytes=await encodeApiKeys(payload,pass)
@@ -278,13 +303,13 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
       link.click()
       setTimeout(()=>URL.revokeObjectURL(link.href),2000)
-      show('Файл .skyobs-keys сохранён (ключей: '+count+'). Его можно загружать повторно в браузер и Telegram.')
+      show('✓ Файл .skyobs-keys сохранён (ключей: '+count+'). Его можно загружать повторно в браузер и Telegram.')
     }catch{show('Не удалось зашифровать файл ключей.')}
   }
   if($('#keysFile'))$('#keysFile').onchange=async()=>{
     const file=$('#keysFile').files?.[0];$('#keysFile').value=''
     if(!file)return
-    const pass=prompt(tr('Введите пароль от файла .skyobs-keys:','Enter the password of the .skyobs-keys file:'))
+    const pass=await askKeySecret(tr('Пароль от файла .skyobs-keys','Password for .skyobs-keys file'),false)
     if(!pass)return
     try{
       show('Расшифровка ключей…')
@@ -306,7 +331,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       }
       if(!loaded.length)return show('В файле не найдено подходящих ключей.')
       if(dialog.open)display()
-      show('Загружено ключей: '+loaded.length+' ('+loaded.join(', ')+')'+(shouldPersist?' · сохранено на устройстве.':'.'))
+      show('✓ Загружено ключей: '+loaded.length+' ('+loaded.join(', ')+')'+(shouldPersist?' · сохранено на устройстве.':'.'))
     }catch(e){
       show(e?.message==='format'?'Файл не похож на архив ключей .skyobs-keys.':'Не удалось расшифровать ключи. Проверьте пароль.')
     }
