@@ -29,6 +29,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -422,7 +423,10 @@ private fun AirportCard(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (ap.isRussianAirport) {
                     ap.airspaceStatus?.let { st ->
                         val tone = st.tone()
@@ -1091,7 +1095,10 @@ fun AirportDetailsDialog(
                                     Text("$it°C", fontSize = 24.sp, fontWeight = FontWeight.Black, color = temperatureInk(it))
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 airport.airspaceStatus?.takeIf { airport.isRussianAirport }
                                     ?.let { StatusPill(it.title, it.tone()) }
                                 airport.weatherSeverity?.takeUnless { metarExpired }?.let { StatusPill(it.title, it.tone()) }

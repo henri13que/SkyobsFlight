@@ -79,12 +79,24 @@ internal fun StatPanel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun RowScope.StatValue(value: String, caption: String, color: Color = MaterialTheme.colorScheme.onSurface, large: Boolean = false) {
-    Column(Modifier.weight(1f)) {
-        Text(value, color = color, style = if (large) MaterialTheme.typography.headlineMedium.copy(fontFamily = TextFamily) else MaterialTheme.typography.titleMedium,
-            fontWeight = if (large) FontWeight.Normal else FontWeight.Medium)
-        Text(caption, color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
+internal fun StatMetric(value: String, caption: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface, large: Boolean = false) {
+    val largeFont = LocalDensity.current.fontScale >= 1.3f
+    Column(modifier) {
+        Text(
+            value,
+            color = color,
+            style = if (large) {
+                (if (largeFont) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium).copy(fontFamily = TextFamily)
+            } else MaterialTheme.typography.titleMedium,
+            fontWeight = if (large) FontWeight.Normal else FontWeight.Medium,
+        )
+        Text(caption, color = SkyTheme.colors.muted, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+@Composable
+internal fun RowScope.StatValue(value: String, caption: String, color: Color = MaterialTheme.colorScheme.onSurface, large: Boolean = false) {
+    StatMetric(value, caption, Modifier.weight(1f), color, large)
 }
 
 @Composable
@@ -120,11 +132,20 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
                 StatValue(countries.toString(),tr("Страны¹", "Countries¹"),SkyTheme.colors.warn,true)
             }
             HorizontalDivider(color = SkyTheme.colors.muted.copy(alpha = .2f))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatValue(if (distances.isEmpty()) "—" else tr("≈ %,d км", "≈ %,d km").format(distances.sumOf { it.toLong() }),
-                    tr("По дуге · ", "Great circle · ") + distances.size + "/" + rows.size,SkyTheme.colors.accent)
-                StatValue(if (timed.isEmpty()) "—" else profileTime(timed.sum()),
-                    tr("В пути · ", "Travel time · ") + timed.size + "/" + rows.size)
+            val distText = if (distances.isEmpty()) "—" else tr("≈ %,d км", "≈ %,d km").format(distances.sumOf { it.toLong() })
+            val distCap = tr("По дуге · ", "Great circle · ") + distances.size + "/" + rows.size
+            val timeText = if (timed.isEmpty()) "—" else profileTime(timed.sum())
+            val timeCap = tr("В пути · ", "Travel time · ") + timed.size + "/" + rows.size
+            if (LocalDensity.current.fontScale >= 1.3f) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatMetric(distText, distCap, color = SkyTheme.colors.accent)
+                    StatMetric(timeText, timeCap)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatValue(distText, distCap, SkyTheme.colors.accent)
+                    StatValue(timeText, timeCap)
+                }
             }
             Text(tr("¹ Включая пересадки", "¹ Including transfers"),color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
         }
@@ -157,12 +178,22 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
         }
         months.record?.let { record ->
             val best = calendarMonths[record.takeLast(2).toInt() - 1] + " " + record.take(4)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (months.multipleYears) {
-                    StatValue(calendarMonths[months.totals.indexOf(max)] + " · " + max, tr("Сумма за все годы", "Total for all years"),SkyTheme.colors.warn)
+            val bestLabel = if (future) tr("Самый загруженный месяц", "Busiest month") else tr("Рекорд за один месяц", "Most in one month")
+            val bestColor = if (months.multipleYears) SkyTheme.colors.heading else SkyTheme.colors.warn
+            if (LocalDensity.current.fontScale >= 1.3f) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (months.multipleYears) {
+                        StatMetric(calendarMonths[months.totals.indexOf(max)] + " · " + max, tr("Сумма за все годы", "Total for all years"), color = SkyTheme.colors.warn)
+                    }
+                    StatMetric(best + " · " + months.count, bestLabel, color = bestColor)
                 }
-                StatValue(best + " · " + months.count, if (future) tr("Самый загруженный месяц", "Busiest month") else tr("Рекорд за один месяц", "Most in one month"),
-                    if (months.multipleYears) SkyTheme.colors.heading else SkyTheme.colors.warn)
+            } else {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (months.multipleYears) {
+                        StatValue(calendarMonths[months.totals.indexOf(max)] + " · " + max, tr("Сумма за все годы", "Total for all years"),SkyTheme.colors.warn)
+                    }
+                    StatValue(best + " · " + months.count, bestLabel, bestColor)
+                }
             }
         }
     }

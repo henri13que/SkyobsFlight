@@ -456,7 +456,9 @@ private fun FlightCardContent(
             // Узкая фирменная шапка в цветах авиакомпании (или светлая посадочная плашка, как в карточке клиента).
             val headerBrush = remember(brand) { brand?.headerBrush() }
             CompositionLocalProvider(LocalContentColor provides headerFg) {
-                Row(
+                val headerLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.35f
+                val headerStatusText = LocalContext.current.flightStatus(flight.status, flight.statusRaw)
+                Column(
                     modifier = Modifier.fillMaxWidth()
                         .then(
                             when {
@@ -479,48 +481,58 @@ private fun FlightCardContent(
                             }
                         }
                         .padding(start = if (brand?.accent != null && brand.accent != headerFg) 18.dp else 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CarrierLogo(
-                        code = brand?.brandCode ?: headerPrefix,
-                        vector = brand?.mark,
-                        tint = headerFg,
-                        onBrand = if (brand != null) headerFg else null,
-                        transparentLightStrip = brand == null,
-                    )
-                    Column(Modifier.weight(1f)) {
-                        val number = displayFlightNumber(flight.flightNumber)
-                        val route = LocalContext.current.flightHeaderRoute(flight)
-                        Text(
-                            listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),
-                            fontSize = if (route != null) 17.sp else 21.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = headerFg,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CarrierLogo(
+                            code = brand?.brandCode ?: headerPrefix,
+                            vector = brand?.mark,
+                            tint = headerFg,
+                            onBrand = if (brand != null) headerFg else null,
+                            transparentLightStrip = brand == null,
                         )
-                        val sub = listOfNotNull(
-                            uiDate(flight.date, withWeekday = true),
-                            LocalContext.current.localizedAirline(flight),
-                        ).joinToString(" · ")
-                        if (sub.isNotBlank()) {
-                            Text(sub, fontSize = 12.sp, color = headerSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.weight(1f)) {
+                            val number = displayFlightNumber(flight.flightNumber)
+                            val route = LocalContext.current.flightHeaderRoute(flight)
+                            Text(
+                                listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),
+                                fontSize = if (route != null) 17.sp else 21.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = headerFg,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val sub = listOfNotNull(
+                                uiDate(flight.date, withWeekday = true),
+                                LocalContext.current.localizedAirline(flight),
+                            ).joinToString(" · ")
+                            if (sub.isNotBlank()) {
+                                Text(sub, fontSize = 12.sp, color = headerSub, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                         }
-                    }
-                    LocalContext.current.flightStatus(flight.status, flight.statusRaw)?.let { statusText ->
-                        AnimatedContent(
-                            targetState = statusText to (flight.status?.tone ?: StatusTone.NEUTRAL),
-                            transitionSpec = {
-                                (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 3 })
-                                    .togetherWith(fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 4 })
-                            },
-                            label = "flightStatusPill",
-                        ) { (label, tone) ->
-                            StatusPill(label, tone, onColor = headerFg)
+                        if (!headerLargeFont) {
+                            headerStatusText?.let { statusText ->
+                                AnimatedContent(
+                                    targetState = statusText to (flight.status?.tone ?: StatusTone.NEUTRAL),
+                                    transitionSpec = {
+                                        (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 3 })
+                                            .togetherWith(fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 4 })
+                                    },
+                                    label = "flightStatusPill",
+                                ) { (label, tone) ->
+                                    StatusPill(label, tone, onColor = headerFg)
+                                }
+                            }
                         }
+                        trailing?.invoke()
                     }
-                    trailing?.invoke()
+                    if (headerLargeFont && headerStatusText != null) {
+                        StatusPill(headerStatusText, flight.status?.tone ?: StatusTone.NEUTRAL, onColor = headerFg)
+                    }
                 }
             }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
