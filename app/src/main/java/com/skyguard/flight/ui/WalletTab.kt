@@ -180,7 +180,10 @@ fun WalletTab(
     onDelete: (BoardingPass) -> Unit,
     onAttachFastTrack: (String) -> Unit,
     onAttachLounge: (String) -> Unit,
-    openImportRequest: Int = 0,
+    documents: Boolean,
+    onDocumentsChange: (Boolean) -> Unit,
+    openImportRequest: Boolean,
+    onImportOpened: () -> Unit,
     onImportBcbpText: ((String) -> Unit)? = null,
     onWalletRestored: () -> Unit = {},
     contentPadding: PaddingValues,
@@ -191,10 +194,14 @@ fun WalletTab(
     var inlineCodePassId by remember { mutableStateOf<String?>(null) }
     var accessCodeToShow by remember { mutableStateOf<Pair<String, DecodedBarcode>?>(null) }
     val walletListState = rememberLazyListState()
+    val documentsState = rememberLazyListState()
     var showImportSources by rememberSaveable { mutableStateOf(false) }
     var bcbpDraft by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(openImportRequest) {
-        if (openImportRequest > 0) showImportSources = true
+        if (openImportRequest) {
+            showImportSources = true
+            onImportOpened()
+        }
     }
     var showShareHelp by rememberSaveable { mutableStateOf(false) }
     var showProfileScanner by remember { mutableStateOf(false) }
@@ -401,7 +408,7 @@ fun WalletTab(
                             onImportBcbpText(raw)
                         },
                         enabled = parsedBcbp != null,
-                        shape = RoundedCornerShape(0.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(com.skyguard.flight.tr("Добавить из BCBP", "Add from BCBP")) }
                 }
@@ -423,7 +430,7 @@ fun WalletTab(
                     )
                 }
                 profileLoungeCodes.forEach { loungeCode ->
-                    Surface(shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = {
                                 showLoungeSheet = false
@@ -440,14 +447,14 @@ fun WalletTab(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("LoungeKey", "Visa Airport Companion", "Priority Pass").forEach { service ->
-                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, shape = RoundedCornerShape(0.dp), label = { Text(service, maxLines = 1) })
+                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, shape = RoundedCornerShape(10.dp), label = { Text(service, maxLines = 1) })
                     }
                 }
                 Button(onClick = {
                     showLoungeSheet = false
                     inlineCodePassId = null
                     showProfileScanner = true
-                }, shape = RoundedCornerShape(0.dp), modifier = Modifier.fillMaxWidth()) {
+                }, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.QrCodeScanner, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.ui_add_lounge))
@@ -468,68 +475,62 @@ fun WalletTab(
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding),
     ) {
-        if (passes.isEmpty()) {
-            // Панель действий: сначала полный файл (.pkpass / PDF), сканер кода — второй вариант
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            ChoiceRow(
+                listOf(false to com.skyguard.flight.tr("Талоны", "Passes"),
+                    true to com.skyguard.flight.tr("Карты и брони", "Cards & bookings")),
+                documents,
+            ) { onDocumentsChange(it) }
+        }
+        if (documents) {
+            LazyColumn(
+                state = documentsState,
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Button(
-                    onClick = { inlineCodePassId = null; showImportSources = true },
-                    enabled = !isImporting,
-                    shape = RoundedCornerShape(0.dp),
-                    modifier = Modifier.weight(1.25f).semantics(mergeDescendants = true) {},
-                ) {
-                    if (isImporting) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                    } else {
-                        Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.wallet_file_pdf_screenshot), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                FilledTonalButton(
-                    onClick = onOpenScanner,
-                    shape = RoundedCornerShape(0.dp),
-                    modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
-                ) {
-                    Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.ui_scan), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                item(key = "tickets_section") { com.skyguard.flight.TicketsSection() }
+                item(key = "travel_wallet_cards") { TravelWalletSection() }
+                item(key = "wallet_backup_panel") {
+                    com.skyguard.flight.WalletBackupPanel(profileLoungeCodes, onRestored = onWalletRestored)
                 }
             }
-            // Compact lounge shortcut when no boarding passes yet
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                LoungeQuickTile(
-                    profileLoungeCodes = profileLoungeCodes,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { showLoungeSheet = true },
+        } else if (passes.isEmpty()) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                // Compact lounge shortcut when no boarding passes yet
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    LoungeQuickTile(
+                        profileLoungeCodes = profileLoungeCodes,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showLoungeSheet = true },
+                    )
+                }
+                EmptyState(
+                    icon = Icons.Outlined.QrCode2,
+                    title = stringResource(R.string.ui_no_boarding_passes),
+                    subtitle = stringResource(R.string.ui_add_pass_hint),
+                    action = {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = { showImportSources = true },
+                                enabled = !isImporting,
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                if (isImporting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Outlined.UploadFile, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.wallet_file_pdf_screenshot))
+                            }
+                            OutlinedButton(onClick = onOpenScanner, shape = RoundedCornerShape(10.dp)) {
+                                Icon(Icons.Outlined.QrCodeScanner, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.wallet_import_camera))
+                            }
+                        }
+                    },
                 )
-            }
-            EmptyState(
-                icon = Icons.Outlined.QrCode2,
-                title = stringResource(R.string.ui_no_boarding_passes),
-                subtitle = stringResource(R.string.ui_add_pass_hint),
-                action = {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(onClick = { showImportSources = true }, shape = RoundedCornerShape(0.dp)) {
-                            Icon(Icons.Outlined.UploadFile, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.wallet_file_pdf_screenshot))
-                        }
-                        OutlinedButton(onClick = onOpenScanner, shape = RoundedCornerShape(0.dp)) {
-                            Icon(Icons.Outlined.QrCodeScanner, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.wallet_import_camera))
-                        }
-                    }
-                },
-            )
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                TravelWalletSection()
             }
         } else {
             LazyColumn(
@@ -705,7 +706,7 @@ fun WalletTab(
                                         } else {
                                             Surface(
                                                 onClick = { showImportSources = true },
-                                                shape = RoundedCornerShape(0.dp),
+                                                shape = RoundedCornerShape(10.dp),
                                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 modifier = Modifier.weight(1f).heightIn(min = 78.dp),
                                             ) {
@@ -732,7 +733,7 @@ fun WalletTab(
                         Button(
                             onClick = { inlineCodePassId = null; showImportSources = true },
                             enabled = !isImporting,
-                            shape = RoundedCornerShape(0.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1.25f).semantics(mergeDescendants = true) {},
                         ) {
                             if (isImporting) {
@@ -745,7 +746,7 @@ fun WalletTab(
                         }
                         FilledTonalButton(
                             onClick = onOpenScanner,
-                            shape = RoundedCornerShape(0.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
                         ) {
                             Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -753,15 +754,6 @@ fun WalletTab(
                             Text(stringResource(R.string.ui_scan), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                }
-                item(key = "tickets_section") {
-                    com.skyguard.flight.TicketsSection()
-                }
-                item(key = "travel_wallet_cards") {
-                    TravelWalletSection()
-                }
-                item(key = "wallet_backup_panel") {
-                    com.skyguard.flight.WalletBackupPanel(profileLoungeCodes, onRestored = onWalletRestored)
                 }
                 if (archivedPasses.isNotEmpty()) {
                     item {
@@ -1073,7 +1065,7 @@ private fun VisaPdfExportDialog(
                         FilterChip(
                             selected = selectedYear.isBlank(),
                             onClick = { selectedYear = "" },
-                            shape = RoundedCornerShape(0.dp),
+                            shape = RoundedCornerShape(10.dp),
                             label = { Text(com.skyguard.flight.tr("Все (${sorted.size})", "All (${sorted.size})")) },
                         )
                         years.forEach { y ->
@@ -1081,7 +1073,7 @@ private fun VisaPdfExportDialog(
                             FilterChip(
                                 selected = selectedYear == y,
                                 onClick = { selectedYear = y },
-                                shape = RoundedCornerShape(0.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 label = { Text("$y ($count)") },
                             )
                         }
@@ -1251,17 +1243,16 @@ private fun BoardingPassCard(
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 segmentsHeader?.invoke()
-                PassControls(pass, trackedFlight)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton(onClick = onOpenFullScreen, shape = RoundedCornerShape(0.dp), modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Outlined.Fullscreen, null, modifier = Modifier.size(18.dp))
+                Button(
+                    onClick = onOpenFullScreen,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Fullscreen, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.wallet_open_full_pass))
                 }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.ui_delete_pass))
-                }
-            }
+                PassControls(pass, trackedFlight)
             PassInfoRows(pass, trackedFlight)
             MetroFold(stringResource(R.string.weather321), routeOpen) { routeOpen = !routeOpen }
             if (routeOpen) BoardingPassRoute(pass, trackedFlight, onOpenAirport, loadWeather)
@@ -1299,7 +1290,7 @@ private fun BoardingPassCard(
                         FilterChip(
                             selected = pass.loungeProvider == profileCode.service && pass.loungeAccessCode == profileCode.rawValue,
                             onClick = { onAttachLoungeFromProfile(profileCode) },
-                            shape = RoundedCornerShape(0.dp),
+                            shape = RoundedCornerShape(10.dp),
                             label = { Text(profileCode.service, maxLines = 1) },
                         )
                     }
@@ -1313,7 +1304,7 @@ private fun BoardingPassCard(
             BaggageSection(pass, trackedFlight)
             if (!pass.previousFlightNumber.isNullOrBlank() || !pass.previousRoute.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(0.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1357,7 +1348,7 @@ private fun BoardingPassCard(
                             else onTrackFlight()
                         },
                         enabled = !isTrackingBusy && (!trackingActive || (trackedFlight != null && onOpenFlight != null)),
-                        shape = RoundedCornerShape(0.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f),
                         colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
                             containerColor = if (trackingActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
@@ -1371,6 +1362,10 @@ private fun BoardingPassCard(
                     }
                 }
 
+            }
+            TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.ui_delete_pass), color = MaterialTheme.colorScheme.error)
             }
             }
         }
@@ -1386,7 +1381,7 @@ internal fun BoardingSegments(pass: BoardingPass, selected: Int, onSelect: (Int)
                 FilterChip(
                     selected = index == selected,
                     onClick = { onSelect(index) },
-                    shape = RoundedCornerShape(0.dp),
+                    shape = RoundedCornerShape(10.dp),
                     label = { Text(listOfNotNull(leg.flightNumber, leg.fromIata, leg.toIata).joinToString(" · ")) },
                 )
             }

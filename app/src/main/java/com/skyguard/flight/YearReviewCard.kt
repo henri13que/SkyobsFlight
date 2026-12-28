@@ -419,7 +419,7 @@ internal fun YearReviewDialog(
                             val ok = shareReviewBitmap(context, bitmap, data.periodLabel)
                             if (!ok) status = tr("Не удалось открыть меню отправки", "Could not open share sheet")
                         },
-                        shape = RoundedCornerShape(0.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.Share, null, Modifier.size(18.dp))
@@ -431,7 +431,7 @@ internal fun YearReviewDialog(
                             val suffix = if (portrait) "9x16" else "1x1"
                             saveLauncher.launch("SkyObs_Review_${data.periodLabel.replace(' ', '_')}_$suffix.png")
                         },
-                        shape = RoundedCornerShape(0.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))

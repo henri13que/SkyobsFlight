@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 
@@ -50,8 +51,13 @@ private fun SkyColors.scheme(): ColorScheme = (if (dark) darkColorScheme() else 
 
 private val LightScheme = LightSky.scheme()
 private val DarkScheme = DarkSky.scheme()
-private val Square = RoundedCornerShape(0)
-private val SkyShapes = Shapes(Square, Square, Square, Square, Square)
+private val SkyShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(22.dp),
+)
 
 /** Выбор темы из настроек приходит сюда через конфигурацию приложения, см. AppTheme. */
 @Composable

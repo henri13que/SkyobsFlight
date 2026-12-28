@@ -216,7 +216,7 @@ internal fun BaggageSection(
             file?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
         }
         Dialog(onDismissRequest = { viewingPhotoId = null }) {
-            Surface(shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.surface) {
+            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (bitmap != null) {
                         Image(
@@ -273,7 +273,7 @@ private fun BaggageItemCard(
         },
     )
     Surface(
-        shape = RoundedCornerShape(0.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(0.75.dp, statusColor.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),
@@ -322,7 +322,7 @@ private fun BaggageItemCard(
             ) {
                 Surface(
                     onClick = onCycleStatus,
-                    shape = RoundedCornerShape(0.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = statusColor.copy(alpha = 0.16f),
                     border = BorderStroke(0.75.dp, statusColor.copy(alpha = 0.55f)),
                 ) {

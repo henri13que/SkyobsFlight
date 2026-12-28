@@ -511,6 +511,19 @@ function el(parent, tag, text = '', cls = '') {
 
 // formatBaggageRu re-exported from ./baggage.mjs (supports 2x23KG, NIL, LB, PC, etc.)
 
+// A shortcut must identify a particular leg, even for a multi-segment pass.
+// Never guess from just the flight number or show an archived barcode.
+export function passesForFlight(passes, row, localDay) {
+  if (!row.from || !row.to || !row.number || !localDay) return []
+  return passes.flatMap(pass => {
+    if (pass.archivedAt || !pass.raw) return []
+    const legs = pass.segments?.length ? pass.segments : [pass]
+    return legs.filter(leg => normNum(leg.number) === normNum(row.number) &&
+      leg.from === row.from && leg.to === row.to && leg.date === localDay)
+      .map(leg => ({ ...pass, ...leg }))
+  })
+}
+
 export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled = false, onNotice, onOpenPassViewer, onPassAdded, onTrackPass }) {
   if (!container) return
   const catalog = getCatalog()
@@ -535,6 +548,18 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const addBtn = el(headActs, 'button', t('＋ Добавить', '＋ Add'), '')
     addBtn.type = 'button'
     el(container, 'p', t('Талоны, карты и проходы · хранятся только в этом браузере.', 'Passes, cards, and access codes · stored locally in this browser.'), 'statsNote')
+    const switcher = el(container, 'div', '', 'subTabs walletSwitch')
+    const selectPanel = panel => {
+      container.dataset.panel = panel
+      for (const btn of switcher.children) btn.setAttribute('aria-pressed', String(btn.dataset.panel === panel))
+    }
+    for (const [key, label] of [['passes', t('Талоны', 'Passes')], ['cards', t('Карты и брони', 'Cards & bookings')]]) {
+      const btn = el(switcher, 'button', label)
+      btn.type = 'button'
+      btn.dataset.panel = key
+      btn.addEventListener('click', () => selectPanel(key))
+    }
+    selectPanel(container.dataset.panel || 'passes')
     const statusBox = el(container, 'p', statusMessage, 'walletStatus ' + statusKind)
     statusBox.hidden = !statusMessage
     const report = (msg, kind = 'info') => {
@@ -580,6 +605,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const formWrap = el(container, 'details', '', 'walletFormFold walletImportCard')
     const formSum = el(formWrap, 'summary', 'Добавить посадочный талон')
     addBtn.onclick = () => {
+      selectPanel('passes')
       formWrap.open = true
       formWrap.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
@@ -806,7 +832,6 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       el(empty, 'h3', 'Пока нет посадочных талонов')
       el(empty, 'p', 'Добавьте талон вручную, вставьте строку IATA BCBP (M1/M2), загрузите .pkpass, PDF или скриншот QR/PDF417.')
       formSum.textContent = 'Добавить первый талон'
-      return
     }
 
     const isLegPast = leg => {
@@ -1070,7 +1095,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       } else {
         el(topActs, 'small', t('Для показа на сканере импортируйте .pkpass или QR/BCBP.', 'Import .pkpass or QR/BCBP to show on scanner.'), 'muted')
       }
-      const delBtn = el(topActs, 'button', t('Удалить', 'Delete'), 'quiet danger miniBtn')
+      const delBtn = el(card, 'button', t('Удалить', 'Delete'), 'quiet danger miniBtn')
       delBtn.type = 'button'
       delBtn.onclick = () => {
         if (!confirm(tr('Удалить талон ' + view.number + '?', 'Delete the pass ' + view.number + '?'))) return
@@ -1362,6 +1387,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         trBtn.onclick = () => { onTrackPass(view); paint() }
       }
       const archBtn = el(foot, 'button', t('В архив', 'Archive'), 'quiet')
+      foot.append(delBtn)
       archBtn.type = 'button'
       archBtn.onclick = () => {
         const next = passes.map(p => p.id === pass.id ? { ...p, archivedAt: Date.now() } : p)
@@ -1542,6 +1568,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const loadTickets = () => { try { const r = JSON.parse(localStorage.getItem(TICKETS_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
     const saveTickets = arr => { try { localStorage.setItem(TICKETS_KEY, JSON.stringify(arr)); return true } catch { return false } }
     const tickets = loadTickets()
+    // Keep the next pass above the fold. The header action opens the same import form.
+    if (selectedGroup && !formWrap.open) list.after(formWrap)
     const tkWrap = el(container, 'section', '', 'walletTravelSection')
     tkWrap.id = 'ticketsSection'
     el(tkWrap, 'h2', tr('Билеты и брони', 'Tickets & bookings'))
@@ -1845,7 +1873,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     drawTwList()
 
     // Encrypted backup of Web Wallet extras (baggage tags, lounge cards, 6-category travel wallet)
-    const wbFold = el(container, 'details', '', 'walletTextFold')
+    const wbFold = el(container, 'details', '', 'walletTextFold walletBackup')
     wbFold.open = true
     el(wbFold, 'summary', 'Экспорт и импорт кошелька (skyobs-wallet.skyobs-wallet)')
     el(wbFold, 'small', 'Ожидаемый файл: skyobs-wallet.skyobs-wallet (или любой *.skyobs-wallet). Шифруется AES-256-GCM прямо в браузере (багаж, лаунж-карты, 6 категорий). Пароль от 12 символов.', 'passHintLine')

@@ -223,7 +223,7 @@ fun ScheduleTab(
                                 if (fromAirport == null) onSelectFrom(code)
                                 else onSelectTo(code)
                             },
-                            shape = RoundedCornerShape(0.dp),
+                            shape = RoundedCornerShape(10.dp),
                             label = { Text("$code ($name)") },
                         )
                     }
@@ -245,7 +245,7 @@ fun ScheduleTab(
                 onClick = onSearch,
                 enabled = !state.isLoading &&
                     (if (state.mode == ScheduleSearchMode.ROUTE) routeCanRun else state.flightNumber.isNotBlank()),
-                shape = RoundedCornerShape(0.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 if (state.isLoading) {

@@ -52,6 +52,12 @@ test('посадочный талон добавляется из строки �
   await expect(pass).toHaveCount(1)
   await expect(pass).toContainText('14A')
   await expect(pass.locator('canvas, svg, img').first()).toBeVisible()
+  await tab(page,'flights').click()
+  const flight=page.locator('#cards .trackedCard').filter({hasText:'TK414'})
+  await expect(flight.locator('.routeMapWrap .clientRoute')).toHaveCount(0)
+  await flight.locator('.boardingShortcut button').click()
+  await expect(page.locator('#passViewer')).toBeVisible()
+  await expect(page.locator('#passViewerTitle')).toContainText('TK414')
 })
 
 test('копия журнала восстанавливается после очистки браузера',async({page})=>{
@@ -146,4 +152,41 @@ test('язык и тема переключаются и запоминаютс�
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
   await expect(tab(page,'flights')).toContainText('Flights')
   await expect(page.locator('#add')).not.toContainText(/[а-яё]/i)
+})
+
+test('wallet separates travel documents without losing an unfinished import',async({page})=>{
+  await page.goto('/')
+  await tab(page,'wallet').click()
+  const wallet=page.locator('#walletSection')
+  await wallet.locator('.walletImportCard > summary').click()
+  const input=wallet.getByPlaceholder(/^M1IVANOV/)
+  await input.fill('M1TEST')
+  await wallet.locator('[data-panel=cards]').click()
+  await expect(wallet.locator('.walletTravelSection').first()).toBeVisible()
+  await expect(input).toBeHidden()
+  await wallet.locator('[data-panel=passes]').click()
+  await expect(input).toHaveValue('M1TEST')
+})
+
+test('wide navigation and mobile search fit without horizontal scroll',async({page})=>{
+  await page.goto('/')
+  for(const width of [360,1280]){
+    await page.setViewportSize({width,height:840})
+    for(const name of ['search','boards','wallet','stats','flights']){
+      await tab(page,name).click()
+      await expect(tab(page,name)).toHaveAttribute('aria-pressed','true')
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth),name).toBeLessThanOrEqual(width+1)
+    }
+  }
+})
+
+test('booking entry opens the correct wallet panel even without passes',async({page})=>{
+  await page.goto('/')
+  await page.locator('#addFromBooking').click()
+  await expect(page.locator('#walletSection')).toHaveAttribute('data-panel','cards')
+  await expect(page.locator('#ticketsAddFold')).toBeVisible()
+  await expect(page.locator('#ticketsAddFold')).toHaveJSProperty('open',true)
+  await page.locator('.walletHead button').click()
+  await expect(page.locator('.walletImportCard')).toBeVisible()
+  await expect(page.locator('.walletImportCard')).toHaveJSProperty('open',true)
 })

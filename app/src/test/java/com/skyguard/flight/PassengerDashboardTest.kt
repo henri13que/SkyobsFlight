@@ -1,5 +1,6 @@
 package com.skyguard.flight
 
+import com.skyguard.flight.ui.boardingFields
 import com.skyguard.flight.ui.focusFlight
 import com.skyguard.flight.ui.passOptions
 import java.time.Instant
@@ -18,6 +19,16 @@ class PassengerDashboardTest {
         val cancelled = flight.copy(id = "c", status = FlightStatus.CANCELED)
         assertEquals("a", listOf(cancelled, delayed, flight).focusFlight(now)?.id)
         assertNull(listOf(cancelled).focusFlight(now))
+    }
+
+    @Test fun boardingFieldsRequireOneActivePassForTheExactFlight() {
+        val fields = PkPassFlightFields(departureGate = "B2", boardingTime = "10:20")
+        val pass = BoardingPass("a", "test", flightNumber = "FR123", flightDateIso = flight.date,
+            fromIata = "TGD", toIata = "IST", pkPassFlightFields = fields)
+        assertEquals(fields, flight.boardingFields(listOf(pass, pass.copy(id = "b", archivedAt = now))))
+        assertNull(flight.boardingFields(listOf(pass, pass.copy(id = "c"))))
+        assertNull(flight.boardingFields(listOf(pass.copy(flightDateIso = "2026-12-12"))))
+        assertNull(flight.boardingFields(listOf(pass.copy(fromIata = "BEG"))))
     }
 
     @Test fun familyChooserExcludesArchiveAndOtherRoutes() {

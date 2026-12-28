@@ -165,7 +165,7 @@ internal fun FlightFreshnessBar(
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(0.dp),
+        shape = RoundedCornerShape(10.dp),
         color = bg,
         border = BorderStroke(1.dp, border),
     ) {
@@ -256,11 +256,11 @@ internal fun GroupFlightsDialog(
             TextButton(
                 onClick = { onConfirm(title.trim(), selected.toList()) },
                 enabled = selected.size >= 2,
-                shape = RoundedCornerShape(0.dp),
+                shape = RoundedCornerShape(10.dp),
             ) { Text(tr("Объединить (${selected.size})", "Group (${selected.size})")) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, shape = RoundedCornerShape(0.dp)) {
+            TextButton(onClick = onDismiss, shape = RoundedCornerShape(10.dp)) {
                 Text(tr("Отмена", "Cancel"))
             }
         },

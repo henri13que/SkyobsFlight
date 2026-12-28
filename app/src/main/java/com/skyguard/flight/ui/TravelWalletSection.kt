@@ -133,7 +133,7 @@ internal fun TravelWalletSection() {
 
         if (shown.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(0.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
@@ -218,7 +218,7 @@ private fun TravelWalletCardRow(item: TravelWalletItem, onClick: () -> Unit) {
     val accent = item.kind.tint()
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(0.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -230,7 +230,7 @@ private fun TravelWalletCardRow(item: TravelWalletItem, onClick: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(accent.copy(alpha = 0.16f), RoundedCornerShape(0.dp)),
+                    .background(accent.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(item.kind.icon(), null, tint = accent, modifier = Modifier.size(22.dp))
@@ -477,7 +477,7 @@ private fun TravelWalletDetailDialog(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .background(Color.White, RoundedCornerShape(0.dp))
+                            .background(Color.White, RoundedCornerShape(10.dp))
                             .padding(12.dp),
                         contentAlignment = Alignment.Center,
                     ) {

@@ -176,7 +176,7 @@ internal fun AddBookingDialog(
                     OutlinedButton(
                         onClick = { ocrPicker.launch(arrayOf("application/pdf", "image/*")) },
                         enabled = !ocrBusy,
-                        shape = RoundedCornerShape(0.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (ocrBusy) {
@@ -201,7 +201,7 @@ internal fun AddBookingDialog(
                     OutlinedButton(
                         onClick = { applyParsedText(rawText) },
                         enabled = rawText.isNotBlank() && !ocrBusy,
-                        shape = RoundedCornerShape(0.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(tr("Распознать текст брони", "Parse booking text")) }
                 }
@@ -347,7 +347,7 @@ internal fun AddBookingDialog(
                             }
                         },
                         enabled = !ocrBusy && (pnr.isNotBlank() || ticketNo.isNotBlank() || route.isNotBlank() || flightNo.isNotBlank()),
-                        shape = RoundedCornerShape(0.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(tr("Сохранить билет", "Save ticket")) }
                 }

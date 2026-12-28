@@ -22,17 +22,17 @@
 }
 :root[data-theme=dark]{
   color-scheme:dark;
-  --bg:#0B101C;--surface:#121A2A;--surface-2:#182338;--surface-hover:#1E2C45;--field:#0E1626;
-  --text:#EAF4FF;--text-soft:#C9D3E6;--muted:#8FA3BF;
-  --blue:#4CC3FF;--accent:#4CC3FF;--accent-fill:#4CC3FF;--accent-line:#28506D;--on-accent:#070B14;
-  --tint:#17344F;--tint-strong:#1F4767;--quiet:#182338;--track:#26324F;
-  --line:#26324F;--line-strong:#3A4A6B;
-  --ok:#8EE5BE;--ok-bg:#143025;--ok-line:#4ADE80;--glow-ok:rgba(74,222,128,.18);
-  --warn:#FFD580;--warn-bg:#302612;--warn-line:#FFB547;--gold:#FFBC56;
-  --err:#FFB4AA;--err-bg:#38191E;--err-line:#FF6B6B;
-  --ticket:#17344F;--bar:rgba(11,16,28,.96);--float:rgba(11,16,28,.94);--backdrop:rgba(3,8,17,.8);
+  --bg:#0B1220;--surface:#141F32;--surface-2:#1E2D44;--surface-hover:#1E2C45;--field:#0E1626;
+  --text:#F3F7FF;--text-soft:#C9D3E6;--muted:#A9BCD5;
+  --blue:#61CEFF;--accent:#61CEFF;--accent-fill:#61CEFF;--accent-line:#28506D;--on-accent:#0B1220;
+  --tint:#153950;--tint-strong:#1F4767;--quiet:#1E2D44;--track:#2C405B;
+  --line:#2C405B;--line-strong:#3A4A6B;
+  --ok:#8EE5BE;--ok-bg:#103C39;--ok-line:#64E3BC;--glow-ok:rgba(74,222,128,.18);
+  --warn:#FFD580;--warn-bg:#422F1E;--warn-line:#FFCF80;--gold:#FFBC56;
+  --err:#FFB4AA;--err-bg:#432631;--err-line:#FF9B9F;
+  --ticket:#153950;--bar:rgba(11,16,28,.96);--float:rgba(11,16,28,.94);--backdrop:rgba(3,8,17,.8);
   --card-shadow:0 8px 24px rgba(0,0,0,.35);--logo-halo:rgba(255,255,255,.65);
-  --map-bg:#0E1D2D;--map-land:#5D92B0;--map-route:#55C7FF;--map-from:#5FDCC4;--map-to:#C3A6FF;--map-plane:#FFFFFF;--map-stale:#FFBC56;--map-halo:#0B101C;--map-label:rgba(11,16,28,.94);--map-near:rgba(255,188,86,.14);
+  --map-bg:#102944;--map-land:#5D92B0;--map-route:#55C7FF;--map-from:#5FDCC4;--map-to:#C3A6FF;--map-plane:#FFFFFF;--map-stale:#FFBC56;--map-halo:#0B1220;--map-label:rgba(11,16,28,.94);--map-near:rgba(255,188,86,.14);
 }
 
 canvas{display:block;width:100%;background:var(--map-bg)}
@@ -754,7 +754,6 @@ img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!import
 .accessQrBlur small{color:#1e293b;font-size:11px;font-weight:600}
 
 /* Прямоугольная форма всех элементов. Здесь только геометрия, цвета берутся из темы. */
-*:not(.pin):not(.apPin):not(.favtDot):not(.freshnessDot):not(.passFace):not(.passDetailsCard):not(.passFlightNum):not(.passFaceChip):not(.passTearLine):not(.passQrFrame):not(.passViewerBright):not(.accessQrBlur):not(.walletSpine):not(.scannerCard){border-radius:0!important}
 .passCard,.walletSpine,.scannerCard{border-radius:16px!important;box-shadow:var(--card-shadow)}
 .passCard .passTop{border-top-left-radius:16px!important;border-top-right-radius:16px!important}
 .passQrFrame,.passViewerBright,.accessQrBlur{border-radius:12px!important}
@@ -841,7 +840,6 @@ article:first-child{border-top-color:var(--blue)}
 /* Stage 1 Android APK visual parity: Source Serif titles, Mulish body, sharp 0dp corners, highlighted Wallet tab. */
 body{font-family:'Mulish','Segoe UI',Arial,sans-serif}
 h1,h2,h3,#buildTitle,#title,#dataHubTitle,#dirTitle,#airportTitle,#shareTitle,#passViewerTitle{font-family:'Source Serif 4',Georgia,serif;font-weight:600;letter-spacing:-.01em}
-button,input,select,article,#intro,dialog,.boardCard,.passCard,.passTiles>div,.walletStatus,.favtFeed,.walletFormFold,.emptyTab,.utilBtn,.utilBtn.langPill,.utilBtn.settingsPill,.boardBadge,.metrics div,.dataHubCard{border-radius:0!important}
 article,#intro,dialog,.boardCard,.passCard,.dataHubCard{border:1px solid var(--line);box-shadow:none}
 article:first-child{border-top:2px solid var(--blue)}
 #notice.noticeOk{color:var(--ok);font-weight:600}
@@ -866,7 +864,6 @@ article:first-child{border-top:2px solid var(--blue)}
 .yearReviewPreview{display:flex;justify-content:center;margin:12px 0;background:#07111F;padding:8px}
 .yearReviewPreview canvas{width:100%;max-width:380px;height:auto;display:block}
 .yearReviewPreview canvas.portrait{max-width:250px}
-#mainTabs button[data-tab-btn=wallet]{font-weight:700;color:var(--blue)}
 
 /* --- Calm SkyObs 4.0.30 animations (respects OS reduced-motion) --- */
 @media (prefers-reduced-motion: no-preference) {
@@ -923,9 +920,6 @@ article:first-child{border-top:2px solid var(--blue)}
     transition: width .35s ease-out;
   }
 }
-#mainTabs button[data-tab-btn=wallet] svg{outline:1.5px solid var(--blue);outline-offset:4px;padding:1px}
-#mainTabs button[data-tab-btn=wallet][aria-pressed=true]{color:var(--gold)}
-#mainTabs button[data-tab-btn=wallet][aria-pressed=true] svg{outline-color:var(--gold)}
 
 /* Stage 2 flight card parity: crisp airline header bar, prominent IATA codes, clean 12px+ action sections. */
 article .route b{font-family:'Mulish','Segoe UI',Arial,sans-serif;font-weight:700;font-size:clamp(28px,7vw,38px);letter-spacing:.01em}
@@ -936,7 +930,6 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
 #cards article canvas{border:1px solid var(--line);margin:8px 0 12px}
 
 /* Stage 3 & 4 parity: crisp 0dp SettingsHub tabs, Wallet pass deck & spine cards. */
-.settingsHubTabs button,.subTabs button,.apTabs button,.chipStrip button,.walletSpineCount,.passCard,.walletSpine,.scannerCard,.passCard .passTop,.fidsDateRow button{border-radius:0!important}
 .settingsHubTabs button{font-weight:700;border:1px solid var(--line-strong)}
 .settingsHubTabs button[aria-pressed=true]{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill)}
 .passCard,.walletSpine,.scannerCard{box-shadow:none;border:1px solid var(--line)}
@@ -1018,7 +1011,6 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
 /* APK visual parity pass: Mulish/Source Serif 4 typography, 0px Metro surfaces, tabular numerals */
 h1,h2,.keyTitle h2,#intro h2{font-family:'Source Serif 4',Georgia,serif;font-weight:600;letter-spacing:-.01em}
 .times,.route b,#cards article strong,.metrics strong,.archiveYearHeading{font-variant-numeric:tabular-nums}
-#cards article,.passCard,.dataHubCard,#builder,#keys,#dataHub,#directory,#finder,#editor,.visaPdfDialog,.sourceChip,#mainTabs button{border-radius:0!important}
 #cards article{border:1px solid var(--line);border-top:3px solid var(--accent);background:var(--surface);box-shadow:var(--card-shadow)}
 #cards article .route b{font-family:'Mulish',system-ui,sans-serif;font-weight:700;letter-spacing:.03em}
 #mainTabs{border-top:1px solid var(--line-strong);background:var(--bar);backdrop-filter:blur(12px)}
@@ -1177,3 +1169,157 @@ article.archivePassCard{
 .walletSpineCount{border-radius:999px!important}
 
 
+
+/* SkyObs / Ночь. The pass face owns its carrier colours, masks and motion. */
+body[data-tab] {font-variant-numeric:tabular-nums}
+body[data-tab] main {min-width:0}
+body[data-tab] header {min-height:44px;margin-bottom:14px;color:var(--text)}
+body[data-tab] header .test,body[data-tab] #host {font-size:11px;letter-spacing:.04em}
+body[data-tab] h1 {font-size:clamp(28px,5vw,38px);line-height:1.22;letter-spacing:-.025em}
+body[data-tab] :where(button,.fileBtn,select,input,textarea,.quiet):not(.walletSpine):not(.passFaceChip):not(.codeBtn){
+  border-radius:10px;
+}
+body[data-tab] :is(#add,.walletHead button,#inlineSubmit,.passFullBtn,.boardingShortcut button){
+  min-height:48px;font-weight:700;padding-inline:18px;background:var(--accent-fill);color:var(--on-accent);border:0
+}
+body[data-tab] :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea){
+  border:1px solid var(--line-strong);background:var(--field);border-radius:10px;min-height:46px
+}
+body[data-tab] :focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+body[data-tab] :is(.quiet,.fileBtn):not(.danger) {background:var(--surface-2);border:1px solid var(--line);color:var(--text)}
+body[data-tab] :is(.subTabs,.boardFilterRow,.settingsHubTabs) {
+  background:var(--surface);padding:4px;gap:4px;border:1px solid var(--line);border-radius:12px;margin-block:14px
+}
+body[data-tab] :is(.subTabs,.boardFilterRow,.settingsHubTabs) button{
+  flex:1;min-width:0;min-height:42px;background:transparent;border:0;color:var(--muted);border-radius:8px;padding:8px;font-weight:700
+}
+body[data-tab] :is(.subTabs,.boardFilterRow,.settingsHubTabs) button[aria-pressed=true] {background:var(--tint);color:var(--accent)}
+body[data-tab] :is(.boardCard,.inlineFindForm,.walletTravelSection,.walletFormFold,.walletTextFold,.dataHubCard,.metrics>div,.emptyTab,.favtFeed,#intro,.tripGroup,dialog){
+  border-radius:14px;background:var(--surface);border:1px solid var(--line)
+}
+body[data-tab] :is(.walletTravelSection,.walletTextFold,.walletFormFold,.boardCard){padding:16px;margin-block:12px}
+body[data-tab] .boardCard.restricted {border-color:var(--err-line)}
+body[data-tab] .boardCard.approval {border-color:var(--warn-line)}
+body[data-tab] .boardCard.lifted {border-color:var(--ok-line)}
+body[data-tab] .boardCard .actions {gap:8px;align-self:end}
+body[data-tab] .boardCardCode {font-size:24px}
+#mainTabs {background:var(--surface);border-top:1px solid var(--line);padding:0 4px max(6px,env(safe-area-inset-bottom));gap:0}
+#mainTabs button {position:relative;color:var(--muted);border:0;border-radius:0;min-height:64px;gap:5px;font-weight:600}
+#mainTabs button[aria-pressed=true] {background:transparent;box-shadow:none;color:var(--accent)}
+#mainTabs button[aria-pressed=true]::before {content:"";position:absolute;top:0;height:3px;width:56%;background:currentColor;border-radius:0 0 3px 3px}
+#cards .trackedCard {border-radius:16px;padding:0;overflow:visible;border:1px solid var(--line);background:var(--surface);margin:14px 0 22px}
+#cards .trackedCard>.clientCard {margin:0;border-radius:16px;border:0;padding:16px;background:var(--surface)}
+#cards .trackedCard>.clientCard.alert {box-shadow:inset 0 3px var(--err-line)}
+#cards .trackedCard>.clientCard.warn {box-shadow:inset 0 3px var(--warn-line)}
+#cards .trackedCard>:not(.clientCard){margin-inline:16px}
+#cards .trackedCard>.meta {padding-bottom:14px}
+#cards .clientHead strong {background:var(--tint);color:var(--accent);border-radius:30px;padding:5px 12px}
+#cards .alert .clientHead strong {background:var(--err-bg);color:var(--err)}
+#cards .warn .clientHead strong {background:var(--warn-bg);color:var(--warn)}
+#cards .trackedCard .flightTitle {margin:12px 0;border-radius:10px}
+#cards .clientRoute .routeTime:not(.late,.early) {color:var(--text)}
+#cards .clientRoute .routeCode {font-size:clamp(26px,5vw,34px);letter-spacing:-.02em}
+#cards .clientFacts {grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#cards .clientFacts>div {padding:10px;border-radius:10px;background:var(--surface-2);border:0}
+#cards .clientFacts strong:not(.unknown){color:var(--accent)}
+#cards .clientFacts small {font-size:12px;letter-spacing:0;text-transform:none}
+#cards .clientCard canvas {border-radius:12px;overflow:hidden}
+#cards .freshnessBar {border-radius:10px;margin-block:12px}
+#cards .clientFacts>.pendingFact {display:flex;align-items:center;justify-content:space-between;gap:4px;padding:6px 8px;background:transparent;border-top:1px solid var(--line);border-radius:0}
+#cards .pendingFact .unknown {font-size:14px;margin:0}
+#cards .pendingFact small {font-size:12px}
+#cards .trackedCard>.clientCard .routeMapWrap {align-self:center;width:100%}
+#cards .clientRoute {row-gap:2px}
+#cards .clientCard .flightTitle small {color:inherit}
+#cards .clientRoute .routeTime {font-weight:700}
+#cards .clientCard .clientHead {padding:0}
+#cards .clientCard .titleGroup strong {font-family:Mulish,system-ui,sans-serif}
+.boardingShortcut {display:grid;gap:8px;margin:16px 0}
+.boardingShortcut button {width:100%;margin-bottom:6px}
+#searchSection .searchSource {margin-top:22px;border-top:1px solid var(--line);padding-top:10px}
+#inlineFind .actions {display:flex;flex-wrap:wrap;gap:8px}
+#inlineSubmit {flex:1 0 100%}
+#inlineHelp {margin:6px 0 0;font-size:13px}
+#walletSection[data-panel=cards]>:is(.walletImportCard,.walletDeckSpines,.passList,.walletTextFold:not(.walletBackup),.emptyTab),
+#walletSection[data-panel=passes]>:is(.walletTravelSection,.walletBackup){display:none}
+#walletSection .walletSwitch {display:flex}
+#walletSection .walletDeckSpines {max-height:154px;overflow:auto;padding:4px 3px 14px;margin:10px 0 -10px;scroll-snap-type:y proximity}
+#walletSection .walletSpine {flex:0 0 auto;scroll-snap-align:start;min-height:57px}
+#walletSection .walletSpineLogo {width:auto;max-width:46px;max-height:24px;object-fit:contain}
+#walletSection .passDetailsTopActs .passFullBtn {width:100%}
+#walletSection .passActions .danger {color:var(--err);margin-left:auto}
+#walletSection .passList {grid-template-columns:minmax(0,1fr)}
+@media(min-width:1000px){
+  body[data-tab] main {max-width:1152px;padding-inline:24px;padding-top:0}
+  body[data-tab] header {position:sticky;top:0;z-index:18;background:var(--bg);padding:0;min-height:66px;margin-bottom:28px;border-bottom:1px solid var(--line)}
+  html:has(body[data-tab]) {scroll-padding-top:80px}
+  body[data-tab] #mainTabs:not([hidden]) {position:fixed;top:0;bottom:auto;width:min(54vw,630px);padding:0;background:transparent;backdrop-filter:none;border:0}
+  body[data-tab] #mainTabs button {font-size:14px;flex-direction:row;gap:7px}
+  body[data-tab] #mainTabs button[aria-pressed=true]::before {top:auto;bottom:0;width:88%}
+  body[data-tab] #host,body[data-tab] header .test {display:none}
+  body[data-tab] .boardsGrid {grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+  body[data-tab] .boardsGrid .boardCard {margin:0}
+  .boardSearchLabel {max-width:540px}
+  #searchSection>.subTabs,#inlineSmartForm {max-width:640px}
+  #inlineFind {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);column-gap:32px;align-items:start;padding:24px}
+  #inlineFind>* {grid-column:1;min-width:0}
+  #inlineFind .searchSource {grid-column:2;grid-row:1/6;margin:0;border:0;border-left:1px solid var(--line);padding:0 0 0 24px}
+  #cards .trackedCard>.clientCard {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 32px;padding:22px}
+  #cards .clientCard>* {grid-column:1;min-width:0}
+  #cards .clientCard>.clientHead {grid-column:1/-1}
+  #cards .clientCard>.routeMapWrap {grid-column:2;grid-row:2/4;align-self:center}
+  #cards .clientCard>.routeMapWrap+small {grid-column:2;grid-row:4}
+  #cards .clientCard>:is(.mapEta,.etaBig,.mapProgress,.telemetryLine,.cardFooter){grid-column:2}
+  #cards .clientCard>.flightTitle {grid-row:2}
+  #cards .clientCard>.clientRoute {grid-row:3}
+  #cards .clientCard>.boardingShortcut {grid-row:4}
+  #cards .clientCard>.clientFacts {grid-row:5}
+  #cards .clientCard:not(:has(.routeMapWrap)) {grid-template-columns:1fr}
+  #cards .clientCard:not(:has(.routeMapWrap))>* {grid-column:1}
+  #cards .clientCard:not(:has(.routeMapWrap))>.clientHead {grid-column:1}
+  #cards .clientCard:has(.routeMapWrap)>.mapProgress {grid-row:6}
+  #cards .clientCard:has(.routeMapWrap)>.etaBig {grid-row:5}
+
+  #walletSection>.walletSwitch {max-width:480px}
+  #walletSection .passList {grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:20px}
+  #walletSection .passList>.passDetailsCard {grid-column:2;grid-row:1/8}
+  #walletSection .passList>:not(.passDetailsCard) {grid-column:1}
+  #walletSection .walletDeckSpines {width:calc(50% - 10px)}
+  #walletSection .walletTravelSection,#walletSection .walletBackup {max-width:780px;margin-inline:auto}
+  #review .metrics {gap:16px}
+}
+@media(max-width:480px){
+  body[data-tab] main {padding-inline:max(16px,env(safe-area-inset-left));padding-top:12px}
+  body[data-tab] header {margin-bottom:6px}
+  body[data-tab] #flightHeading {margin-top:4px}
+  #zone {margin-block:4px 10px}
+  #cards .clientRoute {margin:8px 0}
+  #cards .clientRoute .airportName {margin-top:2px}
+  #cards .boardingShortcut {margin:10px 0}
+  #cards .clientCard .clientHead strong {font-size:13px}
+  body[data-tab] header .test,body[data-tab] #host {display:none}
+  body[data-tab] .subTabs button {font-size:13px;padding-inline:4px}
+  #cards .trackedCard>.clientCard {padding:12px}
+  #cards .clientFacts{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #cards .clientFacts>div{padding:8px;overflow-wrap:anywhere}
+}
+
+#journal .periodFilters {background:var(--surface);padding:5px;border:1px solid var(--line);border-radius:12px}
+#journal .periodFilters button,#journal .statsSwitch button {border-radius:8px}
+#journal .periodFilters button[aria-pressed=true],#journal .periodFilters button:not(.quiet) {background:var(--tint);color:var(--accent);border-color:transparent}
+#journal :is(.profile,.statPanel,#journalTools) {border-radius:14px;background:var(--surface);border:1px solid var(--line);padding:16px}
+#journal .statPanel h3 {font-family:'Source Serif 4',serif;font-size:21px}
+#journal .statGrid b {font-weight:700}
+#journal #statsData .rankBar,#journal #statsData .rankBar i {border-radius:5px}
+#boardsSection .boardCard {margin:0}
+#boardsSection .boardsGrid {gap:14px}
+#walletSection .walletImportCard {padding-block:6px}
+#searchSection #inlineSmartQuery {text-transform:none}
+@media(min-width:1000px){
+  #statsData:has(.profile) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  #statsData>.profile,#statsData>:not(.statPanel) {grid-column:1/-1}
+  #statsData>.statPanel {min-width:0;margin:0}
+  #journal .periodFilters {max-width:540px}
+  #journalTools {max-width:760px}
+  #walletSection .walletImportCard {max-width:650px}
+}

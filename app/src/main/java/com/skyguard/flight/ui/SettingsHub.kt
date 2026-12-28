@@ -48,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -222,11 +223,11 @@ internal fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect
             val on = value == selected
             Text(
                 label,
-                Modifier.weight(1f).fillMaxHeight().background(if (on) sky.accent else sky.card)
-                    .border(1.dp, if (on) sky.accent else sky.outline)
+                Modifier.weight(1f).fillMaxHeight().clip(MaterialTheme.shapes.small).background(if (on) sky.accentSoft else sky.card)
+                    .border(1.dp, if (on) sky.accent else sky.outline, MaterialTheme.shapes.small)
                     .selectable(on, role = Role.RadioButton) { onSelect(value) }
                     .heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = 12.dp),
-                color = if (on) sky.onAccent else sky.body,
+                color = if (on) sky.accent else sky.body,
                 style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
             )
         }
@@ -283,8 +284,8 @@ private fun ModulesSection(viewModel: FlightDashboardViewModel, picks: Set<AppMo
 private fun ModuleTile(text: ModuleText, on: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
     val sky = SkyTheme.colors
     Column(
-        modifier.background(if (on) sky.infoBg else sky.card)
-            .border(if (on) 1.5.dp else 1.dp, if (on) sky.accent else sky.line)
+        modifier.clip(MaterialTheme.shapes.medium).background(if (on) sky.infoBg else sky.card)
+            .border(if (on) 1.5.dp else 1.dp, if (on) sky.accent else sky.line, MaterialTheme.shapes.medium)
             .toggleable(on, role = Role.Checkbox, onValueChange = onChange)
             .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
