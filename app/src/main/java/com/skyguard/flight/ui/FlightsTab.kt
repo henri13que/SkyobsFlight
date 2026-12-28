@@ -1566,10 +1566,12 @@ fun FlightDetailsDialog(
                                 FlightWeatherSources(point, report, now, if (index == 0) R.string.source_weather_departure else R.string.source_weather_arrival)
                                 report?.let {
                                     RouteWeather(it, now)
-                                    Text(listOfNotNull(it.weatherDescription, it.phenomenaRu,
+                                    Text(listOfNotNull(
+                                        com.skyguard.flight.WuWeatherUtils.localizeWeatherText(it.weatherDescription),
+                                        com.skyguard.flight.WuWeatherUtils.localizeWeatherText(it.phenomenaRu),
                                         it.windMs?.let { speed -> stringResource(R.string.wind321, speed) },
                                         it.visibilityMeters?.let { distance -> stringResource(R.string.vis321, distance) }
-                                    ).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                                    ).distinct().joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }

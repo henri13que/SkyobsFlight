@@ -510,7 +510,7 @@ fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Int {
 
 /** Перевод строковых кодов явлений METAR на русский язык. */
 /** Погода словами на языке, выбранном сейчас: список аэропортов мог загрузиться до смены языка. */
-internal fun AirportMonitorState.forecastLabel(): String? = weatherCode?.let { WuWeatherUtils.weatherCodeLabel(it) } ?: forecastSummary
+internal fun AirportMonitorState.forecastLabel(): String? = weatherCode?.let { WuWeatherUtils.weatherCodeLabel(it) } ?: WuWeatherUtils.localizeWeatherText(forecastSummary)
 
 fun decodeMetarPhenomenaRu(wx: String?): String? {
     if (wx.isNullOrBlank()) return null

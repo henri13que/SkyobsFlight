@@ -141,3 +141,12 @@ test('local Node service supports the same protected gateway and does not expose
   assert.equal((await fetch(base+'/gateway.mjs')).status,404)
   assert.equal((await fetch(base+'/api/v1/oag',{method:'POST',headers:{'content-type':'application/json',origin:base},body:JSON.stringify(args)})).status,401)
 })
+test('metar gateway endpoint returns normalized precipitation phenomena in RU and EN',async()=>{
+  const req=new Request('https://skyobs.fly/api/v1/metar?icao=UUEE',{headers:{'sec-fetch-site':'same-origin'}})
+  const res=await gateway(req,async()=>Response.json([{icaoId:'UUEE',rawOb:'UUEE 280700Z 26008KT 3000 -SN BR OVC006 M02/M03',temp:-2,wspd:8,wgst:14,wdir:260,fltCat:'IFR',wxString:'-SN BR'}]))
+  assert.equal(res.status,200)
+  const body=await res.json()
+  assert.equal(body.metar.wxString,'-SN BR')
+  assert.equal(body.metar.wgst,14)
+  assert.deepEqual(body.metar.wx,{ru:'Небольшой снег, дымка',en:'Light snow, mist'})
+})

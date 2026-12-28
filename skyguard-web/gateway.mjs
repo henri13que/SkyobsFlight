@@ -3,6 +3,7 @@ import {personalRequest,personalVersion,siteVersion,endpointNames} from './perso
 
 import {agentGateway,clientBot,checkAndNotifyFavtDepartures,runAutoPoll} from './agent-api.mjs'
 import {fetchFavtFeed} from './favt.mjs'
+import {decodeMetarWx} from './terms.mjs'
 const apiPrefix='/api/v1/'
 function apiReply(payload){
   return new Response(JSON.stringify({version:personalVersion,...payload}),{
@@ -38,7 +39,7 @@ export async function gateway(request,fetcher=fetch){
       if(!r.ok)return deny(502,'metar')
       const arr=await r.json().catch(()=>[])
       const item=Array.isArray(arr)?arr[0]:null
-      return apiReply({status:200,metar:item?{icao,rawOb:String(item.rawOb||'').slice(0,220),temp:item.temp??null,wspd:item.wspd??null,wdir:item.wdir??null,fltCat:item.fltCat||null}:null})
+      return apiReply({status:200,metar:item?{icao,rawOb:String(item.rawOb||'').slice(0,220),temp:item.temp??null,wspd:item.wspd??null,wgst:item.wgst??null,wdir:item.wdir??null,fltCat:item.fltCat||null,wxString:item.wxString||null,wx:decodeMetarWx(item.wxString)}:null})
     }catch{return deny(502,'metar')}
   }
   if(mode==='adsb-live'){

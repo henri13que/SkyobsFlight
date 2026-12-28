@@ -144,7 +144,7 @@ object WuWeatherUtils {
         val duration = Duration.between(sr, ss)
         val hours = duration.toHours()
         val minutes = duration.toMinutes() % 60
-        return if (isEn) "${hours}h ${minutes}m" else "$hours ч $minutes мин"
+        return if (isEn) tr("$hours ч $minutes мин", "${hours}h ${minutes}m") else "$hours ч $minutes мин"
     }
 
     fun weatherCodeToGlyph(code: Int?): String = when (code) {
@@ -163,28 +163,85 @@ object WuWeatherUtils {
 
     fun weatherCodeLabel(code: Int?, isEn: Boolean = englishUi()): String = if (isEn) {
         when (code) {
-            0 -> "Clear"
-            1 -> "Mainly clear"
-            2 -> "Partly cloudy"
-            3 -> "Overcast"
-            45, 48 -> "Fog"
-            51, 53, 55 -> "Drizzle"
-            56, 57 -> "Freezing drizzle"
-            61 -> "Light rain"
-            63 -> "Moderate rain"
-            65 -> "Heavy rain"
-            66, 67 -> "Freezing rain"
-            71 -> "Light snow"
-            73 -> "Moderate snow"
-            75 -> "Heavy snowfall"
-            77 -> "Snow grains"
-            80, 81, 82 -> "Rain showers"
-            85, 86 -> "Snow showers"
-            95 -> "Thunderstorm"
-            96, 99 -> "Thunderstorm with hail"
-            else -> "Partly cloudy"
+            0 -> tr("Ясно", "Clear")
+            1 -> tr("Преимущественно ясно", "Mainly clear")
+            2 -> tr("Переменная облачность", "Partly cloudy")
+            3 -> tr("Пасмурно", "Overcast")
+            45, 48 -> tr("Туман", "Fog")
+            51, 53, 55 -> tr("Морось", "Drizzle")
+            56, 57 -> tr("Замерзающая морось", "Freezing drizzle")
+            61 -> tr("Небольшой дождь", "Light rain")
+            63 -> tr("Умеренный дождь", "Moderate rain")
+            65 -> tr("Сильный дождь", "Heavy rain")
+            66, 67 -> tr("Ледяной дождь", "Freezing rain")
+            71 -> tr("Небольшой снег", "Light snow")
+            73 -> tr("Умеренный снег", "Moderate snow")
+            75 -> tr("Сильный снегопад", "Heavy snowfall")
+            77 -> tr("Снежные зёрна", "Snow grains")
+            80, 81, 82 -> tr("Ливень", "Rain showers")
+            85, 86 -> tr("Снегопад", "Snow showers")
+            95 -> tr("Гроза", "Thunderstorm")
+            96, 99 -> tr("Гроза с градом", "Thunderstorm with hail")
+            else -> tr("Переменная облачность", "Partly cloudy")
         }
     } else weatherCodeToRu(code)
+
+    /** Переводит сохранённую русскую строку погоды/осадков на активный язык интерфейса. */
+    fun localizeWeatherText(raw: String?): String? {
+        val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (!englishUi()) return text
+        val pairs = listOf(
+            "замерзающий дождь / гололёд" to tr("Замерзающий дождь / гололёд", "Freezing rain / ice"),
+            "замерзающая морось / гололёд" to tr("Замерзающая морось / гололёд", "Freezing drizzle / ice"),
+            "снегопад (ливневый снег)" to tr("Снегопад (ливневый снег)", "Snow showers"),
+            "пыльная / песчаная буря" to tr("Пыльная / песчаная буря", "Dust storm / sandstorm"),
+            "сильный дождь / ливень" to tr("Сильный дождь / ливень", "Heavy rain"),
+            "переменная облачность" to tr("Переменная облачность", "Partly cloudy"),
+            "преимущественно ясно" to tr("Преимущественно ясно", "Mainly clear"),
+            "замерзающие осадки" to tr("Замерзающие осадки", "Freezing precipitation"),
+            "замерзающая морось" to tr("Замерзающая морось", "Freezing drizzle"),
+            "вулканический пепел" to tr("Вулканический пепел", "Volcanic ash"),
+            "гроза с градом" to tr("Гроза с градом", "Thunderstorm with hail"),
+            "гроза со снегом" to tr("Гроза со снегом", "Thunderstorm with snow"),
+            "гроза с дождём" to tr("Гроза с дождём", "Thunderstorm with rain"),
+            "гроза с дождем" to tr("Гроза с дождём", "Thunderstorm with rain"),
+            "сильный снегопад" to tr("Сильный снегопад", "Heavy snowfall"),
+            "небольшой дождь" to tr("Небольшой дождь", "Light rain"),
+            "умеренный дождь" to tr("Умеренный дождь", "Moderate rain"),
+            "сильный дождь" to tr("Сильный дождь", "Heavy rain"),
+            "ледяной дождь" to tr("Ледяной дождь", "Freezing rain"),
+            "ливневый дождь" to tr("Ливневый дождь", "Rain showers"),
+            "небольшой снег" to tr("Небольшой снег", "Light snow"),
+            "умеренный снег" to tr("Умеренный снег", "Moderate snow"),
+            "сильный снег" to tr("Сильный снег", "Heavy snow"),
+            "снежные зёрна" to tr("Снежные зёрна", "Snow grains"),
+            "снежные зерна" to tr("Снежные зёрна", "Snow grains"),
+            "ледяной туман" to tr("Ледяной туман", "Freezing fog"),
+            "смерч / воронка" to tr("Смерч / воронка", "Tornado / funnel cloud"),
+            "малооблачно" to tr("Малооблачно", "Partly cloudy"),
+            "снегопад" to tr("Снегопад", "Snow showers"),
+            "пасмурно" to tr("Пасмурно", "Overcast"),
+            "позёмок" to tr("Позёмок", "Drifting snow"),
+            "поземок" to tr("Поземок", "Drifting snow"),
+            "ливень" to tr("Ливень", "Rain showers"),
+            "метель" to tr("Метель", "Blowing snow"),
+            "морось" to tr("Морось", "Drizzle"),
+            "дымка" to tr("Дымка", "Mist"),
+            "туман" to tr("Туман", "Fog"),
+            "дождь" to tr("Дождь", "Rain"),
+            "гроза" to tr("Гроза", "Thunderstorm"),
+            "шквал" to tr("Шквал", "Squall"),
+            "мгла" to tr("Мгла", "Haze"),
+            "снег" to tr("Снег", "Snow"),
+            "град" to tr("Град", "Hail"),
+            "ясно" to tr("Ясно", "Clear"),
+        )
+        var out = text
+        for ((ru, localized) in pairs) {
+            out = Regex("(?iu)(?<![а-яё])${Regex.escape(ru)}(?![а-яё])").replace(out, Regex.escapeReplacement(localized))
+        }
+        return out
+    }
 
     fun weatherCodeToRu(code: Int?): String = when (code) {
         0 -> "Ясно"
@@ -212,7 +269,10 @@ object WuWeatherUtils {
     fun windCompassLabel(deg: Double?, isEn: Boolean = englishUi()): String? {
         val d = deg?.takeIf(Double::isFinite) ?: return null
         val dirs = if (isEn) {
-            arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+            arrayOf(
+                tr("С", "N"), tr("СВ", "NE"), tr("В", "E"), tr("ЮВ", "SE"),
+                tr("Ю", "S"), tr("ЮЗ", "SW"), tr("З", "W"), tr("СЗ", "NW"),
+            )
         } else {
             arrayOf("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")
         }
@@ -228,11 +288,11 @@ object WuWeatherUtils {
     fun aqiLabel(aqi: Int?, isEn: Boolean = englishUi()): String? = if (isEn) {
         when {
             aqi == null -> null
-            aqi <= 20 -> "Good"
-            aqi <= 40 -> "Fair"
-            aqi <= 60 -> "Moderate"
-            aqi <= 80 -> "Poor"
-            else -> "Very poor"
+            aqi <= 20 -> tr("Хороший", "Good")
+            aqi <= 40 -> tr("Удовлетв.", "Fair")
+            aqi <= 60 -> tr("Средний", "Moderate")
+            aqi <= 80 -> tr("Плохой", "Poor")
+            else -> tr("Очень плохой", "Very poor")
         }
     } else aqiLabelRu(aqi)
 

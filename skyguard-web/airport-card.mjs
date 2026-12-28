@@ -6,6 +6,8 @@
 import { wall, friendlyTimeZone } from './routes.mjs'
 import { countryForAirport, formatCountryTip, isRuAirportCode } from './country-info.mjs'
 import { fetchAirportForecast, fetchAirportAirQuality, fetchAuroraChance } from './live-extras.mjs'
+import { intlLocale, resolveLang, tr } from './i18n.mjs'
+import { wmoWeatherPair } from './terms.mjs'
 
 export const OFFICIAL_BOARD_URLS = {
   SVO: 'https://www.svo.aero/ru/timetable/today', DME: 'https://www.dme.ru/flight/live-board/', VKO: 'https://www.vnukovo.ru/ru/for-passengers/flights/',
@@ -30,26 +32,31 @@ function el(parent, tag, text = '', cls = '') {
   return node
 }
 
-function regionNameEn(iso) {
+function regionNameFor(iso, lang) {
   if (!/^[A-Z]{2}$/.test(iso || '')) return ''
-  try { return new Intl.DisplayNames('en', { type: 'region' }).of(iso) || '' } catch { return '' }
+  try { return new Intl.DisplayNames(intlLocale(lang), { type: 'region' }).of(iso) || '' } catch { return '' }
 }
 
-// live-extras returns Russian labels, and the weather cache is shared by both languages.
+// live-extras returns Russian labels, and the weather cache is shared across languages.
 const WIND_EN = { 'С': 'N', 'СВ': 'NE', 'В': 'E', 'ЮВ': 'SE', 'Ю': 'S', 'ЮЗ': 'SW', 'З': 'W', 'СЗ': 'NW' }
 const AQI_EN = { 'Хороший': 'Good', 'Удовлетв.': 'Fair', 'Средний': 'Moderate', 'Плохой': 'Poor', 'Очень плохой': 'Very poor' }
 
-function wmoInfo(code, en) {
-  if (code === 0) return ['☀️', en ? 'Clear' : 'Ясно']
-  if (code === 1) return ['🌤', en ? 'Mostly clear' : 'Преим. ясно']
-  if (code === 2) return ['⛅', en ? 'Partly cloudy' : 'Переменная облачность']
-  if (code === 3) return ['☁️', en ? 'Overcast' : 'Пасмурно']
-  if (code === 45 || code === 48) return ['🌫', en ? 'Fog' : 'Туман']
-  if (code >= 51 && code <= 57) return ['🌦', en ? 'Drizzle' : 'Морось']
-  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return ['🌧', en ? 'Rain' : 'Дождь']
-  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return ['🌨', en ? 'Snow' : 'Снег']
-  if (code >= 95) return ['⛈', en ? 'Thunderstorm' : 'Гроза']
-  return ['·', '']
+function windDirLabel(ruDir, lang) {
+  if (!ruDir) return ''
+  const enDir = WIND_EN[ruDir] || ruDir
+  return tr(ruDir, enDir, lang)
+}
+
+function aqiLabelFor(ruLabel, lang) {
+  if (!ruLabel) return ''
+  const enLabel = AQI_EN[ruLabel] || ruLabel
+  return tr(ruLabel, enLabel, lang)
+}
+
+function wmoInfo(code, lang) {
+  const [glyph, ru, en] = wmoWeatherPair(code)
+  if (!glyph) return ['·', '']
+  return [glyph, tr(ru, en, lang)]
 }
 
 function lon2tileX(lon, z) { return ((lon + 180) / 360) * (1 << z) }
@@ -58,7 +65,7 @@ function lat2tileY(lat, z) {
   return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * (1 << z)
 }
 
-function buildInteractiveMap(container, lat, lon, code, en) {
+function buildInteractiveMap(container, lat, lon, code, lang) {
   let zoom = 13
   let centerLat = lat
   let centerLon = lon
@@ -74,10 +81,10 @@ function buildInteractiveMap(container, lat, lon, code, en) {
   const recenter = el(controls, 'button', '◎', 'apMapBtn')
   const layerBtn = el(controls, 'button', '🗺', 'apMapBtn')
   zoomIn.type = zoomOut.type = recenter.type = layerBtn.type = 'button'
-  zoomIn.ariaLabel = en ? 'Zoom in' : 'Приблизить'
-  zoomOut.ariaLabel = en ? 'Zoom out' : 'Отдалить'
-  recenter.ariaLabel = en ? 'Center on airport' : 'Центрировать на аэропорте'
-  layerBtn.ariaLabel = en ? 'Switch satellite / map' : 'Спутник / схема'
+  zoomIn.ariaLabel = tr('Приблизить', 'Zoom in', lang)
+  zoomOut.ariaLabel = tr('Отдалить', 'Zoom out', lang)
+  recenter.ariaLabel = tr('Центрировать на аэропорте', 'Center on airport', lang)
+  layerBtn.ariaLabel = tr('Спутник / схема', 'Switch satellite / map', lang)
 
   const attr = el(box, 'a', '© Esri', 'apMapAttr')
   attr.href = `https://www.openstreetmap.org/#map=${zoom}/${lat.toFixed(4)}/${lon.toFixed(4)}`
@@ -156,7 +163,8 @@ function buildInteractiveMap(container, lat, lon, code, en) {
   requestAnimationFrame(paint)
 }
 
-function buildDaylightArc(container, sunriseIso, sunsetIso, zone, en) {
+function buildDaylightArc(container, sunriseIso, sunsetIso, zone, lang) {
+  const en = lang !== 'ru'
   const timeOf = iso => {
     const m = /T(\d{2}:\d{2})/.exec(String(iso || ''))
     return m ? m[1] : ''
@@ -168,15 +176,15 @@ function buildDaylightArc(container, sunriseIso, sunsetIso, zone, en) {
   const srM = toMin(sr), ssM = toMin(ss), nowM = toMin(nowStr)
   const span = Math.max(1, ssM - srM)
   const durH = Math.floor(span / 60), durM = span % 60
-  const durTxt = `${durH} ${en ? 'h' : 'ч'} ${durM} ${en ? 'm' : 'мин'}`
+  const durTxt = `${durH} ${tr('ч', 'h', lang)} ${durM} ${tr('мин', 'm', lang)}`
 
   const wrap = el(container, 'div', '', 'apSunArc')
   const head = el(wrap, 'div', '', 'apSunHead')
-  el(head, 'strong', friendlyTimeZone(zone, Date.now(), en) || (en ? 'Local time' : 'местное время'))
-  el(head, 'small', `${en ? 'Now' : 'Сейчас'} ${nowStr}`)
+  el(head, 'strong', friendlyTimeZone(zone, Date.now(), en) || tr('местное время', 'Local time', lang))
+  el(head, 'small', `${tr('Сейчас', 'Now', lang)} ${nowStr}`)
 
   const pill = el(wrap, 'div', '', 'apSunPill')
-  el(pill, 'span', en ? 'Daylight' : 'Световой день')
+  el(pill, 'span', tr('Световой день', 'Daylight', lang))
   el(pill, 'strong', durTxt)
 
   const track = el(wrap, 'div', '', 'apSunTrack')
@@ -210,12 +218,13 @@ export function favtBriefState(favt, code, catalog, now = Date.now()) {
 }
 
 /** One line under the route: a blinking dot and a short text for each Russian end of the flight. */
-export function renderFavtBrief(parent, { favt, from, to, catalog, en = false, departed = false, landed = false }) {
+export function renderFavtBrief(parent, { favt, from, to, catalog, en = false, lang = null, departed = false, landed = false }) {
+  const activeLang = resolveLang(lang ?? en)
   const label = {
-    open: en ? 'No restrictions' : 'Без ограничений',
-    approval: en ? 'By approval' : 'По согласованию',
-    closed: en ? 'Restrictions' : 'Ограничения',
-    unknown: en ? 'No data' : 'Нет данных',
+    open: tr('Без ограничений', 'No restrictions', activeLang),
+    approval: tr('По согласованию', 'By approval', activeLang),
+    closed: tr('Ограничения', 'Restrictions', activeLang),
+    unknown: tr('Нет данных', 'No data', activeLang),
   }
   const ends = [[from, 'from', departed || landed], [to, 'to', landed]]
     .map(([code, side, done]) => [code, side, done ? null : favtBriefState(favt, code, catalog)])
@@ -224,22 +233,25 @@ export function renderFavtBrief(parent, { favt, from, to, catalog, en = false, d
   const row = el(parent, 'div', '', 'favtBrief')
   for (const [code, side, state] of ends) {
     const item = el(row, 'span', '', 'favtState ' + state + ' ' + side)
-    item.title = (en ? 'Rosaviatsia (@favt_info) · ' : 'Росавиация (@favt_info) · ') + code
+    item.title = tr('Росавиация (@favt_info) · ', 'Rosaviatsia (@favt_info) · ', activeLang) + code
     el(item, 'i', '', 'favtDot').ariaHidden = 'true'
     el(item, 'span', code + ' · ' + label[state])
   }
   return row
 }
 
-export function openRichAirportDialog({ code, catalog, en = false, favtNotice = null, onOpenBoard = null }) {
+export function openRichAirportDialog({ code, catalog, en = false, lang = null, favtNotice = null, onOpenBoard = null }) {
+  const activeLang = resolveLang(lang ?? en)
+  const nonRu = activeLang !== 'ru'
+  const loc = intlLocale(activeLang)
   const p = catalog?.airports?.[code]
   const dlg = document.getElementById('airportInfo')
   if (!p || !dlg) return
   if (activeClockTimer) { clearInterval(activeClockTimer); activeClockTimer = null }
 
   const ru = catalog?.ru?.[code]
-  const city = en ? (p[0] || code) : (ru?.[0] || p[0] || code)
-  const name = en ? (p[1] || '') : (ru?.[1] || p[1] || '')
+  const city = nonRu ? (p[0] || code) : (ru?.[0] || p[0] || code)
+  const name = nonRu ? (p[1] || '') : (ru?.[1] || p[1] || '')
   const z = p[2] || 'UTC', lat = p[3], lon = p[4], icao = p[5] || '—', country = p[6] || '—', region = p[7] || '—'
 
   dlg.replaceChildren()
@@ -249,7 +261,7 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
   const closeBtn = el(top, 'button', '×', 'quiet')
   closeBtn.type = 'button'
   closeBtn.id = 'closeAirport'
-  closeBtn.ariaLabel = en ? 'Close' : 'Закрыть'
+  closeBtn.ariaLabel = tr('Закрыть', 'Close', activeLang)
   closeBtn.onclick = () => dlg.close()
 
   dlg.onclose = () => { if (activeClockTimer) { clearInterval(activeClockTimer); activeClockTimer = null } }
@@ -257,18 +269,18 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
   const subRow = el(dlg, 'div', '', 'apHeroSub')
   const nameTxt = name && name !== city ? name + (p[1] && p[1] !== name ? ' · ' + p[1] : '') : (p[1] || '')
   if (nameTxt) el(subRow, 'span', nameTxt, 'muted')
-  const tip = formatCountryTip(code, country, en)
+  const tip = formatCountryTip(code, country, nonRu)
   if (tip) el(subRow, 'span', tip, 'apCountryPill')
 
   // Live ticking airport clock bar
   const clockBar = el(dlg, 'div', '', 'apLiveClock')
   const clockTime = el(clockBar, 'strong', '')
-  const clockMeta = el(clockBar, 'small', friendlyTimeZone(z, Date.now(), en))
+  const clockMeta = el(clockBar, 'small', friendlyTimeZone(z, Date.now(), nonRu))
   const tick = () => {
     const w = wall(Date.now(), z)
     const sec = new Date().toLocaleTimeString('ru', { timeZone: z, second: '2-digit' }).padStart(2, '0')
     clockTime.textContent = `${w.slice(11)}:${sec}`
-    clockMeta.textContent = `${w.slice(8, 10)}.${w.slice(5, 7)} · ${friendlyTimeZone(z, Date.now(), en)}`
+    clockMeta.textContent = `${w.slice(8, 10)}.${w.slice(5, 7)} · ${friendlyTimeZone(z, Date.now(), nonRu)}`
   }
   tick()
   activeClockTimer = setInterval(() => { if (dlg.open) tick() }, 1000)
@@ -282,9 +294,9 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
   bodyBoard.hidden = true
 
   const tabDefs = [
-    ['overview', en ? 'Overview' : 'Обзор', bodyOverview],
-    ['weather', en ? 'Weather' : 'Погода', bodyWeather],
-    ['board', en ? 'Board' : 'Табло', bodyBoard],
+    ['overview', tr('Обзор', 'Overview', activeLang), bodyOverview],
+    ['weather', tr('Погода', 'Weather', activeLang), bodyWeather],
+    ['board', tr('Табло', 'Board', activeLang), bodyBoard],
   ]
   const tabBtns = {}
   const switchApTab = id => {
@@ -303,28 +315,28 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
 
   // --- TAB 1: OVERVIEW (Interactive OSM map + Daylight arc + Rosaviatsia + 2x3 tiles) ---
   if (Number.isFinite(lat) && Number.isFinite(lon)) {
-    buildInteractiveMap(bodyOverview, lat, lon, code, en)
+    buildInteractiveMap(bodyOverview, lat, lon, code, activeLang)
   }
   const sunSlot = el(bodyOverview, 'div', '')
   if (favtNotice) {
     const fBox = el(bodyOverview, 'div', '', 'apFavtBox ' + (favtNotice.state || 'info'))
     const head = favtNotice.state === 'approval'
-      ? (en ? '⚠️ Rosaviatsia: flights by approval' : '⚠️ Росавиация: рейсы по согласованию')
+      ? tr('⚠️ Росавиация: рейсы по согласованию', '⚠️ Rosaviatsia: flights by approval', activeLang)
       : favtNotice.state === 'restricted'
-      ? (en ? '⚠️ Rosaviatsia: restrictions active' : '⚠️ Росавиация: действуют ограничения')
+      ? tr('⚠️ Росавиация: действуют ограничения', '⚠️ Rosaviatsia: restrictions active', activeLang)
       : favtNotice.state === 'lifted'
-        ? (en ? '✅ Rosaviatsia: restrictions lifted' : '✅ Росавиация: ограничения сняты')
-        : (en ? 'ℹ️ Rosaviatsia (@favt_info)' : 'ℹ️ Росавиация (@favt_info)')
+        ? tr('✅ Росавиация: ограничения сняты', '✅ Rosaviatsia: restrictions lifted', activeLang)
+        : tr('ℹ️ Росавиация (@favt_info)', 'ℹ️ Rosaviatsia (@favt_info)', activeLang)
     el(fBox, 'strong', head)
     if (favtNotice.text) el(fBox, 'small', favtNotice.text.slice(0, 220)).translate = false
   }
-  const countryName = (en ? regionNameEn(country) : countryForAirport(code, country)?.name) || country
+  const countryName = (nonRu ? regionNameFor(country, activeLang) : countryForAirport(code, country)?.name) || country
   const tiles = el(bodyOverview, 'div', '', 'airportTiles')
   for (const [lbl, val] of [
     ['IATA / ICAO', `${code} / ${icao}`],
-    [en ? 'Country' : 'Страна', countryName],
-    [en ? 'Region' : 'Регион', region],
-    [en ? 'Coordinates' : 'Координаты', Number.isFinite(lat) && Number.isFinite(lon) ? `${lat.toFixed(3)}, ${lon.toFixed(3)}` : '—'],
+    [tr('Страна', 'Country', activeLang), countryName],
+    [tr('Регион', 'Region', activeLang), region],
+    [tr('Координаты', 'Coordinates', activeLang), Number.isFinite(lat) && Number.isFinite(lon) ? `${lat.toFixed(3)}, ${lon.toFixed(3)}` : '—'],
   ]) {
     const cell = el(tiles, 'div', '')
     el(cell, 'small', lbl)
@@ -339,24 +351,24 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
   }
 
   // --- TAB 2: WEATHER (Full WuDailyForecast + interactive 5-day selector + wind compass) ---
-  const wxStatus = el(bodyWeather, 'p', en ? 'Loading live weather…' : 'Загружаю погоду, воздух и прогноз…', 'muted')
+  const wxStatus = el(bodyWeather, 'p', tr('Загружаю погоду, воздух и прогноз…', 'Loading live weather…', activeLang), 'muted')
   const wxContent = el(bodyWeather, 'div', '')
 
   // --- TAB 3: BOARD ---
   if (onOpenBoard) {
-    const searchBtn = el(bodyBoard, 'button', en ? 'Open board in Search' : 'Открыть табло в поиске', '')
+    const searchBtn = el(bodyBoard, 'button', tr('Открыть табло в поиске', 'Open board in Search', activeLang), '')
     searchBtn.type = 'button'
     searchBtn.onclick = () => { dlg.close(); onOpenBoard(code) }
   }
   if (offUrl) {
-    const link = el(bodyBoard, 'a', en ? 'Official airport timetable ↗' : 'Официальное онлайн-табло аэропорта ↗', 'apPillLink')
+    const link = el(bodyBoard, 'a', tr('Официальное онлайн-табло аэропорта ↗', 'Official airport timetable ↗', activeLang), 'apPillLink')
     link.href = offUrl; link.target = '_blank'; link.rel = 'noreferrer'
   } else {
-    el(bodyBoard, 'p', en ? 'No official board link in directory.' : 'В справочнике пока нет прямой ссылки на табло этого аэропорта.', 'muted')
+    el(bodyBoard, 'p', tr('В справочнике пока нет прямой ссылки на табло этого аэропорта.', 'No official board link in directory.', activeLang), 'muted')
   }
   if (favtNotice?.text) {
     const card = el(bodyBoard, 'div', '', 'apFavtBox ' + (favtNotice.state || 'info'))
-    el(card, 'strong', en ? 'Latest @favt_info message' : 'Последнее сообщение @favt_info')
+    el(card, 'strong', tr('Последнее сообщение @favt_info', 'Latest @favt_info message', activeLang))
     el(card, 'small', favtNotice.text).translate = false
   }
 
@@ -365,31 +377,31 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
     wxContent.replaceChildren()
     sunSlot.replaceChildren()
     if (days?.[0]?.sunrise && days?.[0]?.sunset) {
-      buildDaylightArc(sunSlot, days[0].sunrise, days[0].sunset, z, en)
+      buildDaylightArc(sunSlot, days[0].sunrise, days[0].sunset, z, activeLang)
     }
     const cur = days?.current
     if (cur) {
-      const [glyph, desc] = wmoInfo(cur.code, en)
+      const [glyph, desc] = wmoInfo(cur.code, activeLang)
       const hero = el(wxContent, 'div', '', 'apWxHero')
       el(hero, 'span', glyph, 'apWxGlyph')
       const mid = el(hero, 'div', '')
       el(mid, 'strong', cur.temp != null ? `${cur.temp > 0 ? '+' : ''}${cur.temp}°C` : '—')
-      el(mid, 'small', [desc, cur.feelsLike != null ? `${en ? 'Feels' : 'Ощущ.'} ${cur.feelsLike > 0 ? '+' : ''}${cur.feelsLike}°` : ''].filter(Boolean).join(' · '))
+      el(mid, 'small', [desc, cur.feelsLike != null ? `${tr('Ощущ.', 'Feels', activeLang)} ${cur.feelsLike > 0 ? '+' : ''}${cur.feelsLike}°` : ''].filter(Boolean).join(' · '))
       if (cur.windMs != null) {
         const wBox = el(hero, 'div', '', 'apWindPill')
-        el(wBox, 'strong', `${cur.windMs}${cur.gustMs != null && cur.gustMs > cur.windMs ? `–${cur.gustMs}` : ''} ${en ? 'm/s' : 'м/с'}`)
-        if (cur.windDir) el(wBox, 'small', (en && WIND_EN[cur.windDir]) || cur.windDir)
+        el(wBox, 'strong', `${cur.windMs}${cur.gustMs != null && cur.gustMs > cur.windMs ? `–${cur.gustMs}` : ''} ${tr('м/с', 'm/s', activeLang)}`)
+        if (cur.windDir) el(wBox, 'small', windDirLabel(cur.windDir, activeLang))
       }
       const grid = el(wxContent, 'div', '', 'airportTiles')
       const items = []
-      if (cur.pressureMmHg != null) items.push([en ? 'Pressure' : 'Давление', `${cur.pressureMmHg} ${en ? 'mmHg' : 'мм рт. ст.'}`])
-      if (cur.humidity != null) items.push([en ? 'Humidity' : 'Влажность', `${cur.humidity}%`])
-      if (cur.cloudCover != null) items.push([en ? 'Cloud cover' : 'Облачность', `${cur.cloudCover}%`])
-      if (cur.precipMm != null) items.push([en ? 'Precipitation' : 'Осадки сейчас', `${cur.precipMm} ${en ? 'mm' : 'мм'}`])
-      if (aqi?.aqi != null) items.push([en ? 'Air quality' : 'Качество воздуха', `AQI ${aqi.aqi} · ${(en && AQI_EN[aqi.label]) || aqi.label}`])
+      if (cur.pressureMmHg != null) items.push([tr('Давление', 'Pressure', activeLang), `${cur.pressureMmHg} ${tr('мм рт. ст.', 'mmHg', activeLang)}`])
+      if (cur.humidity != null) items.push([tr('Влажность', 'Humidity', activeLang), `${cur.humidity}%`])
+      if (cur.cloudCover != null) items.push([tr('Облачность', 'Cloud cover', activeLang), `${cur.cloudCover}%`])
+      if (cur.precipMm != null) items.push([tr('Осадки сейчас', 'Precipitation', activeLang), `${cur.precipMm} ${tr('мм', 'mm', activeLang)}`])
+      if (aqi?.aqi != null) items.push([tr('Качество воздуха', 'Air quality', activeLang), `AQI ${aqi.aqi} · ${aqiLabelFor(aqi.label, activeLang)}`])
       if (aqi?.pm25 != null) items.push(['PM2.5', `${aqi.pm25} µg/m³`])
-      if (aqi?.pollenPeak != null) items.push([en ? 'Pollen' : 'Пыльца', `${aqi.pollenPeak} ${en ? '/m³' : '/м³'}`])
-      if (aurora != null) items.push([en ? 'Aurora (NOAA)' : 'Северное сияние', `~${aurora}%`])
+      if (aqi?.pollenPeak != null) items.push([tr('Пыльца', 'Pollen', activeLang), `${aqi.pollenPeak} ${tr('/м³', '/m³', activeLang)}`])
+      if (aurora != null) items.push([tr('Северное сияние', 'Aurora (NOAA)', activeLang), `~${aurora}%`])
       for (const [lbl, val] of items) {
         const cell = el(grid, 'div', '')
         el(cell, 'small', lbl)
@@ -397,7 +409,7 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
       }
     }
     if (days?.length) {
-      el(wxContent, 'h3', en ? '5-day forecast (tap a day)' : 'Прогноз на 5 дней (нажмите на день)', 'apSubTitle')
+      el(wxContent, 'h3', tr('Прогноз на 5 дней (нажмите на день)', '5-day forecast (tap a day)', activeLang), 'apSubTitle')
       const row = el(wxContent, 'div', '', 'forecastRow')
       const detail = el(wxContent, 'div', '', 'apDayDetail')
       let selected = 0
@@ -405,23 +417,23 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
         selected = idx
         Array.from(row.children).forEach((ch, i) => ch.classList.toggle('active', i === idx))
         const d = days[idx]
-        const [g, desc] = wmoInfo(d.code, en)
-        const dt = new Date(d.date + 'T12:00:00Z').toLocaleDateString(en ? 'en-GB' : 'ru', { weekday: 'short', day: 'numeric', month: 'long' })
+        const [g, desc] = wmoInfo(d.code, activeLang)
+        const dt = new Date(d.date + 'T12:00:00Z').toLocaleDateString(loc, { weekday: 'short', day: 'numeric', month: 'long' })
         detail.replaceChildren()
         el(detail, 'strong', `${g} ${dt} · ${desc}`)
         const parts = []
-        if (d.precip != null) parts.push(`${en ? 'Precip' : 'Вероятность осадков'}: ${d.precip}%`)
-        if (d.rainMm >= 0.5) parts.push(`${en ? 'Rain' : 'Дождь'}: ${d.rainMm} ${en ? 'mm' : 'мм'}`)
-        if (d.snowCm >= 0.5) parts.push(`${en ? 'Snow' : 'Снег'}: ${d.snowCm} ${en ? 'cm' : 'см'}`)
-        if (d.gustMs != null) parts.push(`${en ? 'Gusts' : 'Порывы'}: ${d.gustMs} ${en ? 'm/s' : 'м/с'}`)
+        if (d.precip != null) parts.push(`${tr('Вероятность осадков', 'Precip', activeLang)}: ${d.precip}%`)
+        if (d.rainMm >= 0.5) parts.push(`${tr('Дождь', 'Rain', activeLang)}: ${d.rainMm} ${tr('мм', 'mm', activeLang)}`)
+        if (d.snowCm >= 0.5) parts.push(`${tr('Снег', 'Snow', activeLang)}: ${d.snowCm} ${tr('см', 'cm', activeLang)}`)
+        if (d.gustMs != null) parts.push(`${tr('Порывы', 'Gusts', activeLang)}: ${d.gustMs} ${tr('м/с', 'm/s', activeLang)}`)
         if (d.uvMax != null) parts.push(`UV max: ${d.uvMax}`)
         el(detail, 'small', parts.join(' · ') || '—')
       }
       days.forEach((d, idx) => {
-        const [g] = wmoInfo(d.code, en)
+        const [g] = wmoInfo(d.code, activeLang)
         const box = el(row, 'button', '', 'forecastDay')
         box.type = 'button'
-        el(box, 'span', new Date(d.date + 'T12:00:00Z').toLocaleDateString(en ? 'en-GB' : 'ru', { day: 'numeric', month: 'short' }))
+        el(box, 'span', new Date(d.date + 'T12:00:00Z').toLocaleDateString(loc, { day: 'numeric', month: 'short' }))
         el(box, 'div', g, 'fGlyph')
         el(box, 'strong', `${d.max != null ? d.max + '°' : '—'} / ${d.min != null ? d.min + '°' : '—'}`)
         el(box, 'span', d.precip != null ? `${d.precip}%` : '—')
@@ -442,14 +454,14 @@ export function openRichAirportDialog({ code, catalog, en = false, favtNotice = 
       Math.abs(lat) >= 55 ? fetchAuroraChance(lat, lon) : Promise.resolve(null),
     ]).then(([days, aqi, aurora]) => {
       if (!days && !aqi && aurora == null) {
-        wxStatus.textContent = en ? 'Weather unavailable right now.' : 'Погода временно недоступна.'
+        wxStatus.textContent = tr('Погода временно недоступна.', 'Weather unavailable right now.', activeLang)
         return
       }
       airportWxCache.set(code, { days, aqi, aurora, until: Date.now() + 1800000 })
       if (dlg.open) paintWeather(days, aqi, aurora)
     })
   } else {
-    wxStatus.textContent = en ? 'No coordinates for weather.' : 'Нет координат для прогноза погоды.'
+    wxStatus.textContent = tr('Нет координат для прогноза погоды.', 'No coordinates for weather.', activeLang)
   }
 
   dlg.showModal()

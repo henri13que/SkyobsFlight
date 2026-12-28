@@ -35,6 +35,7 @@ import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
 import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
+import {wmoWeatherPair} from './terms.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
 import {VISA_OPTIONS,visaOptionLabel,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
 import {setupJournal} from './journal.mjs'
@@ -1140,15 +1141,8 @@ function openAirportInfo(code){
 }
 // Stored and published in Russian. weatherLabel() translates it for display.
 function wmoWeather(code){
-  if(code===0)return ['☀️','Ясно']
-  if(code===1||code===2)return ['🌤','Малооблачно']
-  if(code===3)return ['☁️','Пасмурно']
-  if(code===45||code===48)return ['🌫','Туман']
-  if(code>=51&&code<=57)return ['🌦','Морось']
-  if(code>=61&&code<=67||code>=80&&code<=82)return ['🌧','Дождь']
-  if(code>=71&&code<=77||code>=85&&code<=86)return ['🌨','Снег']
-  if(code>=95)return ['⛈','Гроза']
-  return ['','']
+  const [glyph,ru]=wmoWeatherPair(code)
+  return [glyph,ru]
 }
 function queueWeather(row){
   const need=[row.from,row.to].filter(code=>port(code)&&!wxPending.has(code)&&!(forecasts.get(code)?.until>Date.now()))
