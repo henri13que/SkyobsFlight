@@ -43,6 +43,35 @@ class TripGroupingAndReviewTest {
         assertTrue(split.all { it.legs.size == 1 })
     }
 
+    @Test fun automaticTransfersNeverGroupSameRouteOrDistantAirports() {
+        val dep1 = Instant.ofEpochMilli(now + 24 * 3_600_000L)
+        val dep2 = Instant.ofEpochMilli(now + 44 * 3_600_000L) // < 24h after arrival of leg 1
+        val osl1 = TrackedFlight(
+            id = "osl1", flightNumber = "DY1872", date = "2026-12-29",
+            departure = FlightEndpoint(iata = "OSL", lat = 60.1939, lon = 11.1004, scheduledUtc = dep1.toString()),
+            arrival = FlightEndpoint(iata = "FCO", lat = 41.8003, lon = 12.2389, scheduledUtc = dep1.plusSeconds(3 * 3600).toString()),
+        )
+        val osl2 = TrackedFlight(
+            id = "osl2", flightNumber = "DY1872", date = "2026-12-30",
+            departure = FlightEndpoint(iata = "OSL", lat = 60.1939, lon = 11.1004, scheduledUtc = dep2.toString()),
+            arrival = FlightEndpoint(iata = "FCO", lat = 41.8003, lon = 12.2389, scheduledUtc = dep2.plusSeconds(3 * 3600).toString()),
+        )
+        assertTrue("Repeated OSL->FCO must not auto-chain", automaticTransfers(listOf(osl1, osl2), now, emptyList()).isEmpty())
+
+        // Same-city airport change (SVO -> DME ~ 70 km) IS still allowed.
+        val svoArr = TrackedFlight(
+            id = "m1", flightNumber = "SU100", date = "2026-12-29",
+            departure = FlightEndpoint(iata = "LED", lat = 59.8003, lon = 30.2625, scheduledUtc = dep1.toString()),
+            arrival = FlightEndpoint(iata = "SVO", lat = 55.9726, lon = 37.4146, scheduledUtc = dep1.plusSeconds(2 * 3600).toString()),
+        )
+        val dmeDep = TrackedFlight(
+            id = "m2", flightNumber = "S7200", date = "2026-12-29",
+            departure = FlightEndpoint(iata = "DME", lat = 55.4088, lon = 37.9063, scheduledUtc = dep1.plusSeconds(6 * 3600).toString()),
+            arrival = FlightEndpoint(iata = "AER", lat = 43.4499, lon = 39.9566, scheduledUtc = dep1.plusSeconds(9 * 3600).toString()),
+        )
+        assertEquals(1, automaticTransfers(listOf(svoArr, dmeDep), now, emptyList()).size)
+    }
+
     @Test fun yearReviewComputesDistanceLapsAndHighlights() {
         val svo = AirportEntry("SVO", "UUEE", "Шереметьево", "Sheremetyevo", "Москва", "Moscow", "RU", 55.9726, 37.4146, timeZoneId = "Europe/Moscow")
         val fco = AirportEntry("FCO", "LIRF", "Фьюмичино", "Fiumicino", "Рим", "Rome", "IT", 41.8003, 12.2389, timeZoneId = "Europe/Rome")

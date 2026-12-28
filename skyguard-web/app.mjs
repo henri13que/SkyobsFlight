@@ -477,6 +477,10 @@ function show(row,passes=[]){
     if(!g.children.length)return
     if(collapsible){
       const fold=document.createElement('details');fold.className='actionSection cardActionFold'
+      const foldKey=(row.id||checkKey(row))+':'+title
+      fold.dataset.foldKey=foldKey
+      if(openCardFolds.has(foldKey))fold.open=true
+      fold.addEventListener('toggle',()=>{if(fold.open)openCardFolds.add(foldKey);else openCardFolds.delete(foldKey)})
       const sum=document.createElement('summary');sum.className='actionLabel';sum.textContent=title
       fold.append(sum,g);actionWrap.append(fold)
     }else if(title){
@@ -563,7 +567,7 @@ function openGroupFlightsDialog(){
 function render(){
   const host=$('#cards')
   for(const d of host.querySelectorAll('details')){
-    const key=d.querySelector('summary')?.textContent?.trim()?.slice(0,36)
+    const key=d.dataset.foldKey||d.querySelector('summary')?.textContent?.trim()?.slice(0,36)
     if(key){if(d.open)openCardFolds.add(key);else openCardFolds.delete(key)}
   }
   host.replaceChildren()
@@ -612,7 +616,7 @@ function render(){
   }
   const boardingPasses=loadPasses()
   const groupingState=loadTripGrouping()
-  const groups=buildTripGroups(rows,now,groupingState)
+  const groups=buildTripGroups(rows,now,groupingState,catalog.airports)
   const activeGroups=groups.filter(g=>g.legs.some(r=>(r.arr?.time??r.arrival)>now))
   const archivedGroups=groups.filter(g=>g.legs.every(r=>(r.arr?.time??r.arrival)<=now))
   const paintGroup=(groupObj,target)=>{
@@ -1393,11 +1397,11 @@ async function update(row){
   if(!client.has(k)){sources.open(k);return}
   const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(row.departure,tz(from)).slice(0,10)}))
   if(data.error){const mode=client.mode(k);return checked(()=>explain(k,data,mode))}
-  const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&r.departure===row.departure)
+  const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&(row.timeUnknown||r.departure===row.departure))
   if(matches.length!==1||!rows.includes(row))return checked(()=>tr('Нет однозначного совпадения. Выберите участок через поиск.','No single match. Choose the leg through search.'))
   const item=matches[0]
   const prev=row
-  const merged=mergeFacts(row,{...item,imported:false})
+  const merged=mergeFacts(row,{...item,imported:false,timeUnknown:false})
   const changes=[]
   const at=Date.now()
   for(const [field,oldVal,newVal] of [
