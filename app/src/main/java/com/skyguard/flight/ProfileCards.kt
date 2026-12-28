@@ -1,7 +1,9 @@
 package com.skyguard.flight
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -14,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -37,7 +40,8 @@ internal fun profileTime(minutes: Long) = (minutes / 60).toString() + tr(" ч ",
 @Composable
 internal fun StatChip(title: String, active: Boolean, click: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.background(if (active) colors.primary else colors.surfaceVariant)
+    val shape = MaterialTheme.shapes.small
+    Box(Modifier.clip(shape).background(if (active) colors.primary else colors.surfaceVariant)
         .semantics { selected = active }.clickable(role = Role.Tab, onClick = click)
         .defaultMinSize(minHeight = 44.dp).padding(horizontal = 12.dp,vertical = 6.dp),
         contentAlignment = Alignment.Center) {
@@ -47,7 +51,9 @@ internal fun StatChip(title: String, active: Boolean, click: () -> Unit) {
 
 @Composable
 internal fun JournalFold(title: String, amount: String, open: Boolean, toggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+    val shape = MaterialTheme.shapes.medium
+    Row(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, SkyTheme.colors.line, shape)
         .semantics { stateDescription = if (open) tr("Развёрнуто", "Expanded") else tr("Свёрнуто", "Collapsed") }
         .clickable(role = Role.Button, onClickLabel = if (open) tr("Свернуть", "Collapse") else tr("Развернуть", "Expand"), onClick = toggle)
         .padding(horizontal = 12.dp,vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
@@ -61,8 +67,15 @@ internal fun JournalFold(title: String, amount: String, open: Boolean, toggle: (
 
 @Composable
 internal fun StatPanel(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, SkyTheme.colors.line),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
 }
 
 @Composable
@@ -79,36 +92,42 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
     val timed = remember(rows) { rows.mapNotNull { it.minutes?.takeIf { n -> n > 0 }?.toLong() } }
     val years = rows.map { it.day.take(4) }
     val range = listOf(years.min(),years.max()).distinct().joinToString(" – ")
-    Column(Modifier.fillMaxWidth().background(SkyTheme.colors.card)
-        .padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text((if (future) tr("ПЛАНЫ", "PLANS") else tr("МОИ ПОЛЁТЫ", "MY FLIGHTS")) + "   /   " + range,
-                color = SkyTheme.colors.accent,style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.width(18.dp))
-            val sky = SkyTheme.colors
-            Canvas(Modifier.weight(1f).height(22.dp)) {
-                val route = Path().apply {
-                    moveTo(3.dp.toPx(),size.height * .8f)
-                    quadraticTo(size.width * .45f,-size.height * .45f,size.width - 3.dp.toPx(),size.height * .42f)
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = SkyTheme.colors.card,
+        border = BorderStroke(1.dp, SkyTheme.colors.line),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text((if (future) tr("ПЛАНЫ", "PLANS") else tr("МОИ ПОЛЁТЫ", "MY FLIGHTS")) + "   /   " + range,
+                    color = SkyTheme.colors.accent,style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.width(18.dp))
+                val sky = SkyTheme.colors
+                Canvas(Modifier.weight(1f).height(22.dp)) {
+                    val route = Path().apply {
+                        moveTo(3.dp.toPx(),size.height * .8f)
+                        quadraticTo(size.width * .45f,-size.height * .45f,size.width - 3.dp.toPx(),size.height * .42f)
+                    }
+                    drawPath(route,sky.accent.copy(alpha = .65f),style = Stroke(1.dp.toPx()))
+                    drawCircle(sky.accent,2.5.dp.toPx(),Offset(3.dp.toPx(),size.height * .8f))
+                    drawCircle(sky.warn,3.dp.toPx(),Offset(size.width - 3.dp.toPx(),size.height * .42f))
                 }
-                drawPath(route,sky.accent.copy(alpha = .65f),style = Stroke(1.dp.toPx()))
-                drawCircle(sky.accent,2.5.dp.toPx(),Offset(3.dp.toPx(),size.height * .8f))
-                drawCircle(sky.warn,3.dp.toPx(),Offset(size.width - 3.dp.toPx(),size.height * .42f))
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                StatValue(rows.size.toString(),tr("Перелёты", "Flights"),large = true)
+                StatValue(airports.toString(),tr("Аэропорты", "Airports"),SkyTheme.colors.accent,true)
+                StatValue(countries.toString(),tr("Страны¹", "Countries¹"),SkyTheme.colors.warn,true)
+            }
+            HorizontalDivider(color = SkyTheme.colors.muted.copy(alpha = .2f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatValue(if (distances.isEmpty()) "—" else tr("≈ %,d км", "≈ %,d km").format(distances.sumOf { it.toLong() }),
+                    tr("По дуге · ", "Great circle · ") + distances.size + "/" + rows.size,SkyTheme.colors.accent)
+                StatValue(if (timed.isEmpty()) "—" else profileTime(timed.sum()),
+                    tr("В пути · ", "Travel time · ") + timed.size + "/" + rows.size)
+            }
+            Text(tr("¹ Включая пересадки", "¹ Including transfers"),color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            StatValue(rows.size.toString(),tr("Перелёты", "Flights"),large = true)
-            StatValue(airports.toString(),tr("Аэропорты", "Airports"),SkyTheme.colors.accent,true)
-            StatValue(countries.toString(),tr("Страны¹", "Countries¹"),SkyTheme.colors.warn,true)
-        }
-        HorizontalDivider(color = SkyTheme.colors.muted.copy(alpha = .2f))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatValue(if (distances.isEmpty()) "—" else tr("≈ %,d км", "≈ %,d km").format(distances.sumOf { it.toLong() }),
-                tr("По дуге · ", "Great circle · ") + distances.size + "/" + rows.size,SkyTheme.colors.accent)
-            StatValue(if (timed.isEmpty()) "—" else profileTime(timed.sum()),
-                tr("В пути · ", "Travel time · ") + timed.size + "/" + rows.size)
-        }
-        Text(tr("¹ Включая пересадки", "¹ Including transfers"),color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
     }
     val months = remember(rows) { journalMonths(rows) }
     StatPanel {
@@ -127,6 +146,7 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
                             Text(if (n > 0) n.toString() else "",fontSize = 12.sp,letterSpacing = 0.sp,
                                 color = if (peak) SkyTheme.colors.warn else SkyTheme.colors.heading,style = MaterialTheme.typography.labelSmall)
                             Box(Modifier.fillMaxWidth().height((2 + 62f * n / max).dp)
+                                .clip(MaterialTheme.shapes.extraSmall)
                                 .background(if (peak) SkyTheme.colors.warn else if (n == 0) SkyTheme.colors.muted.copy(alpha = .2f) else MaterialTheme.colorScheme.primary))
                             Text(romanMonths[i],style = MaterialTheme.typography.labelSmall,letterSpacing = 0.sp,
                                 color = if (peak) SkyTheme.colors.warn else SkyTheme.colors.muted,maxLines = 1)

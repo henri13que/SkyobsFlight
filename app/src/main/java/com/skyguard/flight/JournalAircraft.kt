@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -117,15 +118,15 @@ internal fun ProfileFleet(rows: List<JournalLeg>) {
                 filter = name
                 byFamily = false
             } else Modifier
-            Column(Modifier.fillMaxWidth().then(action).heightIn(min = 44.dp),verticalArrangement = Arrangement.Center) {
+            Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).then(action).heightIn(min = 44.dp),verticalArrangement = Arrangement.Center) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                     Text(name,Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium)
                     Text(n.toString(),color = tint,style = MaterialTheme.typography.titleSmall)
                     if (familyMode) Icon(Icons.Default.ChevronRight,null,Modifier.size(20.dp),tint = SkyTheme.colors.muted)
                 }
                 Spacer(Modifier.height(5.dp))
-                Box(Modifier.fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                    Box(Modifier.fillMaxWidth(n.toFloat() / data.first().second).fillMaxHeight().background(tint))
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    Box(Modifier.fillMaxWidth(n.toFloat() / data.first().second).fillMaxHeight().clip(MaterialTheme.shapes.extraSmall).background(tint))
                 }
             }
         }

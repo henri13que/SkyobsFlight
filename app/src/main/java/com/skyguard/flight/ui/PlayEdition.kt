@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -136,7 +137,7 @@ internal fun ConnectKeyDialog(
 
 @Composable
 private fun SetupStep(number: Int, title: String, content: @Composable () -> Unit) {
-    Surface(Modifier.fillMaxWidth(), color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("$number. $title", fontWeight = FontWeight.Bold, color = SkyTheme.colors.heading)
             content()
@@ -147,7 +148,7 @@ private fun SetupStep(number: Int, title: String, content: @Composable () -> Uni
 /** Главное условие версии для Google Play: ключи и ответственность за них у пользователя. */
 @Composable
 internal fun OwnKeysNotice() {
-    Text(ownKeysNotice(), Modifier.fillMaxWidth().background(SkyTheme.colors.infoBg).padding(12.dp),
+    Text(ownKeysNotice(), Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(SkyTheme.colors.infoBg).padding(12.dp),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.onInfoBg)
 }
 
@@ -170,7 +171,7 @@ internal fun FirstSteps(hasKey: Boolean, onConnect: () -> Unit, onDemo: () -> Un
 @Composable
 internal fun DemoNotice(onClear: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().background(SkyTheme.colors.warnBg).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(SkyTheme.colors.warnBg).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -212,7 +213,7 @@ internal fun AeroDataBoxAttribution() {
 internal fun QuotaCard(limit: ProviderQuotaObservation?, hasKey: Boolean) {
     val context = LocalContext.current
     var economy by remember { mutableStateOf(Economy.on) }
-    Surface(Modifier.fillMaxWidth(), color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("Лимит AeroDataBox", "AeroDataBox quota"), style = MaterialTheme.typography.titleSmall)
             when {
@@ -224,7 +225,7 @@ internal fun QuotaCard(limit: ProviderQuotaObservation?, hasKey: Boolean) {
                     val flights = Economy.flightsLeft(limit.remaining, economy)
                     Text(tr("Осталось ${limit.remaining} из ${limit.limit}", "${limit.remaining} of ${limit.limit} left"),
                         fontWeight = FontWeight.Bold, color = SkyTheme.colors.heading)
-                    LinearProgressIndicator(progress = { limit.remaining.toFloat() / limit.limit }, Modifier.fillMaxWidth())
+                    LinearProgressIndicator(progress = { limit.remaining.toFloat() / limit.limit }, Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraSmall))
                     Text(tr("Примерно хватит на рейсов: $flights. Расчёт для рейса на 3 часа, данные на ${formatClock(limit.observedAt).orEmpty()}.",
                         "Enough for about $flights flights. Estimated for a 3-hour flight, as of ${formatClock(limit.observedAt).orEmpty()}."),
                         style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
@@ -297,7 +298,7 @@ internal fun LicencesSection() {
         "SkyObs shows data from these sources. It is unofficial and not for navigation. Check departure times with your airline."),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
     licences().forEach { entry ->
-        Surface(Modifier.fillMaxWidth(), color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(entry.title, fontWeight = FontWeight.Bold, color = SkyTheme.colors.heading)
                 Text(entry.text, style = MaterialTheme.typography.bodyMedium)

@@ -61,7 +61,7 @@ internal fun sourceDisclaimer(): String = tr(
 internal fun SourceRulesCard(source: ApiSource) {
     val rules = sourceRules(source) ?: return
     val uri = LocalUriHandler.current
-    Surface(Modifier.fillMaxWidth(), color = SkyTheme.colors.warnBg, contentColor = SkyTheme.colors.onWarnBg, border = BorderStroke(1.dp, SkyTheme.colors.warn)) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = SkyTheme.colors.warnBg, contentColor = SkyTheme.colors.onWarnBg, border = BorderStroke(1.dp, SkyTheme.colors.warn)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tr("Правила ${rules.name}", "${rules.name} rules"), fontWeight = FontWeight.Bold)
             rules.rules.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
@@ -76,7 +76,7 @@ internal fun SourceRulesCard(source: ApiSource) {
 /** Список источников со своим ключом в начале раздела «API и ключи». */
 @Composable
 internal fun KeyedSourcesList() {
-    Surface(Modifier.fillMaxWidth(), color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(tr("Нужен ваш ключ", "Your own key needed"), fontWeight = FontWeight.Bold, color = SkyTheme.colors.heading)
             keyedSources.mapNotNull(::sourceRules).forEach { Text("${it.name}: ${it.access}", style = MaterialTheme.typography.bodyMedium) }

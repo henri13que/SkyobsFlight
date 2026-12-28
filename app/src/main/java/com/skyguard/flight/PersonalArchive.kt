@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.gson.Gson
@@ -345,7 +346,7 @@ private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolea
                 Text(tr("Рейсов · ", "Flights · ")+rows.size)
                 Text(if(minutes.isEmpty()) "—" else profileTime(minutes.sumOf { it.toLong() }))
             }
-            LinearProgressIndicator(progress={rows.size.toFloat()/peak},modifier=Modifier.fillMaxWidth(),
+            LinearProgressIndicator(progress={rows.size.toFloat()/peak},modifier=Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraSmall),
                 color=if(rows.size==peak)SkyTheme.colors.warn else SkyTheme.colors.accent)
             if(minutes.size!=rows.size)Text(tr("Время известно · ", "Time known · ")+minutes.size+tr(" из ", " of ")+rows.size,style=MaterialTheme.typography.bodySmall)
         }

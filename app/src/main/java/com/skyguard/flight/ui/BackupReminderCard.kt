@@ -19,7 +19,7 @@ import com.skyguard.flight.ui.theme.SkyTheme
 
 @Composable
 internal fun BackupReminderCard(missing: List<BackupKind>, onOpen: () -> Unit, onLater: () -> Unit) {
-    Surface(Modifier.fillMaxWidth(), color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(tr("Сохраните резервную копию", "Save a backup"), style = MaterialTheme.typography.titleSmall)
             Text(tr("Нет свежей копии: ", "No recent backup: ") + missing.joinToString { it.title } +
