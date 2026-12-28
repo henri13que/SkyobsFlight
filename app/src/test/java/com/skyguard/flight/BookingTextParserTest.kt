@@ -37,6 +37,25 @@ class BookingTextParserTest {
     }
 
     @Test
+    fun parsesRussianCitiesWithParenIataBare13DigitTicketAndBaggage() {
+        val sample = """
+            Подтверждение бронирования: KLM789
+            Маршрут: Москва (SVO) — Рим (FCO)
+            Дата: 29.12.2026
+            Билет 5551234567890
+            Багаж: 1 место до 23 кг + ручная кладь 10 кг
+            Итого: 31 200 руб.
+        """.trimIndent()
+        val parsed = BookingTextParser.parse(sample)
+        assertTrue(parsed.hasAny)
+        assertEquals("KLM789", parsed.pnr)
+        assertEquals("5551234567890", parsed.ticketNumber)
+        assertEquals("SVO → FCO", parsed.route)
+        assertTrue(parsed.baggageFare.orEmpty().contains("23"))
+        assertEquals("31 200 руб", parsed.price)
+    }
+
+    @Test
     fun returnsEmptyForNoise() {
         assertFalse(BookingTextParser.parse("hello world").hasAny)
     }

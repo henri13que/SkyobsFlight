@@ -52,6 +52,8 @@ internal data class TicketRecord(
     val baggageFare: String,
     val price: String,
     val addedAt: Long,
+    val flightDate: String = "",
+    val flightNumber: String = "",
 )
 
 internal object TicketStore {
@@ -74,6 +76,8 @@ internal object TicketStore {
                 baggageFare = o.optString("baggageFare"),
                 price = o.optString("price"),
                 addedAt = o.optLong("addedAt", 0L),
+                flightDate = o.optString("flightDate"),
+                flightNumber = o.optString("flightNumber"),
             )
         }.sortedByDescending { it.addedAt }
     }.getOrDefault(emptyList())
@@ -90,7 +94,9 @@ internal object TicketStore {
                     .put("vendor", t.vendor)
                     .put("baggageFare", t.baggageFare)
                     .put("price", t.price)
-                    .put("addedAt", t.addedAt),
+                    .put("addedAt", t.addedAt)
+                    .put("flightDate", t.flightDate)
+                    .put("flightNumber", t.flightNumber),
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
@@ -149,6 +155,7 @@ internal fun TicketsSection() {
                             parsed.pnr?.let { pnr = it }
                             parsed.ticketNumber?.let { ticketNo = it }
                             parsed.route?.let { route = it }
+                            parsed.baggageFare?.let { baggageFare = it }
                             parsed.price?.let { price = it }
                             notice = tr("Поля заполнены из текста. Проверьте перед сохранением.", "Fields filled from text. Review before saving.")
                         } else {
@@ -202,7 +209,12 @@ internal fun TicketsSection() {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                listOfNotNull(t.route.takeIf(String::isNotBlank), t.pnr.takeIf(String::isNotBlank)).joinToString(" · ").ifBlank { tr("Билет", "Ticket") },
+                                listOfNotNull(
+                                    t.route.takeIf(String::isNotBlank),
+                                    t.flightDate.takeIf(String::isNotBlank),
+                                    t.flightNumber.takeIf(String::isNotBlank),
+                                    t.pnr.takeIf(String::isNotBlank),
+                                ).joinToString(" · ").ifBlank { tr("Билет", "Ticket") },
                                 Modifier.weight(1f),
                                 fontWeight = FontWeight.Bold,
                             )

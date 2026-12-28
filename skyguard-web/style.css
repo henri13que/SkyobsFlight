@@ -1349,6 +1349,7 @@ body[data-tab] .boardCardCode {font-size:24px}
 .statGrid:not(.three){grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));gap:10px 12px}
 .themePick>div{grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5rem),1fr))}
 .passKvRow{flex-wrap:wrap}
+input.fieldUnparsed{border-color:#d97706!important;box-shadow:0 0 0 2px rgba(217,119,6,.18)}
 
 /* iOS Safari standalone PWA & Capacitor WebView safe-area ergonomics */
 @media (display-mode: standalone) {

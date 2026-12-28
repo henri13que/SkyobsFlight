@@ -96,6 +96,7 @@ internal fun AddBookingDialog(
     var baggageFare by rememberSaveable { mutableStateOf("") }
     var price by rememberSaveable { mutableStateOf("") }
     var alsoTrack by rememberSaveable { mutableStateOf(true) }
+    var parsedOnce by remember { mutableStateOf(false) }
     var ocrBusy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
 
@@ -105,6 +106,7 @@ internal fun AddBookingDialog(
         parsed.ticketNumber?.let { ticketNo = it }
         parsed.route?.let { route = it }
         parsed.flightNumber?.let { flightNo = it }
+        parsed.baggageFare?.let { baggageFare = it }
         parsed.price?.let { price = it }
         if (date.isBlank()) {
             val iso = ISO_DATE_RE.find(text)?.groupValues?.get(1)
@@ -114,8 +116,18 @@ internal fun AddBookingDialog(
         if (depTime.isBlank()) {
             CLOCK_RE.find(text)?.value?.let { depTime = it }
         }
+        parsedOnce = true
+        val missing = buildList {
+            if (pnr.isBlank()) add(tr("PNR", "PNR"))
+            if (ticketNo.isBlank()) add(tr("билет", "e-ticket"))
+            if (route.isBlank()) add(tr("маршрут", "route"))
+            if (flightNo.isBlank()) add(tr("рейс", "flight"))
+            if (date.isBlank()) add(tr("дата", "date"))
+            if (baggageFare.isBlank()) add(tr("багаж", "baggage"))
+        }
         status = if (parsed.hasAny || date.isNotBlank()) {
-            tr("\u2713 Поля заполнены. Проверьте перед сохранением.", "\u2713 Fields filled. Review before saving.")
+            if (missing.isEmpty()) tr("\u2713 Все основные поля распознаны. Проверьте перед сохранением.", "\u2713 All key fields detected. Review before saving.")
+            else tr("\u2713 Часть полей заполнена. Не найдены: ", "\u2713 Partially filled. Not found: ") + missing.joinToString(", ")
         } else {
             tr("Не удалось распознать PNR, билет или маршрут — заполните поля ниже.", "Could not detect PNR, ticket or route — fill in below.")
         }
@@ -228,6 +240,7 @@ internal fun AddBookingDialog(
                         ticketNo,
                         { ticketNo = it.take(24) },
                         label = { Text(tr("Номер эл. билета (13 цифр)", "E-ticket number (13 digits)")) },
+                        supportingText = if (parsedOnce && ticketNo.isBlank()) {{ Text(tr("Не распознано — введите вручную", "Not detected — enter manually")) }} else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -238,6 +251,7 @@ internal fun AddBookingDialog(
                         route,
                         { route = it.take(64) },
                         label = { Text(tr("Маршрут · SVO → FCO", "Route · SVO → FCO")) },
+                        supportingText = if (parsedOnce && route.isBlank()) {{ Text(tr("Не распознано — введите коды IATA", "Not detected — enter IATA codes")) }} else null,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -296,6 +310,7 @@ internal fun AddBookingDialog(
                         baggageFare,
                         { baggageFare = it.take(120) },
                         label = { Text(tr("Тариф и багаж", "Fare & baggage")) },
+                        supportingText = if (parsedOnce && baggageFare.isBlank()) {{ Text(tr("Не распознано — укажите при необходимости", "Not detected — add if needed")) }} else null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -313,6 +328,17 @@ internal fun AddBookingDialog(
                             )
                         }
                     }
+                } else {
+                    item {
+                        Text(
+                            tr(
+                                "Без номера рейса, маршрута (IATA) и даты сохранится только билет в Кошельке.",
+                                "Without flight number, IATA route and date, only the ticket will be saved to Wallet.",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 item {
                     Button(
@@ -327,6 +353,8 @@ internal fun AddBookingDialog(
                                     baggageFare = baggageFare.trim(),
                                     price = price.trim(),
                                     addedAt = System.currentTimeMillis(),
+                                    flightDate = date.trim(),
+                                    flightNumber = flightNo.trim(),
                                 )
                                 val existing = TicketStore.load(context)
                                 TicketStore.save(context, listOf(record) + existing)

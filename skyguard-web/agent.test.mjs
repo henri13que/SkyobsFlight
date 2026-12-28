@@ -850,3 +850,26 @@ test('honest unknown time, persistent Manage fold, and no false same-route/dista
  const appSrc=fs.readFileSync(new URL('./app.mjs',import.meta.url),'utf8')
  assert.match(appSrc,/fold\.dataset\.foldKey=foldKey[\s\S]*?if\(openCardFolds\.has\(foldKey\)\)fold\.open=true/)
 })
+
+test('booking parser handles Russian cities with (IATA), 13-digit tickets, baggage, and updated privacy policy',async()=>{
+ const {parseBookingConfirmation}=await import('./wallet.mjs')
+ const sample=`Подтверждение бронирования: KLM789
+Маршрут: Москва (SVO) — Рим (FCO)
+Дата: 29.12.2026
+Билет 5551234567890
+Багаж: 1 место до 23 кг + ручная кладь 10 кг
+Итого: 31 200 руб.`
+ const p=parseBookingConfirmation(sample)
+ assert.equal(p.hasAny,true)
+ assert.equal(p.pnr,'KLM789')
+ assert.equal(p.ticketNumber,'5551234567890')
+ assert.equal(p.route,'SVO → FCO')
+ assert.equal(p.date,'2026-12-29')
+ assert.match(p.baggageFare,/23 кг/)
+ assert.match(p.price,/31 200/)
+ const fs=await import('node:fs')
+ const privacy=fs.readFileSync(new URL('../docs/play/privacy.html',import.meta.url),'utf8')
+ assert.match(privacy,/28 декабря 2026/)
+ assert.match(privacy,/PDF-квитанции/)
+ assert.match(privacy,/December 28, 2026/)
+})
