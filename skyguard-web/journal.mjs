@@ -34,7 +34,140 @@ function parseRows(raw){
   if(quoted||!rows.length)throw Error('csv')
   return rows
 }
-const time=s=>/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(s)?s.slice(0,5):''
+const time=s=>{
+  const m=/(?:^|[T\s])([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec((s||'').trim())
+  return m?m[1].padStart(2,'0')+':'+m[2]:''
+}
+function validIsoDate(y,mo,d){
+  const iso=`${String(y).padStart(4,'0')}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`
+  const ms=Date.parse(iso+'T00:00:00Z')
+  return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===iso?iso:''
+}
+function parseFlexibleDate(raw){
+  const s=(raw||'').trim()
+  if(!s)return ''
+  let m=/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/.exec(s)
+  if(m)return validIsoDate(+m[1],+m[2],+m[3])
+  m=/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s.*)?$/.exec(s)
+  if(m)return validIsoDate(+m[3],+m[2],+m[1])
+  m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s.*)?$/.exec(s)
+  if(m){const a=+m[1],b=+m[2];return a>12?validIsoDate(+m[3],b,a):validIsoDate(+m[3],a,b)}
+  return ''
+}
+function parseLocalIso(raw){
+  const m=/^(\d{4}-\d{2}-\d{2})[T\s]([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?/.exec((raw||'').trim())
+  return m?`${m[1]}T${m[2].padStart(2,'0')}:${m[3]}`:''
+}
+function computeZoneMinutes(depRaw,arrRaw,depZone,arrZone){
+  const depIso=parseLocalIso(depRaw),arrIso=parseLocalIso(arrRaw)
+  if(!depIso||!arrIso||!depZone||!arrZone)return 0
+  try{
+    const mins=Math.round((instant(arrIso,arrZone)-instant(depIso,depZone))/60000)
+    return mins>=1&&mins<=1440?mins:0
+  }catch{return 0}
+}
+function cleanOpt(raw){
+  const s=(raw||'').trim().slice(0,96)
+  return s&&s!=='0'&&!/^(?:none|null)$/i.test(s)?s:''
+}
+function normalizeCabin(raw,source){
+  const s=cleanOpt(raw).slice(0,24)
+  if(!s||source==='myFlightradar24')return s
+  const k=s.toUpperCase().replace(/[\s_-]+/g,'')
+  return ({Y:'Economy',ECONOMY:'Economy',ECOLIGHT:'Economy',COACH:'Economy',
+    P:'Premium Economy',W:'Premium Economy',PLUS:'Premium Economy','ECONOMY+':'Premium Economy',PREMIUMECONOMY:'Premium Economy',ECONOMYPLUS:'Premium Economy',
+    C:'Business',J:'Business',BUSINESS:'Business',F:'First',FIRST:'First'})[k]||s
+}
+function normalizeSeatType(raw,source){
+  const s=cleanOpt(raw).slice(0,24)
+  if(!s||source==='myFlightradar24')return s
+  return ({W:'Window',WINDOW:'Window',A:'Aisle',AISLE:'Aisle',M:'Middle',MIDDLE:'Middle'})[s.toUpperCase()]||s
+}
+function normalizeReason(raw,source){
+  const s=cleanOpt(raw).slice(0,24)
+  if(!s||source==='myFlightradar24')return s
+  return ({B:'Business',BUSINESS:'Business',WORK:'Business',L:'Leisure',LEISURE:'Leisure',PERSONAL:'Leisure',VACATION:'Leisure',C:'Crew',CREW:'Crew',O:'Other',OTHER:'Other'})[s.toUpperCase()]||s
+}
+function detectCsvSource(keys){
+  if(keys.some(k=>k==='gate departure (scheduled)'||k==='tail number'||k==='aircraft type name'||k==='flight flighty id'))return 'Flighty'
+  if(keys.some(k=>k==='departure_airport_code'||k==='byair_flight_id'))return 'byAir'
+  if(keys.some(k=>k==='from_oid'||k==='to_oid')||(keys.includes('flight_number')&&keys.includes('plane')))return 'OpenFlights'
+  return 'myFlightradar24'
+}
+const AITA_ISO=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?$/
+const IATA3=/^[A-Z]{3}$/
+function parseAppInTheAir(clean,ports,today,now){
+  const hasSection=/(?:^|\n)\s*flights:\s*\n/i.test(clean)
+  const rawLines=[]
+  if(hasSection){
+    const tripRe=/(?:^|\n)Ownership\.(\w+);[^\n]*\n[\s\S]*?flights:\s*\n([\s\S]*?)(?=\n(?:hotels:|Ownership\.|trips:|user:|devices:|accounts:)|$)/gi
+    const tripMatches=[...clean.matchAll(tripRe)]
+    if(tripMatches.length){
+      const hasMine=tripMatches.some(m=>/^mine$/i.test(m[1]))
+      for(const m of tripMatches){
+        if(hasMine&&!/^mine$/i.test(m[1]))continue
+        for(const line of m[2].split('\n')){const t=line.trim();if(t&&t.includes(';'))rawLines.push(t)}
+      }
+    }else{
+      const blockRe=/(?:^|\n)\s*flights:\s*\n([\s\S]*?)(?=\n(?:hotels:|Ownership\.|trips:|user:|devices:|accounts:)|$)/gi
+      for(const m of clean.matchAll(blockRe)){
+        for(const line of m[1].split('\n')){const t=line.trim();if(t&&t.includes(';'))rawLines.push(t)}
+      }
+    }
+  }else{
+    for(const line of clean.split('\n')){
+      const t=line.trim()
+      if((t.match(/;/g)||[]).length<10)continue
+      const cols=t.split(';').map(v=>v.trim())
+      if(cols.some((_,i)=>i<=cols.length-4&&IATA3.test(cols[i].toUpperCase())&&IATA3.test(cols[i+1].toUpperCase())&&AITA_ISO.test(cols[i+2]))){
+        rawLines.push(t)
+      }
+    }
+    if(!rawLines.length)return null
+  }
+  if(!rawLines.length)return null
+  if(rawLines.length>10000)throw Error('limit')
+  let skipped=0,repeats=0
+  const reasons={},rows=[],seen=new Map()
+  for(const line of rawLines)try{
+    const cols=line.split(';').map(v=>v.trim())
+    const idx=cols.findIndex((_,i)=>i<=cols.length-4&&IATA3.test(cols[i].toUpperCase())&&IATA3.test(cols[i+1].toUpperCase())&&AITA_ISO.test(cols[i+2]))
+    if(idx<0)throw Error('row')
+    const a=cols[idx].toUpperCase(),b=cols[idx+1].toUpperCase()
+    if(a===b)throw Error('route')
+    const depRaw=(cols[idx+4]&&AITA_ISO.test(cols[idx+4]))?cols[idx+4]:cols[idx+2]
+    const arrRaw=(cols[idx+5]&&AITA_ISO.test(cols[idx+5]))?cols[idx+5]:((cols[idx+3]&&AITA_ISO.test(cols[idx+3]))?cols[idx+3]:'')
+    const depLocal=parseLocalIso(depRaw)
+    if(!depLocal)throw Error('date')
+    const depMs=Date.parse(depLocal+':00Z')
+    const arrLocal=parseLocalIso(arrRaw)
+    const arrMs=arrLocal?Date.parse(arrLocal+':00Z'):NaN
+    const depZone=ports[a]?.[2],arrZone=ports[b]?.[2]
+    const depWall=depZone?wall(depMs,depZone):depLocal
+    const arrWall=Number.isFinite(arrMs)?(arrZone?wall(arrMs,arrZone):arrLocal):''
+    const day=depWall.slice(0,10)
+    const d=depWall.slice(11,16),e=arrWall?arrWall.slice(11,16):''
+    const unknown=d==='00:00'&&e==='00:00'
+    const mins=Number.isFinite(arrMs)?Math.round((arrMs-depMs)/60000):0
+    const flightPart=(cols[idx-2]||'').toUpperCase().replaceAll(' ','')
+    const carrierPart=(cols[idx-3]||'').toUpperCase().replaceAll(' ','')
+    const number=/^[A-Z0-9]{2,3}$/.test(carrierPart)&&/^\d{1,4}[A-Z]?$/.test(flightPart)?carrierPart+flightPart:(/^[A-Z0-9-]{2,12}$/.test(flightPart)?flightPart:'')
+    const row={day,from:a,to:b,number,clock:unknown?'':d,landing:unknown?'':e,
+      minutes:mins>=1&&mins<=1440?mins:0,future:futureAt(day,unknown?'':d,depZone,today,now),imported:true,importSource:'App in the Air',
+      airline:'',model:cleanOpt(cols[idx-1]),registration:'',
+      cabin:normalizeCabin((cols[0]||'').split('(')[0],'App in the Air'),seat:''}
+    const seatNum=cleanOpt(cols[1])
+    if(seatNum)row.seatNumber=seatNum
+    const group=seen.get(route(row))||[]
+    if(group.some(r=>same(r,row))){repeats++;continue}
+    group.push(row);seen.set(route(row),group);rows.push(row)
+  }catch(e){
+    skipped++
+    const reason=({route:tr('одинаковые аэропорты','same airports'),date:tr('неверная дата','invalid date')})[e.message]||tr('неполная строка','incomplete row')
+    reasons[reason]=(reasons[reason]||0)+1
+  }
+  return {rows,skipped,repeats,reasons,source:'App in the Air'}
+}
 export function futureAt(day,clock,zone,today,now){
   if(now==null||!zone)return day>today
   const local=wall(now,zone)
@@ -89,11 +222,25 @@ export function profile(rows,stats){
     tails.size?tr('Разных бортов · ','Different aircraft · ')+tails.size+tr('   Повторных бортов · ','   Repeat aircraft · ')+[...tails.values()].filter(n=>n>1).length:''].filter(Boolean)
 }
 export function readJournal(raw,ports,today,now){
+  const clean=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
+  const aita=parseAppInTheAir(clean,ports,today,now)
+  if(aita)return aita
   const [head,...data]=parseRows(raw)
-  const keys=head.map(s=>s.toLowerCase())
+  const keys=head.map(s=>s.toLowerCase().trim())
+  const source=detectCsvSource(keys)
   const col=(...names)=>keys.findIndex(s=>names.includes(s))
-  const date=col('date'),from=col('from','origin'),to=col('to','destination')
+  const date=col('date','flight_date','scheduled_departure','actual_departure','gate departure (scheduled)','gate departure (actual)')
+  const from=col('from','origin','departure_airport_code','departure airport','departure')
+  const to=col('to','destination','arrival_airport_code','arrival airport','arrival')
   if(Math.min(date,from,to)<0)throw Error('header')
+  const depCols=['dep time','departure time','departure_time','gate departure (actual)','gate departure (scheduled)','actual_departure','scheduled_departure','take off (actual)','take off (scheduled)'].map(n=>col(n)).filter(i=>i>=0)
+  const arrCols=['arr time','arrival time','arrival_time','gate arrival (actual)','gate arrival (scheduled)','actual_arrival','scheduled_arrival','landing (actual)','landing (scheduled)'].map(n=>col(n)).filter(i=>i>=0)
+  const actualDepCol=col('gate departure (actual)','actual_departure')
+  const actualArrCol=col('gate arrival (actual)','actual_arrival')
+  const schedDepCol=col('gate departure (scheduled)','scheduled_departure')
+  const schedArrCol=col('gate arrival (scheduled)','scheduled_arrival')
+  const canceledCol=col('canceled','cancelled')
+  const divertedCol=col('diverted to')
   const icao=new Map(Object.entries(ports).filter(([,p])=>p[5]).map(([k,p])=>[p[5],k]))
   function code(s){
     const codes=s.toUpperCase().split('(').at(-1).replace(/\)$/,'').split('/').map(v=>v.trim())
@@ -106,25 +253,50 @@ export function readJournal(raw,ports,today,now){
   const reasons={}
   const rows=[],seen=new Map()
   for(const fields of data)try{
-    const value=(...names)=>(fields[col(...names)]||'').slice(0,96)
-    const day=fields[date],a=code(fields[from]),b=code(fields[to])
+    if(canceledCol>=0&&/^(?:true|1|yes|y)$/i.test((fields[canceledCol]||'').trim())){skipped++;reasons[tr('отменён','canceled')]=(reasons[tr('отменён','canceled')]||0)+1;continue}
+    const value=(...names)=>{const i=col(...names);return i>=0?(fields[i]||'').slice(0,96):''}
+    const rawDateCell=(fields[date]||'').trim()||depCols.map(i=>(fields[i]||'').trim()).find(Boolean)||''
+    const day=parseFlexibleDate(rawDateCell)
+    if(!day)throw Error('date')
+    const a=code(fields[from]),b=code(fields[to])
     if(a===b)throw Error("route")
-    if(!/^\d{4}-\d\d-\d\d$/.test(day)||new Date(day).toISOString().slice(0,10)!==day)throw Error('date')
-    const d=time(value('dep time','departure time')),e=time(value('arr time','arrival time'))
+    const depRaw=depCols.map(i=>(fields[i]||'').trim()).find(Boolean)||(time(rawDateCell)?rawDateCell:'')
+    const arrRaw=arrCols.map(i=>(fields[i]||'').trim()).find(Boolean)||''
+    const d=time(depRaw),e=time(arrRaw)
     const unknown=d==='00:00'&&e==='00:00'
     const match=/^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?$/.exec(value('duration'))
-    const mins=match?Number(match[1])*60+Number(match[2]):0
-    const number=value('flight number','flight').replaceAll(' ','').toUpperCase()
-    const row={day,from:a,to:b,number:/^[A-Z0-9-]{1,12}$/.test(number)?number:'',clock:unknown?'':d,landing:unknown?'':e,
-      minutes:mins<=1440?mins:0,future:futureAt(day,unknown?"":d,ports[a]?.[2],today,now),imported:true,
-      airline:value('airline').split(' (')[0].replace(/^\(\/\)$/,''),model:value('aircraft').split(' (')[0].replace(/^\(\)$/,''),registration:value('registration'),
-      cabin:value('flight class'),seat:value('seat type')}
-    for(const [key,column] of Object.entries({seatNumber:'seat number',reason:'flight reason',note:'note',depId:'dep_id',arrId:'arr_id',airlineId:'airline_id',aircraftId:'aircraft_id'})){
-      const extra=fields[col(column)]
-      if(extra)row[key]=extra
+    let mins=match?Number(match[1])*60+Number(match[2]):0
+    if(!mins){
+      const depZone=ports[a]?.[2],arrZone=ports[b]?.[2]
+      const actDep=actualDepCol>=0?(fields[actualDepCol]||'').trim():''
+      const actArr=actualArrCol>=0?(fields[actualArrCol]||'').trim():''
+      const schDep=schedDepCol>=0?(fields[schedDepCol]||'').trim():''
+      const schArr=schedArrCol>=0?(fields[schedArrCol]||'').trim():''
+      if(actDep&&actArr)mins=computeZoneMinutes(actDep,actArr,depZone,arrZone)
+      else if(schDep&&schArr)mins=computeZoneMinutes(schDep,schArr,depZone,arrZone)
+      else mins=computeZoneMinutes(depRaw,arrRaw,depZone,arrZone)
     }
-    for(const [key,column,name] of [['equipmentCode','aircraft','model'],['airlineCodes','airline','airline']]){
-      const m=/^(.+) \(([^()]+)\)$/.exec(value(column))
+    const rawAirline=cleanOpt(value('airline'))
+    const rawFlight=value('flight number','flight_number','flight_code','flight').replaceAll(' ','').toUpperCase()
+    const combined=/^\d{1,4}[A-Z]?$/.test(rawFlight)&&/^[A-Z0-9]{2,3}$/.test(rawAirline.toUpperCase())?rawAirline.toUpperCase()+rawFlight:rawFlight
+    const rawModel=cleanOpt(value('aircraft','aircraft type name','plane'))
+    const row={day,from:a,to:b,number:/^[A-Z0-9-]{1,12}$/.test(combined)?combined:'',clock:unknown?'':d,landing:unknown?'':e,
+      minutes:mins<=1440?mins:0,future:futureAt(day,unknown?"":d,ports[a]?.[2],today,now),imported:true,
+      airline:rawAirline.split(' (')[0].replace(/^\(\/\)$/,''),model:rawModel.split(' (')[0].replace(/^\(\)$/,''),registration:cleanOpt(value('registration','tail number','tail_number')).toUpperCase(),
+      cabin:normalizeCabin(value('flight class','cabin class','seat_class','class'),source),seat:normalizeSeatType(value('seat type','seat_type'),source)}
+    if(source!=='myFlightradar24')row.importSource=source
+    const rawVal=(...names)=>{const i=col(...names);return i>=0?(fields[i]||'').trim():''}
+    for(const [key,columns] of Object.entries({seatNumber:['seat number','seat_number','seat'],reason:['flight reason','purpose','reason'],note:['note','notes'],depId:['dep_id','from_oid'],arrId:['arr_id','to_oid'],airlineId:['airline_id','airline_oid'],aircraftId:['aircraft_id','plane_oid']})){
+      const s=rawVal(...columns)
+      const extra=s&&s!=='0'&&!/^(?:none|null)$/i.test(s)?s:''
+      if(extra)row[key]=key==='reason'?normalizeReason(extra,source):extra
+    }
+    if(divertedCol>=0){
+      const div=cleanOpt(fields[divertedCol]).toUpperCase()
+      if(/^[A-Z]{3,4}$/.test(div))row.note=row.note?`${row.note} · Diverted to ${div}`:`Diverted to ${div}`
+    }
+    for(const [key,columns,name] of [['equipmentCode',['aircraft','aircraft type name','plane'],'model'],['airlineCodes',['airline'],'airline']]){
+      const m=/^(.+) \(([^()]+)\)$/.exec(value(...columns))
       if(m){row[name]=m[1];row[key]=m[2]}
     }
     for(const key of ['sourceFrom','sourceTo']){
@@ -142,7 +314,7 @@ export function readJournal(raw,ports,today,now){
       (e instanceof RangeError?tr('неверная дата','invalid date'):tr('неполная строка','incomplete row'))
     reasons[reason]=(reasons[reason]||0)+1
   }
-  return {rows,skipped,repeats,reasons}
+  return {rows,skipped,repeats,reasons,source}
 }
 export function scheduled(row,ports){
   try{
@@ -666,7 +838,8 @@ export function setupJournal(catalog,flights,save,zone){
     const scope=step===2?preview.rows:rows
     const missing=[...new Set(scope.flatMap(r=>[r.from,r.to]).filter(k=>!ports()[k]))]
     const problems=Object.entries(preview.reasons).map(([k,v])=>k+' · '+v)
-    text('counts',tr('Модель указана · ','Model known · ')+scope.filter(r=>r.model).length+'/'+scope.length+
+    text('counts',(preview.source?tr('Источник · ','Source · ')+preview.source+'\n':'')+
+      tr('Модель указана · ','Model known · ')+scope.filter(r=>r.model).length+'/'+scope.length+
       tr(' · регистрация · ',' · registration · ')+scope.filter(r=>r.registration).length+'/'+scope.length+
       tr(' · без координат · ',' · without coordinates · ')+missing.length+(missing.length?' ('+missing.slice(0,6).join(', ')+(missing.length>6?'…':'')+')':'')+
       tr('\nПовторов в CSV · ','\nDuplicates in the CSV · ')+preview.repeats+tr(' · пропущено · ',' · skipped · ')+preview.skipped+
@@ -730,7 +903,7 @@ export function setupJournal(catalog,flights,save,zone){
       decisions.clear();excluded=new Set();choices=['skip','skip']
       $('review').hidden=false;$('resultsPanel').hidden=true;msg('')
       showStep()
-    }catch{msg(tr('Проверьте CSV, дату и столбцы From и To.','Check the CSV, the date and the From and To columns.'))}
+    }catch{msg(tr('Проверьте файл CSV/TXT (myFlightradar24, Flighty, byAir, OpenFlights, App in the Air), дату и аэропорты.','Check the CSV/TXT file (myFlightradar24, Flighty, byAir, OpenFlights, App in the Air), date, and airports.'))}
   }
   // Repaints the open profile after the interface language changes.
   return function relabel(){

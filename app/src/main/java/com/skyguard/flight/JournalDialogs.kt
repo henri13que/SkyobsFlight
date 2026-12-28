@@ -55,6 +55,7 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
         LazyColumn(Modifier.heightIn(max = 390.dp), state = key(step) { rememberLazyListState() }) {
             if (step == 2) {
                 item {
+                    Text(tr("Источник · ", "Source · ") + preview.source, style = MaterialTheme.typography.labelLarge, color = SkyTheme.colors.accent)
                     Text(stringResource(R.string.jr_past), style = MaterialTheme.typography.titleMedium)
                     Text(summary(history))
                     Text(stringResource(R.string.jr_future), style = MaterialTheme.typography.titleMedium)
