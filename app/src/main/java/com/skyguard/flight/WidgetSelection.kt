@@ -37,7 +37,7 @@ internal fun automaticTransfers(flights: List<TrackedFlight>, now: Long, archive
             val bFrom = fb?.departure?.airportKey()
             val bTo = fb?.arrival?.airportKey()
             // Do not auto-chain identical repeated routes (e.g. OSL->FCO on consecutive days)
-            if (!aFrom.isNullOrBlank() && aFrom == bFrom && !aTo.isNullOrBlank() && aTo == bTo) return@mapNotNull null
+            if (!aFrom.isNullOrBlank() && !aTo.isNullOrBlank() && aFrom != aTo && aFrom == bFrom && aTo == bTo) return@mapNotNull null
             // Airport change is only a connection when both airports are in the same metro area (<= 150 km)
             if (!aTo.isNullOrBlank() && !bFrom.isNullOrBlank() && aTo != bFrom) {
                 val lat1 = fa?.arrival?.lat; val lon1 = fa?.arrival?.lon
