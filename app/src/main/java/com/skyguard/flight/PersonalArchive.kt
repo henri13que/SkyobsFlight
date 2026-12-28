@@ -104,7 +104,7 @@ internal fun PersonalArchive(
                     parseMyFr24(bytes.toString(Charsets.UTF_8), LocalDate.now(), journal)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { message = tr("Проверьте CSV myFlightradar24 · UTF-8, до 4 МБ и 10 000 строк.", "Check the myFlightradar24 CSV · UTF-8, up to 4 MB and 10,000 rows.") }
+            catch (_: Exception) { message = tr("Проверьте файл CSV/TXT (myFlightradar24, Flighty, byAir, OpenFlights, App in the Air) · UTF-8, до 4 МБ и 10 000 строк.", "Check the CSV/TXT file (myFlightradar24, Flighty, byAir, OpenFlights, App in the Air) · UTF-8, up to 4 MB and 10,000 rows.") }
             finally { busy = false }
         }
     }
@@ -154,8 +154,13 @@ internal fun PersonalArchive(
                 }
                 if (toolsOpen) StatPanel {
                     Button(enabled = !busy && preview == null, shape = androidx.compose.material3.MaterialTheme.shapes.small, onClick = { picker.launch(arrayOf("*/*")) }) {
-                        Text(if (busy) tr("Читаю CSV…", "Reading CSV…") else tr("Импорт myFlightradar24", "Import myFlightradar24"))
+                        Text(if (busy) tr("Читаю файл…", "Reading file…") else tr("Импорт CSV / TXT", "Import CSV / TXT"))
                     }
+                    Text(
+                        tr("Поддерживаются myFlightradar24, Flighty, byAir, OpenFlights и App in the Air (формат определяется автоматически).", "Supports myFlightradar24, Flighty, byAir, OpenFlights, and App in the Air (auto-detected)."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SkyTheme.colors.muted,
+                    )
                     FlowRow {
                         TextButton(enabled = !busy, onClick = { target = null; editing = true }, shape = MaterialTheme.shapes.small) { Text(tr("+ Вручную", "+ Add manually")) }
                         TextButton(enabled = !busy && journal.isNotEmpty(), onClick = { exporter.launch("SkyObs-flights.csv") }, shape = MaterialTheme.shapes.small) { Text(tr("Экспорт CSV", "Export CSV")) }
@@ -288,7 +293,7 @@ private fun JournalRow(row: JournalLeg, selected: Boolean, enabled: Boolean, edi
                 row.planned == true && row.timeWarning() -> tr("Длительность отличается · для отслеживания выбраны местные часы", "The duration differs · local times are used for tracking")
                 row.planned == true && row.trackingFlight() == null -> tr("Уточните номер, дату и время для отслеживания", "Add the number, date and time to track this flight")
                 row.manual == true -> tr("Вручную", "Added manually")
-                row.imported -> "myFlightradar24"
+                row.imported -> row.importSource ?: "myFlightradar24"
                 else -> tr("Моя статистика", "My statistics")
             }, style = MaterialTheme.typography.bodySmall)
             if (edit != null) TextButton(enabled = enabled,onClick = edit, shape = MaterialTheme.shapes.small) { Text(tr("Изменить", "Edit")) }
