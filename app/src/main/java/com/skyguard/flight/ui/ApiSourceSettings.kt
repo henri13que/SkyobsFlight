@@ -16,6 +16,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import com.skyguard.flight.AppModule
@@ -143,9 +144,10 @@ internal fun ApiSourceSettings(
             available.forEach { item ->
                 val selected = item == source
                 val ready = item == ApiSource.ADSB || item.secret(saved).isNotBlank()
+                val chipShape = MaterialTheme.shapes.small
                 Row(
-                    Modifier.background(if (selected) sky.accent else sky.card)
-                        .border(1.dp, if (selected) sky.accent else if (ready) sky.good else sky.outline)
+                    Modifier.clip(chipShape).background(if (selected) sky.accent else sky.card)
+                        .border(1.dp, if (selected) sky.accent else if (ready) sky.good else sky.outline, chipShape)
                         .selectable(selected, role = Role.Tab) { chosen = item }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -209,7 +211,7 @@ private fun SourceBadge(source: ApiSource, saved: ApiKeys, draft: ApiKeys) {
         else -> tr("Ключ не введён", "No key entered") to tr("Ключ сохранится после «Применить»", "The key is saved after you tap Apply")
     }
     Row(
-        Modifier.fillMaxWidth().background(if (stored || source == ApiSource.ADSB) sky.goodBg else sky.infoBg).padding(12.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(if (stored || source == ApiSource.ADSB) sky.goodBg else sky.infoBg).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

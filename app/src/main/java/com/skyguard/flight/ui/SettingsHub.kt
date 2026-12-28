@@ -203,10 +203,11 @@ internal fun SettingsHub(
 @Composable
 private fun HubTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val sky = SkyTheme.colors
+    val shape = MaterialTheme.shapes.small
     Text(
         label,
-        Modifier.background(if (selected) sky.accent else sky.card)
-            .border(1.dp, if (selected) sky.accent else sky.outline)
+        Modifier.clip(shape).background(if (selected) sky.accent else sky.card)
+            .border(1.dp, if (selected) sky.accent else sky.outline, shape)
             .selectable(selected, role = Role.Tab, onClick = onClick)
             .heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         color = if (selected) sky.onAccent else sky.body,
@@ -461,7 +462,7 @@ private fun DataSection(viewModel: FlightDashboardViewModel, keys: ApiKeys, onEx
 
 @Composable
 private fun HubCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = SkyTheme.colors.card, border = BorderStroke(1.dp, SkyTheme.colors.line)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }

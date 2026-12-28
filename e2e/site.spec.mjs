@@ -192,17 +192,20 @@ test('booking entry opens the correct wallet panel even without passes',async({p
 })
 
 // Shape and colour preferences are independent and survive a page reload.
-test('interface shape updates dialogs and buttons and survives a reload',async({page})=>{
+test('interface shape updates dialogs, buttons and stats panels and survives a reload',async({page})=>{
   await page.goto('/')
   const theme=await page.locator('html').getAttribute('data-theme')
-  for (const [mode,button,dialog] of [['clean','3px','6px'],['soft','22px','28px']]) {
+  for (const [mode,button,panel,dialog] of [['clean','3px','5px','6px'],['soft','22px','22px','28px']]) {
     await page.locator('#custom').click()
     const option=page.locator('[data-form-mode="'+mode+'"]')
     await option.click()
     await expect(option).toHaveAttribute('aria-checked','true')
     await expect(page.locator('#builder')).toHaveCSS('border-top-left-radius',dialog)
     await page.reload()
+    await page.waitForLoadState('networkidle')
     await expect(page.locator('#custom')).toHaveCSS('border-top-left-radius',button)
     await expect(page.locator('html')).toHaveAttribute('data-theme',theme)
+    await tab(page,'stats').click()
+    await expect(page.locator('#journal .periodFilters')).toHaveCSS('border-top-left-radius',panel)
   }
 })

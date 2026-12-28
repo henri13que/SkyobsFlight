@@ -1155,7 +1155,7 @@ article.archivePassCard{
   min-height:46px;
   padding:10px 16px 20px!important;
   margin-top:-12px;
-  border-radius:var(--form-panel) var(--form-panel) 0 0!important;
+  border-radius:18px 18px 0 0!important;
   border:1px solid rgba(255,255,255,.2)!important;
   border-bottom:0!important;
   background:var(--brand-bg,#1d3557)!important;
@@ -1177,7 +1177,7 @@ body[data-tab] header {min-height:44px;margin-bottom:14px;color:var(--text)}
 body[data-tab] header .test,body[data-tab] #host {font-size:11px;letter-spacing:.04em}
 body[data-tab] h1 {font-size:clamp(28px,5vw,38px);line-height:1.22;letter-spacing:-.025em}
 body[data-tab] :where(button,.fileBtn,select,input,textarea,.quiet):not(.walletSpine):not(.passFaceChip):not(.codeBtn){
-  border-radius:10px;
+  border-radius:var(--form-control);
 }
 body[data-tab] :is(#add,.walletHead button,#inlineSubmit,.passFullBtn,.boardingShortcut button){
   min-height:48px;font-weight:700;padding-inline:18px;background:var(--accent-fill);color:var(--on-accent);border:0
@@ -1307,10 +1307,18 @@ body[data-tab] .boardCardCode {font-size:24px}
 #journal .periodFilters {background:var(--surface);padding:5px;border:1px solid var(--line);border-radius:var(--form-panel)}
 #journal .periodFilters button,#journal .statsSwitch button {border-radius:var(--form-control)}
 #journal .periodFilters button[aria-pressed=true],#journal .periodFilters button:not(.quiet) {background:var(--tint);color:var(--accent);border-color:transparent}
-#journal :is(.profile,.statPanel,#journalTools) {border-radius:var(--form-panel);background:var(--surface);border:1px solid var(--line);padding:16px}
+#journal :is(.profile,.statPanel,#journalTools,.journalFold) {border-radius:var(--form-panel);background:var(--surface);border:1px solid var(--line);padding:16px}
+#journal .journalFold {padding:0;overflow:hidden}
 #journal .statPanel h3 {font-family:'Source Serif 4',serif;font-size:21px}
 #journal .statGrid b {font-weight:700}
-#journal #statsData .rankBar,#journal #statsData .rankBar i {border-radius:5px}
+#journal #statsData .rankBar,#journal #statsData .rankBar i {border-radius:var(--form-bar);overflow:hidden}
+#journal #statsData .rankLine {border-radius:var(--form-item)!important;padding:6px 8px}
+#journal .monthChart i {border-radius:var(--form-bar) var(--form-bar) 0 0}
+#statsData .statPanel canvas,#statsData .mapWindow {border-radius:var(--form-item);overflow:hidden}
+.statDrill,.yearReviewPreview,.yearReviewPreview canvas {border-radius:var(--form-item);overflow:hidden}
+#cards article {border-radius:var(--form-panel);overflow:hidden}
+.tripGroup,#sample,.osmBox {border-radius:var(--form-panel);overflow:hidden}
+.demoBanner,.freshnessBar,#notice:not(:empty),.clientNote,.gateNotice,.staleNotice,.extraFacts,#directory details,#selectedGuide details,#keyBadge,.tgCommand,.osmBox a,#summary,#badges span,.routeMapLabel,.visaPdfItem {border-radius:var(--form-item)}
 #boardsSection .boardCard {margin:0}
 #boardsSection .boardsGrid {gap:14px}
 #walletSection .walletImportCard {padding-block:6px}
@@ -1326,8 +1334,8 @@ body[data-tab] .boardCardCode {font-size:24px}
 
 
 /* Shape choice is independent of colour theme. Keep carrier artwork and codes intact. */
-:root {--form-control:22px;--form-panel:22px;--form-item:14px;--form-dialog:28px}
-:root[data-shape=clean] {--form-control:3px;--form-panel:5px;--form-item:3px;--form-dialog:6px}
+:root {--form-control:22px;--form-panel:22px;--form-item:14px;--form-dialog:28px;--form-bar:6px}
+:root[data-shape=clean] {--form-control:3px;--form-panel:5px;--form-item:3px;--form-dialog:6px;--form-bar:2px}
 .formPick>div {grid-template-columns:repeat(2,minmax(0,1fr))}
 .formPick button {white-space:normal;line-height:1.25}
 :root :is(button,.fileBtn,input:not([type=radio],[type=checkbox],[type=range]),select,textarea,.btn,[role=button]):not(.passFace,.passPkLogo,.passFace *,.walletSpine,#mainTabs button) {border-radius:var(--form-control)!important}

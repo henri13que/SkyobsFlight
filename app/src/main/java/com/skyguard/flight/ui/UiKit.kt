@@ -90,7 +90,7 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier, on
     val c = onColor ?: tone.color()
     Row(
         modifier = modifier
-            .clip(CircleShape)
+            .clip(MaterialTheme.shapes.small)
             .background(c.copy(alpha = if (onColor == null) 0.10f else 0.16f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

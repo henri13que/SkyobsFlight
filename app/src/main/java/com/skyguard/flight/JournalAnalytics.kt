@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -55,8 +56,8 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
         val groups = listOf(Triple(tr("Раньше", "Early"),delays.count { it < 0 },SkyTheme.colors.good),
             Triple(tr("0–14 мин", "0–14 min"),delays.count { it in 0..14 },SkyTheme.colors.accent),
             Triple(tr("От 15 мин", "15 min or more"),delays.count { it >= 15 },SkyTheme.colors.warn))
-        Row(Modifier.fillMaxWidth().height(6.dp),horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            groups.forEach { (_,n,tint) -> if (n > 0) Box(Modifier.weight(n.toFloat()).fillMaxHeight().background(tint)) }
+        Row(Modifier.fillMaxWidth().height(6.dp).clip(MaterialTheme.shapes.extraSmall),horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            groups.forEach { (_,n,tint) -> if (n > 0) Box(Modifier.weight(n.toFloat()).fillMaxHeight().clip(MaterialTheme.shapes.extraSmall).background(tint)) }
         }
         Row { groups.forEach { (label,n,tint) -> StatValue(n.toString(), label, tint) } }
     }
@@ -120,7 +121,7 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
                 "Страны" -> if (key.matches(Regex("[A-Za-z]{2}"))) java.util.Locale.Builder().setRegion(key).build().getDisplayCountry(java.util.Locale.forLanguageTag(tr("ru", "en"))) else key
                 else -> airline?.nameEn?.takeIf(String::isNotBlank) ?: key
             }
-            Column(Modifier.clickable {
+            Column(Modifier.clip(MaterialTheme.shapes.small).clickable {
                 drill=label to mine.filter { row ->
                     when(title){
                         "Аэропорты"->row.from==key||row.to==key
@@ -144,8 +145,9 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
                 if (title == "Борта" || title == "Повторные борта") pictures[SkyGuardRepository.normalizeRegKey(key)]?.let {
                     com.skyguard.flight.ui.AircraftThumbnail(it)
                 }
-                Box(Modifier.fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceVariant)) {
                     Box(Modifier.fillMaxWidth(n.toFloat() / data.first().value).fillMaxHeight()
+                        .clip(MaterialTheme.shapes.extraSmall)
                         .background(if (first + index == 0) SkyTheme.colors.warn else MaterialTheme.colorScheme.primary))
                 }
             }
