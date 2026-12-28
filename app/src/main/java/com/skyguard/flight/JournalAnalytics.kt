@@ -157,18 +157,39 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
         }
     }
     if (!future && mine.isNotEmpty()) {
+        var openCard by remember { mutableStateOf(false) }
         val profile = remember(mine,registry,distances) { profileLines(mine,distances.sumOf { it.toLong() },distances.size,
             registry.values.mapNotNull { it?.country?.takeIf(String::isNotBlank) }.distinct().size) }
-        TextButton(onClick = {
-            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(android.content.Intent.EXTRA_TEXT,profile.joinToString("\n"))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { openCard = true },
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tr("Карточка 1:1 / 9:16", "Card 1:1 / 9:16"))
             }
-            context.startActivity(android.content.Intent.createChooser(send,tr("Поделиться сводкой", "Share summary")))
-        }, shape = MaterialTheme.shapes.small) {
-            Icon(Icons.Default.Share, contentDescription = null,modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(tr("Поделиться сводкой без номеров рейсов", "Share summary without flight numbers"))
+            TextButton(onClick = {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT,profile.joinToString("\n"))
+                }
+                context.startActivity(android.content.Intent.createChooser(send,tr("Поделиться сводкой", "Share summary")))
+            }, shape = MaterialTheme.shapes.small) {
+                Icon(Icons.Default.Share, contentDescription = null,modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Текстовая сводка", "Text summary"))
+            }
+        }
+        if (openCard) {
+            val years = mine.map { it.day.take(4) }.distinct().sorted()
+            val label = when (years.size) {
+                0 -> tr("Все годы", "All years")
+                1 -> years.first()
+                else -> "${years.first()} \u2013 ${years.last()}"
+            }
+            val data = remember(mine, registry, label) { buildYearReviewData(mine, label, registry) }
+            YearReviewDialog(data = data, onDismiss = { openCard = false })
         }
     }
 }

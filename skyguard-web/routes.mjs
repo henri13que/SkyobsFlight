@@ -303,3 +303,97 @@ export function interactive(parent,a,b,plane,en=false){
     reset()
   }
 }
+
+export const TRIP_GROUPS_KEY='skyobs.tripGroups.v1'
+
+export function loadTripGrouping(){
+  try{
+    const raw=JSON.parse(localStorage.getItem(TRIP_GROUPS_KEY)||'{}')
+    const groups=Array.isArray(raw.groups)?raw.groups.filter(g=>g&&typeof g.id==='string'&&Array.isArray(g.flightIds)&&g.flightIds.length>=2).map(g=>({
+      id:g.id,title:String(g.title||'').trim().slice(0,60),flightIds:[...new Set(g.flightIds.map(String))]
+    })):[]
+    const detachedIds=Array.isArray(raw.detachedIds)?[...new Set(raw.detachedIds.map(String))]:[]
+    return {groups,detachedIds}
+  }catch{return {groups:[],detachedIds:[]}}
+}
+
+export function saveTripGrouping(state){
+  try{localStorage.setItem(TRIP_GROUPS_KEY,JSON.stringify({groups:state.groups||[],detachedIds:state.detachedIds||[]}));return true}
+  catch{return false}
+}
+
+export function createManualTripGroup(state,title,flightIds){
+  const clean=[...new Set((flightIds||[]).map(String).filter(Boolean))]
+  if(clean.length<2)return state
+  const picked=new Set(clean)
+  const pruned=(state.groups||[]).map(g=>({...g,flightIds:g.flightIds.filter(id=>!picked.has(id))})).filter(g=>g.flightIds.length>=2)
+  const next={id:'tg-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6),title:String(title||'').trim().slice(0,60),flightIds:clean}
+  return {groups:[...pruned,next],detachedIds:(state.detachedIds||[]).filter(id=>!picked.has(id))}
+}
+
+export function ungroupManualTrip(state,groupId){
+  const target=(state.groups||[]).find(g=>g.id===groupId)
+  if(!target)return state
+  return {
+    groups:(state.groups||[]).filter(g=>g.id!==groupId),
+    detachedIds:[...new Set([...(state.detachedIds||[]),...target.flightIds])],
+  }
+}
+
+export function detachAutoTrip(state,flightIds){
+  return {
+    groups:state.groups||[],
+    detachedIds:[...new Set([...(state.detachedIds||[]),...(flightIds||[]).map(String)])],
+  }
+}
+
+export function buildTripGroups(rows,now,state={groups:[],detachedIds:[]}){
+  const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
+  const byId=new Map(sorted.map(r=>[r.id,r]))
+  const detached=new Set(state.detachedIds||[])
+  const used=new Set()
+  const out=[]
+  for(const g of (state.groups||[])){
+    const legs=g.flightIds.map(id=>byId.get(id)).filter(r=>r&&!used.has(r.id)).sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
+    if(legs.length>=2){
+      legs.forEach(r=>used.add(r.id))
+      out.push({key:'manual_'+g.id,title:g.title||null,legs,manualGroupId:g.id,isAutoGrouped:false})
+    }
+  }
+  const rest=sorted.filter(r=>!used.has(r.id))
+  const auto=[]
+  for(const row of rest){
+    const prevGroup=auto.at(-1),prev=prevGroup?.at(-1)
+    if(prev&&!detached.has(prev.id)&&!detached.has(row.id)&&connection(prev,row))prevGroup.push(row)
+    else auto.push([row])
+  }
+  for(const legs of auto){
+    out.push({key:(legs.length>1?'auto_':'')+legs[0].id,title:null,legs,manualGroupId:null,isAutoGrouped:legs.length>1})
+  }
+  const ended=g=>g.legs.every(r=>(r.arr?.time??r.arrival)<=now)
+  return out.sort((a,b)=>Number(ended(a))-Number(ended(b))||((a.legs[0].dep?.time??a.legs[0].departure)-(b.legs[0].dep?.time??b.legs[0].departure)))
+}
+
+export function formatFreshnessState({online=true,lastSyncAt=0,now=Date.now(),hasRealFlights=false,en=false}){
+  const clock=t=>{
+    if(!t)return ''
+    try{return new Intl.DateTimeFormat(en?'en-GB':'ru',{hour:'2-digit',minute:'2-digit'}).format(t)}catch{return ''}
+  }
+  if(!online){
+    const c=clock(lastSyncAt)
+    return {tone:'offline',label:(en?'Offline · showing saved data':'Офлайн · показаны сохранённые данные')+(c?' · '+c:''),showRefresh:false}
+  }
+  if(!lastSyncAt||lastSyncAt<=0){
+    return {
+      tone:hasRealFlights?'stale':'fresh',
+      label:hasRealFlights?(en?'Online · statuses not refreshed yet':'Онлайн · статусы ещё не обновлялись'):(en?'Online':'Онлайн'),
+      showRefresh:hasRealFlights,
+    }
+  }
+  const ageMin=Math.max(0,Math.floor((now-lastSyncAt)/60000))
+  const c=clock(lastSyncAt)
+  if(ageMin<1)return {tone:'fresh',label:(en?'Updated just now':'Обновлено только что')+(c?' · '+c:''),showRefresh:true}
+  if(ageMin<30)return {tone:'fresh',label:(en?`Updated ${ageMin} min ago`:`Обновлено ${ageMin} мин назад`)+(c?' · '+c:''),showRefresh:true}
+  const ageText=ageMin<60?(en?`${ageMin} min ago`:`${ageMin} мин назад`):(en?`${Math.floor(ageMin/60)}h ago`:`${Math.floor(ageMin/60)} ч назад`)
+  return {tone:'stale',label:en?`Updated ${ageText} · refresh status`:`Обновлено ${ageText} · проверьте статус`,showRefresh:true}
+}
