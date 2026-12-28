@@ -3,6 +3,7 @@ package com.skyguard.flight.ui
 import androidx.compose.ui.res.stringResource
 import com.skyguard.flight.R
 import com.skyguard.flight.flightStatus
+import com.skyguard.flight.ui.theme.SkyTheme
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult

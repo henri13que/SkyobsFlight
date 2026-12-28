@@ -16,7 +16,7 @@ internal fun demoFlights(now: Long): List<TrackedFlight> {
     fun build(
         id: String, num: String, airline: String, fromCode: String, toCode: String,
         depMs: Long, arrMs: Long, termFrom: String, gateFrom: String?, termTo: String,
-        model: String, status: FlightStatus = FlightStatus.SCHEDULED, delayMin: Long = 0,
+        model: String, status: FlightStatus = FlightStatus.EXPECTED, delayMin: Long = 0,
     ): TrackedFlight {
         fun ep(code: String, ms: Long, delay: Long, term: String, gate: String?): FlightEndpoint {
             val ap = AviationRegistry.findAirport(code, null, null)

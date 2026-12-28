@@ -59,7 +59,7 @@ object FlightChangeDetector {
         val route = listOfNotNull(n.departure?.iata, n.arrival?.iata).joinToString(" → ")
         fun status(status: FlightStatus) = context?.flightStatus(status) ?: status.title
 
-        val initialScheduledHydration = (o.status == null || o.status == FlightStatus.UNKNOWN) && n.status == FlightStatus.SCHEDULED
+        val initialScheduledHydration = (o.status == null || o.status == FlightStatus.UNKNOWN) && n.status == FlightStatus.EXPECTED
         val statusChanged = n.status != null && n.status != o.status && n.status != FlightStatus.UNKNOWN && !initialScheduledHydration
         if (statusChanged) {
             val to = status(n.status!!)
@@ -125,7 +125,7 @@ object FlightChangeDetector {
 
         val departureActive = n.status !in setOf(
             FlightStatus.DEPARTED, FlightStatus.EN_ROUTE, FlightStatus.APPROACHING,
-            FlightStatus.LANDED, FlightStatus.ARRIVED, FlightStatus.CANCELED,
+            FlightStatus.ARRIVED, FlightStatus.CANCELED,
         ) && o.status?.isFinal != true
         if (departureActive) {
             val oldGate = o.departure?.displayGate

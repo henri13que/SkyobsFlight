@@ -12,7 +12,7 @@ class NotificationReliabilityTest {
 
     private fun sampleFlight(
         id: String = "f1",
-        status: FlightStatus? = FlightStatus.SCHEDULED,
+        status: FlightStatus? = FlightStatus.EXPECTED,
         depOffsetMin: Long = 120,
         revisedOffsetMin: Long? = null,
         gate: String? = null,
@@ -49,7 +49,7 @@ class NotificationReliabilityTest {
 
     @Test fun initialScheduledHydrationDoesNotFireLoudStatusAlert() {
         val fresh = sampleFlight(status = null)
-        val hydrated = sampleFlight(status = FlightStatus.SCHEDULED)
+        val hydrated = sampleFlight(status = FlightStatus.EXPECTED)
         assertTrue(FlightChangeDetector.detect(fresh, hydrated).isEmpty())
         assertTrue(FlightChangeDetector.detect(sampleFlight(status = FlightStatus.UNKNOWN), hydrated).isEmpty())
     }

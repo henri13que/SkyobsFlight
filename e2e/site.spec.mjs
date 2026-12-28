@@ -77,8 +77,17 @@ test('копия журнала восстанавливается после о
   await own.locator('summary').click()
   await expect(own).toContainText('TK414')
   await openTools()
+  const submitSecretDialog=async()=>{
+    const dlg=page.locator('dialog.inlinePromptDlg[open]')
+    await expect(dlg).toBeVisible()
+    const inputs=dlg.locator('input[type=password]')
+    const count=await inputs.count()
+    for(let i=0;i<count;i++)await inputs.nth(i).fill(password)
+    await dlg.locator('button[type=submit]').click()
+  }
   const download=page.waitForEvent('download')
   await page.locator('#exportSkyobs').click()
+  await submitSecretDialog()
   // As a buffer: a path with Russian letters from the test title does not reach the browser in every locale.
   const file={name:'journal.skyobs',mimeType:'application/octet-stream',buffer:await readFile(await (await download).path())}
 
@@ -87,6 +96,7 @@ test('копия журнала восстанавливается после о
   await openTools()
   await expect(own).toHaveCount(0)
   await page.locator('#skyobsFile').setInputFiles(file)
+  await submitSecretDialog()
   await expect(page.locator('#personalList')).toContainText('· 1')
   await page.locator('#personalList summary').first().click()
   await expect(page.locator('#personalList')).toContainText('TK414')
