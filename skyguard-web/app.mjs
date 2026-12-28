@@ -7,6 +7,7 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
   try{
     tg.ready?.()
     tg.expand?.()
+    window.skyobsTheme?.useTelegram?.(tg)
     const syncBack=()=>{
       const openDlg=[...document.querySelectorAll('dialog[open]')].pop()
       if(openDlg||currentTab!=='flights')tg.BackButton?.show?.()
@@ -1299,6 +1300,7 @@ async function autoRefreshStatuses(returned=false){
   if(statusRunning||viewKey||document.hidden||navigator.onLine===false||!enabled.has('oag')||!client.has('oag')&&!client.has('rapid'))return
   const now=Date.now()
   const due=rows.filter(r=>{
+    if(r.demo)return false
     const pause=statusPauseMs(r,now,returned)
     return pause!==null&&now-Math.max(r.updated||0,statusTried.get(checkKey(r))||0)>=pause
   }).sort((a,b)=>a.departure-b.departure)
@@ -1555,7 +1557,8 @@ function renderWallet(){
 }
 
 async function loadFavtIfNeeded(force=false){
-  if(favtLoading||viewKey)return
+  if(favtLoading||viewKey||navigator.onLine===false)return
+  if(!force&&currentTab!=='flights'&&currentTab!=='boards')return
   if(!force&&favtState.loaded&&Date.now()-favtState.fetchedAt<300000)return
   favtLoading=true
   try{
@@ -2056,7 +2059,7 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
 const lastSkyPoll=new Map()
 const lastTouchdownConfirm=new Map()
 async function pollApproachingFlights(){
-  if(document.hidden||viewKey)return
+  if(document.hidden||viewKey||navigator.onLine===false)return
   const now=Date.now()
   for(const row of rows){
     if(row.demo||/отмен|прибыл|приземлился|cancel|arrived|landed/i.test(row.status||''))continue
@@ -2242,7 +2245,7 @@ if($('#langSelect'))$('#langSelect').onchange=e=>{
 }
 if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just created
 start()
-setInterval(()=>{if(!document.hidden){refresh();loadFavtIfNeeded();pollApproachingFlights();autoRefreshStatuses()}},30000)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();autoRefreshStatuses(true)}})
+setInterval(()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();pollApproachingFlights();autoRefreshStatuses()}},30000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();autoRefreshStatuses(true)}})
 window.addEventListener('online',()=>render())
 window.addEventListener('offline',()=>render())
