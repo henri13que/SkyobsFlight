@@ -336,6 +336,15 @@ private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
                 }
             }
         }
+        Text(com.skyguard.flight.tr("Форма интерфейса", "Interface shape"), style = MaterialTheme.typography.titleSmall)
+        val setForms = com.skyguard.flight.ui.theme.LocalSetSoftForms.current
+        ChoiceRow(
+            listOf(
+                false to com.skyguard.flight.tr("Чёткие линии", "Clean lines"),
+                true to com.skyguard.flight.tr("Мягкие формы", "Soft curves"),
+            ),
+            com.skyguard.flight.ui.theme.LocalSoftForms.current,
+        ) { setForms(it) }
         Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleSmall)
         ChoiceRow(listOf(AppTheme.SYSTEM to stringResource(R.string.theme_system), AppTheme.LIGHT to stringResource(R.string.theme_light),
             AppTheme.DARK to stringResource(R.string.theme_dark)), theme) { choice ->

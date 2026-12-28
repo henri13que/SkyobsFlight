@@ -14,7 +14,6 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -193,7 +192,7 @@ private fun AgentFoldCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(0.dp),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
         color = SkyTheme.colors.card,
         border = BorderStroke(1.dp, SkyTheme.colors.line),
         modifier = Modifier.fillMaxWidth(),
@@ -240,7 +239,7 @@ private fun AgentPill(
     border: Color = SkyTheme.colors.infoLine,
 ) {
     Surface(
-        shape = RoundedCornerShape(0.dp),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
         color = bg,
         border = BorderStroke(1.dp, border),
     ) {
@@ -269,7 +268,7 @@ private fun AgentUrlCard(
     val c = LocalContext.current
     var opensText by remember(tokenKey) { mutableStateOf("…") }
     Surface(
-        shape = RoundedCornerShape(0.dp),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
         color = SkyTheme.colors.card,
         border = BorderStroke(1.dp, SkyTheme.colors.line),
         modifier = Modifier.fillMaxWidth(),
@@ -289,7 +288,7 @@ private fun AgentUrlCard(
                 AgentPill(text = opensText)
             }
             Surface(
-                shape = RoundedCornerShape(0.dp),
+                shape = androidx.compose.material3.MaterialTheme.shapes.small,
                 color = SkyTheme.colors.screen,
                 border = BorderStroke(1.dp, SkyTheme.colors.line),
                 modifier = Modifier
@@ -465,19 +464,19 @@ internal fun ClientLinks(
             verticalArrangement=Arrangement.spacedBy(4.dp),
             itemVerticalAlignment=Alignment.CenterVertically,
         ){
-            if(linksEnabled)TextButton(onClick={open=true},shape=RoundedCornerShape(0.dp)){Text(tr("Отслеживание для клиента", "Client tracking"))}
+            if(linksEnabled)TextButton(onClick={open=true},shape=androidx.compose.material3.MaterialTheme.shapes.small){Text(tr("Отслеживание для клиента", "Client tracking"))}
             val active=stream?.takeIf { it.expires>System.currentTimeMillis() }
             if(linksEnabled && active!=null && matchesStream){
                 FilledTonalButton(
                     enabled=!busy,
-                    shape=RoundedCornerShape(0.dp),
+                    shape=androidx.compose.material3.MaterialTheme.shapes.small,
                     contentPadding=PaddingValues(horizontal=14.dp,vertical=6.dp),
                     onClick={act(update=true)},
                 ){Text(if(busy)tr("Передача…", "Sending…") else tr("Передать изменения", "Send changes"))}
             }
             if(onBoostFlight!=null)Button(
                 enabled=!busy,
-                shape=RoundedCornerShape(0.dp),
+                shape=androidx.compose.material3.MaterialTheme.shapes.small,
                 colors=ButtonDefaults.buttonColors(
                     containerColor=UrgentAction,
                     contentColor=OnUrgentAction,
@@ -505,7 +504,7 @@ internal fun ClientLinks(
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 // Header summary card
                 Surface(
-                    shape=RoundedCornerShape(0.dp),
+                    shape=androidx.compose.material3.MaterialTheme.shapes.small,
                     color=SkyTheme.colors.raised,
                     border=BorderStroke(1.dp,SkyTheme.colors.line),
                     modifier=Modifier.fillMaxWidth(),
@@ -610,7 +609,7 @@ internal fun ClientLinks(
                         }
                         Button(
                             enabled=!busy,
-                            shape=RoundedCornerShape(0.dp),
+                            shape=androidx.compose.material3.MaterialTheme.shapes.small,
                             colors=ButtonDefaults.buttonColors(
                                 containerColor=UrgentAction,
                                 contentColor=OnUrgentAction,
@@ -620,7 +619,7 @@ internal fun ClientLinks(
                         ){Text(stringResource(R.string.agent_boost_data),fontWeight=FontWeight.SemiBold)}
                         Button(
                             enabled=!busy&&consent&&code.isNotBlank(),
-                            shape=RoundedCornerShape(0.dp),
+                            shape=androidx.compose.material3.MaterialTheme.shapes.small,
                             onClick={act()},
                             modifier=Modifier.fillMaxWidth(),
                         ){Text(stringResource(if(busy)R.string.agent_creating else R.string.agent_create_link))}
@@ -643,7 +642,7 @@ internal fun ClientLinks(
                     }
                     if(!matchesStream){
                         Surface(
-                            shape=RoundedCornerShape(0.dp),
+                            shape=androidx.compose.material3.MaterialTheme.shapes.small,
                             color=SkyTheme.colors.badBg,
                             border=BorderStroke(1.dp,SkyTheme.colors.bad),
                             modifier=Modifier.fillMaxWidth(),
@@ -659,13 +658,13 @@ internal fun ClientLinks(
                         ){
                             Button(
                                 enabled=!busy,
-                                shape=RoundedCornerShape(0.dp),
+                                shape=androidx.compose.material3.MaterialTheme.shapes.small,
                                 onClick={act(update=true)},
                                 contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
                             ){Text(stringResource(R.string.agent_push_changes),fontSize=13.sp)}
                             Button(
                                 enabled=!busy,
-                                shape=RoundedCornerShape(0.dp),
+                                shape=androidx.compose.material3.MaterialTheme.shapes.small,
                                 colors=ButtonDefaults.buttonColors(
                                     containerColor=UrgentAction,
                                     contentColor=OnUrgentAction,
@@ -675,7 +674,7 @@ internal fun ClientLinks(
                             ){Text(stringResource(R.string.agent_boost_data),fontSize=13.sp,fontWeight=FontWeight.SemiBold)}
                             OutlinedButton(
                                 enabled=!busy,
-                                shape=RoundedCornerShape(0.dp),
+                                shape=androidx.compose.material3.MaterialTheme.shapes.small,
                                 onClick={act()},
                                 contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),
                             ){Text(stringResource(R.string.agent_add_link),fontSize=13.sp)}

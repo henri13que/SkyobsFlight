@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -392,11 +391,13 @@ internal fun YearReviewDialog(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
+                        shape = MaterialTheme.shapes.small,
                         selected = !portrait,
                         onClick = { portrait = false },
                         label = { Text(tr("1:1 Квадрат", "1:1 Square")) },
                     )
                     FilterChip(
+                        shape = MaterialTheme.shapes.small,
                         selected = portrait,
                         onClick = { portrait = true },
                         label = { Text(tr("9:16 Сторис", "9:16 Stories")) },
@@ -419,7 +420,7 @@ internal fun YearReviewDialog(
                             val ok = shareReviewBitmap(context, bitmap, data.periodLabel)
                             if (!ok) status = tr("Не удалось открыть меню отправки", "Could not open share sheet")
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.Share, null, Modifier.size(18.dp))
@@ -431,7 +432,7 @@ internal fun YearReviewDialog(
                             val suffix = if (portrait) "9x16" else "1x1"
                             saveLauncher.launch("SkyObs_Review_${data.periodLabel.replace(' ', '_')}_$suffix.png")
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))

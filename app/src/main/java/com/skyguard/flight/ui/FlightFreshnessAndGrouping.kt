@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -165,7 +164,7 @@ internal fun FlightFreshnessBar(
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = MaterialTheme.shapes.small,
         color = bg,
         border = BorderStroke(1.dp, border),
     ) {
@@ -256,11 +255,11 @@ internal fun GroupFlightsDialog(
             TextButton(
                 onClick = { onConfirm(title.trim(), selected.toList()) },
                 enabled = selected.size >= 2,
-                shape = RoundedCornerShape(10.dp),
+                shape = MaterialTheme.shapes.small,
             ) { Text(tr("Объединить (${selected.size})", "Group (${selected.size})")) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, shape = RoundedCornerShape(10.dp)) {
+            TextButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) {
                 Text(tr("Отмена", "Cancel"))
             }
         },

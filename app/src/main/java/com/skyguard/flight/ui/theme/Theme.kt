@@ -51,21 +51,48 @@ private fun SkyColors.scheme(): ColorScheme = (if (dark) darkColorScheme() else 
 
 private val LightScheme = LightSky.scheme()
 private val DarkScheme = DarkSky.scheme()
+internal val LocalSoftForms = androidx.compose.runtime.compositionLocalOf { true }
+internal val LocalSetSoftForms = androidx.compose.runtime.staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
+private val CrispShapes = Shapes(
+    extraSmall = RoundedCornerShape(2.dp),
+    small = RoundedCornerShape(3.dp),
+    medium = RoundedCornerShape(4.dp),
+    large = RoundedCornerShape(5.dp),
+    extraLarge = RoundedCornerShape(6.dp),
+)
 private val SkyShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(22.dp),
+    small = RoundedCornerShape(20.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 /** Выбор темы из настроек приходит сюда через конфигурацию приложения, см. AppTheme. */
 @Composable
 fun SkyGuardFlightTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalSkyColors provides if (dark) DarkSky else LightSky) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = androidx.compose.runtime.remember(context) {
+        context.getSharedPreferences("skyobs_appearance", android.content.Context.MODE_PRIVATE)
+    }
+    val soft = androidx.compose.runtime.remember(prefs) {
+        androidx.compose.runtime.mutableStateOf(prefs.getBoolean("soft_forms", true))
+    }
+    val update = androidx.compose.runtime.remember(prefs) {
+        { value: Boolean ->
+            soft.value = value
+            prefs.edit().putBoolean("soft_forms", value).apply()
+        }
+    }
+    CompositionLocalProvider(
+        LocalSkyColors provides if (dark) DarkSky else LightSky,
+        LocalSoftForms provides soft.value,
+        LocalSetSoftForms provides update,
+    ) {
         MaterialTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,
-            shapes = SkyShapes,
+            shapes = if (soft.value) SkyShapes else CrispShapes,
             typography = SkyTypography,
             content = content,
         )

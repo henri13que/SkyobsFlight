@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material3.AssistChip
@@ -280,12 +279,12 @@ fun DateSelector(date: String, onDate: (String) -> Unit, modifier: Modifier = Mo
 
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         presets.forEach { (label, d) ->
-            FilterChip(selected = date == d.toString(), onClick = { onDate(d.toString()) }, shape = RoundedCornerShape(10.dp), label = { Text(label) })
+            FilterChip(selected = date == d.toString(), onClick = { onDate(d.toString()) }, shape = MaterialTheme.shapes.small, label = { Text(label) })
         }
         val custom = presets.none { it.second.toString() == date }
         AssistChip(
             onClick = { showPicker = true },
-            shape = RoundedCornerShape(10.dp),
+            shape = MaterialTheme.shapes.small,
             label = { Text(if (custom) uiDate(date, withWeekday = true) ?: date else stringResource(R.string.text_custom_date)) },
             leadingIcon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp)) },
         )

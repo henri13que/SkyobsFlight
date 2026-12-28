@@ -152,7 +152,7 @@ internal fun PersonalArchive(
                     TextButton(onClick={toolsOpen=!toolsOpen}, shape = MaterialTheme.shapes.small) { Text(if(toolsOpen) tr("Данные ▴", "Data ▴") else tr("Данные ▾", "Data ▾")) }
                 }
                 if (toolsOpen) StatPanel {
-                    Button(enabled = !busy && preview == null, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), onClick = { picker.launch(arrayOf("*/*")) }) {
+                    Button(enabled = !busy && preview == null, shape = androidx.compose.material3.MaterialTheme.shapes.small, onClick = { picker.launch(arrayOf("*/*")) }) {
                         Text(if (busy) tr("Читаю CSV…", "Reading CSV…") else tr("Импорт myFlightradar24", "Import myFlightradar24"))
                     }
                     FlowRow {
@@ -177,7 +177,7 @@ internal fun PersonalArchive(
                     if (!future && mine.isNotEmpty()) {
                         OutlinedButton(
                             onClick = { showYearReview = true },
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                            shape = androidx.compose.material3.MaterialTheme.shapes.small,
                         ) {
                             Text(tr("Обзор года · 1:1 / 9:16", "Year in Review · 1:1 / 9:16"))
                         }

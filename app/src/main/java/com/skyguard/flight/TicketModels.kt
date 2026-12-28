@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -116,7 +115,7 @@ internal fun TicketsSection() {
 
     Surface(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(0.dp),
+        shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
@@ -130,7 +129,7 @@ internal fun TicketsSection() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                OutlinedButton(onClick = { formOpen = !formOpen }, shape = RoundedCornerShape(0.dp)) {
+                OutlinedButton(onClick = { formOpen = !formOpen }, shape = MaterialTheme.shapes.small) {
                     Text(if (formOpen) tr("Скрыть", "Hide") else tr("+ Добавить", "+ Add"))
                     Icon(if (formOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
                 }
@@ -157,7 +156,7 @@ internal fun TicketsSection() {
                         }
                     },
                     enabled = rawBooking.isNotBlank(),
-                    shape = RoundedCornerShape(0.dp),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(tr("Распознать текст брони", "Parse booking text")) }
                 OutlinedTextField(pnr, { pnr = it.uppercase().take(12) }, label = { Text(tr("PNR / код брони · ABC123", "PNR / booking code · ABC123")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -186,7 +185,7 @@ internal fun TicketsSection() {
                         notice = tr("Билет сохранён локально.", "Ticket saved locally.")
                     },
                     enabled = pnr.isNotBlank() || ticketNo.isNotBlank() || route.isNotBlank(),
-                    shape = RoundedCornerShape(0.dp),
+                    shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(tr("Сохранить билет", "Save ticket")) }
             }
@@ -196,7 +195,7 @@ internal fun TicketsSection() {
             tickets.forEach { t ->
                 Surface(
                     Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(0.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {

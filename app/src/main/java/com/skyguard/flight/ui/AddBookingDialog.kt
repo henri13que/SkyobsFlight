@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -176,7 +175,7 @@ internal fun AddBookingDialog(
                     OutlinedButton(
                         onClick = { ocrPicker.launch(arrayOf("application/pdf", "image/*")) },
                         enabled = !ocrBusy,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (ocrBusy) {
@@ -201,7 +200,7 @@ internal fun AddBookingDialog(
                     OutlinedButton(
                         onClick = { applyParsedText(rawText) },
                         enabled = rawText.isNotBlank() && !ocrBusy,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(tr("Распознать текст брони", "Parse booking text")) }
                 }
@@ -347,7 +346,7 @@ internal fun AddBookingDialog(
                             }
                         },
                         enabled = !ocrBusy && (pnr.isNotBlank() || ticketNo.isNotBlank() || route.isNotBlank() || flightNo.isNotBlank()),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(tr("Сохранить билет", "Save ticket")) }
                 }

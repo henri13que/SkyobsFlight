@@ -1,5 +1,5 @@
 """Package the site and same-origin, per-request Pages gateway. No environment files."""
-import json, re
+import hashlib, json, re
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -22,6 +22,7 @@ worker = "\n".join(bundle(n) for n in ("normalize.mjs","airport-zones.mjs","pers
 assert worker.count('export default') == 1
 assert "siteVersion='1.0.2'" in worker
 assert "personalVersion='0.7.5'" in worker
+asset_ver = hashlib.sha256(b"".join((web / n).read_bytes() for n in ("style.css", "theme.js", "app.mjs", "wallet.mjs", "agent.mjs", "track.mjs"))).hexdigest()[:8]
 with ZipFile(output, "w", ZIP_DEFLATED) as archive:
     archive.writestr("_worker.js",worker)
     archive.writestr("_routes.json",json.dumps({"version":1,"include":["/api/v1/*"],"exclude":[]}))
@@ -32,6 +33,11 @@ with ZipFile(output, "w", ZIP_DEFLATED) as archive:
             assert 'data-mode="local"' in data
             data = data.replace("<footer>", "<footer>Рейсы хранятся только в этом браузере. ")
             assert "Рейсы хранятся" in data
+            for ref in ('/style.css', '/theme.js', '/app.mjs'):
+                data = data.replace(f'"{ref}"', f'"{ref}?v={asset_ver}"')
+        elif name == "track.html":
+            for ref in ('/style.css', '/theme.js', '/track.mjs'):
+                data = data.replace(f'"{ref}"', f'"{ref}?v={asset_ver}"')
         archive.writestr(name, data)
     for name in binary_assets:
         archive.write(web / name, name)

@@ -408,7 +408,7 @@ fun WalletTab(
                             onImportBcbpText(raw)
                         },
                         enabled = parsedBcbp != null,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(com.skyguard.flight.tr("Добавить из BCBP", "Add from BCBP")) }
                 }
@@ -430,7 +430,7 @@ fun WalletTab(
                     )
                 }
                 profileLoungeCodes.forEach { loungeCode ->
-                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = {
                                 showLoungeSheet = false
@@ -447,14 +447,14 @@ fun WalletTab(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("LoungeKey", "Visa Airport Companion", "Priority Pass").forEach { service ->
-                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, shape = RoundedCornerShape(10.dp), label = { Text(service, maxLines = 1) })
+                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, shape = MaterialTheme.shapes.small, label = { Text(service, maxLines = 1) })
                     }
                 }
                 Button(onClick = {
                     showLoungeSheet = false
                     inlineCodePassId = null
                     showProfileScanner = true
-                }, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                }, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.QrCodeScanner, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.ui_add_lounge))
@@ -523,7 +523,7 @@ fun WalletTab(
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.wallet_file_pdf_screenshot))
                             }
-                            OutlinedButton(onClick = onOpenScanner, shape = RoundedCornerShape(10.dp)) {
+                            OutlinedButton(onClick = onOpenScanner, shape = MaterialTheme.shapes.small) {
                                 Icon(Icons.Outlined.QrCodeScanner, null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.wallet_import_camera))
@@ -706,7 +706,7 @@ fun WalletTab(
                                         } else {
                                             Surface(
                                                 onClick = { showImportSources = true },
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = MaterialTheme.shapes.small,
                                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 modifier = Modifier.weight(1f).heightIn(min = 78.dp),
                                             ) {
@@ -733,7 +733,7 @@ fun WalletTab(
                         Button(
                             onClick = { inlineCodePassId = null; showImportSources = true },
                             enabled = !isImporting,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = MaterialTheme.shapes.small,
                             modifier = Modifier.weight(1.25f).semantics(mergeDescendants = true) {},
                         ) {
                             if (isImporting) {
@@ -746,7 +746,7 @@ fun WalletTab(
                         }
                         FilledTonalButton(
                             onClick = onOpenScanner,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = MaterialTheme.shapes.small,
                             modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
                         ) {
                             Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1065,7 +1065,7 @@ private fun VisaPdfExportDialog(
                         FilterChip(
                             selected = selectedYear.isBlank(),
                             onClick = { selectedYear = "" },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = MaterialTheme.shapes.small,
                             label = { Text(com.skyguard.flight.tr("Все (${sorted.size})", "All (${sorted.size})")) },
                         )
                         years.forEach { y ->
@@ -1073,7 +1073,7 @@ private fun VisaPdfExportDialog(
                             FilterChip(
                                 selected = selectedYear == y,
                                 onClick = { selectedYear = y },
-                                shape = RoundedCornerShape(10.dp),
+                                shape = MaterialTheme.shapes.small,
                                 label = { Text("$y ($count)") },
                             )
                         }
@@ -1238,7 +1238,7 @@ private fun BoardingPassCard(
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
+            shape = MaterialTheme.shapes.large,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1290,7 +1290,7 @@ private fun BoardingPassCard(
                         FilterChip(
                             selected = pass.loungeProvider == profileCode.service && pass.loungeAccessCode == profileCode.rawValue,
                             onClick = { onAttachLoungeFromProfile(profileCode) },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = MaterialTheme.shapes.small,
                             label = { Text(profileCode.service, maxLines = 1) },
                         )
                     }
@@ -1304,7 +1304,7 @@ private fun BoardingPassCard(
             BaggageSection(pass, trackedFlight)
             if (!pass.previousFlightNumber.isNullOrBlank() || !pass.previousRoute.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1348,7 +1348,7 @@ private fun BoardingPassCard(
                             else onTrackFlight()
                         },
                         enabled = !isTrackingBusy && (!trackingActive || (trackedFlight != null && onOpenFlight != null)),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.weight(1f),
                         colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
                             containerColor = if (trackingActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
@@ -1363,7 +1363,7 @@ private fun BoardingPassCard(
                 }
 
             }
-            TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
                 Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error)
                 Text(stringResource(R.string.ui_delete_pass), color = MaterialTheme.colorScheme.error)
             }
@@ -1381,7 +1381,7 @@ internal fun BoardingSegments(pass: BoardingPass, selected: Int, onSelect: (Int)
                 FilterChip(
                     selected = index == selected,
                     onClick = { onSelect(index) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = MaterialTheme.shapes.small,
                     label = { Text(listOfNotNull(leg.flightNumber, leg.fromIata, leg.toIata).joinToString(" · ")) },
                 )
             }
@@ -1584,7 +1584,7 @@ internal fun BoardingPassFace(
                             Surface(
                                 color = foreground,
                                 contentColor = if (foreground.luminance() > 0.179f) Color.Black else Color.White,
-                                shape = RoundedCornerShape(0.dp),
+                                shape = MaterialTheme.shapes.small,
                             ) {
                                 Text(badge, style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
@@ -1733,13 +1733,13 @@ private fun ImportedPassDetails(pass: BoardingPass) {
 private fun ImportSourceRow(icon: ImageVector, title: Int, subtitle: Int, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(0.dp),
+        shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
                 Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
                     Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }

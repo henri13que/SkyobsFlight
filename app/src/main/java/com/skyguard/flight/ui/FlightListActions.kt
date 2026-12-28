@@ -2,7 +2,6 @@ package com.skyguard.flight.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
@@ -68,7 +67,7 @@ internal fun PassengerShortcuts(flight: TrackedFlight, passes: List<BoardingPass
             val only = options.singleOrNull()
             if (only == null) choose = true else open(only.passId, only.segment)
         },
-        shape = RoundedCornerShape(10.dp),
+        shape = androidx.compose.material3.MaterialTheme.shapes.small,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(stringResource(if (options.size == 1) R.string.sg_show_pass else R.string.sg_pick_pass))

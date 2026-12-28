@@ -415,7 +415,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     state.routeRepair?.let { repair ->
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = viewModel::dismissFlightRouteRepair,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+            shape = MaterialTheme.shapes.small,
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
@@ -430,7 +430,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                         items(repair.candidates) { candidate ->
                             TextButton(
                                 onClick = { viewModel.confirmFlightRoute(candidate) },
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                                shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
