@@ -6,7 +6,7 @@ import {ageLabel,getWebLang,statusLabel,tr,weatherLabel} from './i18n.mjs'
 const root='/api/v1/agent'
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
 const storeKey=r=>'skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/')
-const label=t=>new Date(t).toLocaleString(getWebLang()==='en'?'en-GB':'ru')
+const label=t=>new Date(t).toLocaleString(getWebLang()==='ru'?'ru':(getWebLang()==='en'?'en-GB':getWebLang()))
 const codeProof=async code=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code.trim()))),v=>v.toString(16).padStart(2,'0')).join('')
 export const linkToken=text=>/(?:^|#)([a-f0-9]{64})$/.exec(String(text||'').trim())?.[1]||null
 export async function exchange(body){
@@ -476,7 +476,7 @@ export function agentDialog(row,catalog,rows=[]){
     const saved=found?.saved||null
     const targetKey=found?.key||storeKey(row)
     const card=(found&&buildStreamCard(found,row,catalog,rows))||forClient(row,catalog)
-    showTracking(modal,card,catalog,saved?.signature,true,{en:getWebLang()==='en'})
+    showTracking(modal,card,catalog,saved?.signature,true,{en:getWebLang()!=='ru'})
     if(found?.secondary){
       const nums=[card,...(card.legs||[])].map(l=>l.number).filter(Boolean).join(' → ')
       element(modal,'strong',nums?tr('Общая ссылка маршрута: ','Shared route link: ')+nums+tr(' (включает этот рейс)',' (includes this flight)'):tr('Общая ссылка маршрута включает этот рейс','The shared route link includes this flight'))

@@ -323,9 +323,13 @@ private fun ModuleTile(text: ModuleText, on: Boolean, modifier: Modifier, onChan
 private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
     val context = LocalContext.current
     val locales = if (android.os.Build.VERSION.SDK_INT >= 33) context.getSystemService(android.app.LocaleManager::class.java) else null
-    val language = if (android.os.Build.VERSION.SDK_INT >= 33) {
-        locales?.applicationLocales?.toLanguageTags()?.substringBefore(',')?.substringBefore('-').orEmpty()
+    val rawLangTag = if (android.os.Build.VERSION.SDK_INT >= 33) {
+        locales?.applicationLocales?.toLanguageTags()?.substringBefore(',').orEmpty()
     } else ""
+    val language = when {
+        rawLangTag.equals("sr-Latn", ignoreCase = true) || rawLangTag.startsWith("sr-Latn-", ignoreCase = true) -> "sr-Latn"
+        else -> rawLangTag.substringBefore('-')
+    }
     var theme by remember { mutableStateOf(AppTheme.current(context)) }
     HubCard {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -333,6 +337,10 @@ private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
                 "" to stringResource(R.string.language_system),
                 "ru" to stringResource(R.string.language_russian),
                 "en" to stringResource(R.string.language_english),
+                "hr" to stringResource(R.string.language_croatian),
+                "bs" to stringResource(R.string.language_bosnian),
+                "sr-Latn" to stringResource(R.string.language_serbian_latin),
+                "sr" to stringResource(R.string.language_serbian),
             )
             var langMenu by remember { mutableStateOf(false) }
             val currentLabel = langOptions.firstOrNull { it.first == language }?.second ?: langOptions.first().second

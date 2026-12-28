@@ -7,6 +7,7 @@ export const EXTRA_EN = {
   'Выбрать талон': 'Choose a pass',
   'Язык': 'Language',
   'Русский': 'Russian',
+  'Српски (ћирилица)': 'Serbian (Cyrillic)',
   'Сообщить об ошибке (GitHub Issues) ↗': 'Report an issue (GitHub Issues) ↗',
   'Зашифрованный перенос личных ключей (.skyobs-keys) — один файл можно загружать между своими устройствами (браузер, Telegram, Android).': 'Encrypted transfer of personal keys (.skyobs-keys) — load one file across your own devices (browser, Telegram, Android).',
   'Состав списка меняется в «Мой SkyObs». Зелёная галочка — ключ добавлен или не нужен.': 'The list changes in My SkyObs. Green check — key saved or not required.',
