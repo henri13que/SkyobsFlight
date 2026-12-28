@@ -88,7 +88,12 @@ export function estimateMct(a,b,airports={},english=false){
   return intl?{minutes:60,reason:t('международная стыковка','international connection'),source}:{minutes:45,reason:t('внутренняя стыковка','domestic connection'),source}
 }
 export function connection(a,b,airports={},english=false){
-  if(!a||!b||a.demo||b.demo||[a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return ''
+  if(!a||!b||a.demo||b.demo||a.timeUnknown||b.timeUnknown||[a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return ''
+  if(a.from&&b.from&&a.from===b.from&&a.to===b.to)return ''
+  if(a.to&&b.from&&a.to!==b.from){
+    const p1=airports?.[a.to],p2=airports?.[b.from]
+    if(p1&&p2&&km(p1,p2)>150)return ''
+  }
   const t=(ru,en)=>english?en:ru
   const planned=b.departure-a.arrival
   const delta=(b.dep?.time??b.departure)-(a.arr?.time??a.arrival)
@@ -99,11 +104,11 @@ export function connection(a,b,airports={},english=false){
   if(mct&&mins<mct.minutes)return t('Ниже MCT','Below MCT')+' · '+duration(mins*60000,english)+' (MCT ≈ '+mct.minutes+t(' мин',' min')+')'
   return (a.to!==b.from?t('Смена аэропорта','Airport change')+' · '+a.to+' → '+b.from:t('Пересадка','Connection')+' · '+a.to)+' · '+duration(mins*60000,english)
 }
-export function chains(rows,now){
+export function chains(rows,now,airports={}){
   const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
   const groups=[]
   for(const row of sorted){
-    if(!connection(groups.at(-1)?.at(-1),row))groups.push([])
+    if(!connection(groups.at(-1)?.at(-1),row,airports))groups.push([])
     groups.at(-1).push(row)
   }
   const ended=g=>g.every(r=>(r.arr?.time??r.arrival)<=now)
@@ -347,7 +352,7 @@ export function detachAutoTrip(state,flightIds){
   }
 }
 
-export function buildTripGroups(rows,now,state={groups:[],detachedIds:[]}){
+export function buildTripGroups(rows,now,state={groups:[],detachedIds:[]},airports={}){
   const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
   const byId=new Map(sorted.map(r=>[r.id,r]))
   const detached=new Set(state.detachedIds||[])
@@ -364,7 +369,7 @@ export function buildTripGroups(rows,now,state={groups:[],detachedIds:[]}){
   const auto=[]
   for(const row of rest){
     const prevGroup=auto.at(-1),prev=prevGroup?.at(-1)
-    if(prev&&!detached.has(prev.id)&&!detached.has(row.id)&&connection(prev,row))prevGroup.push(row)
+    if(prev&&!detached.has(prev.id)&&!detached.has(row.id)&&connection(prev,row,airports))prevGroup.push(row)
     else auto.push([row])
   }
   for(const legs of auto){

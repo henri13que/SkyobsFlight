@@ -812,3 +812,41 @@ test('large-font layout parity: statuses wrap cleanly and chrome labels stay int
  const settings=readApp('ui/SettingsHub.kt')
  assert.match(settings,/fun <T> ChoiceRow[\s\S]*?fontScale >= 1\.35f/)
 })
+
+test('honest unknown time, persistent Manage fold, and no false same-route/distant airport grouping',async()=>{
+ const {connection,buildTripGroups}=await import('./routes.mjs')
+ const airports={
+  OSL:['Oslo','Gardermoen','Europe/Oslo',60.1939,11.1004,'ENGM','NO'],
+  FCO:['Rome','Fiumicino','Europe/Rome',41.8003,12.2389,'LIRF','IT'],
+  SVO:['Moscow','Sheremetyevo','Europe/Moscow',55.9726,37.4146,'UUEE','RU'],
+  DME:['Moscow','Domodedovo','Europe/Moscow',55.4088,37.9063,'UUDD','RU'],
+  LED:['Saint Petersburg','Pulkovo','Europe/Moscow',59.8003,30.2625,'ULLI','RU'],
+  AER:['Sochi','Sochi','Europe/Moscow',43.4499,39.9566,'URSS','RU'],
+ }
+ const t0=Date.parse('2026-12-29T10:00:00Z')
+ const osl1={id:'a',number:'DY1872',from:'OSL',to:'FCO',departure:t0,arrival:t0+3*3600000}
+ const osl2={id:'b',number:'DY1872',from:'OSL',to:'FCO',departure:t0+20*3600000,arrival:t0+23*3600000}
+ assert.equal(connection(osl1,osl2,airports,false),'')
+ assert.equal(buildTripGroups([osl1,osl2],t0-3600000,{groups:[],detachedIds:[]},airports).length,2)
+ const m1={id:'m1',number:'SU100',from:'LED',to:'SVO',departure:t0,arrival:t0+2*3600000}
+ const m2={id:'m2',number:'S7200',from:'DME',to:'AER',departure:t0+6*3600000,arrival:t0+9*3600000}
+ assert.match(connection(m1,m2,airports,false),/Смена аэропорта · SVO → DME/)
+ const unk={id:'u1',number:'SU2404',from:'SVO',to:'FCO',departure:t0,arrival:t0+2*3600000,timeUnknown:true}
+ assert.equal(connection(unk,m2,airports,false),'')
+ const {forClient,showTracking}=await import('./agent.mjs')
+ const clientCard=forClient(unk,{airports,airlines:{SU:'Aeroflot'}})
+ assert.equal(clientCard.timeUnknown,true)
+ const texts=[]
+ const mkNode=()=>({append(...a){for(const x of a)if(typeof x==='string')texts.push(x)},prepend(){},replaceChildren(){},set textContent(v){if(v!=null)texts.push(String(v))},style:{setProperty(){}}})
+ const prevDoc=globalThis.document
+ globalThis.document={createElement:mkNode}
+ try{
+  showTracking(mkNode(),clientCard,{airports,airlines:{SU:'Aeroflot'}},'',false,{en:false,map:false,logos:false})
+ }finally{globalThis.document=prevDoc}
+ const text=texts.join(' ')
+ assert.match(text,/Время не указано/)
+ assert.doesNotMatch(text,/До вылета|12:00|14:00|2 ч/)
+ const fs=await import('node:fs')
+ const appSrc=fs.readFileSync(new URL('./app.mjs',import.meta.url),'utf8')
+ assert.match(appSrc,/fold\.dataset\.foldKey=foldKey[\s\S]*?if\(openCardFolds\.has\(foldKey\)\)fold\.open=true/)
+})
