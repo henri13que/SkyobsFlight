@@ -85,12 +85,12 @@ private val centralEuropeanPrefixes = setOf(
 internal fun friendlyTimeZoneLabel(
     zoneId: String?,
     at: Instant = Instant.now(),
-    locale: Locale = Locale.forLanguageTag("ru"),
+    locale: Locale = uiTextLocale(),
     includeOffset: Boolean = true,
 ): String? {
     val clean = zoneId?.trim()?.takeIf(String::isNotBlank) ?: return null
     val zone = runCatching { ZoneId.of(clean) }.getOrNull() ?: return clean.replace('_', ' ')
-    val base = if (locale.language == "en") {
+    val base = if (locale.language != "ru") {
         zone.getDisplayName(TextStyle.FULL_STANDALONE, locale)
     } else {
         humanTimeZonesRu[clean]
@@ -108,5 +108,5 @@ internal fun friendlyTimeZoneLabel(
 internal fun friendlyTimeZoneShort(
     zoneId: String?,
     at: Instant = Instant.now(),
-    locale: Locale = Locale.forLanguageTag("ru"),
+    locale: Locale = uiTextLocale(),
 ): String? = friendlyTimeZoneLabel(zoneId, at, locale, includeOffset = false)

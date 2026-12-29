@@ -137,7 +137,8 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     $('#keyBadge').classList.toggle('hasKey',access==='verified')
     $('#keyBadge').classList.toggle('failed',['rejected','denied','limited','unavailable'].includes(access))
     $('#sessionState').textContent=has?label+' применён в этом сеансе':k==='sky'||k==='adsb'?'Публичная проверка · без ключа':'Ключ не введён'
-    field.placeholder=has?'Введите новый для замены':''
+    field.placeholder=has?'••••••••  '+tr('Заменить ключ','Replace key'):''
+    $('#keyBadge').dataset.access=access
     $('#apply').textContent='Применить'
     $('#accessState').textContent=client.info(k)
     const localSaved=readLocalKeys()[k]
@@ -163,6 +164,8 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     describe()
     if(!position||!['sky','adsb'].includes(previousSource))$('#probeCode').value=''
     previousSource=k
+    $('#customProbe').open=false
+    $('#quickProbe').textContent=tr('Проверить подключение','Test connection')+' · '+probeExample(k)
     $('#probeCode').maxLength=position?6:isFlight(k)?9:9
     $('#probeCode').placeholder=position?'ICAO24 · 406531':isFlight(k)?'Номер рейса · TK2':'IATA или маршрут · LED / SVO-LED'
     $('#probeDate').hidden=position
@@ -216,7 +219,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       attribution($('#probeCredit'),null)
       report('Проверяю…')
       try{await fn(k,report,valid)}
-      catch{report(id==='#checkSource'?'Не удалось обработать ответ источника.':'Проверьте значение и доступность хранилища Telegram.')}
+      catch{report((id==='#checkSource'||id==='#quickProbe')?'Не удалось обработать ответ источника.':'Проверьте значение и доступность хранилища Telegram.')}
       finally{pending=false;controls.forEach(el=>el.disabled=false);if(dialog.open)badge()}
     }
   }
@@ -388,10 +391,10 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       applyImportedKeys(map)
     }catch{show('Не удалось прочитать JSON-файл ключей.')}
   }
-  run('#checkSource',async(k,report,valid)=>{
+  const probe=async(k,report,valid,quick)=>{
     if(k==='sky'&&!$('#skyRights').checked)return report('Проверьте условия использования OpenSky. Для публичного наблюдения выберите ADSB.lol.')
     if(field.value&&!accept(k,report))return
-    const id=$('#probeCode').value.trim().toUpperCase(),date=$('#probeDate').value
+    const id=quick?probeExample(k):$('#probeCode').value.trim().toUpperCase(),date=quick?today():$('#probeDate').value
     if(!id)return report(isFlight(k)?'Укажите номер рейса.':k==='yandex'?'Введите код аэропорта (LED) или маршрут (SVO-LED).':'Введите шестизначный HEX.')
     report('Проверяю '+providerLabels[k]+'…')
     const routeMatch=k==='yandex'?id.match(/^([A-Z]{3})\s*[-–—/\s→>]+\s*([A-Z]{3})$/):null
@@ -402,6 +405,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     if(result.error)return report(explain(k,result,client.mode(k)))
     const data=result.data
     if(isFlight(k)){
+      if(quick)return report(tr('Источник ответил. Подключение работает.','Source responded. Connection verified.'))
       if(!data.rows.length)return report('Доступ подтверждён. На эту дату совпадений нет.')
       dialog.close()
       onFlights(k,args,data.rows)
@@ -414,7 +418,9 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
         report(boardText(data,id));attribution($('#probeCredit'),data.list.length?data:null)
       }
     }else report(positionText(k,data))
-  })
+  }
+  run('#checkSource',(k,report,valid)=>probe(k,report,valid,false))
+  run('#quickProbe',(k,report,valid)=>probe(k,report,valid,true))
   // Auto-load saved keys once on page startup (localStorage first, then Telegram SecureStorage).
   const initialLocal=readLocalKeys()
   for(const [k,entry] of Object.entries(initialLocal)){
@@ -440,4 +446,9 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   return {open,clearInactive(){
     for(const k of Object.keys(providerLabels))if(!active(k))client.clear(k)
   }}
+}
+
+export function probeExample(k){
+  if(k==='adsb'||k==='sky')return '406531'
+  return k==='yandex'?'LED':'TK2'
 }

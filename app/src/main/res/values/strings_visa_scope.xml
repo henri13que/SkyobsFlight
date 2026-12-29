@@ -1,0 +1,6 @@
+<resources>
+    <string name="visa_scope_title">Визы и документы</string>
+    <string name="visa_scope_citizens">Только для граждан России</string>
+    <string name="visa_scope_languages">Доступно только на русском и английском языках.</string>
+    <string name="visa_scope_notice">Сведения справочные. Перед поездкой проверьте правила в консульстве.</string>
+</resources>

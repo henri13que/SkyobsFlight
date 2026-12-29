@@ -132,7 +132,7 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
                 StatValue(countries.toString(),tr("Страны¹", "Countries¹"),SkyTheme.colors.warn,true)
             }
             HorizontalDivider(color = SkyTheme.colors.muted.copy(alpha = .2f))
-            val distText = if (distances.isEmpty()) "—" else tr("≈ %,d км", "≈ %,d km").format(distances.sumOf { it.toLong() })
+            val distText = if (distances.isEmpty()) "—" else tr("≈ %,d км", "≈ %,d km").format(uiTextLocale(), distances.sumOf { it.toLong() })
             val distCap = tr("По дуге · ", "Great circle · ") + distances.size + "/" + rows.size
             val timeText = if (timed.isEmpty()) "—" else profileTime(timed.sum())
             val timeCap = tr("В пути · ", "Travel time · ") + timed.size + "/" + rows.size
@@ -235,7 +235,7 @@ internal fun ProfileMap(rows: List<JournalLeg>, registry: Map<String,AirportEntr
             var airport by remember(atlas){mutableStateOf<String?>(null)}
             VisitedAirports(atlas){airport=it}
             airport?.let { code ->
-                RegistrationFlights(listOfNotNull(code,registry[code]?.let { if (englishUi()) it.cityEn.ifBlank { it.cityRu } else it.cityRu.ifBlank { it.cityEn } }?.takeIf(String::isNotBlank)).joinToString(" · "),rows.filter{it.from==code||it.to==code},true){airport=null}
+                RegistrationFlights(listOfNotNull(code,registry[code]?.let { it.displayCity(uiTextLocale()) }?.takeIf(String::isNotBlank)).joinToString(" · "),rows.filter{it.from==code||it.to==code},true){airport=null}
             }
             Text(if (atlas.region == null) tr("На карте · ", "On the map · ") + atlas.airports.size + tr(" из ", " of ") + registry.size + tr(" аэропортов", " airports")
                 else atlasRegions[atlas.region] + tr(" · направления внутри региона ", " · routes within the region ") + atlas.routes.size,

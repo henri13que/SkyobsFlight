@@ -1,0 +1,6 @@
+<resources>
+    <string name="visa_scope_title">Visados y documentos</string>
+    <string name="visa_scope_citizens">Solo para ciudadanos de Rusia</string>
+    <string name="visa_scope_languages">Disponible solo en ruso e inglés.</string>
+    <string name="visa_scope_notice">Información orientativa. Consulta las normas con el consulado antes de viajar.</string>
+</resources>

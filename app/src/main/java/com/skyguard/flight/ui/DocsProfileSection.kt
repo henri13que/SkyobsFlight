@@ -314,6 +314,7 @@ internal fun DocsProfileSection(showSwitch: Boolean = true) {
                 )
             }
             if (saved.enabled) {
+                Text(com.skyguard.flight.visaScope() + ". " + stringResource(R.string.visa_scope_notice), style = MaterialTheme.typography.titleSmall)
                 MetroFold(stringResource(R.string.dp_fold_title), open, summary) { open = !open }
                 if (open) {
                 Surface(

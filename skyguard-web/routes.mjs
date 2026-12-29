@@ -1,3 +1,4 @@
+import {cityLabel,intlLocale,tr,getWebLang,resolveLang} from './i18n.mjs'
 const formats=new Map()
 export function wall(t,z){
   if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat('sv-SE',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))
@@ -58,9 +59,9 @@ export function friendlyTimeZone(zoneId,at=Date.now(),english=false){
     if(offset==='GMT')offset='GMT+0'
   }catch{}
   let label=''
-  if(english){
+  if(english&&english!=='ru'){
     try{
-      const parts=new Intl.DateTimeFormat('en-US',{timeZone:clean,timeZoneName:'longGeneric'}).formatToParts(at)
+      const parts=new Intl.DateTimeFormat(typeof english==='string'?intlLocale(english):'en-US',{timeZone:clean,timeZoneName:'longGeneric'}).formatToParts(at)
       label=parts.find(p=>p.type==='timeZoneName')?.value||''
     }catch{}
   }else{
@@ -76,16 +77,40 @@ export function friendlyTimeZone(zoneId,at=Date.now(),english=false){
   if(!label)label=clean.split('/').pop().replaceAll('_',' ')
   return offset?label+' · '+offset:label
 }
+const transferTexts={
+  'ru': ["Минимальное время пересадки", "Недостаточно времени на пересадку", "Смена аэропорта", "Смена терминала", "международная пересадка", "внутренняя пересадка", "Оценка SkyObs", "Риск пропустить пересадку", "мин"],
+  'en': ["Minimum connection time", "Short connection", "Airport change", "Terminal change", "international connection", "domestic connection", "SkyObs estimate", "Risk of missing the connection", "min"],
+  'hr': ["Minimalno vrijeme presjedanja", "Premalo vremena za presjedanje", "Promjena zračne luke", "Promjena terminala", "međunarodno presjedanje", "domaće presjedanje", "Procjena SkyObsa", "Rizik od propuštanja leta", "min"],
+  'bs': ["Minimalno vrijeme presjedanja", "Premalo vremena za presjedanje", "Promjena aerodroma", "Promjena terminala", "međunarodno presjedanje", "domaće presjedanje", "Procjena SkyObsa", "Rizik od propuštanja leta", "min"],
+  'sr-Latn': ["Minimalno vreme presedanja", "Premalo vremena za presedanje", "Promena aerodroma", "Promena terminala", "međunarodno presedanje", "domaće presedanje", "Procena SkyObs-a", "Rizik od propuštanja leta", "min"],
+  'sr': ["Минимално време преседања", "Премало времена за преседање", "Промена аеродрома", "Промена терминала", "међународно преседање", "домаће преседање", "Процена SkyObs-а", "Ризик од пропуштања лета", "мин"],
+  'cnr-Cyrl': ["Минимално вријеме пресједања", "Премало времена за пресједање", "Промјена аеродрома", "Промјена терминала", "међународно пресједање", "домаће пресједање", "Процјена SkyObs-а", "Ризик од пропуштања лета", "мин"],
+  'de': ["Mindestumsteigezeit", "Zu wenig Zeit zum Umsteigen", "Flughafenwechsel", "Terminalwechsel", "internationaler Anschluss", "Inlandsanschluss", "SkyObs-Schätzung", "Anschluss gefährdet", "Min."],
+  'es': ["Tiempo mínimo de conexión", "Tiempo insuficiente para la conexión", "Cambio de aeropuerto", "Cambio de terminal", "conexión internacional", "conexión nacional", "Estimación de SkyObs", "Riesgo de perder la conexión", "min"],
+  'cnr-Latn': ["Minimalno vrijeme presjedanja", "Premalo vremena za presjedanje", "Promjena aerodroma", "Promjena terminala", "međunarodno presjedanje", "domaće presjedanje", "Procjena SkyObsa", "Rizik od propuštanja leta", "min"],
+}
+const connectionLanguage=lang=>typeof lang==='string'?lang:lang?'en':'ru'
+export function connectionLabels(lang){
+  const [minimum,short,airport,terminal,international,domestic,source,risk,min]=transferTexts[connectionLanguage(lang)]||transferTexts.en
+  return {minimum,short,airport,terminal,international,domestic,source,risk,min}
+}
+export function connectionDuration(ms,lang){
+  const code=connectionLanguage(lang)
+  if(code==='ru'||code==='en')return duration(ms,code==='en')
+  const mins=Math.ceil(Math.abs(ms)/60000)
+  const hour=code==='sr'||code==='cnr-Cyrl'?'ч':code==='de'?'Std.':'h'
+  return [mins>=60?Math.floor(mins/60)+' '+hour:'',mins%60||!mins?mins%60+' '+connectionLabels(lang).min:''].filter(Boolean).join(' ')
+}
 export function estimateMct(a,b,airports={},english=false){
   if(!a||!b)return null
-  const t=(ru,en)=>english?en:ru
-  const source=t('Оценка SkyObs · эвристика','SkyObs estimate · heuristic')
-  if(a.to!==b.from)return{minutes:150,reason:t('смена аэропорта ','airport change ')+a.to+' → '+b.from,source}
+  const words=connectionLabels(english)
+  const source=words.source
+  if(a.to!==b.from)return{minutes:150,reason:words.airport+' '+a.to+' → '+b.from,source}
   const t1=a.arrivalTerminal?.trim()?.toUpperCase(),t2=b.departureTerminal?.trim()?.toUpperCase()
-  if(t1&&t2&&t1!==t2)return{minutes:75,reason:t('смена терминала ','terminal change ')+t1+' → '+t2,source}
+  if(t1&&t2&&t1!==t2)return{minutes:75,reason:words.terminal+' '+t1+' → '+t2,source}
   const cOrigin=airports[a.from]?.[6],cHub=airports[a.to]?.[6],cDest=airports[b.to]?.[6]
   const intl=(cOrigin&&cHub&&cOrigin!==cHub)||(cDest&&cHub&&cDest!==cHub)||(cOrigin&&cDest&&cOrigin!==cDest)
-  return intl?{minutes:60,reason:t('международная стыковка','international connection'),source}:{minutes:45,reason:t('внутренняя стыковка','domestic connection'),source}
+  return intl?{minutes:60,reason:words.international,source}:{minutes:45,reason:words.domestic,source}
 }
 export function connection(a,b,airports={},english=false){
   if(!a||!b||a.demo||b.demo||a.timeUnknown||b.timeUnknown||[a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return ''
@@ -94,15 +119,15 @@ export function connection(a,b,airports={},english=false){
     const p1=airports?.[a.to],p2=airports?.[b.from]
     if(p1&&p2&&km(p1,p2)>150)return ''
   }
-  const t=(ru,en)=>english?en:ru
+  const words=connectionLabels(english)
   const planned=b.departure-a.arrival
   const delta=(b.dep?.time??b.departure)-(a.arr?.time??a.arrival)
   if(!Number.isFinite(delta)||delta>=86400000)return ''
-  if(delta<0)return planned>=0&&planned<86400000?t('Риск пропустить пересадку','Risk of missing the connection')+' · −'+duration(delta,english):''
+  if(delta<0)return planned>=0&&planned<86400000?words.risk+' · −'+connectionDuration(delta,english):''
   const mins=Math.floor(delta/60000)
-  const mct=estimateMct(a,b,airports)
-  if(mct&&mins<mct.minutes)return t('Ниже MCT','Below MCT')+' · '+duration(mins*60000,english)+' (MCT ≈ '+mct.minutes+t(' мин',' min')+')'
-  return (a.to!==b.from?t('Смена аэропорта','Airport change')+' · '+a.to+' → '+b.from:t('Пересадка','Connection')+' · '+a.to)+' · '+duration(mins*60000,english)
+  const mct=estimateMct(a,b,airports,english)
+  if(mct&&mins<mct.minutes)return words.short+' · '+connectionDuration(mins*60000,english)+' ('+words.minimum+' ≈ '+mct.minutes+' '+words.min+')'
+  return (a.to!==b.from?words.airport+' · '+a.to+' → '+b.from:tr('Пересадка','Connection',connectionLanguage(english))+' · '+a.to)+' · '+connectionDuration(mins*60000,english)
 }
 export function chains(rows,now,airports={}){
   const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))
@@ -161,7 +186,7 @@ function drawTu204(ctx,colors,stale=false){
 }
 /** The airport record with its city in the language of the interface. Few airports have a Russian name. */
 export function localPort(catalog,code,english=false){
-  const port=catalog?.airports?.[code],city=!english&&catalog?.ru?.[code]?.[0]
+  const port=catalog?.airports?.[code],city=typeof english==="string"?cityLabel(catalog,code,english):!english&&catalog?.ru?.[code]?.[0]
   return city&&port?[city,...port.slice(1)]:port
 }
 export function draw(canvas,a,b,lines,point=null,english=false){
@@ -200,7 +225,8 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     ctx.font='700 20px "Mulish", "Segoe UI", Arial, sans-serif'
     ctx.textAlign='left'
     ctx.textBaseline='alphabetic'
-    const text=(first?(english?'From · ':'Вылет · '):(english?'To · ':'Прилёт · '))+(first?a:b)[0]
+    const label=first?tr('Вылет','Departure',connectionLanguage(english)):tr('Прилёт','Arrival',connectionLanguage(english))
+    const text=label+' · '+(first?a:b)[0]
     const measured=ctx.measureText(text).width
     const w=Math.min(290,(measured>0?measured:text.length*11)+22)
     const left=Math.max(4,Math.min(656-w,pt[0]-w/2))
@@ -249,10 +275,22 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   }
 }
 
-export function interactive(parent,a,b,plane,en=false){
+const mapLabels={
+  ru:['Интерактивная карта','Маршрут'],en:['Interactive map','Route'],
+  de:['Interaktive Karte','Route'],es:['Mapa interactivo','Ruta'],
+  hr:['Interaktivna karta','Ruta'],bs:['Interaktivna karta','Ruta'],
+  'sr-Latn':['Interaktivna mapa','Ruta'],'cnr-Latn':['Interaktivna mapa','Ruta'],
+  sr:['Интерактивна мапа','Рута'],'cnr-Cyrl':['Интерактивна мапа','Рута'],
+}
+export function mapText(lang){
+  const [title,route]=mapLabels[lang]||mapLabels.en
+  return {title,route,departure:tr('Вылет','Departure',lang),arrival:tr('Прилёт','Arrival',lang)}
+}
+export function interactive(parent,a,b,plane,en=getWebLang()){
+  const labels=mapText(resolveLang(en))
   const details=document.createElement('details'),title=document.createElement('summary')
   details.className='osmDetails'
-  title.textContent=en?'Interactive map':'Интерактивная карта'
+  title.textContent=labels.title
   details.append(title);parent.append(details)
   details.ontoggle=()=>{
     if(!details.open||details.children.length>1)return
@@ -285,7 +323,7 @@ export function interactive(parent,a,b,plane,en=false){
         marker.style.left=px+'px';marker.style.top=py+'px'
         if(i===2){marker.textContent=plane[6]?'●':'✈︎';marker.style.rotate=((plane[5]??90)-90)+'deg'}
         else{
-          const tag=document.createElement('b');tag.textContent=(i?(en?'To · ':'Прилёт · '):(en?'From · ':'Вылет · '))+(i?b:a)[0]
+          const tag=document.createElement('b');tag.textContent=(i?labels.arrival:labels.departure)+' · '+(i?b:a)[0]
           tag.style.left=(Math.max(80,Math.min(w-80,px))-px)+'px';marker.append(tag)
         }
         layer.append(marker)
@@ -299,7 +337,7 @@ export function interactive(parent,a,b,plane,en=false){
       cx-=(e.clientX-drag[0])/(256*2**z);cy=Math.max(0,Math.min(1,cy-(e.clientY-drag[1])/(256*2**z)))
       layer.style.transform='';drag=null;paint()
     }
-    for(const [name,d] of [['+',1],['−',-1],[en?'Route':'Маршрут',0]]){
+    for(const [name,d] of [['+',1],['−',-1],[labels.route,0]]){
       const button=document.createElement('button');button.type='button';button.textContent=name
       button.onclick=()=>{if(!d)return reset();z=Math.min(15,Math.max(0,z+d));paint()}
       frame.append(button)
@@ -361,6 +399,38 @@ const METRO_GROUPS=[
   ['OSL','TRF'],['EZE','AEP'],['GRU','CGH','VCP'],['GIG','SDU'],
   ['DXB','DWC'],['TPE','TSA'],['KIX','ITM'],['DFW','DAL'],['IAH','HOU'],
 ]
+export function isMultiAirportCity(code,airports={}){
+  const c=String(code||'').trim().toUpperCase()
+  if(!/^[A-Z]{3}$/.test(c))return false
+  if(METRO_GROUPS.some(g=>g.includes(c)))return true
+  const entry=airports?.[c]
+  if(!entry?.[0])return false
+  const cityKey=String(entry[0]).trim().toLowerCase()
+  const country=String(entry[6]||'').trim().toUpperCase()
+  let count=0
+  for(const [k,v] of Object.entries(airports)){
+    if(/^[A-Z]{3}$/.test(k)&&String(v?.[0]||'').trim().toLowerCase()===cityKey&&(!country||String(v?.[6]||'').trim().toUpperCase()===country)){
+      count++
+      if(count>1)return true
+    }
+  }
+  return false
+}
+export function tripEndpointLabel(code,catalog,en=false){
+  const c=String(code||'').trim().toUpperCase()
+  if(!c)return ''
+  const airports=catalog?.airports||{}
+  const city=en?(airports[c]?.[0]||''):(catalog?.ru?.[c]?.[0]||airports[c]?.[0]||'')
+  if(!city)return c
+  return isMultiAirportCity(c,airports)?`${city} (${c})`:city
+}
+export function tripRouteHeaderLabel(legs,catalog,en=false,isRoundTrip=false){
+  if(!Array.isArray(legs)||!legs.length)return ''
+  const first=legs[0],last=legs[legs.length-1]
+  const start=tripEndpointLabel(first.from,catalog,en)
+  const end=tripEndpointLabel(isRoundTrip?first.to:last.to,catalog,en)
+  return [start,end].filter(Boolean).join(isRoundTrip?' ⇄ ':' → ')
+}
 export function sameMetroArea(c1,c2,airports={}){
   const a=String(c1||'').toUpperCase(),b=String(c2||'').toUpperCase()
   if(!a||!b)return false
@@ -476,4 +546,20 @@ export function formatFreshnessState({online=true,lastSyncAt=0,now=Date.now(),ha
   if(ageMin<30)return {tone:'fresh',label:(en?`Updated ${ageMin} min ago`:`Обновлено ${ageMin} мин назад`)+(c?' · '+c:''),showRefresh:true}
   const ageText=ageMin<60?(en?`${ageMin} min ago`:`${ageMin} мин назад`):(en?`${Math.floor(ageMin/60)}h ago`:`${Math.floor(ageMin/60)} ч назад`)
   return {tone:'stale',label:en?`Updated ${ageText} · refresh status`:`Обновлено ${ageText} · проверьте статус`,showRefresh:true}
+}
+
+// Legacy Web flights had no ID. Keep the same ID across reloads before the first write.
+export function identifyLegs(rows){
+  const used=new Set(), reserved=new Set(rows.map(r=>r.id))
+  return rows.map(row=>{
+    if(typeof row.id==='string'&&row.id.trim()&&!used.has(row.id)){
+      used.add(row.id)
+      return row
+    }
+    const base=['leg',row.number,row.from,row.to,row.departure].join(':')
+    let id=base
+    for(let i=2;used.has(id)||reserved.has(id);i++)id=base+':'+i
+    used.add(id)
+    return {...row,id}
+  })
 }

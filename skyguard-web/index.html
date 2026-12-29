@@ -70,7 +70,7 @@
 <div id="inlineCredit" hidden></div>
 </section>
 <section id="journal" hidden aria-labelledby="statsTitle">
-<div class="bar"><h1 id="statsTitle">Итоги</h1><button class="quiet" id="dataToggle" aria-expanded="false">Данные ▾</button></div>
+<div class="bar"><h1 id="statsTitle">Итоги</h1></div>
 <p class="statsNote">Ваши отметки и импорт хранятся в этом браузере.</p>
 <details id="docsProfileFold" class="docsProfileFold" hidden><summary>Мои документы и визы <small id="docsProfileSummary" class="muted">· РФ · тип паспорта не указан</small></summary>
 <p class="privacyNote">🔒 Считывание нужно только для удобства ввода. Оно просто смотрит цифры в нижней строчке, чтобы подставить страну, месяц/год окончания или флаг визы — сам документ, ФИО, дата рождения и номер <strong>не сохраняются и никуда не отправляются</strong>.</p>
@@ -113,7 +113,7 @@
 <label>Регистрация борта<input name="registration" maxlength="14"></label>
 <p>После правки запись защищена от замены через CSV.</p><p id="legError" role="alert"></p>
 <button>Сохранить</button> <button id="dismissLeg" type="button" class="quiet">Отмена</button></form>
-<div id="resultsPanel"><section id="journalTools"><button id="addLeg" class="quiet">Добавить перелёт вручную</button>
+<div id="resultsPanel"><button class="quiet journalToolsToggle" id="dataToggle" aria-expanded="false">Данные ▾</button><section id="journalTools"><button id="addLeg" class="quiet">Добавить перелёт вручную</button>
 <p><a href="https://my.flightradar24.com/settings/export" target="_blank" rel="noreferrer">Скачать историю myFlightradar24 ↗</a></p><label>Импорт CSV / TXT (myFlightradar24, Flighty, byAir, OpenFlights, App in the Air) · до 4 МБ<input id="csv" type="file" accept=".csv,.txt,text/csv,text/plain"></label>
 <details><summary>Если файл недоступен в Telegram</summary><p>Сохраните CSV в «Файлы» или «Загрузки». Если выбор по-прежнему недоступен, откройте CSV текстовым редактором и вставьте весь текст вместе с заголовком.</p><textarea id="csvText" rows="5" spellcheck="false" aria-label="Текст CSV"></textarea><button id="readText">Проверить CSV</button></details>
 <div class="actions"><button id="exportSkyobs" type="button" class="quiet">Экспорт .skyobs</button><label class="quiet fileBtn">Импорт .skyobs<input id="skyobsFile" type="file" accept=".skyobs,application/octet-stream" hidden></label><button id="restorePart" hidden class="quiet">Восстановить раздел</button><button id="rollback" hidden class="quiet">Отменить весь импорт</button></div>
@@ -138,7 +138,7 @@
 <dialog id="keys"><div class="bar keyTitle"><h2>Мои API</h2><button type="button" id="cancelKeys" class="quiet" aria-label="Закрыть без применения ввода">×</button></div>
 <p>Состав списка меняется в «Мой SkyObs». Зелёная галочка — ключ добавлен или не нужен.</p><div id="sourceChips" class="sourceChips" role="tablist"></div><label class="srOnlyLabel">Источник<select id="source"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="variflight">VariFlight MCP (1–2 ключа)</option><option value="yandex">Яндекс Расписания</option><option value="adsb">ADSB.lol · без ключа</option><option value="sky">OpenSky Network</option></select></label>
 <section id="keyBadge" role="status"><strong id="sessionState"></strong><span id="savedState"></span><span id="accessState"></span></section><div id="selectedGuide"></div>
-<label>Подключение<select id="transport" autocomplete="off"><option value="gateway">Через SkyObs · рекомендуется</option><option value="direct">Напрямую · зависит от CORS</option></select></label>
+<label class="connectionMethod">Подключение<select id="transport" autocomplete="off"><option value="gateway">Через SkyObs · рекомендуется</option><option value="direct">Напрямую · зависит от CORS</option></select></label>
 <p id="transportNote"></p><div id="credentialFields"><label><span id="credential"></span><input id="secret" type="password" autocomplete="off" maxlength="8192"></label>
 <p>Никогда не вводите токен бота, пароль или client_secret.</p>
 <label class="rememberLine"><input id="rememberKey" type="checkbox" checked> Запомнить на этом устройстве (только для личного браузера / Telegram)</label>
@@ -148,9 +148,9 @@
 <div class="actions"><button id="persist">Сохранить на устройстве</button><button class="quiet" id="restore">Загрузить</button><button class="quiet danger" id="erase">Удалить с устройства</button></div></section>
 <section id="probe">
 <label id="skyTerms" hidden><input id="skyRights" type="checkbox" autocomplete="off"> У меня есть разрешение на такое использование <a href="https://opensky-network.org/about/terms-of-use" target="_blank" rel="noreferrer">OpenSky</a>.</label>
-<label>Проверка источника<input id="probeCode" autocomplete="off"></label>
+<details id="customProbe"><summary>Проверка источника</summary><label>Проверка источника<input id="probeCode" autocomplete="off"></label>
 <input type="date" aria-label="Дата проверки" id="probeDate">
-<p id="cost"></p><button id="checkSource">Проверить</button></section>
+<button id="checkSource">Проверить</button></details><p id="cost"></p><button type="button" id="quickProbe">Проверить</button></section>
 <p id="keyState" role="status"></p><div id="probeCredit" hidden></div>
 <p id="adsbCredit" hidden>Данные <a href="https://www.adsb.lol/docs/open-data/api/" rel="noreferrer" target="_blank">ADSB.lol</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noreferrer" target="_blank">ODbL 1.0</a></p>
 <section id="keyBackup"><p>Зашифрованный перенос личных ключей (.skyobs-keys) — один файл можно загружать между своими устройствами (браузер, Telegram, Android).</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><label class="quiet fileBtn">Загрузить из файла<input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden></label></div></section>
@@ -208,7 +208,7 @@
 <label>Дата по местному времени<input name="date" type="date" required></label>
 <label id="numberField">Номер рейса<input name="number" placeholder="AF188" maxlength="9"></label>
 <div class="fields" id="airportFields"><label>Откуда<input name="from" list="ports" maxlength="60"></label><label>Куда<input name="to" list="ports" maxlength="60"></label></div>
-<div class="actions"><button id="submitSearch">Найти</button><button type="button" class="quiet" id="manualAdd">Ввести вручную</button><button type="button" class="quiet" id="finderFromBooking">Из брони</button></div></form>
+<div class="actions"><button id="submitSearch">Найти</button><button type="button" class="quiet" id="finderManualAdd">Ввести вручную</button><button type="button" class="quiet" id="finderFromBooking">Из брони</button></div></form>
 <label id="jsonLabel">Или открыть ответ OAG · JSON до 2 МБ<input type="file" id="file" accept=".json,application/json"></label><p id="result" role="status"></p><div id="options"></div><div id="boardCredit" hidden></div></dialog>
 <datalist id="ports"></datalist>
 <section id="cards"></section>

@@ -55,13 +55,13 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
             if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (air.isNotEmpty()) StatMetric(profileTime(air.sumOf { it.toLong() }), tr("В воздухе · ", "In the air · ") + air.size + tr(" из ", " of ") + mine.size)
-                    if (observed.isNotEmpty()) StatMetric(tr("%,d км", "%,d km").format(observed.sumOf { it.toLong() }),
+                    if (observed.isNotEmpty()) StatMetric(tr("%,d км", "%,d km").format(uiTextLocale(), observed.sumOf { it.toLong() }),
                         tr("Участки OpenSky · рейсов ", "OpenSky legs · flights ") + observed.size, color = SkyTheme.colors.accent)
                 }
             } else {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (air.isNotEmpty()) StatValue(profileTime(air.sumOf { it.toLong() }),tr("В воздухе · ", "In the air · ") + air.size + tr(" из ", " of ") + mine.size)
-                    if (observed.isNotEmpty()) StatValue(tr("%,d км", "%,d km").format(observed.sumOf { it.toLong() }),
+                    if (observed.isNotEmpty()) StatValue(tr("%,d км", "%,d km").format(uiTextLocale(), observed.sumOf { it.toLong() }),
                         tr("Участки OpenSky · рейсов ", "OpenSky legs · flights ") + observed.size,SkyTheme.colors.accent)
                 }
             }
@@ -134,8 +134,8 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
         data.drop(first).take(5).forEachIndexed { index,(key,n) ->
             val airline = if (title == "Авиакомпании" && key.length in 2..3) AviationRegistry.findAirline(key) else null
             val label = when (title) {
-                "Аэропорты" -> listOfNotNull(key,registry[key]?.let { if (englishUi()) it.cityEn.ifBlank { it.cityRu } else it.cityRu.ifBlank { it.cityEn } }?.takeIf(String::isNotBlank)).joinToString(" · ")
-                "Страны" -> if (key.matches(Regex("[A-Za-z]{2}"))) java.util.Locale.Builder().setRegion(key).build().getDisplayCountry(java.util.Locale.forLanguageTag(tr("ru", "en"))) else key
+                "Аэропорты" -> listOfNotNull(key,registry[key]?.let { it.displayCity(uiTextLocale()) }?.takeIf(String::isNotBlank)).joinToString(" · ")
+                "Страны" -> if (key.matches(Regex("[A-Za-z]{2}"))) java.util.Locale.Builder().setRegion(key).build().getDisplayCountry(uiTextLocale()) else key
                 else -> airline?.nameEn?.takeIf(String::isNotBlank) ?: key
             }
             Column(Modifier.clip(MaterialTheme.shapes.small).clickable {

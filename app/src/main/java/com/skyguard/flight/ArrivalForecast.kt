@@ -37,8 +37,25 @@ internal fun BoardingAirportWeather.window(eta: Instant): List<String> {
         val at = eta.plusSeconds(offset * 3600L)
         val sample = atArrival(at) ?: return@mapNotNull null
         val clock = at.atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:00"))
-        listOfNotNull(if (offset == 0) tr("К прилёту · $clock", "On arrival · $clock") else clock,
-            sample.temperature?.let { "$it °C" }, sample.rainProbability?.let { tr("осадки $it%", "rain $it%") },
-            sample.wind?.let { tr("ветер $it м/с", "wind $it m/s") }).joinToString(" · ")
+        listOfNotNull(if (offset == 0) "On arrival · $clock" else clock,
+            sample.temperature?.let { "$it °C" }, sample.rainProbability?.let { "rain $it%" },
+            sample.wind?.let { "wind $it m/s" }).joinToString(" · ")
+    }
+}
+
+// New cache entries use stable fields. Existing RU/EN entries remain readable offline.
+internal fun arrivalLine(line: String): String = line.split(" · ").joinToString(" · ") { part ->
+    when {
+        part == line.substringBefore(" · ") && line.substringAfter(" · ").matches(Regex("[0-9]{2}[.][0-9]{2} [0-9]{2}:[0-9]{2}.*")) -> tr("К прилёту", "On arrival")
+        part.endsWith("%") ->
+            tr("осадки", "Precipitation") + " " + part.substringAfter(' ')
+        part.matches(Regex("[^ ]+ -?[0-9]+ ./.")) ->
+            tr("ветер", "Wind") + " " + part.substringAfter(' ').substringBefore(' ') + " " + tr("м/с", "m/s")
+        part.matches(Regex("[0-9]{2}[.][0-9]{2} [0-9]{2}:[0-9]{2}")) -> runCatching {
+            val date = java.time.MonthDay.of(part.substring(3, 5).toInt(), part.take(2).toInt())
+            val pattern = if (activeUiLang() == "en") "MMM d" else "d MMM"
+            date.format(java.time.format.DateTimeFormatter.ofPattern(pattern, uiTextLocale())) + " " + part.takeLast(5)
+        }.getOrDefault(part)
+        else -> part
     }
 }

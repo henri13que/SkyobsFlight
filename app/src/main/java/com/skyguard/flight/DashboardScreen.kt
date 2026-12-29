@@ -192,10 +192,8 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                             label = {
                                 Text(
                                     stringResource(spec.label),
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                     style = MaterialTheme.typography.labelSmall,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
                             },
                         )

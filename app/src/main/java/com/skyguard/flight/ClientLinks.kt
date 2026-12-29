@@ -882,7 +882,7 @@ internal fun ClientLinksDialog(onDismiss:()->Unit){
                     val numbers=if(card==null) listOf(tr("Рейс", "Flight")) else listOf(card.optString("number"))+List(legs?.length()?:0){legs!!.getJSONObject(it).optString("number")}
                     val updated=card?.optLong("updated") ?: 0L
                     val isStale=updated==0L||System.currentTimeMillis()-updated>1800000
-                    val publishedText=java.text.DateFormat.getDateTimeInstance(3,3).format(java.util.Date(s.published))
+                    val publishedText=java.text.DateFormat.getDateTimeInstance(3,3,uiTextLocale()).format(java.util.Date(s.published))
                     AgentFoldCard(
                         title=numbers.joinToString(" → "),
                         subtitle=tr("Ссылок: ${s.links.size} · $publishedText", "Links: ${s.links.size} · $publishedText") + (if(isStale)tr(" · проверить данные", " · check the data") else ""),

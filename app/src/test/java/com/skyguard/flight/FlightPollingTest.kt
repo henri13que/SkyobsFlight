@@ -144,7 +144,7 @@ class FlightPollingTest {
     @Test fun livePassWindowUsesExpectedDepartureAndClosesOnConfirmedDeparture() {
         assertNull(flight(181).liveWindow(now))
         assertTrue(flight(180).liveWindow(now)?.offerPass == true)
-        assertFalse(flight(180).liveWindow(now)?.promote == true)
+        assertTrue(flight(180).liveWindow(now)?.promote == true)
         assertTrue(flight(0, FlightStatus.BOARDING).liveWindow(now)?.offerPass == true)
         assertTrue(flight(0, FlightStatus.BOARDING).liveWindow(now)?.promote == true)
         assertFalse(flight(-1, FlightStatus.EN_ROUTE).liveWindow(now)?.offerPass == true)
@@ -158,10 +158,15 @@ class FlightPollingTest {
         val original = flight(4320)
         val changed = flight(4330)
         assertEquals(listOf(FlightChange.Kind.DEPARTURE_TIME), FlightChangeDetector.detect(original, changed).map { it.kind })
-        val revised = original.copy(departure = original.departure?.copy(
-            revisedUtc = Instant.ofEpochMilli(now + 4315 * 60_000L).toString(),
+        // Estimated shifts <= 15 min stay silent; > 15 min triggers DEPARTURE_TIME.
+        val minorRevised = original.copy(departure = original.departure?.copy(
+            revisedUtc = Instant.ofEpochMilli(now + 4305 * 60_000L).toString(),
         ))
-        assertEquals(listOf(FlightChange.Kind.DEPARTURE_TIME), FlightChangeDetector.detect(original, revised).map { it.kind })
+        assertTrue(FlightChangeDetector.detect(original, minorRevised).isEmpty())
+        val majorRevised = original.copy(departure = original.departure?.copy(
+            revisedUtc = Instant.ofEpochMilli(now + 4300 * 60_000L).toString(),
+        ))
+        assertEquals(listOf(FlightChange.Kind.DEPARTURE_TIME), FlightChangeDetector.detect(original, majorRevised).map { it.kind })
         assertTrue(FlightChangeDetector.detect(changed, changed).isEmpty())
     }
 

@@ -169,3 +169,15 @@ test('evaluateTransit flags Schengen transit, 2-stop Schengen, US/GB, and airpor
   assert.equal(prg.level, 'error')
   assert.match(prg.text, /Отказ гарантирован/)
 })
+
+test('visa language availability and citizenship notices match Android', async () => {
+  const {visaAvailable, visaScope} = await import('./visa.mjs')
+  for (const [lang, suffix] of Object.entries({"ru":"","en":"-en","sr":"-sr","cnr-Cyrl":"-sr-rME","sr-Latn":"-b+sr+Latn","cnr-Latn":"-bs-rME","hr":"-hr","bs":"-bs","de":"-de","es":"-es"})) {
+    assert.equal(visaAvailable(lang), ['ru','en'].includes(lang))
+    const xml = readFileSync(new URL(`../app/src/main/res/values${suffix}/strings_visa_scope.xml`, import.meta.url), 'utf8')
+    for (const [key,value] of Object.entries(visaScope(lang))) {
+      assert.ok(value && xml.includes(`name="visa_scope_${key}">${value}</string>`), lang+' '+key)
+    }
+  }
+  assert.equal(visaAvailable('fr'), false)
+})

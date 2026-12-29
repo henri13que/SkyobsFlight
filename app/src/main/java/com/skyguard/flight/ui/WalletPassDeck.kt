@@ -116,7 +116,10 @@ internal fun WalletPassDeck(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val geometry = remember(rearGroups.size, density) {
-        with(density) { DeckGeometry(rearGroups.size, PeekStep.toPx(), FanStep.toPx()) }
+        with(density) {
+            val scale = fontScale.coerceAtLeast(1f)
+            DeckGeometry(rearGroups.size, PeekStep.toPx() * scale, FanStep.toPx() * scale)
+        }
     }
     val progress = remember { Animatable(if (expanded) 1f else 0f) }
     LaunchedEffect(expanded) { progress.animateTo(if (expanded) 1f else 0f, DeckSpring) }
@@ -215,7 +218,7 @@ private fun RearPassCard(
     val date = uiDate(pass.flightDateIso)
     val count = if (group.size > 1) "×${group.size}" else null
     Box(
-        modifier.fillMaxWidth().height(RearCardHeight)
+        modifier.fillMaxWidth().height(RearCardHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
             .then(if (brush != null) Modifier.background(brush) else Modifier.background(background))
             .border(0.75.dp, ink.copy(alpha = 0.22f), RearShape),
     ) {

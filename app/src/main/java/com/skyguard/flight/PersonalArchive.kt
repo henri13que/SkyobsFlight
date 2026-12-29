@@ -119,26 +119,27 @@ internal fun PersonalArchive(
         if (corrected != journal && !busy) commit(corrected)
     }
     val pictures = remember(flights) { flights.filter { it.matchedPicture != null }.associateBy { SkyGuardRepository.normalizeRegKey(it.aircraftReg.orEmpty()) } }
-    val available = remember(flights, revision, journal) {
+    val available = remember(flights, revision, journal, future) {
         val existing = journal.groupBy { it.route }
         val now = System.currentTimeMillis()
-        flights.mapNotNull { it.journalEntry(now) }.distinctBy { it.key }
+        flights.mapNotNull { if (future) it.plannedJournalEntry(now) else it.journalEntry(now) }.distinctBy { it.key }
             .filterNot { row -> existing[row.route].orEmpty().any { it.alsoMatches(row) } }
     }
     val years = remember(journal,available,future) {
-        (journal.filter { (it.planned == true) == future } + if (future) emptyList() else available)
+        (journal.filter { (it.planned == true) == future } + available)
             .map { it.day.take(4) }.distinct().sortedDescending()
     }
     val current = year?.takeIf { it in years }
     val mine = remember(journal, current, future,filter) { journal.filter { it.matchesJournalQuery(filter) && (it.planned == true) == future && (current == null || it.day.startsWith(current)) }
         .let { if (future) it.reversed() else it } }
-    val candidates = remember(available,current,future) { if (future) emptyList() else available.filter { current == null || it.day.startsWith(current) } }
-    val sections = remember(mine,candidates) {
+    val candidates = remember(available,current,future) { available.filter { current == null || it.day.startsWith(current) } }
+    val sections = remember(mine,candidates,future) {
         val (imported,marked) = mine.partition { it.imported }
         listOf(JournalSection(tr("Из файла", "From a file"),imported), JournalSection(tr("Мои отметки и ручные записи", "My marks and manual entries"),marked),
-            JournalSection(tr("Добавить из архива", "Add from the archive"),candidates,archive = true)).filter { it.rows.isNotEmpty() }
+            JournalSection(if (future) tr("Добавить из отслеживания", "Add from tracking") else tr("Добавить из архива", "Add from the archive"),candidates,archive = true)).filter { it.rows.isNotEmpty() }
     }
     var opened by rememberSaveable(current,future) { mutableStateOf("") }
+    var picked by remember(candidates) { mutableStateOf(emptySet<String>()) }
     var search by rememberSaveable(opened,current,future) { mutableStateOf("") }
     val matching = remember(sections,opened,search) {
         sections.firstOrNull { it.title == opened }?.rows.orEmpty().filter { it.matchesJournalQuery(search) }
@@ -150,7 +151,7 @@ internal fun PersonalArchive(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text(tr("Моя статистика", "My statistics"),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
-                    TextButton(onClick={toolsOpen=!toolsOpen}, shape = MaterialTheme.shapes.small) { Text(if(toolsOpen) tr("Данные ▴", "Data ▴") else tr("Данные ▾", "Data ▾")) }
+                    TextButton(onClick={toolsOpen=!toolsOpen}, shape = MaterialTheme.shapes.small) { Text(if(toolsOpen) tr("Ввод и импорт ▴", "Entry and import ▴") else tr("Ввод и импорт ▾", "Entry and import ▾")) }
                 }
                 if (toolsOpen) StatPanel {
                     Button(enabled = !busy && preview == null, shape = androidx.compose.material3.MaterialTheme.shapes.small, onClick = { picker.launch(arrayOf("*/*")) }) {
@@ -222,8 +223,15 @@ internal fun PersonalArchive(
                         label = { Text(tr("Номер, дата, аэропорт, борт", "Number, date, airport, aircraft")) },
                         supportingText = { Text(tr("Найдено ", "Found ") + matching.size + tr(" из ", " of ") + rows.size) })
                 }
+                if (archive && picked.isNotEmpty()) item(key = "applySelection") {
+                    Button(enabled = !busy, onClick = { commit(journal + selectedJournalLegs(rows, picked), batch = true) }) {
+                        Text(tr("Добавить выбранные", "Add selected") + " (" + picked.size + ")")
+                    }
+                }
                 items(matching) { row ->
-                    if (archive) JournalRow(row,false,!busy,null) { commit(journal + row) }
+                    if (archive) JournalRow(row,row.key in picked,!busy,null) {
+                        picked = if (row.key in picked) picked - row.key else picked + row.key
+                    }
                     else JournalRow(row,true,!busy,{ target = row; editing = true }) { removing = row }
                 }
             }

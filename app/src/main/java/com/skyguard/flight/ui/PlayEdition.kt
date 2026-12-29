@@ -64,14 +64,14 @@ internal const val AERODATABOX_SIGN_UP = "https://rapidapi.com/aedbx-aedbx/api/A
 internal fun ConnectKeyDialog(
     keys: ApiKeys,
     onSave: (ApiKeys) -> Unit,
-    onTrial: suspend (TrialSource, ApiKeys, String, String) -> String,
+    onTrial: suspend (TrialSource, ApiKeys, String, String) -> com.skyguard.flight.TrialFeedback,
     onDismiss: () -> Unit,
 ) {
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(keys.rapidApi) }
-    var number by rememberSaveable { mutableStateOf("") }
-    var result by remember { mutableStateOf("") }
+    var number by rememberSaveable { mutableStateOf("TK2") }
+    var result by remember(key,number) { mutableStateOf<com.skyguard.flight.TrialFeedback?>(null) }
     var running by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         DialogSystemBars()
@@ -100,7 +100,7 @@ internal fun ConnectKeyDialog(
                     Text(tr("На странице AeroDataBox в примере запроса скопируйте значение X-RapidAPI-Key.",
                         "On the AeroDataBox page, copy the X-RapidAPI-Key value from the sample request."), style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(
-                        value = key, onValueChange = { key = it.trim().take(256); result = "" }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        value = key, onValueChange = { key = it.trim().take(256); result = null }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         label = { Text("X-RapidAPI-Key") }, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
@@ -115,14 +115,18 @@ internal fun ConnectKeyDialog(
                     OutlinedButton(
                         onClick = {
                             running = true
-                            result = ""
+                            result = null
                             scope.launch {
                                 try { result = onTrial(TrialSource.RAPID, keys.copy(rapidApi = key), number, today()) } finally { running = false }
                             }
                         },
                         enabled = !running && key.isNotBlank() && number.isNotBlank(), shape = MaterialTheme.shapes.small,
                     ) { Text(if (running) tr("Проверяю…", "Checking…") else tr("Проверить ключ", "Check the key")) }
-                    if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.heading)
+                    result?.let { feedback ->
+            Text((if (feedback.verified) "✓ " else "× ") + feedback.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (feedback.verified) SkyTheme.colors.onGoodBg else androidx.compose.material3.MaterialTheme.colorScheme.error)
+        }
                 }
                 SourceRulesCard(ApiSource.RAPID)
                 Button(onClick = { onSave(keys.copy(rapidApi = key)); onDismiss() }, enabled = key.isNotBlank(),
@@ -193,7 +197,7 @@ internal fun DemoNotice(onClear: (() -> Unit)? = null) {
                     contentColor = androidx.compose.ui.graphics.Color.White,
                 ),
             ) {
-                Text(tr("Очистить пример", "Clear sample"), maxLines = 1)
+                Text(tr("Очистить пример", "Clear sample"))
             }
         }
     }
@@ -253,7 +257,7 @@ internal data class LicenceEntry(val title: String, val text: String, val links:
 internal fun licences(): List<LicenceEntry> {
     val terms = tr("Условия ↗", "Terms ↗")
     val site = tr("Сайт ↗", "Website ↗")
-    return listOf(
+    return listOfNotNull(
         LicenceEntry("AeroDataBox", tr("Статус, выход и борт по вашему ключу. Бесплатный тариф только для некоммерческого использования.",
             "Status, gate and aircraft with your key. The free plan is for non-commercial use only."),
             listOf(site to "https://aerodatabox.com/", terms to "https://aerodatabox.com/terms")),
@@ -285,7 +289,7 @@ internal fun licences(): List<LicenceEntry> {
         LicenceEntry(tr("Ограничения в аэропортах России", "Restrictions at Russian airports"), tr("Источник: официальный канал Росавиации. SkyObs не представляет Росавиацию или другой государственный орган.",
             "Source: the official Rosaviatsia channel. SkyObs does not represent Rosaviatsia or any other government body."),
             listOf("t.me/favt_info ↗" to "https://t.me/favt_info")),
-        LicenceEntry(tr("Визовые подсказки", "Visa hints"), tr("Справочная информация, а не официальный ответ. SkyObs не представляет государственные органы. Перед поездкой проверьте правила на сайте консульства.",
+        if (!com.skyguard.flight.visaAvailable()) null else LicenceEntry(tr("Визовые подсказки", "Visa hints"), com.skyguard.flight.visaScope() + ". " + tr("Справочная информация, а не официальный ответ. SkyObs не представляет государственные органы. Перед поездкой проверьте правила на сайте консульства.",
             "For reference only, not an official answer. SkyObs does not represent any government body. Check the consulate's website before you travel."), emptyList()),
     )
 }

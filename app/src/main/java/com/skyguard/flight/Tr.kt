@@ -26,7 +26,9 @@ private object TrCatalog {
 /**
  * Активный код языка интерфейса (ru, en, hr, bs, sr-Latn, sr; для Черногории cnr используется sr-Latn).
  */
-internal fun activeUiLang(locale: Locale = Locale.getDefault()): String {
+@Volatile internal var appLanguageLocale: Locale? = null
+
+internal fun activeUiLang(locale: Locale = appLanguageLocale ?: Locale.getDefault()): String {
     val lang = locale.language.lowercase(Locale.ROOT)
     val country = locale.country.uppercase(Locale.ROOT)
     return when (lang) {
@@ -53,12 +55,12 @@ internal fun activeUiLang(locale: Locale = Locale.getDefault()): String {
  */
 internal fun englishUi(): Boolean = activeUiLang() != "ru"
 
-internal fun uiTextLocale(): Locale = when (val lang = activeUiLang()) {
+internal fun uiTextLocale(lang: String = activeUiLang()): Locale = when (lang) {
     "ru" -> Locale.forLanguageTag("ru")
     "sr-Latn" -> Locale.forLanguageTag("sr-Latn")
     "cnr-Latn" -> Locale.forLanguageTag("bs")
     "cnr-Cyrl" -> Locale.forLanguageTag("sr-Cyrl")
-    else -> Locale.getDefault()
+    else -> Locale.forLanguageTag(lang)
 }
 
 /**

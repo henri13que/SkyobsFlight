@@ -1,3 +1,4 @@
+import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 import {airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
 document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
 // Native Telegram Mini App integration (safe no-op outside Telegram WebView).
@@ -25,25 +26,25 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 })()
 const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)
 const checksByFlight=new Map()
-import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState} from './routes.mjs'
+import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,tripRouteHeaderLabel} from './routes.mjs'
 import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs,statusPauseMs} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
-import {renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE} from './wallet.mjs'
+import {passengerLabel,renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE,loadStoredTickets,matchTicketForFlight,focusWalletPass} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
-import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
+import {ageLabel,applyWebLang,routeMapLabel,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
 import {wmoWeatherPair} from './terms.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
-import {VISA_OPTIONS,visaOptionLabel,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
+import {visaAvailable,visaScope,VISA_OPTIONS,visaOptionLabel,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
 import {setupJournal} from './journal.mjs'
 import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
-import {wall,instant,km,duration,connection,draw,localPort,friendlyTimeZone} from './routes.mjs'
+import {identifyLegs,wall,instant,km,duration,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 const $=s=>document.querySelector(s)
@@ -57,10 +58,14 @@ const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
 document.title='SkyObs · '+tKey('nav.flights')
 applyWebLang(document,getWebLang())
 const en=()=>getWebLang()!=='ru'
-const dateLocale=()=>en()?'en-GB':'ru'
-const dateFormats=Object.fromEntries(['ru','en-GB'].map(l=>[l,new Intl.DateTimeFormat(l,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})]))
-const format=t=>dateFormats[dateLocale()].format(t)
-const cityName=code=>tr(catalog.ru?.[code]?.[0],'')||port(code)?.[0]||''
+const dateLocale=()=>intlLocale()
+const dateFormats=new Map()
+const format=t=>{
+  const l=dateLocale()
+  if(!dateFormats.has(l))dateFormats.set(l,new Intl.DateTimeFormat(l,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))
+  return dateFormats.get(l).format(t)
+}
+const cityName=code=>cityLabel(catalog,code)
 let noticeTimer=0
 const OK_NOTICE_RE=/^(✓|Добавлен|Сохранен|Сохранён|Автоматически добавлен|Экспорт|Импорт|Восстановлен|Обновл|Профиль документов сохран|Копия |Пример очищен|Added |Saved |Export|Import|Restored |Updated |Sample )/i
 const ERR_NOTICE_RE=/(ошибк|недоступн|не сохранен|не сохранён|не найден|не удалось|отменён|error|fail|could not|not available|not found)/i
@@ -88,7 +93,7 @@ function resolvePortCode(raw){
   for(const [code,arr] of Object.entries(ru)){
     const city=(arr?.[0]||'').toLowerCase()
     const name=(arr?.[1]||'').toLowerCase()
-    if(city===low||name===low)return code
+    if(cityName(code).toLowerCase()===low||city===low||name===low)return code
   }
   for(const [code,p] of Object.entries(catalog.airports||{})){
     if((p?.[0]||'').toLowerCase()===low)return code
@@ -102,7 +107,10 @@ function resolvePortCode(raw){
   return up
 }
 const tz=code=>port(code)?.[2]||'UTC'
-const local=(t,code)=>wall(t,tz(code)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2.$1 ')+'\n'+friendlyTimeZone(tz(code),t,en())
+const local=(t,code)=>{
+  const stamp=wall(t,tz(code))
+  return calendarDate(stamp.slice(0,10))+' '+stamp.slice(11)+'\n'+friendlyTimeZone(tz(code),t,getWebLang())
+}
 function describeZones(){
   $('#zone').textContent=tr('Местное время аэропортов','Local time at each airport')
   $('#formZone').textContent=tr('Для неизвестных аэропортов выберите UTC или время устройства.','For unknown airports choose UTC or device time.')
@@ -111,12 +119,13 @@ describeZones()
 let rows=[], editing=null, shared=null, expiry, showTarget=null
 let boardsOnlyFav=false,favtState={ok:false,fetchedAt:0,posts:[],byAirport:{},loaded:false},favtLoading=false
 const storedFlights=readStored(store,row=>({...row,...flight(row)}))
-rows=storedFlights.rows
+rows=identifyLegs(storedFlights.rows)
 // Without a copy of the unreadable text a save would erase it, so saving stays off.
 const saveBlocked=!storedFlights.kept
 if(saveBlocked)notice(tr('Не удалось прочитать локальный список. Изменения не сохраняются.','Could not read the local list. Changes are not saved.'))
 else if(storedFlights.damaged.length)notice(tr('Не удалось прочитать записей: ','Records that could not be read: ')+storedFlights.damaged.length+tr('. Остальные рейсы на месте. Скачать непрочитанное: «Настройки», «Данные и копии».','. Other flights are in place. To download the unread ones: Settings, Data and backups.'))
 function save(next){
+  next=identifyLegs(next)
   if(saveBlocked){notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
   try{localStorage.setItem(store,JSON.stringify(next))}
   catch {notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
@@ -141,7 +150,7 @@ for(const el of document.querySelectorAll('[list=ports]')){
     const list=$('#ports')
     list.replaceChildren()
     if(q)for(const [code,p] of Object.entries(catalog.airports)){
-      if([code,p[0],p[1],p[5]].some(x=>x?.toUpperCase().includes(q)))list.append(new Option(code+' · '+p[0]+' · '+p[1]+' '+p[5],code))
+      if([code,cityName(code),p[0],p[1],p[5]].some(x=>x?.toUpperCase().includes(q)))list.append(new Option(code+' · '+cityName(code)+' · '+p[1]+' '+p[5],code))
       if(list.children.length===15)break
     }
     places()
@@ -165,7 +174,34 @@ function edit(row){
   }
   $('#editor').showModal()
 }
-$('#add').onclick=()=>supported().length?$('#search').click():edit(null)
+function openAddMenu(){
+  const dlg=document.createElement('dialog')
+  dlg.className='inlinePromptDlg addChoices'
+  const heading=document.createElement('h2')
+  heading.textContent=tr('Добавить','Add')
+  dlg.setAttribute('aria-label',heading.textContent)
+  dlg.append(heading)
+  const choice=(label,run)=>{
+    const btn=document.createElement('button')
+    btn.type='button';btn.className='quiet';btn.textContent=label
+    btn.onclick=()=>{dlg.close();run()}
+    dlg.append(btn)
+    return btn
+  }
+  choice(tr('Поиск и табло','Search and boards'),()=>switchTab('search'))
+  choice(tr('Из брони · PDF, фото или текст','Booking · PDF, photo or text'),openBookingEntry)
+  choice(tr('Посадочный · QR, PDF или .pkpass','Boarding pass · QR, PDF or .pkpass'),()=>{
+    switchTab('wallet')
+    $('#walletSection .walletHead button')?.click()
+  })
+  choice(tr('Календарь .ics','Calendar .ics'),()=>icsInput.click())
+  choice(tr('Ввести вручную','Enter manually'),()=>edit(null)).id='manualAdd'
+  choice(tr('Закрыть','Close'),()=>{})
+  document.body.append(dlg)
+  dlg.onclose=()=>dlg.remove()
+  dlg.showModal()
+}
+$('#add').onclick=openAddMenu
 // instant() in routes.mjs reports these errors in Russian.
 const timeError=message=>tr(message,({'Введите дату и время.':'Enter a date and time.',
   'При переводе часов это время неоднозначно или пропущено. Выберите UTC и введите оба времени в UTC.':'This time is ambiguous or skipped because of a clock change. Choose UTC and enter both times in UTC.'})[message]||message)
@@ -179,6 +215,7 @@ form.onsubmit=e=>{
       raw[key]=instant(raw[key],inputZone(key==='departure'?raw.from:raw.to))
     }
     const row=flight(raw)
+    if(editing)row.id=editing.id
     if(editing&&['number','from','to','departure','arrival','terminal'].every(k=>editing[k]===row[k]))Object.assign(row,editing)
     if(rows.some(r=>r!==editing && r.number===row.number && r.departure===row.departure)){
       $('#error').textContent=tr('Этот рейс уже в списке.','This flight is already in the list.')
@@ -299,7 +336,24 @@ function renderFlightExtras(container,row){
   const lastCheck=lastCheckText(row)
   add(tr('Источник','Source'),row.updated?(row.source||'OAG')+(row.imported?tr(' (импорт)',' (import)'):'')+tr(' · обновлено ',' · updated ')+format(row.updated):tr('Вручную · без онлайн-проверки','Manual · not checked online'))
   if(lastCheck)add(tr('Последняя проверка','Last check'),lastCheck)
+  const depIso=wall(dep,srcTz).slice(0,10)
+  const linkedBooking=matchTicketForFlight(loadStoredTickets(),row,depIso)
+  if(linkedBooking){
+    if(linkedBooking.pnr)add('PNR',linkedBooking.pnr)
+    if(linkedBooking.ticketNumber)add(tr('Билет','Ticket'),linkedBooking.ticketNumber)
+    if(linkedBooking.baggageFare)add(tr('Багаж','Baggage'),linkedBooking.baggageFare)
+  }
   container.append(grid)
+  if(linkedBooking?.pnr){
+    const cp=document.createElement('button')
+    cp.type='button';cp.className='quiet miniBtn';cp.style.marginTop='8px'
+    cp.textContent=tr('Копировать PNR','Copy PNR')+' · '+linkedBooking.pnr
+    cp.onclick=async()=>{
+      try{await navigator.clipboard.writeText(linkedBooking.pnr);notice(tr('Скопировано','Copied'))}
+      catch{prompt('PNR',linkedBooking.pnr)}
+    }
+    container.append(cp)
+  }
 }
 function addBoardingShortcut(host,row,passes) {
   if (!host || !passes.length || (row.arr?.time ?? row.arrival) <= Date.now()) return
@@ -317,10 +371,26 @@ function addBoardingShortcut(host,row,passes) {
     btn.type='button'
     const label=matches.length===1?tr('Показать талон','Show boarding pass'):tr('Пассажир ','Passenger ')+(i+1)
     btn.textContent=[label,pass.seat].filter(Boolean).join(' · ')
-    btn.addEventListener('click',()=>openPassViewer(pass))
+    btn.addEventListener('click',()=>{focusWalletPass(pass.id);switchTab('wallet');window.scrollTo?.({top:0,behavior:'smooth'})})
     picker.append(btn)
   })
   host.before(picker)
+}
+const foldedFlights=new Set()
+function flightDisclosure(card,row){
+  if(viewKey)return
+  const id=row.id||checkKey(row)
+  const button=document.createElement('button')
+  button.type='button';button.className='quiet flightDisclosure'
+  function paint(){
+    const folded=foldedFlights.has(id)
+    card.classList.toggle('flightFolded',folded)
+    button.setAttribute('aria-expanded',String(!folded))
+    button.textContent=folded?[row.number,row.from+' → '+row.to,local(row.departure,row.from).replace('\n',' '),statusLabel(row.status),'▾'].filter(Boolean).join(' · '):tr('Свернуть рейс ▴','Collapse flight ▴')
+  }
+  button.onclick=()=>{if(foldedFlights.has(id))foldedFlights.delete(id);else foldedFlights.add(id);paint()}
+  paint()
+  card.prepend(button)
 }
 function show(row,passes=[]){
   const card=$('#card').content.firstElementChild.cloneNode(true)
@@ -328,7 +398,7 @@ function show(row,passes=[]){
   for(const k of ['number','from','to'])put(k,row[k])
   put('departure',local(row.departure,row.from))
   put('arrival',local(row.arrival,row.to))
-  const a=localPort(catalog,row.from,en()),b=localPort(catalog,row.to,en())
+  const a=localPort(catalog,row.from,getWebLang()),b=localPort(catalog,row.to,getWebLang())
   const carrier=row.number.match(/^[A-Z]{3}(?=\d)/)?.[0]||row.number.slice(0,2)
   const brand=airlineBrand(row.number,catalog.airlines[carrier],catalog)
   const topBar=card.querySelector('.bar')
@@ -349,9 +419,9 @@ function show(row,passes=[]){
   const canvas=card.querySelector('canvas')
   if(a&&b&&enabled.has('map')){
     canvas.hidden=false
-    draw(canvas,a,b,catalog.lines,null,en())
+    draw(canvas,a,b,catalog.lines,null,getWebLang())
   }
-  put('details',duration(row.arrival-row.departure,en())+(a&&b?' · '+km(a,b)+tr(' км',' km')+(canvas.hidden?'':tr(' · схема',' · diagram')):''))
+  put('details',duration(row.arrival-row.departure,en())+(a&&b?' · '+km(a,b)+tr(' км',' km')+(canvas.hidden?'':' · '+routeMapLabel()):''))
   if(row.updated&&!viewKey)put('live',live(row))
   const weatherId=[row.number,row.from,row.to,row.departure].join('/')
   const open=expandedWeather.has(weatherId)
@@ -376,7 +446,7 @@ function show(row,passes=[]){
   }
   const destIso=b?.[6]||''
   const srcIso=a?.[6]||''
-  if(active('visa')&&!viewKey&&destIso&&destIso!==srcIso&&!(isRuAirportCode(row.from)&&isRuAirportCode(row.to))){
+  if(active('visa')&&loadDocsProfile().citizenships.includes('RU')&&!viewKey&&destIso&&destIso!==srcIso&&!(isRuAirportCode(row.from)&&isRuAirportCode(row.to))){
     const depDateIso=wall(row.departure,tz(row.from)).slice(0,10)
     const ev=evaluateDestination({profile:loadDocsProfile(),destCountry:destIso,flightDateIso:depDateIso})
     if(ev){
@@ -386,7 +456,7 @@ function show(row,passes=[]){
       vp.target='_blank'
       vp.rel='noreferrer'
       vp.title=ev.detail+(ev.caution?'\n\n'+ev.caution:'')
-      vp.textContent=(ev.level==='ok'?'✓ ':ev.level==='error'?'⚠️ ':'• ')+ev.badge+' ('+destIso+') ↗'
+      vp.textContent=visaScope().citizens+' · '+(ev.level==='ok'?'✓ ':ev.level==='error'?'⚠️ ':'• ')+ev.badge+' ('+destIso+') ↗'
       card.querySelector('progress')?.before(vp)
     }
   }
@@ -411,11 +481,17 @@ function show(row,passes=[]){
   if(!viewKey&&!row.demo){
     detail=document.createElement('details')
     detail.className='flightExtra'
+    const extraKey='extra:'+(row.id||checkKey(row))
+    detail.dataset.foldKey=extraKey
     const heading=document.createElement('summary')
     heading.textContent=tr('Подробнее','Details')
     detail.append(heading)
+    if(openCardFolds.has(extraKey)){detail.open=true;renderFlightExtras(detail,row)}
     detail.addEventListener('toggle',()=>{
-      if(detail.open&&detail.children.length===1)renderFlightExtras(detail,row)
+      if(detail.open){
+        openCardFolds.add(extraKey)
+        if(detail.children.length===1)renderFlightExtras(detail,row)
+      }else openCardFolds.delete(extraKey)
     })
     actions.before(detail)
     if(canPublish)btnTo(gPrimary,tr('Отслеживание для клиента','Client tracking'),async()=>{
@@ -428,6 +504,11 @@ function show(row,passes=[]){
     },'tonal')
   }
   if(!viewKey){
+    btnTo(gShare,tr('Копировать','Copy'),async()=>{
+      const txt=[row.number,row.from&&row.to?row.from+' → '+row.to:''].filter(Boolean).join(' · ')
+      try{await navigator.clipboard.writeText(txt);notice(tr('Скопировано','Copied'))}
+      catch{prompt(tr('Копировать','Copy'),txt)}
+    },'quiet')
     btnTo(gShare,tr('Поделиться','Share'),()=>preview(row),'quiet')
     if(a&&b&&enabled.has('weather')){
       const toggle=document.createElement('button')
@@ -510,15 +591,18 @@ function show(row,passes=[]){
     const map=card.querySelector('.clientCard > .routeMapWrap')
     if(map && route && facts)map.before(route,facts)
     if(facts){
-      for(const field of facts.children) {
-        if(field.querySelector('.unknown'))field.classList.add('pendingFact')
+      for(const field of [...facts.children]) {
+        if(field.querySelector('.unknown'))field.remove()
       }
+      if(!facts.children.length)facts.hidden=true
     }
-    addBoardingShortcut(facts,row,passes)
+    addBoardingShortcut(facts||route,row,passes)
     card.append(detail,actions,meta)
+    flightDisclosure(card,row)
     return
   }
-  (showTarget||$('#cards')).append(card)
+  flightDisclosure(card,row)
+  ;(showTarget||$('#cards')).append(card)
 }
 function checkKey(r){return [r.number,r.from,r.to,r.departure].join("/")}
 // Values are functions, so that a language switch also translates earlier checks.
@@ -652,16 +736,17 @@ function render(){
       hdr.className='tripGroupHeader'
       const titleBox=document.createElement('div')
       const title=document.createElement('strong')
-      const routeTxt=(group[0].from||'?')+' → '+(group[group.length-1].to||'?')
-      title.textContent=groupObj.title||routeTxt
+      const routeTxt=tripRouteHeaderLabel(group,catalog,en(),Boolean(groupObj.isRoundTrip))||((group[0].from||'?')+' → '+(group[group.length-1].to||'?'))
+      const isCustomTitle=Boolean(groupObj.manualGroupId&&groupObj.title)
+      title.textContent=isCustomTitle?groupObj.title:routeTxt
       titleBox.append(title)
-      if(groupObj.title){
+      if(isCustomTitle){
         const sub=document.createElement('small');sub.className='muted';sub.textContent=' · '+routeTxt
         titleBox.append(sub)
       }
       const right=document.createElement('div');right.className='tripGroupRight'
       const meta=document.createElement('span')
-      meta.textContent=tr(group.length+' рейса',group.length+' legs')
+      meta.textContent=tr('Перелёты','Flights')+' · '+group.length
       const splitBtn=document.createElement('button');splitBtn.type='button';splitBtn.className='quiet miniBtn'
       splitBtn.textContent=tr('Разделить','Split')
       splitBtn.onclick=()=>{
@@ -678,11 +763,11 @@ function render(){
       groupHost=wrap
     }
     group.forEach((r,i)=>{
-      const a=group[i-1],msg=connection(a,r,catalog.airports,en())
+      const a=group[i-1],msg=connection(a,r,catalog.airports,getWebLang())
       if(msg){
-        const mct=estimateMct(a,r,catalog.airports,en())
+        const mct=estimateMct(a,r,catalog.airports,getWebLang()),words=connectionLabels(getWebLang())
         const detail=document.createElement('details')
-        detail.className='autoLink'+(/^(?:Ниже MCT|Риск|Below MCT|Risk)/.test(msg)?' risky':'')
+        detail.className='autoLink'+((r.dep?.time??r.departure)-(a.arr?.time??a.arrival)<mct.minutes*60000?' risky':'')
         const heading=document.createElement('summary')
         heading.textContent=msg
         const arrival=a.arr?.time??a.arrival,departure=r.dep?.time??r.departure
@@ -691,15 +776,15 @@ function render(){
           return code+' · '+wall(t,zone).replace('T',' ')+' · '+(!point?tr('план','scheduled'):point.actual?tr('факт','actual'):tr('оценка','estimated'))
         }
         detail.append(heading)
-        const parts=[a.number+' → '+r.number,tr('Прилёт · ','Arrival · ')+value(arrival,a.arr,a.to),
-          tr('Вылет · ','Departure · ')+value(departure,r.dep,r.from)]
-        if(mct)parts.push('MCT ≈ '+mct.minutes+tr(' мин · ',' min · ')+mct.reason+' ('+mct.source+')')
-        if(r.departure>=a.arrival&&r.departure-a.arrival!==departure-arrival)parts.push(tr('По плану · ','Scheduled · ')+duration(r.departure-a.arrival,en()))
+        const parts=[a.number+' → '+r.number,tr('Прилёт','Arrival')+' · '+value(arrival,a.arr,a.to),
+          tr('Вылет','Departure')+' · '+value(departure,r.dep,r.from)]
+        if(mct)parts.push(words.minimum+' ≈ '+mct.minutes+' '+words.min+' · '+mct.reason+' ('+mct.source+')')
+        if(r.departure>=a.arrival&&r.departure-a.arrival!==departure-arrival)parts.push(tr('По плану','Scheduled')+' · '+connectionDuration(r.departure-a.arrival,getWebLang()))
         const sameAp=a.to&&r.from&&a.to===r.from
         const diffTerm=sameAp&&a.arrivalTerminal&&r.departureTerminal&&a.arrivalTerminal!==r.departureTerminal
-        const transferLbl=!sameAp?tr('Пересадка со сменой аэропорта · ','Transfer with airport change · '):diffTerm?tr('Пересадка со сменой терминала · ','Transfer with terminal change · '):tr('Пересадка · ','Transfer · ')
-        if(departure>now&&departure>arrival)parts.push(transferLbl+duration(departure-Math.max(now,arrival),en()))
-        if(r.gate)parts.push(tr('Выход · ','Gate · ')+r.gate)
+        const transferLbl=(!sameAp?words.airport:diffTerm?words.terminal:tr('Пересадка','Transfer'))+' · '
+        if(departure>now&&departure>arrival)parts.push(transferLbl+connectionDuration(departure-Math.max(now,arrival),getWebLang()))
+        if(r.gate)parts.push(tr('Выход','Gate')+' · '+r.gate)
         parts.push(tr('Время на багаж, контроль и дорогу не вычтено.','Time for baggage, security and walking is not deducted.'))
         for(const part of parts){
           const p=document.createElement('p');p.textContent=part;detail.append(p)
@@ -708,7 +793,7 @@ function render(){
         if(tv){
           const warn=document.createElement('p')
           warn.className='transferVisa '+tv.level
-          warn.textContent=tv.text+' '
+          warn.textContent=visaScope().citizens+' · '+tv.text+' '
           const link=document.createElement('a')
           link.href=tv.iataUrl;link.target='_blank';link.rel='noreferrer';link.textContent='Timatic ↗'
           warn.append(link)
@@ -828,6 +913,14 @@ if(canPublish&&!viewKey){
 function setupDocsProfile(){
   const fold=$('#docsProfileFold'),sum=$('#docsProfileSummary'),mrzInp=$('#docsMrzInput'),mrzBtn=$('#docsMrzApply'),mrzStatus=$('#docsMrzStatus'),manualFold=$('#docsManualFold'),citWrap=$('#docsCitChips'),typeWrap=$('#docsRuTypeChips'),expVal=$('#docsExpValue'),expToggle=$('#docsExpToggle'),wheelBox=$('#docsWheelBox'),mCol=$('#docsWheelMonth'),yCol=$('#docsWheelYear'),wrap=$('#docsVisasWrap'),btn=$('#saveDocsProfile')
   if(!fold||!citWrap||!typeWrap||!expVal||!expToggle||!wheelBox||!mCol||!yCol||!wrap||!btn)return
+  fold.hidden=!active('visa')
+  if(fold.hidden)fold.open=false
+  if(!visaAvailable())return
+  const scope=visaScope()
+  const notice=fold.querySelector('.scopeNotice')||document.createElement('p')
+  notice.className='scopeNotice'
+  notice.textContent=scope.citizens+'. '+scope.notice
+  fold.querySelector('summary').after(notice)
   const SCHENGEN_ISO2=new Set(['FR','DE','NL','ES','IT','GR','AT','CH','PT','FI','NO','SE','IS','PL','CZ','HU','HR','BG','RO'])
   const MONTHS=monthNames()
   const CITS=[['RU',tr('🇷🇺 РФ','🇷🇺 RU')],['BY','🇧🇾 BY'],['KZ','🇰🇿 KZ'],['AM','🇦🇲 AM'],['GE','🇬🇪 GE'],['RS','🇷🇸 RS'],['IL','🇮🇱 IL'],['TR','🇹🇷 TR'],['DE','🇩🇪 DE'],['FR','🇫🇷 FR'],['US','🇺🇸 US']]
@@ -1187,7 +1280,7 @@ function guest(row){
 }
 const finder=$('#finder'),file=$('#file'),selectProvider=$('#findProvider')
 const client=createPersonalClient()
-const active=k=>enabled.has(({rapid:'oag',adsb:'sky'})[k]||k) || (k==='variflight'&&(enabled.has('variflight')||enabled.has('oag')))
+const active=k=>k==='visa'?visaAvailable()&&enabled.has(k):enabled.has(({rapid:'oag',adsb:'sky'})[k]||k) || (k==='variflight'&&(enabled.has('variflight')||enabled.has('oag')))
 const supported=()=>['oag','rapid','variflight','yandex'].filter(active)
 const routeName=k=>client.mode(k)==='gateway'?tr('через SkyObs','via SkyObs'):tr('напрямую','directly')
 let requestId=0
@@ -1222,8 +1315,8 @@ function configure(){
   render()
   if($('#walletSection')&&!$('#walletSection').hidden)renderWallet()
 }
-setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),canvas=>{
-  if(port('CDG')&&port('HKG'))draw(canvas,localPort(catalog,'CDG',en()),localPort(catalog,'HKG',en()),catalog.lines,null,en())
+const refreshVisa=setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),canvas=>{
+  if(port('CDG')&&port('HKG'))draw(canvas,localPort(catalog,'CDG',getWebLang()),localPort(catalog,'HKG',getWebLang()),catalog.lines,null,getWebLang())
 })
 configure()
 function showAccess(k){
@@ -1267,7 +1360,7 @@ $('#findKeys').onclick=()=>{
 selectProvider.onchange=setProvider
 finder.onclose=()=>{requestId++}
 $('#find').oninput=ev=>{if(ev.target!==selectProvider)clearResults()}
-$('#manualAdd').onclick=()=>{finder.close();edit(null)}
+$('#finderManualAdd').onclick=()=>{finder.close();edit(null)}
 function results(items){
   if(!Array.isArray(items))return
   clearResults()
@@ -1469,6 +1562,12 @@ window.skyobsTabSync=tab=>{
   document.title=pageTitle(tab)
 }
 if(!viewKey){
+  const tabs=$('#mainTabs')
+  if(tabs&&typeof ResizeObserver!=='undefined'){
+    new ResizeObserver(()=>{
+      document.documentElement.style.setProperty('--tabs-height',tabs.offsetHeight+'px')
+    }).observe(tabs)
+  }
   for(const btn of document.querySelectorAll('#mainTabs [data-tab-btn]')){
     if(btn.id==='flightPage'||btn.id==='stats')continue
     btn.onclick=()=>switchTab(btn.dataset.tabBtn)
@@ -1494,7 +1593,7 @@ function openPassViewer(pass){
   grid.className='scannerGrid'
   for(const [lbl,lblEn,val] of [
     ['Рейс','Flight',pass.number||'—'],
-    ['Дата','Date',pass.date?pass.date.split('-').reverse().join('.'):'—'],
+    ['Дата','Date',pass.date?calendarDate(pass.date):'—'],
     ['Место','Seat',pass.seat||'—'],
     ['Выход','Gate',pass.gate||'—'],
     ['Посадка','Boarding',pass.boarding||'—'],
@@ -1513,7 +1612,7 @@ function openPassViewer(pass){
   if(pass.passenger){
     const pax=document.createElement('p')
     pax.className='scannerPax'
-    pax.textContent=pass.passenger
+    pax.textContent=passengerLabel(pass.passenger)
     card.append(pax)
   }
   if(pass.raw){
@@ -1608,6 +1707,7 @@ function renderWallet(){
     onOpenPassViewer:openPassViewer,
     onPassAdded:ensureFlightsForPass,
     onTrackPass:ensureFlightsForPass,
+    onOpenFlight:()=>switchTab('flights'),
   })
 }
 
@@ -1702,7 +1802,7 @@ function renderBoards(){
     head.append(left,star)
 
     const meta=document.createElement('div');meta.className='boardMeta'
-    const clock=document.createElement('span');clock.textContent=wall(Date.now(),z).slice(11)+' · '+friendlyTimeZone(z,Date.now(),en()).split(' · ')[0]
+    const clock=document.createElement('span');clock.textContent=wall(Date.now(),z).slice(11)+' · '+friendlyTimeZone(z,Date.now(),getWebLang()).split(' · ')[0]
     meta.append(clock)
     if(wx?.text){const wxBadge=document.createElement('span');wxBadge.className='boardBadge';wxBadge.textContent=weatherLabel(wx.text.slice(code.length+1));meta.append(wxBadge)}
     if(favt){
@@ -1755,6 +1855,36 @@ function setInlineBoardDir(dir){
 function displayNumShort(n){
   return String(n||'').replace(/\s+/g,'').toUpperCase().replace(/^([A-Z]{3}|[A-Z]\d|\d[A-Z]|[A-Z]{2})0+(?=\d)/,'$1')
 }
+function boardSelection(item,station,dir,date){
+  ++inlineReqId
+  $('#inlineOptions').replaceChildren()
+  $('#inlineSubmit').disabled=false
+  $('#inlineResult').textContent=''
+  $('#inlineBoardFilterWrap').hidden=true
+  inlineBoardItems=null
+  const number=displayNumShort(item.number)
+  const from=item.from||(dir==='departure'?station:'')
+  const to=item.to||(dir==='arrival'?station:'')
+  const eligible=supported().find(k=>k!=='yandex'&&client.has(k))
+  if(!eligible){
+    edit(null)
+    Object.assign(form.elements.number,{value:number})
+    form.elements.from.value=from
+    form.elements.to.value=to
+    if(item.time)form.elements[dir==='arrival'?'arrival':'departure'].value=item.time.slice(0,16)
+    places()
+    return
+  }
+  switchTab('search')
+  setInlineMode('number')
+  $('#inlineProvider').value=eligible
+  const f=$('#inlineFind').elements
+  f.number.value=number
+  f.from.value=from
+  f.to.value=to
+  f.date.value=date
+  $('#inlineFind').requestSubmit()
+}
 function paintYandexBoard(items,station){
   const list=$('#inlineOptions'),filterWrap=$('#inlineBoardFilterWrap'),filterEl=$('#inlineBoardFilter')
   list.classList.add('board');list.replaceChildren()
@@ -1775,12 +1905,7 @@ function paintYandexBoard(items,station){
     btn.onclick=()=>{
       const clean=displayNumShort(x.number)
       if(!clean)return
-      setInlineMode('number')
-      const f=$('#inlineFind').elements
-      f.number.value=clean
-      if(inlineBoardDir==='departure')f.from.value=station
-      else f.to.value=station
-      $('#inlineResult').textContent=tr('Выбран рейс '+clean+' · нажмите «Найти» для статуса','Flight '+clean+' selected · press Search to get its status')
+      boardSelection(x,station,inlineBoardDir,$('#inlineFind').elements.date.value)
     }
     list.append(btn)
   }
@@ -1874,7 +1999,7 @@ function renderFidsRows(){
     const addBtn=document.createElement('button');addBtn.type='button';addBtn.className='quiet fAdd';addBtn.textContent='＋'
     addBtn.ariaLabel=tr('Добавить ','Add ')+badge.textContent
     addBtn.onclick=()=>{
-      if(fidsState.provider==='oag'&&x.from&&x.to&&x.departure){
+      if(x.from&&x.to&&x.departure&&x.arrival){
         const existing=rows.find(r=>canonical(r.number)===canonical(x.number)&&r.departure===x.departure&&r.from===x.from&&r.to===x.to)
         if(existing?.grant?.expires>Date.now()){$('#fidsMeta').textContent=tr('Сначала отзовите ссылку.','Revoke the link first.');return}
         if(existing&&!confirm(tr('Заменить данные этого участка?','Replace the data of this leg?')))return
@@ -1885,17 +2010,12 @@ function renderFidsRows(){
         const clean=displayNumShort(x.number)
         if(!clean)return
         $('#fidsDialog')?.close()
-        switchTab('search')
-        setInlineMode('number')
-        const f=$('#inlineFind').elements
-        f.number.value=clean
-        if(fidsState.dir==='departure')f.from.value=fidsState.code
-        else f.to.value=fidsState.code
-        f.date.value=fidsState.date
-        $('#inlineResult').textContent=tr('Выбран рейс '+clean+' · нажмите «Найти» для статуса','Flight '+clean+' selected · press Search to get its status')
+        boardSelection(x,fidsState.code,fidsState.dir,fidsState.date)
       }
     }
-    rowEl.append(tm,main,addBtn);list.append(rowEl)
+    rowEl.append(tm,main,addBtn)
+    rowEl.onclick=e=>{if(!e.target.closest('button,a'))addBtn.click()}
+    list.append(rowEl)
   }
 }
 function syncFidsHeader(){
@@ -2028,11 +2148,47 @@ function paintInlineResults(items){
     })
   }
 }
+const RECENT_SEARCH_KEY='skyobs.recent_search.v1'
+function loadRecentSearches(){
+  try{const arr=JSON.parse(localStorage.getItem(RECENT_SEARCH_KEY)||'[]');return Array.isArray(arr)?arr.filter(x=>typeof x==='string'&&x.trim()).slice(0,5):[]}
+  catch{return []}
+}
+function saveRecentSearch(q){
+  const clean=String(q||'').trim().slice(0,48)
+  if(clean.length<2)return
+  const next=[clean,...loadRecentSearches().filter(x=>x.toLowerCase()!==clean.toLowerCase())].slice(0,5)
+  try{localStorage.setItem(RECENT_SEARCH_KEY,JSON.stringify(next))}catch{}
+  renderRecentSearches()
+}
+function renderRecentSearches(){
+  const form=$('#inlineSmartForm')
+  if(!form)return
+  let box=$('#recentSearchChips')
+  const items=loadRecentSearches()
+  if(!items.length){box?.remove();return}
+  if(!box){
+    box=document.createElement('div');box.id='recentSearchChips';box.className='recentSearchRow'
+    form.after(box)
+  }
+  box.replaceChildren()
+  for(const q of items){
+    const b=document.createElement('button')
+    b.type='button';b.className='quiet miniBtn';b.textContent=q
+    b.onclick=()=>{
+      const inp=$('#inlineSmartQuery')
+      if(inp)inp.value=q
+      form.requestSubmit()
+    }
+    box.append(b)
+  }
+}
+renderRecentSearches()
 if($('#inlineSmartForm'))$('#inlineSmartForm').onsubmit=e=>{
   e.preventDefault()
   const inp=$('#inlineSmartQuery')
   const q=String(inp?.value||'').trim()
   if(!q)return
+  saveRecentSearch(q)
   const f=$('#inlineFind')?.elements
   if(!f)return
   const flightRe=/^([A-Z0-9]{2,3})\s*(\d{1,4}[A-Z]?)$/i
@@ -2065,6 +2221,14 @@ if($('#inlineSmartForm'))$('#inlineSmartForm').onsubmit=e=>{
     $('#inlineFind').requestSubmit()
   }
 }
+$('#inlineFind')?.addEventListener('input',e=>{
+  if(e.target.id==='inlineBoardFilter')return
+  ++inlineReqId
+  $('#inlineSubmit').disabled=false
+  $('#inlineOptions').replaceChildren()
+  $('#inlineResult').textContent=''
+  inlineBoardItems=null
+})
 if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   e.preventDefault()
   const k=$('#inlineProvider').value
@@ -2109,7 +2273,7 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
     }else paintInlineResults(data.rows)
     if(response.cached)resEl.textContent+=tr(' · из памяти вкладки',' · from this tab’s cache')
   }catch{if(rev===inlineReqId)resEl.textContent=tr('Ошибка обработки ответа.','Could not process the response.')}
-  finally{$('#inlineSubmit').disabled=false;renderInlineSearchState()}
+  finally{if(rev===inlineReqId){$('#inlineSubmit').disabled=false;renderInlineSearchState()}}
 }
 const lastSkyPoll=new Map()
 const lastTouchdownConfirm=new Map()
@@ -2173,8 +2337,15 @@ function setupSettingsHub(){
       linkBtn.onclick=()=>{if(dlg.open)dlg.close();dashboard(rows.map(clientRow),catalog)}
       bar.append(linkBtn)
     }
-    dlg.prepend(bar)
-    if(dialogId==='builder'&&window.skyobsTheme)bar.after(window.skyobsTheme.picker())
+    const heading=dlg.querySelector('.keyTitle')
+    if(heading)heading.after(bar)
+    else dlg.prepend(bar)
+    if(dialogId==='builder'&&window.skyobsTheme){
+      const hint=document.createElement('small')
+      hint.className='appearanceHint'
+      hint.textContent=tr('Оформление и язык меняются сразу. Кнопки внизу относятся к модулям.', 'Appearance and language change immediately. The buttons below apply to modules.')
+      bar.after(hint,window.skyobsTheme.picker())
+    }
   }
   const dlg=$('#dataHub'),st=$('#dataHubStatus'),pwd=$('#dhWalletPwd')
   const showHubStatus=(text,kind='info')=>{
@@ -2277,6 +2448,7 @@ function setupSettingsHub(){
 setupSettingsHub()
 window.skyobsApplyLang=(lang=getWebLang())=>{
   applyWebLang(document,lang)
+  refreshVisa()
   document.title=pageTitle(currentTab)
   describeZones()
   notice('')

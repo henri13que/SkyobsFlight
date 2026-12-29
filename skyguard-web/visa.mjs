@@ -1,7 +1,25 @@
 // Local-only passenger documents profile & Option A conservative RU-first visa evaluator.
 // Never stores passport number, full name, or photos. Never sends profile data to any server.
 
-import { tr } from './i18n.mjs'
+import { tr, getWebLang } from './i18n.mjs'
+
+const visaLabels = {
+  'ru': ["Визы и документы", "Только для граждан России", "Доступно только на русском и английском языках.", "Сведения справочные. Перед поездкой проверьте правила в консульстве."],
+  'en': ["Visas and documents", "For Russian citizens only", "Available only in Russian and English.", "For reference only. Check the rules with the consulate before travelling."],
+  'de': ["Visa und Dokumente", "Nur für russische Staatsangehörige", "Nur auf Russisch und Englisch verfügbar.", "Die Angaben dienen der Orientierung. Bitte vor der Reise die Regeln beim Konsulat prüfen."],
+  'es': ["Visados y documentos", "Solo para ciudadanos de Rusia", "Disponible solo en ruso e inglés.", "Información orientativa. Consulta las normas con el consulado antes de viajar."],
+  'hr': ["Vize i dokumenti", "Samo za državljane Rusije", "Dostupno samo na ruskom i engleskom jeziku.", "Podaci su informativni. Prije putovanja provjerite pravila u konzulatu."],
+  'sr-Latn': ["Vize i dokumenti", "Samo za državljane Rusije", "Dostupno samo na ruskom i engleskom jeziku.", "Podaci su informativni. Pre putovanja proverite pravila u konzulatu."],
+  'sr': ["Визе и документи", "Само за држављане Русије", "Доступно само на руском и енглеском језику.", "Подаци су информативни. Пре путовања проверите правила у конзулату."],
+  'cnr-Latn': ["Vize i dokumenti", "Samo za državljane Rusije", "Dostupno samo na ruskom i engleskom jeziku.", "Podaci su informativni. Prije putovanja provjerite pravila u konzulatu."],
+  'bs': ["Vize i dokumenti", "Samo za državljane Rusije", "Dostupno samo na ruskom i engleskom jeziku.", "Podaci su informativni. Prije putovanja provjerite pravila u konzulatu."],
+  'cnr-Cyrl': ["Визе и документи", "Само за држављане Русије", "Доступно само на руском и енглеском језику.", "Подаци су информативни. Прије путовања провјерите правила у конзулату."],
+}
+export const visaAvailable = (lang = getWebLang()) => lang === 'ru' || lang === 'en'
+export function visaScope(lang = getWebLang()) {
+  const [title, citizens, languages, notice] = visaLabels[lang] || visaLabels.en
+  return {title, citizens, languages, notice}
+}
 
 export const DOCS_PROFILE_KEY = 'skyobs_docs_profile_v1'
 export const IATA_TIMATIC_URL = 'https://www.iatatravelcentre.com/'

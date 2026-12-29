@@ -69,6 +69,38 @@ private val METRO_GROUPS: List<Set<String>> = listOf(
     setOf("IAH", "HOU"),
 )
 
+internal fun isMultiAirportCity(iata: String?): Boolean {
+    val code = iata?.trim()?.uppercase().orEmpty()
+    if (code.length != 3) return false
+    if (METRO_GROUPS.any { code in it }) return true
+    val entry = AviationRegistry.findAirport(code) ?: return false
+    val cityKey = entry.cityEn.trim().lowercase()
+    if (cityKey.isBlank()) return false
+    return AviationRegistry.searchAirports(entry.cityEn, standardCodesOnly = true).count {
+        it.lookupCode.length == 3 &&
+            it.country.equals(entry.country, ignoreCase = true) &&
+            it.cityEn.trim().lowercase() == cityKey
+    } > 1
+}
+
+internal fun tripEndpointLabel(context: Context, endpoint: FlightEndpoint?): String {
+    val code = endpoint?.iata?.trim()?.uppercase().orEmpty()
+    val city = context.localizedAirportCity(endpoint)?.trim().orEmpty()
+    if (city.isBlank()) return code
+    if (code.length == 3 && isMultiAirportCity(code)) return "$city ($code)"
+    return city
+}
+
+internal fun tripRouteHeaderLabel(context: Context, legs: List<TrackedFlight>, isRoundTrip: Boolean = false): String {
+    if (legs.isEmpty()) return ""
+    val first = legs.first()
+    val last = legs.last()
+    val start = tripEndpointLabel(context, first.departure)
+    val end = if (isRoundTrip) tripEndpointLabel(context, first.arrival) else tripEndpointLabel(context, last.arrival)
+    val sep = if (isRoundTrip) " \u21c4 " else " \u2192 "
+    return listOf(start, end).filter(String::isNotBlank).joinToString(sep)
+}
+
 internal fun sameMetroArea(a: FlightEndpoint?, b: FlightEndpoint?): Boolean {
     val c1 = a?.iata?.uppercase().orEmpty()
     val c2 = b?.iata?.uppercase().orEmpty()

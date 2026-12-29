@@ -1,5 +1,6 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.showVisaHints
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,8 +89,8 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
         )
     }
     val isInternational = fromPort != null && toPort != null && !fromPort.country.equals(toPort.country, true)
-    val visaEval = remember(docsProfile.enabled, isInternational, toPort?.country, pass.flightDateIso, visaCatalog, docsProfile) {
-        if (!docsProfile.enabled || !isInternational) null
+    val visaEval = remember(docsProfile.showVisaHints(), isInternational, toPort?.country, pass.flightDateIso, visaCatalog, docsProfile) {
+        if (!docsProfile.showVisaHints() || !isInternational) null
         else VisaRules.evaluateDestination(docsProfile, toPort?.country, pass.flightDateIso, visaCatalog)
     }
     val selfTransferHint = extractedFromDetails?.ticketLinkType == "self_transfer"
@@ -149,7 +150,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
         if (selfTransferHint) {
             Surface(shape = MaterialTheme.shapes.small, color = SkyTheme.colors.badBg) {
                 Text(
-                    stringResource(if (docsProfile.enabled) R.string.pe_self_transfer_visa else R.string.pe_self_transfer),
+                    stringResource(if (docsProfile.showVisaHints()) R.string.pe_self_transfer_visa else R.string.pe_self_transfer),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     fontSize = 12.sp,
                     color = SkyTheme.colors.onBadBg,
@@ -186,7 +187,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "${visaEval.badge} (${toPort?.country.orEmpty()}) · Timatic ↗",
+                        "${com.skyguard.flight.visaScope()} · ${visaEval.badge} (${toPort?.country.orEmpty()}) · Timatic ↗",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = fg,
@@ -194,7 +195,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
                 }
             }
         }
-        if (docsProfile.enabled) {
+        if (docsProfile.showVisaHints()) {
             MetroFold(stringResource(R.string.pe_mrz_fold), docOpen) { docOpen = !docOpen }
             if (docOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

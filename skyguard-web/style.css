@@ -51,6 +51,8 @@ input[type=checkbox]{display:inline;width:20px;min-height:20px;vertical-align:mi
 #builder .sticky{position:sticky;bottom:0;background:var(--surface);padding:12px 0;border-top:1px solid var(--line)}
 #sets button{color:var(--muted);background:var(--quiet)}
 #sets button[aria-pressed=true]{background:var(--blue);color:var(--on-accent)}
+#tiles label[data-module-tile="visa"].unavailable{opacity:1;cursor:not-allowed;border-style:dashed;background:var(--tint)}
+#tiles label[data-module-tile="visa"] small{white-space:normal;overflow-wrap:anywhere;color:var(--text)}
 #tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:15px}
 #tiles label{border-radius:var(--form-item);position:relative;display:flex;flex-direction:column;gap:4px;padding:12px;margin:0;background:var(--surface-2);border:1px solid var(--line);cursor:pointer}
 #tiles label:has(:checked){background:var(--tint);border-color:var(--accent)}
@@ -230,17 +232,17 @@ body[data-tab="stats"] #journal{display:block!important}
   color:var(--brand-fg,#fff);
 }
 .passFace.branded.hasAccent{box-shadow:inset 5px 0 0 var(--brand-accent)}
-.passFaceTop{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 16px 10px}
-.passBrandLeft{flex:1;min-width:0}
-.passCarrierName{font-size:15px;font-weight:700;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.passFaceTop{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:16px 16px 10px}
+.passBrandLeft{flex:1 1 8em;min-width:0}
+.passCarrierName{font-size:15px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
 .passFlightNum{display:inline-block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
 .passFlightNum.isAccentPill{background:var(--brand-accent);color:#fff!important;padding:2px 8px;border-radius:7px!important}
-.passDate{text-align:right;flex-shrink:0;white-space:nowrap}
+.passDate{text-align:right;max-width:100%;overflow-wrap:anywhere}
 .passDate small{display:block;font-size:11.5px;opacity:.88;margin-top:2px}
 .passFaceRoute{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 16px 12px}
 .passPortCol{display:flex;flex-direction:column;min-width:0;flex:1}
 .passPortCol.arr{text-align:right;align-items:flex-end}
-.passPortCol small{font-size:12px;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.passPortCol small{font-size:12px;opacity:.88;white-space:normal;overflow-wrap:anywhere;max-width:100%}
 .passPortCol b{font-size:clamp(30px,9vw,42px);line-height:1.06;font-weight:900;letter-spacing:.01em;font-variant-numeric:tabular-nums}
 .passTimeMain{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
 .passTimeSub{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px;opacity:.92}
@@ -312,7 +314,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .boardRow .bTime{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--accent);min-width:48px;flex-shrink:0}
 .boardRow .bMain{display:grid;gap:2px;min-width:0;flex:1}
 .boardRow .bNum{font-size:14px;font-weight:700;color:var(--text)}
-.boardRow .bTitle{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.boardRow .bTitle{font-size:12px;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
 .fidsDialog{width:min(96%,560px);max-height:92dvh;padding:14px 16px 18px;border-radius:var(--form-panel);display:none}
 .fidsDialog[open]{display:flex;flex-direction:column;gap:10px}
 .fidsTop{display:flex;align-items:center;gap:10px}
@@ -333,7 +335,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .fidsRow .fTime{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--text);min-width:48px;flex-shrink:0}
 .fidsRow .fMain{display:grid;gap:3px;min-width:0;flex:1}
 .fidsRow .fBadge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--form-item);background:var(--accent-fill);color:var(--on-accent);font-size:12px;font-weight:700;width:fit-content;font-variant-numeric:tabular-nums}
-.fidsRow .fTitle{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fidsRow .fTitle{font-size:12px;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
 .fidsRow .fAdd{min-width:34px;min-height:34px;width:34px;height:34px;padding:0;border-radius:50%;font-size:18px;flex-shrink:0}
 #closePassViewer{display:inline-flex;align-items:center;justify-content:center;font-size:22px;line-height:1;padding:0;width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;flex-shrink:0}
 .muted{color:var(--muted)}
@@ -359,7 +361,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .apMapAttr{position:absolute;left:8px;bottom:6px;z-index:2;font-size:10px;padding:2px 6px;border-radius:var(--form-item);background:var(--float);color:var(--text-soft);text-decoration:none}
 .apSunArc{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--form-item);padding:10px 12px;display:grid;gap:8px}
 .apSunHead,.apSunFoot{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;gap:8px}
-.apSunHead strong{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apSunHead strong{font-size:12px;color:var(--text);white-space:normal;overflow-wrap:anywhere}
 .apSunPill{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-radius:var(--form-item);background:var(--warn-bg)}
 .apSunPill span{font-size:11px;font-weight:500;color:var(--muted)}
 .apSunPill strong{font-size:16px;font-weight:700;color:var(--warn);font-variant-numeric:tabular-nums}
@@ -382,9 +384,10 @@ body[data-tab="stats"] #journal{display:block!important}
 .apFavtBox.restricted{background:var(--err-bg);border-left-color:var(--err-line);color:var(--err)}
 .apFavtBox.lifted{background:var(--ok-bg);border-left-color:var(--ok-line);color:var(--ok)}
 .apPillLink{display:inline-flex;align-items:center;padding:8px 14px;border-radius:var(--form-control);background:var(--quiet);border:1px solid var(--line-strong);color:var(--text-soft);text-decoration:none;font-size:13px;font-weight:500}
-.apWxHero{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--form-panel);background:linear-gradient(135deg,var(--tint),var(--surface-2));border:1px solid var(--line)}
+.apWxHero{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--form-panel);background:linear-gradient(135deg,var(--tint),var(--surface-2));border:1px solid var(--line)}
 .apWxGlyph{font-size:36px;line-height:1}
-.apWxHero strong{display:block;font-size:28px;line-height:1.05;color:var(--text);font-variant-numeric:tabular-nums}
+.apWxHero>div{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.apWxHero strong{display:block;font-size:28px;line-height:1.3;color:var(--text);font-variant-numeric:tabular-nums}
 .apWxHero small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .apWindPill{margin-left:auto;text-align:right;padding:6px 10px;border-radius:var(--form-item);background:var(--surface-2);border:1px solid var(--line)}
 .apWindPill strong{font-size:14px;color:var(--accent)}
@@ -510,7 +513,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .plainKeyFold{margin-top:10px;font-size:12px}
 .plainKeyFold summary{cursor:pointer;color:var(--warn)}
 .plainWarn{color:var(--warn);font-size:12px;line-height:1.4;margin:6px 0}
-.clientCopyLink{display:block;width:100%;text-align:left;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--form-item);color:var(--accent);font-size:12px;padding:7px 10px;margin:8px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-decoration:underline}
+.clientCopyLink{display:block;width:100%;text-align:left;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--form-item);color:var(--accent);font-size:12px;padding:7px 10px;margin:8px 0 4px;white-space:normal;overflow-wrap:anywhere;cursor:pointer;text-decoration:underline}
 #closeKeys{margin-top:10px}
 #csvText{width:100%;background:var(--field);color:var(--text);border:1px solid var(--line-strong)}
 #profileSearch{color:var(--accent);margin:12px 0 16px;display:block}
@@ -564,7 +567,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .airportTiles>div{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--form-item);padding:10px 12px}
 .airportTiles small{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 .airportTiles strong{display:block;font-size:14px;font-weight:600;margin-top:3px;color:var(--text);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.forecastRow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}
+.forecastRow{display:grid;grid-template-columns:repeat(5,minmax(max-content,1fr));overflow-x:auto;gap:6px;margin:8px 0}
 .forecastDay{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--form-item);padding:8px 4px;text-align:center;font-size:11px;font-variant-numeric:tabular-nums}
 .forecastDay .fGlyph{font-size:18px;line-height:1.3}
 .forecastDay strong{display:block;font-size:12px;color:var(--text);margin-top:2px}
@@ -631,7 +634,7 @@ body[data-tab="stats"] #journal{display:block!important}
 .agentLinkCard{width:100%;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--form-item)}
 .agentLinkHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .agentLinkHead strong{font-size:14px;color:var(--text);font-variant-numeric:tabular-nums}
-.agentLinkCard .clientCopyLink{width:100%;text-align:left;background:var(--field);color:var(--accent);border:1px solid var(--line);border-radius:var(--form-item);padding:8px 10px;min-height:36px;font-size:12px;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agentLinkCard .clientCopyLink{width:100%;text-align:left;background:var(--field);color:var(--accent);border:1px solid var(--line);border-radius:var(--form-item);padding:8px 10px;min-height:36px;font-size:12px;font-family:ui-monospace,Consolas,monospace;white-space:normal;overflow-wrap:anywhere}
 .agentFeedback{margin:6px 0 0;font-size:13px;color:var(--accent)}
 .agentFeedback.ok{color:var(--ok)}
 .agentFeedback.error{color:var(--err)}
@@ -851,6 +854,7 @@ article:first-child{border-top:2px solid var(--blue)}
 .tkTrackCheck{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-soft);cursor:pointer}
 .smartSearchRow{display:flex;gap:8px;margin-bottom:10px}
 .smartSearchRow input{flex:1;min-width:0}
+.recentSearchRow{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}
 .freshnessBar{display:flex;align-items:center;gap:8px;padding:7px 12px;margin-bottom:10px;border:1px solid var(--line);background:var(--surface);font-size:12.5px;color:var(--text-soft)}
 .freshnessBar.offline,.freshnessBar.stale{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn);font-weight:600}
 .freshnessDot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ok)}
@@ -1034,7 +1038,7 @@ header{flex-wrap:wrap;gap:6px 8px}
 .times span{max-width:none;min-width:0;flex:1 1 44%}
 .bar,.actions{flex-wrap:wrap}
 #mainTabs button{min-width:0;padding:6px 2px;font-size:clamp(10px,2.8vw,12px);line-height:1.15;white-space:normal;overflow-wrap:anywhere;text-align:center}
-#mainTabs button span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#mainTabs button span{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .subTabs button{min-width:0;font-size:clamp(11px,3vw,14px);line-height:1.2;padding:8px 4px;white-space:normal;overflow-wrap:anywhere}
 dialog{max-width:calc(100vw - 12px);max-height:calc(100dvh - 16px);overflow-y:auto}
 .sourceChip{max-width:100%;white-space:normal;text-align:left;line-height:1.2}
@@ -1193,6 +1197,10 @@ body[data-tab] :is(.subTabs,.boardFilterRow,.settingsHubTabs) {
 body[data-tab] :is(.subTabs,.boardFilterRow,.settingsHubTabs) button{
   flex:1;min-width:0;min-height:42px;background:transparent;border:0;color:var(--muted);border-radius:var(--form-control);padding:8px;font-weight:700
 }
+/* Let translated settings tabs wrap as whole controls, like Android's FlowRow. */
+body[data-tab] .settingsHubTabs button {
+  flex:1 1 auto;max-width:100%;white-space:normal;overflow-wrap:anywhere
+}
 body[data-tab] :is(.subTabs,.boardFilterRow,.settingsHubTabs) button[aria-pressed=true] {background:var(--tint);color:var(--accent)}
 body[data-tab] :is(.boardCard,.inlineFindForm,.walletTravelSection,.walletFormFold,.walletTextFold,.dataHubCard,.metrics>div,.emptyTab,.favtFeed,#intro,.tripGroup,dialog){
   border-radius:var(--form-panel);background:var(--surface);border:1px solid var(--line)
@@ -1225,7 +1233,7 @@ body[data-tab] .boardCardCode {font-size:24px}
 #cards .clientFacts small {font-size:12px;letter-spacing:0;text-transform:none}
 #cards .clientCard canvas {border-radius:var(--form-panel);overflow:hidden}
 #cards .freshnessBar {border-radius:var(--form-item);margin-block:12px}
-#cards .clientFacts>.pendingFact {display:flex;align-items:center;justify-content:space-between;gap:4px;padding:6px 8px;background:transparent;border-top:1px solid var(--line);border-radius:var(--form-item)}
+#cards .clientFacts>.pendingFact {display:none}
 #cards .pendingFact .unknown {font-size:14px;margin:0}
 #cards .pendingFact small {font-size:12px}
 #cards .trackedCard>.clientCard .routeMapWrap {align-self:center;width:100%}
@@ -1344,8 +1352,25 @@ body[data-tab] .boardCardCode {font-size:24px}
 /* Large / extra-large system font safeguards (parity with Android fontScale >= 1.3x) */
 .boardMeta{flex-wrap:wrap;gap:6px 8px}
 .boardBadge,#cards .clientHead strong{max-width:100%;white-space:normal;overflow-wrap:break-word;line-height:1.3}
-#mainTabs button{font-size:clamp(10px,2.7vw,12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#mainTabs button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#mainTabs button{font-size:clamp(10px,2.7vw,12px);white-space:nowrap}
+@media(max-width:999px){
+  body[data-tab] main{padding-bottom:max(calc(88px + var(--mini-bottom,env(safe-area-inset-bottom))),calc(var(--tabs-height,0px) + 16px))}
+}
+body[data-tab] :is(button,.fileBtn,.btn):not(.codeBtn,.passFace,#mainTabs button){
+  white-space:normal;overflow-wrap:anywhere;max-width:100%;line-height:1.25
+}
+body[data-tab] :is(.subTabs,.boardFilterRow,.apTabs,.walletSwitch,.statsSwitch,.apSunHead){flex-wrap:wrap}
+body[data-tab] :is(.subTabs,.boardFilterRow,.apTabs,.walletSwitch,.statsSwitch) button{flex:1 1 auto;min-width:0}
+body[data-tab] :is(.metrics,.airportTiles,.statGrid,.clientRoute,.walletSpine,.boardRow,.fidsRow) > *{
+  min-width:0;overflow-wrap:anywhere
+}
+body[data-tab] :is(.boardRow .bTime,.fidsRow .fTime,.clientRoute .codeBtn){white-space:nowrap;overflow-wrap:normal}
+body[data-tab] .utilBtn.settingsPill{height:auto;min-height:36px}
+body[data-tab] :is(#cancelKeys,#closeAirport,#closeSkyOverride){width:max(36px,1.4em);height:max(36px,1.4em);line-height:1}
+.passPortCol{container-type:inline-size}
+@supports (font-size:1cqi){
+  .passPortCol b{font-size:min(clamp(30px,9vw,42px),32cqi);white-space:nowrap}
+}
 .statGrid:not(.three){grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));gap:10px 12px}
 .themePick>div{grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5rem),1fr))}
 .passKvRow{flex-wrap:wrap}
@@ -1354,6 +1379,38 @@ input.fieldUnparsed{border-color:#d97706!important;box-shadow:0 0 0 2px rgba(217
 /* iOS Safari standalone PWA & Capacitor WebView safe-area ergonomics */
 @media (display-mode: standalone) {
   html,body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
-  body[data-tab] main{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  body[data-tab] main{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(calc(88px + env(safe-area-inset-bottom)),calc(var(--tabs-height,0px) + 16px))}
   #mainTabs{padding-bottom:max(10px,env(safe-area-inset-bottom))}
 }
+
+.walletCodeDialog {width:min(94vw,640px);text-align:center;padding:1.25rem;max-height:94dvh}
+.walletCodeDialog::backdrop {background:rgba(0,0,0,.78)}
+.walletCodeDialog .passQrFrame {width:100%;height:auto;background:white;padding:5%;margin:1rem auto;box-sizing:border-box}
+.walletCodeDialog svg {display:block;width:100%;height:auto;max-height:62dvh;margin:auto}
+button.expandCode {background:white;padding:8px;cursor:zoom-in}
+.journalToolsToggle {width:100%;margin-block:.65rem}
+.passFacePax button {white-space:normal;overflow-wrap:anywhere}
+
+.addChoices[open]{display:grid;gap:.65rem;width:min(92vw,430px)}
+.addChoices button{min-height:44px;text-align:start;white-space:normal}
+.flightDisclosure{padding:.42rem .8rem;font-size:.83rem;margin:0 0 .35rem auto;display:block}
+.flightFolded>:not(.flightDisclosure){display:none!important}
+.flightFolded{min-height:0!important;height:auto!important;display:block!important;padding:.35rem!important}
+.flightFolded .flightDisclosure{width:100%;margin:0;text-align:start;white-space:normal;min-height:44px}
+.trackedCard .clientFacts {row-gap:.5rem}
+.trackedCard .clientCard {gap:.7rem}
+.walletImportChoices{flex-wrap:wrap}
+
+#builder .keyTitle,#keys .keyTitle {margin-top:0;align-items:center}
+#builder .themePick {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding-block:.4rem}
+#builder .themePick>div {width:100%;display:flex;flex-wrap:wrap;margin:0}
+#builder .themePick button {flex:1 1 5rem;padding-inline:6px;white-space:normal}
+#builder .appearanceHint {display:block;color:var(--muted);margin-block:.75rem}
+#keys .connectionMethod {display:grid;gap:6px;font-weight:700;margin-top:.75rem}
+#keys #transport {width:100%;min-height:44px}
+#accessState:before {content:'●';margin-inline-end:.5em;color:var(--muted)}
+#keyBadge.hasKey #accessState:before {color:var(--ok)}
+#keyBadge.failed #accessState:before {color:var(--warn)}
+#quickProbe {width:100%;min-height:44px}
+#customProbe {margin-top:.75rem}
+#customProbe summary{cursor:pointer;padding:.75rem 0}

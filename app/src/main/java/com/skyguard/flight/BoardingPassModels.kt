@@ -380,7 +380,7 @@ internal fun formatBaggageAllowance(raw: String?, english: Boolean): String {
 }
 
 internal fun normalizedBcbpPassengerName(value: String?): String? {
-    val cleaned = value?.replace(Regex("""\s+"""), " ")?.trim()?.takeIf(String::isNotBlank) ?: return null
+    val cleaned = value?.replace('\\', '/')?.replace(Regex("""\s+"""), " ")?.trim()?.takeIf(String::isNotBlank) ?: return null
     val slash = cleaned.indexOf('/')
     if (slash < 0) return cleaned
     val surname = cleaned.substring(0, slash).trim()
@@ -511,3 +511,9 @@ object IataBcbpParser {
         return candidates.minByOrNull { abs(ChronoUnit.DAYS.between(referenceDate, it)) }
     }
 }
+
+internal fun BoardingPass.sameImportedPass(other: BoardingPass) =
+    rawValue.isNotBlank() && rawValue == other.rawValue && seat == other.seat &&
+    flightNumber == other.flightNumber && flightDateIso == other.flightDateIso &&
+    fromIata == other.fromIata && toIata == other.toIata &&
+    normalizedBcbpPassengerName(passengerName) == normalizedBcbpPassengerName(other.passengerName)

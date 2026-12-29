@@ -59,7 +59,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -319,8 +318,6 @@ internal fun NextFlightQuickTile(
                     color = fg,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 val info = listOfNotNull(
                     pass.routeLabel ?: uiDate(pass.flightDateIso),
@@ -330,8 +327,6 @@ internal fun NextFlightQuickTile(
                     info.ifBlank { stringResource(R.string.wallet_show_all) },
                     color = fg.copy(alpha = 0.85f),
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -359,8 +354,6 @@ internal fun LoungeQuickTile(
                 first?.service ?: stringResource(R.string.wallet_lounge_tile_title),
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 when {
@@ -370,8 +363,6 @@ internal fun LoungeQuickTile(
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

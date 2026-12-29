@@ -378,13 +378,20 @@ class SkyGuardRepository(context: Context) {
     }
 
     /** Один пробный запрос к выбранному источнику. Ничего не сохраняет и не добавляет рейс. */
-    internal suspend fun trialSearch(source: TrialSource, rawInput: String, date: String): String = withContext(Dispatchers.IO) {
+    internal suspend fun trialSearch(source: TrialSource, rawInput: String, date: String): TrialFeedback {
+        var responded = false
+        val message = runTrial(source, rawInput, date) { responded = true }
+        return TrialFeedback(message, responded)
+    }
+
+    private suspend fun runTrial(source: TrialSource, rawInput: String, date: String, verified: () -> Unit): String = withContext(Dispatchers.IO) {
         val settings = storedKeys
         if (source == TrialSource.ADSB) {
             val hex = rawInput.trim().openSkyHex()
                 ?: return@withContext tr("Введите шестизначный адрес ICAO24, например 406531.", "Enter a six-character ICAO24 address, for example 406531.")
             val response = call("adsb.lol (hex)") { adsbLolApi.byHex(hex) }
             val found = response.value?.ac.orEmpty().filterNotNull()
+            if (response.value != null) verified()
             return@withContext when {
                 response.value == null -> trialFailure(response.statusCode, response.error)
                 found.isEmpty() -> tr("ADSB.lol отвечает. Сигнала этого борта сейчас нет.", "ADSB.lol is responding. There is no signal from this aircraft right now.")
@@ -400,6 +407,7 @@ class SkyGuardRepository(context: Context) {
                 val to = routeMatch.groupValues[2].uppercase()
                 val response = schedules.route(from, to, date)
                 if (response.value == null) return@withContext trialFailure(null, response.error)
+                verified()
                 val flights = response.value.mapNotNull { yandexToTracked(it) }.distinctBy(TrackedFlight::movementKey)
                 return@withContext if (flights.isEmpty()) {
                     tr("Яндекс Расписания ответили, но прямых рейсов по маршруту $from → $to на эту дату нет.", "Yandex Schedules responded, but there are no direct flights on $from → $to for this date.")
@@ -422,6 +430,7 @@ class SkyGuardRepository(context: Context) {
             else -> trialVariFlight(settings.copy(variFlightUseProxy = false), rawInput, date)
         }
         val flights = result.value ?: return@withContext trialFailure(result.statusCode, result.error)
+        if (flights.isNotEmpty() || result.error == null) verified()
         if (flights.isEmpty()) {
             if (result.error != null) trialFailure(result.statusCode, result.error)
             else if (source == TrialSource.YANDEX) tr("Рейс не найден в расписании хабов авиакомпании. Яндекс ищет по аэропортам — попробуйте маршрут, например SVO-LED.", "Flight not found in the airline hub schedule. Yandex searches by airports — try a route like SVO-LED.")
@@ -2587,6 +2596,17 @@ class SkyGuardRepository(context: Context) {
     fun getLiveMetricStyle(): Boolean = prefs.getBoolean(KEY_LIVE_METRIC_STYLE, false)
     fun setLiveMetricStyle(enabled: Boolean) = prefs.edit { putBoolean(KEY_LIVE_METRIC_STYLE, enabled) }
 
+    fun getLiveStatusBarEnabled(): Boolean = prefs.getBoolean(SkyGuardNotifications.KEY_LIVE_STATUS_BAR, true)
+    fun setLiveStatusBarEnabled(enabled: Boolean) = prefs.edit { putBoolean(SkyGuardNotifications.KEY_LIVE_STATUS_BAR, enabled) }
+
+    fun getFlightAlertMode(): FlightAlertMode =
+        FlightAlertMode.fromPref(prefs.getString(SkyGuardNotifications.KEY_FLIGHT_ALERT_MODE, null))
+    fun setFlightAlertMode(mode: FlightAlertMode) =
+        prefs.edit { putString(SkyGuardNotifications.KEY_FLIGHT_ALERT_MODE, mode.prefValue) }
+
+    fun getAlertVibrationEnabled(): Boolean = prefs.getBoolean(SkyGuardNotifications.KEY_ALERT_VIBRATION, true)
+    fun setAlertVibrationEnabled(enabled: Boolean) = prefs.edit { putBoolean(SkyGuardNotifications.KEY_ALERT_VIBRATION, enabled) }
+
     private data class AppBackup(
         val flights: List<TrackedFlight?>?,
         val archivedFlights: List<TrackedFlight?>?,
@@ -2996,7 +3016,7 @@ class SkyGuardRepository(context: Context) {
         }
 
     suspend fun saveProfileLoungeCode(code: ProfileLoungeCode): List<ProfileLoungeCode> = storeMutex.withLock {
-        val updated = (getProfileLoungeCodes().filterNot { it.id == code.id } + code).sortedByDescending { it.addedAt }
+        val updated = (getProfileLoungeCodes().filterNot { it.id == code.id || (it.service == code.service && it.rawValue == code.rawValue) } + code).sortedByDescending { it.addedAt }
         prefs.edit { putString(KEY_PROFILE_LOUNGE_CODES, gson.toJson(updated)) }
         updated
     }
@@ -3031,10 +3051,11 @@ class SkyGuardRepository(context: Context) {
         updateBoardingPasses { existing ->
             val map = existing.associateBy { it.id }.toMutableMap()
             passes.forEach { fresh ->
-                val prev = map[fresh.id]
-                map[fresh.id] = if (prev != null) {
+                val prev = map[fresh.id] ?: map.values.firstOrNull { it.sameImportedPass(fresh) }
+                map[prev?.id ?: fresh.id] = if (prev != null) {
                     val imported = if (prev.pkPassEncoding != null && fresh.pkPassEncoding == null) prev else fresh
                     imported.copy(
+                        id = prev.id,
                         displayFormat = prev.safeDisplayFormat,
                         addedAt = prev.addedAt,
                         archivedAt = prev.archivedAt,
@@ -3837,7 +3858,16 @@ class SkyGuardRepository(context: Context) {
                     baggageBelt = registrySaved.baggageBelt?.takeIf(String::isNotBlank) ?: merged.baggageBelt,
                     checkInDesk = registrySaved.checkInDesk?.takeIf(String::isNotBlank) ?: merged.checkInDesk,
                 )
-                if (!freshStatusWins) {
+                val incomingStatusUnknown = fresh.status == null || fresh.status == FlightStatus.UNKNOWN
+                val savedWasDelayed = old.status == FlightStatus.DELAYED ||
+                    (registrySaved.delayMinutes ?: 0) > 0 ||
+                    (registrySaved.revisedInstant != null && registrySaved.scheduledInstant != null &&
+                        registrySaved.revisedInstant!!.isAfter(registrySaved.scheduledInstant))
+                val keepSavedDelay = savedWasDelayed &&
+                    registrySaved.revisedInstant != null &&
+                    registryIncoming.actualInstant == null &&
+                    (incomingStatusUnknown || registryIncoming.revisedInstant == null)
+                if (!freshStatusWins || keepSavedDelay) {
                     merged = merged.copy(
                         revised = if (registrySaved.revisedInstant != null) registrySaved.revised else merged.revised,
                         revisedUtc = if (registrySaved.revisedInstant != null) registrySaved.revisedUtc else merged.revisedUtc,
@@ -4001,3 +4031,5 @@ class SkyGuardRepository(context: Context) {
             providerFlightNumberVariants(raw).firstOrNull() ?: raw
     }
 }
+
+internal data class TrialFeedback(val message: String, val verified: Boolean)

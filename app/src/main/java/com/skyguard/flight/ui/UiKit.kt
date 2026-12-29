@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,10 +104,33 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier, on
             fontSize = 12.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
+}
+
+/** Fit an indivisible IATA or ICAO code after the adjacent icon has been measured. */
+@Composable
+internal fun AirportCodeText(
+    code: String,
+    maximum: TextUnit,
+    weight: FontWeight,
+    modifier: Modifier = Modifier,
+    letterSpacing: TextUnit = 0.sp,
+) {
+    androidx.compose.foundation.text.BasicText(
+        text = code,
+        modifier = modifier,
+        style = LocalTextStyle.current.copy(
+            color = androidx.compose.material3.LocalContentColor.current,
+            fontWeight = weight,
+            letterSpacing = letterSpacing,
+            lineHeight = TextUnit.Unspecified,
+        ),
+        maxLines = 1,
+        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+            minFontSize = 10.sp, maxFontSize = maximum, stepSize = 1.sp,
+        ),
+    )
 }
 
 data class InfoTileData(
@@ -118,7 +142,7 @@ data class InfoTileData(
 
 /** Маленькая плашка «подпись / значение». Показывается только если значение пришло из API. */
 @Composable
-fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent: Color = MaterialTheme.colorScheme.onSurface, note: String? = null) {
+fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent: Color = MaterialTheme.colorScheme.onSurface, note: String? = null, lineLimit: Int = Int.MAX_VALUE) {
     val lineColor = MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier = modifier
@@ -133,7 +157,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.6.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
+            maxLines = lineLimit,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         Text(
@@ -141,7 +165,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = accent,
-            maxLines = 2,
+            maxLines = lineLimit,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
         )
@@ -150,7 +174,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
                 it,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                maxLines = 2,
+                maxLines = lineLimit,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }

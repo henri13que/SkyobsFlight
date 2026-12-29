@@ -236,11 +236,14 @@ object WuWeatherUtils {
             "град" to tr("Град", "Hail"),
             "ясно" to tr("Ясно", "Clear"),
         )
-        var out = text
-        for ((ru, localized) in pairs) {
-            out = Regex("(?iu)(?<![а-яё])${Regex.escape(ru)}(?![а-яё])").replace(out, Regex.escapeReplacement(localized))
+        // Match the original observations once. A translated Serbian word can itself
+        // match a shorter Russian observation and must never be translated twice.
+        val translations = pairs.toMap()
+        translations[text.lowercase(java.util.Locale.ROOT)]?.let { return it }
+        val terms = translations.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
+        return Regex("(?iu)(?<![а-яё])(?:$terms)(?![а-яё])").replace(text) {
+            translations[it.value.lowercase(java.util.Locale.ROOT)] ?: it.value
         }
-        return out
     }
 
     fun weatherCodeToRu(code: Int?): String = when (code) {

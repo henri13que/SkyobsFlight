@@ -116,7 +116,7 @@ test('routes, sharing and airport facts have an English form', () => {
   const a = { number: 'SU1', from: 'LED', to: 'SVO', departure: 1000, arrival: 3600000 }
   const b = { number: 'SU2', from: 'SVO', to: 'IST', departure: 3600000 + 1800000, arrival: 3600000 * 5 }
   assert.equal(duration(90060000, true), '1d 1h 1m')
-  assert.equal(connection(a, b, {}, true), 'Below MCT · 30m (MCT ≈ 45 min)')
+  assert.equal(connection(a, b, {}, true), 'Short connection · 30m (Minimum connection time ≈ 45 min)')
   assert.match(connection(a, { ...b, from: 'DME', departure: 36000000, arrival: 40000000 }, {}, true), /^Airport change · SVO → DME · 9h$/)
   assert.ok(!cyrillic.test(JSON.stringify(estimateMct(a, b, {}, true))))
   assert.ok(!cyrillic.test(shareText({ ...a, terminal: 'B' }, 'UTC', true)))
@@ -236,4 +236,74 @@ test('weather and precipitation descriptions localize cleanly across all 10 lang
   assert.equal(weatherLabel('🌨 -1 °C Снежные зёрна 4 м/с', 'hr'), '🌨 -1 °C Snježna zrna 4 m/s')
   assert.deepEqual(wmoWeatherPair(77), ['🌨', 'Снежные зёрна', 'Snow grains'])
   assert.deepEqual(decodeMetarWx('-SN BR'), { ru: 'Небольшой снег, дымка', en: 'Light snow, mist' })
+})
+
+test('route map and stored airport weather follow the app language',async()=>{
+  const {routeMapLabel,weatherLabel}=await import('./i18n.mjs')
+  for(const lang of ["ru","en","sr","cnr-Cyrl","sr-Latn","cnr-Latn","hr","bs","de","es"]){
+    const labels=lang==='ru'||lang==='en'?null:JSON.parse(source('../app/src/main/resources/i18n/tr-'+lang+'.json'))
+    const row=weatherLabel('К прилёту · 29.12 15:00 · -11 °C · осадки 0% · ветер 1 м/с',lang)
+    assert.equal(row,weatherLabel('On arrival · 29.12 15:00 · -11 °C · rain 0% · wind 1 m/s',lang))
+    assert.match(row,/15:00 · -11 °C/)
+    if(labels){
+      assert.equal(routeMapLabel(lang),labels['Route map · not live track'])
+      assert.ok(row.startsWith(labels['On arrival'])&&row.includes(labels.Wind),lang)
+      assert.equal(weatherLabel('Небольшой снег',lang),labels['Light snow'])
+      assert.equal(weatherLabel('Переменная облачность',lang),labels['Partly cloudy'])
+    }
+  }
+})
+
+test('airport badges, low cloud, gusts and visibility use the same ten locales as Android',async()=>{
+  const {weatherLabel,airportWarningLabel}=await import('./i18n.mjs')
+  const keys=["Normal weather","Difficult weather","Hazardous weather","wind","Strong wind","Storm-force wind","gusts up to","Wind gusts up to","visibility","Very low visibility","low cloud","Low cloud","m","m/s"]
+  const ru=["Погода в норме","Сложные метеоусловия","Опасные явления","ветер","Сильный ветер","Штормовой ветер","порывы до","Порывы ветра до","видимость","Очень низкая видимость","низкая облачность","Низкая облачность","м","м/с"]
+  for(const lang of ["ru","en","sr","cnr-Cyrl","sr-Latn","cnr-Latn","hr","bs","de","es"]){
+    const pack=lang==='ru'||lang==='en'?null:JSON.parse(source('../app/src/main/resources/i18n/tr-'+lang+'.json'))
+    const t=pack?keys.map(key=>pack[key]):lang==='ru'?ru:keys
+    for(const [i,key] of keys.entries()){
+      if(key==='m'){
+        assert.equal(airportWarningLabel('m · м · 183 m · 183 м',lang),`m · м · 183 ${t[i]} · 183 ${t[i]}`,lang)
+        continue
+      }
+      assert.equal(airportWarningLabel(key,lang),t[i],lang+' '+key)
+      assert.equal(airportWarningLabel(ru[i],lang),t[i],lang+' '+ru[i])
+    }
+    for(const line of ['wind 4 m/s · low cloud (~183 m) · -2 °C','ветер 4 м/с · низкая облачность (~183 м) · -2 °C']){
+      assert.equal(weatherLabel(line,lang),`${t[3]} 4 ${t[13]} · ${t[10]} (~183 ${t[12]}) · -2 °C`,lang)
+    }
+    assert.equal(weatherLabel('Strong wind 9 m/s, gusts up to 22 m/s · Very low visibility (800 m)',lang),
+      `${t[4]} 9 ${t[13]}, ${t[6]} 22 ${t[13]} · ${t[9]} (800 ${t[12]})`,lang)
+  }
+})
+
+test('airport measurements use the selected locale for all ten languages',async()=>{
+  const {airportDecimal}=await import('./airport-card.mjs')
+  for(const lang of ["ru","en","sr","cnr-Cyrl","sr-Latn","cnr-Latn","hr","bs","de","es"]){
+    assert.equal(airportDecimal(2.9,lang),lang==='en'?'2.9':'2,9',lang)
+    assert.equal(airportDecimal(0.4,lang),lang==='en'?'0.4':'0,4',lang)
+  }
+})
+
+test('saved Moscow route and interactive map labels follow each app language',async()=>{
+  const {mapText,localPort}=await import('./routes.mjs')
+  const data=JSON.parse(source('catalog.json'))
+  const names={ru:'Москва',en:'Moscow',de:'Moskau',es:'Moscú',hr:'Moskva',bs:'Moskva','sr-Latn':'Moskva','cnr-Latn':'Moskva',sr:'Москва','cnr-Cyrl':'Москва'}
+  for(const [lang,city] of Object.entries(names)){
+    assert.equal(localPort(data,'VKO',lang)[0],city,lang)
+    const labels=mapText(lang)
+    if(lang!=='en') assert.doesNotMatch([labels.title,labels.departure,labels.arrival].join(' '),/Interactive map|Departure|Arrival/)
+  }
+})
+
+test('tracking text uses the explicit locale and preserves standalone letters',async()=>{
+  const {ageLabel,airportWarningLabel,weatherLabel,statusLabel}=await import('./i18n.mjs')
+  const {connectionDuration}=await import('./routes.mjs')
+  for(const lang of ["ru","en","sr","cnr-Cyrl","sr-Latn","cnr-Latn","hr","bs","de","es"]){
+    assert.equal(airportWarningLabel('m · м',lang),'m · м')
+    assert.match(connectionDuration(65*60000,lang),/1.*5/)
+    assert.ok(statusLabel('По расписанию',lang))
+    assert.equal(weatherLabel('wind 4 m/s',lang),airportWarningLabel('wind 4 m/s',lang))
+    if(lang!=='en')assert.doesNotMatch(ageLabel('12 лет (первый полёт в 2014 г.)',lang),/years|first flight/)
+  }
 })

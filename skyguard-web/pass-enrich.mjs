@@ -302,37 +302,6 @@ export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, ai
 }
 
 export async function extractPdfTextBestEffort(input) {
-  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
-  if (!bytes.byteLength || bytes.byteLength > 2 * 1024 * 1024) return ''
-  const latin = new TextDecoder('latin1').decode(bytes)
-  const chunks = []
-  const collectReadable = s => {
-    const matches = s.match(/\(([^()\\]{3,200})\)/g) || []
-    for (const m of matches) chunks.push(m.slice(1, -1))
-  }
-  collectReadable(latin)
-
-  // Try inflating up to 8 FlateDecode streams locally when DecompressionStream is available.
-  if (typeof DecompressionStream !== 'undefined') {
-    const streamRe = /stream\r?\n/g
-    let count = 0
-    let hit
-    while ((hit = streamRe.exec(latin)) && count < 8) {
-      const start = hit.index + hit[0].length
-      const end = latin.indexOf('endstream', start)
-      if (end < 0 || end - start > 180000) continue
-      const header = latin.slice(Math.max(0, hit.index - 220), hit.index)
-      if (!/FlateDecode/i.test(header)) continue
-      count++
-      try {
-        let trimEnd = end
-        while (trimEnd > start && (bytes[trimEnd - 1] === 10 || bytes[trimEnd - 1] === 13)) trimEnd--
-        const ds = new Blob([bytes.subarray(start, trimEnd)]).stream().pipeThrough(new DecompressionStream('deflate'))
-        const buf = await new Response(ds).arrayBuffer()
-        const dec = new TextDecoder('latin1').decode(new Uint8Array(buf))
-        collectReadable(dec)
-      } catch {}
-    }
-  }
-  return chunks.join(' ').slice(0, 12000)
+  const {readDocument}=await import('./document-reader.mjs')
+  try{return (await readDocument(input)).text}catch{return ''}
 }

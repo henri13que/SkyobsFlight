@@ -1362,7 +1362,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     )
 
     /** Как на сайте: введённый ключ сначала применяется, потом проверяется одним запросом. */
-    internal suspend fun trialSearch(source: TrialSource, draft: ApiKeys, input: String, date: String): String {
+    internal suspend fun trialSearch(source: TrialSource, draft: ApiKeys, input: String, date: String): TrialFeedback {
         if (source != TrialSource.ADSB) withContext(Dispatchers.IO) {
             if (repo.storedKeys != draft) {
                 repo.storedKeys = draft
@@ -1376,7 +1376,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         AppModules.save(app, modules)
         repo.setNotifyAirports(AppModule.ALERTS in modules)
         val docs = DocsProfileStore.get(app)
-        if (docs.enabled != (AppModule.VISA in modules)) DocsProfileStore.save(app, docs.copy(enabled = AppModule.VISA in modules))
+        if (visaAvailable() && docs.enabled != (AppModule.VISA in modules)) DocsProfileStore.save(app, docs.copy(enabled = AppModule.VISA in modules))
     }
 
     fun saveKeys(keys: ApiKeys, close: Boolean = true) {
@@ -1413,6 +1413,18 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         repo.setLiveMetricStyle(enabled)
         viewModelScope.launch { FlightLiveNotifications.sync(app, repo) }
     }
+
+    fun getLiveStatusBarEnabled(): Boolean = repo.getLiveStatusBarEnabled()
+    fun setLiveStatusBarEnabled(enabled: Boolean) {
+        repo.setLiveStatusBarEnabled(enabled)
+        viewModelScope.launch { FlightLiveNotifications.sync(app, repo) }
+    }
+
+    fun getFlightAlertMode(): FlightAlertMode = repo.getFlightAlertMode()
+    fun setFlightAlertMode(mode: FlightAlertMode) = repo.setFlightAlertMode(mode)
+
+    fun getAlertVibrationEnabled(): Boolean = repo.getAlertVibrationEnabled()
+    fun setAlertVibrationEnabled(enabled: Boolean) = repo.setAlertVibrationEnabled(enabled)
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {
             val success = withContext(Dispatchers.IO) {

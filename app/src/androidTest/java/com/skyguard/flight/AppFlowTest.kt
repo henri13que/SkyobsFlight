@@ -127,11 +127,19 @@ class AppFlowTest {
             R.string.ui_flight_number to "SU1234",
             R.string.flight_manual_departure_airport to "SVO",
             R.string.flight_manual_arrival_airport to "LED",
-            R.string.flight_manual_departure_date to day,
+            R.string.flight_manual_departure_date to text(R.string.text_day_tomorrow),
             R.string.flight_manual_departure_time to "10:00",
-            R.string.flight_manual_arrival_date to day,
+            R.string.flight_manual_arrival_date to text(R.string.text_day_tomorrow),
             R.string.flight_manual_arrival_time to "11:30",
         )) {
+            if (label == R.string.flight_manual_departure_date || label == R.string.flight_manual_arrival_date) {
+                val tag = if (label == R.string.flight_manual_departure_date) "departureDate" else "arrivalDate"
+                form.performScrollToNode(hasTestTag(tag))
+                screen.onNodeWithText(text(label)).assertIsDisplayed()
+                val tomorrow = hasText(value) and hasAnyAncestor(hasTestTag(tag))
+                screen.onNode(tomorrow).performScrollTo().performClick().assertIsSelected()
+                continue
+            }
             val field = hasText(text(label)) and hasSetTextAction()
             form.performScrollToNode(field)
             screen.onNode(field).performTextReplacement(value)
@@ -142,6 +150,9 @@ class AppFlowTest {
         waitFor(showsFlight("SU1234"))
         open()
         waitFor(showsFlight("SU1234"))
+        val saved = SkyGuardRepository(app).getSavedFlights().single { it.flightNumber == "SU1234" }
+        assertEquals(LocalDate.now().plusDays(1).toString(), saved.departure?.scheduledDate?.toString())
+        assertEquals(saved.departure?.scheduledDate, saved.arrival?.scheduledDate)
     }
 
     @Test fun boardingPassFileIsSavedToWallet() {
@@ -188,6 +199,37 @@ class AppFlowTest {
         waitFor(showsFlight("SU1234"))
     }
 
+    @Test fun cyrillicTotalsOpen() {
+        for (tag in listOf("sr", "sr-ME")) {
+            locales.applicationLocales = LocaleList.forLanguageTags(tag)
+            open()
+            press(tab(R.string.tab_stats))
+            waitFor(tab(R.string.tab_stats) and isSelected())
+            requireNotNull(scenario).onActivity { activity ->
+                assertEquals("sr", activity.uiLocale().language)
+                assertEquals("Београд", cyrillicCity("Belgrad", "Белград"))
+                check(tr("≈ %,d км", "≈ %,d km").format(uiTextLocale(), 12000L).contains("000"))
+            }
+            scenario?.close()
+            scenario = null
+        }
+    }
+
+    @Test fun visaTileExplainsUnavailableLanguage() {
+        locales.applicationLocales = LocaleList.forLanguageTags("sr-Latn")
+        open()
+        val minimum = text(R.string.fl_mct_line)
+        assertTrue(minimum.startsWith("Minimalno vreme presedanja"))
+        assertEquals("Letovi", text(R.string.legs321))
+        press(hasContentDescription(text(R.string.ui_settings)) and hasClickAction())
+        val tile = hasText(text(R.string.visa_scope_title)) and isToggleable()
+        waitFor(tile)
+        screen.onNode(tile).performScrollTo().assertIsDisplayed().assertIsNotEnabled().assertIsOff()
+            .assert(hasText(text(R.string.visa_scope_citizens), substring = true))
+            .assert(hasText(text(R.string.visa_scope_languages), substring = true))
+            .assert(hasText(text(R.string.visa_scope_notice)))
+    }
+
     @Test fun languageAndThemeAreRemembered() {
         open()
         choose(R.string.theme_dark)
@@ -205,6 +247,11 @@ class AppFlowTest {
     private fun choose(option: Int) {
         open()
         press(hasContentDescription(text(R.string.ui_settings)) and hasClickAction())
+        if (option == R.string.language_russian) {
+            val languageMenu = button(R.string.language_system)
+            waitFor(languageMenu)
+            screen.onNode(languageMenu).performScrollTo().performClick()
+        }
         waitFor(button(option))
         screen.onNode(button(option)).performScrollTo().performClick()
         screen.waitForIdle()

@@ -144,7 +144,7 @@ internal fun AddBookingDialog(
                 status = tr("Текст не найден в файле. Попробуйте вставить текст письма вручную.", "No text found in file. Try pasting confirmation text manually.")
             } else {
                 rawText = text.take(4000)
-                applyParsedText(text)
+                applyParsedText(rawText)
             }
         }
     }
@@ -204,7 +204,7 @@ internal fun AddBookingDialog(
                         value = rawText,
                         onValueChange = { rawText = it.take(4000) },
                         label = { Text(tr("Текст подтверждения / письма (необязательно)", "Confirmation text / email (optional)")) },
-                        maxLines = 4,
+                        minLines = 5, maxLines = 9,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

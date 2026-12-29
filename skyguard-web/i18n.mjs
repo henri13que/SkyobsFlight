@@ -80,8 +80,8 @@ export const WEB_DICT = {
   'dh.impKeys': ['Загрузить ключи', 'Import keys'],
   'dh.openKeys': ['Открыть Мои API', 'Open My APIs'],
   'builder.title': ['Мой SkyObs', 'My SkyObs'],
-  'builder.save': ['Применить', 'Apply'],
-  'builder.cancel': ['Отмена', 'Cancel'],
+  'builder.save': ['Сохранить модули', 'Save modules'],
+  'builder.cancel': ['Отменить выбор', 'Discard selection'],
   'keys.close': ['Применить и закрыть', 'Apply & close'],
 }
 
@@ -771,10 +771,19 @@ export function resolveLang(enOrLang = getWebLang()) {
   return cur === 'ru' ? 'en' : cur
 }
 
+let bosnianIntlLocale
 export function intlLocale(lang = getWebLang()) {
   const l = normalizeLang(lang)
   if (l === 'en') return 'en-GB'
-  if (l === 'cnr-Latn') return 'bs'
+  if (l === 'bs' || l === 'cnr-Latn') {
+    if (bosnianIntlLocale) return bosnianIntlLocale
+    // Some browsers claim support for bs but return "M12" and English defaults.
+    for (const code of ['bs','bs-Latn-BA']) {
+      const month = new Intl.DateTimeFormat(code,{month:'long',timeZone:'UTC'}).format(Date.UTC(2020,11,1))
+      if (/decembar/i.test(month) && new Intl.NumberFormat(code).format(2.9)==='2,9') return (bosnianIntlLocale = code)
+    }
+    return (bosnianIntlLocale = 'sr-Latn')
+  }
   if (l === 'cnr-Cyrl') return 'sr-Cyrl'
   if (l === 'sr-Latn') return 'sr-Latn'
   if (l === 'sr') return 'sr-Cyrl'
@@ -790,11 +799,56 @@ export function statusLabel(status, en = getWebLang() !== 'ru') {
   return lang === 'en' ? out : mapEnToLang(out, lang)
 }
 
+const routeTerms = {
+  'ru': ["Схема · не трек", "К прилёту", "Ветер"],
+  'en': ["Route map · not live track", "On arrival", "Wind"],
+  'sr-Latn': ["Šema rute · bez praćenja uživo", "Pri dolasku", "Vetar"],
+  'sr': ["Шема руте · без праћења уживо", "При доласку", "Ветар"],
+  'cnr-Cyrl': ["Шема руте · без праћења уживо", "При доласку", "Вјетар"],
+  'hr': ["Shema rute · bez praćenja uživo", "Pri dolasku", "Vjetar"],
+  'de': ["Routenskizze · keine Live-Verfolgung", "Bei Ankunft", "Wind"],
+  'es': ["Esquema de ruta · sin seguimiento en vivo", "A la llegada", "Viento"],
+  'cnr-Latn': ["Šema rute · bez praćenja uživo", "Pri dolasku", "Vjetar"],
+  'bs': ["Šema rute · bez praćenja uživo", "Pri dolasku", "Vjetar"],
+}
+export function routeMapLabel(lang = getWebLang()) {
+  return (routeTerms[lang] || routeTerms.en)[0]
+}
+
+// Match once, longest phrase first, so "wind" cannot consume part of a longer warning.
+const airportTerms = {
+  'ru': ["Погода в норме", "Сложные метеоусловия", "Опасные явления", "ветер", "Сильный ветер", "Штормовой ветер", "порывы до", "Порывы ветра до", "видимость", "Очень низкая видимость", "низкая облачность", "Низкая облачность", "м", "м/с"],
+  'en': ["Normal weather", "Difficult weather", "Hazardous weather", "wind", "Strong wind", "Storm-force wind", "gusts up to", "Wind gusts up to", "visibility", "Very low visibility", "low cloud", "Low cloud", "m", "m/s"],
+  'de': ["Normale Wetterbedingungen", "Schwierige Wetterbedingungen", "Gefährliche Wetterbedingungen", "Wind", "Starker Wind", "Sturmwind", "Böen bis", "Windböen bis", "Sichtweite", "Sehr geringe Sichtweite", "tiefe Bewölkung", "Tiefe Bewölkung", "m", "m/s"],
+  'es': ["Tiempo normal", "Condiciones meteorológicas adversas", "Fenómenos meteorológicos peligrosos", "viento", "Viento fuerte", "Viento de tormenta", "ráfagas de hasta", "Ráfagas de viento de hasta", "visibilidad", "Visibilidad muy reducida", "nubes bajas", "Nubes bajas", "m", "m/s"],
+  'hr': ["Uobičajeni vremenski uvjeti", "Otežani vremenski uvjeti", "Opasne vremenske pojave", "vjetar", "Jak vjetar", "Olujni vjetar", "udari do", "Udari vjetra do", "vidljivost", "Vrlo slaba vidljivost", "niska naoblaka", "Niska naoblaka", "m", "m/s"],
+  'sr-Latn': ["Uobičajeni vremenski uslovi", "Otežani vremenski uslovi", "Opasne vremenske pojave", "vetar", "Jak vetar", "Olujni vetar", "udari do", "Udari vetra do", "vidljivost", "Veoma slaba vidljivost", "niska oblačnost", "Niska oblačnost", "m", "m/s"],
+  'sr': ["Уобичајени временски услови", "Отежани временски услови", "Опасне временске појаве", "ветар", "Јак ветар", "Олујни ветар", "удари до", "Удари ветра до", "видљивост", "Веома слаба видљивост", "ниска облачност", "Ниска облачност", "м", "м/с"],
+  'cnr-Latn': ["Uobičajeni vremenski uslovi", "Otežani vremenski uslovi", "Opasne vremenske pojave", "vjetar", "Jak vjetar", "Olujni vjetar", "udari do", "Udari vjetra do", "vidljivost", "Veoma slaba vidljivost", "niska oblačnost", "Niska oblačnost", "m", "m/s"],
+  'bs': ["Uobičajeni vremenski uslovi", "Otežani vremenski uslovi", "Opasne vremenske pojave", "vjetar", "Jak vjetar", "Olujni vjetar", "udari do", "Udari vjetra do", "vidljivost", "Veoma slaba vidljivost", "niska oblačnost", "Niska oblačnost", "m", "m/s"],
+  'cnr-Cyrl': ["Уобичајени временски услови", "Отежани временски услови", "Опасне временске појаве", "вјетар", "Јак вјетар", "Олујни вјетар", "удари до", "Удари вјетра до", "видљивост", "Веома слаба видљивост", "ниска облачност", "Ниска облачност", "м", "м/с"],
+}
+const warningKeys = new Map([airportTerms.ru,airportTerms.en].flatMap(row=>row.map((term,i)=>[term,i])))
+const warningPattern = new RegExp('(?<![\\p{L}\\p{N}])('+[...warningKeys.keys()].sort((a,b)=>b.length-a.length).join('|')+')(?![\\p{L}\\p{N}])','gu')
+export function airportWarningLabel(text,lang=getWebLang()){
+  const labels=airportTerms[lang] || airportTerms.en
+  return String(text).replace(warningPattern,(term,match,offset,input)=>{
+    // A standalone M can be a terminal or a name. Only localize metre units after a number.
+    if((term==='m'||term==='м')&&!/\d\s*$/u.test(input.slice(0,offset)))return term
+    return labels[warningKeys.get(term)]
+  })
+}
+
 export function weatherLabel(text, en = getWebLang() !== 'ru') {
   const raw = String(text || '')
   const lang = resolveLang(en)
-  if (lang === 'ru' || !raw) return raw
-  let out = weatherEn(raw)
+  if (!raw) return raw
+  const [,arrival,wind] = routeTerms[lang] || routeTerms.en
+  const prepared = raw.replace(/(^|[ ·/])(К прилёту|On arrival)(?= ·|$)/gi, (_,sep)=>sep+arrival)
+    .replace(/(^.*% · )(ветер|wind)(?= [-+]?\d)/i, (_,sep)=>sep+wind)
+    .replace(/\brain (?=\d+%)/gi, 'осадки ')
+  if (lang === 'ru') return airportWarningLabel(prepared,lang)
+  let out = airportWarningLabel(weatherEn(prepared),lang)
   if (lang === 'en') return out
   const pack = packFor(lang)
   if (!pack) return out
@@ -809,8 +863,18 @@ export function weatherLabel(text, en = getWebLang() !== 'ru') {
 
 export function ageLabel(age, en = getWebLang() !== 'ru') {
   const s = String(age || '')
-  const m = en && /^(\d+) (?:год|года|лет) \((первый полёт|выпущен) в (\d{4}) г\.\)$/.exec(s)
+  const lang = resolveLang(en)
+  const m = lang !== 'ru' && /^(\d+) (?:год|года|лет) \((первый полёт|выпущен) в (\d{4}) г\.\)$/.exec(s)
   if (!m) return s
+  if(lang!=='en'){
+    const [age,unit,built,first]={
+      de:['Alter','J.','Baujahr','Erstflug'],es:['Edad',m[1]==='1'?'año':'años','Fabricación','Primer vuelo'],
+      hr:['Starost','god.','Proizvodnja','Prvi let'],bs:['Starost','god.','Proizvodnja','Prvi let'],
+      'sr-Latn':['Starost','god.','Proizvodnja','Prvi let'],'cnr-Latn':['Starost','god.','Proizvodnja','Prvi let'],
+      sr:['Старост','год.','Производња','Први лет'],'cnr-Cyrl':['Старост','год.','Производња','Први лет'],
+    }[lang]
+    return `${age} ${m[1]} ${unit} · ${m[2]==='выпущен'?built:first} ${m[3]}`
+  }
   return `${m[1]} ${m[1] === '1' ? 'year' : 'years'} (${m[2] === 'выпущен' ? 'built' : 'first flight'} in ${m[3]})`
 }
 
@@ -994,4 +1058,308 @@ export function formatBaggageI18n(raw, lang = getWebLang()) {
     return n === 0 ? 'No checked bag' : (n === 1 ? '1 piece' : `${n} pieces`)
   }
   return String(raw).trim()
+}
+
+const [cityNames,cityLetters]=[
+  {
+    "moscow": "Москва",
+    "belgrade": "Београд",
+    "beograd": "Београд",
+    "st petersburg": "Санкт Петербург",
+    "saint petersburg": "Санкт Петербург",
+    "st. petersburg": "Санкт Петербург",
+    "vienna": "Беч",
+    "rome": "Рим",
+    "athens": "Атина",
+    "paris": "Париз",
+    "istanbul": "Истанбул",
+    "munich": "Минхен",
+    "london": "Лондон",
+    "new york": "Њујорк",
+    "new york city": "Њујорк",
+    "barcelona": "Барселона",
+    "madrid": "Мадрид",
+    "prague": "Праг",
+    "podgorica": "Подгорица",
+    "tivat": "Тиват",
+    "wien": "Беч",
+    "venice": "Венеција",
+    "warsaw": "Варшава",
+    "budapest": "Будимпешта",
+    "thessaloniki": "Солун",
+    "skopje": "Скопље",
+    "zurich": "Цирих",
+    "zürich": "Цирих",
+    "copenhagen": "Копенхаген",
+    "brussels": "Брисел",
+    "lisbon": "Лисабон",
+    "milan": "Милано",
+    "ljubljana": "Љубљана",
+    "sarajevo": "Сарајево",
+    "nis": "Ниш",
+    "niš": "Ниш",
+    "tirana": "Тирана",
+    "dubai": "Дубаи",
+    "antalya": "Анталија",
+    "sochi": "Сочи",
+    "singapore": "Сингапур",
+    "yekaterinburg": "Екатеринбург",
+    "ekaterinburg": "Екатеринбург",
+    "tokyo": "Токио",
+    "beijing": "Пекинг",
+    "shanghai": "Шангај",
+    "los angeles": "Лос Анђелес",
+    "miami": "Мајами",
+    "doha": "Доха",
+    "kyiv": "Кијев",
+    "kiev": "Кијев",
+    "sofia": "Софија",
+    "bucharest": "Букурешт",
+    "san francisco": "Сан Франциско",
+    "bangkok": "Бангкок",
+    "larnaca": "Ларнака",
+    "banja luka": "Бања Лука",
+    "pristina": "Приштина",
+    "prishtina": "Приштина",
+    "kraljevo": "Краљево",
+    "zagreb": "Загреб",
+    "dusseldorf": "Диселдорф",
+    "düsseldorf": "Диселдорф",
+    "berlin": "Берлин",
+    "hamburg": "Хамбург",
+    "palma de mallorca": "Палма де Мајорка",
+    "stockholm": "Стокхолм",
+    "tbilisi": "Тбилиси",
+    "yerevan": "Јереван",
+    "kazan": "Казањ",
+    "frankfurt": "Франкфурт",
+    "frankfurt am main": "Франкфурт",
+    "belgrad": "Београд",
+    "arnavutköy, istanbul": "Истанбул",
+    "istanbul, pendik": "Истанбул",
+    "skoplje": "Скопље",
+    "dubrovnik": "Дубровник",
+    "pula": "Пула",
+    "zadar": "Задар",
+    "split": "Сплит",
+    "rijeka": "Ријека",
+    "osijek": "Осијек",
+    "maribor": "Марибор",
+    "malmö": "Малме",
+    "florence": "Фиренца",
+    "naples": "Напуљ",
+    "geneva": "Женева",
+    "kraków": "Краков",
+    "krakow": "Краков",
+    "kosice": "Кошице",
+    "nice": "Ница",
+    "lyon": "Лион",
+    "prishtinë": "Приштина",
+    "ankara": "Анкара",
+    "cologne": "Келн",
+    "tuzla": "Тузла",
+    "dublin": "Даблин",
+    "amsterdam": "Амстердам",
+    "chicago": "Чикаго",
+    "baku": "Баку",
+    "new delhi": "Њу Делхи",
+    "toronto": "Торонто",
+    "helsinki": "Хелсинки",
+    "dortmund": "Дортмунд",
+    "valencia": "Валенсија",
+    "manchester": "Манчестер",
+    "birmingham": "Бирмингем",
+    "bratislava": "Братислава",
+    "bologna": "Болоња",
+    "oslo": "Осло",
+    "brno": "Брно",
+    "heraklion": "Ираклион",
+    "basel": "Базел",
+    "malaga": "Малага",
+    "málaga": "Малага",
+    "salzburg": "Салцбург",
+    "kotor": "Котор",
+    "mostar": "Мостар",
+    "khimki": "Химки",
+    "rostov-on-don": "Ростов на Дону",
+    "brønnøy": "Брене",
+    "bodø": "Буде",
+    "breiðdalsvík": "Брејдалсвик",
+    "egilsstaðir": "Егилстадир",
+    "førde": "Ферде",
+    "florø": "Флоре",
+    "grundarfjörður": "Грундарфјордур",
+    "ørsta": "Ерста",
+    "ísafjörður": "Исафјордур",
+    "łódź": "Лођ",
+    "laçın": "Лачин",
+    "mosjøen": "Мушен",
+    "reykjahlíð": "Рејкјахлид",
+    "şırnak": "Ширнак",
+    "norðfjörður": "Нордфјордур",
+    "ólafsfjörður": "Олафсфјордур",
+    "ørland": "Ерланд",
+    "røst": "Рест",
+    "røros": "Рерос",
+    "rørvik": "Рервик",
+    "sauðárkrókur": "Саударкрокур",
+    "siglufjörður": "Сиглуфјордур",
+    "sørkjosen": "Серћосен",
+    "svolvær": "Сволвер",
+    "þingeyri": "Тингејри",
+    "þórshöfn": "Торсхебн",
+    "tromsø": "Тромсе",
+    "vardø": "Варде",
+    "vadsø": "Вадсе",
+    "vopnafjörður": "Вопнафјордур",
+    "wrocław": "Вроцлав"
+  },
+  {
+    "dž": "џ",
+    "lj": "љ",
+    "nj": "њ",
+    "sh": "ш",
+    "ch": "ч",
+    "zh": "ж",
+    "kh": "х",
+    "ph": "ф",
+    "th": "т",
+    "ck": "к",
+    "qu": "кв",
+    "нь": "њ",
+    "ль": "љ",
+    "a": "а",
+    "b": "б",
+    "c": "ц",
+    "d": "д",
+    "e": "е",
+    "f": "ф",
+    "g": "г",
+    "h": "х",
+    "i": "и",
+    "j": "ј",
+    "k": "к",
+    "l": "л",
+    "m": "м",
+    "n": "н",
+    "o": "о",
+    "p": "п",
+    "q": "к",
+    "r": "р",
+    "s": "с",
+    "t": "т",
+    "u": "у",
+    "v": "в",
+    "w": "в",
+    "x": "кс",
+    "y": "и",
+    "z": "з",
+    "č": "ч",
+    "ć": "ћ",
+    "š": "ш",
+    "ž": "ж",
+    "đ": "ђ",
+    "ы": "и",
+    "ь": "",
+    "ъ": "",
+    "я": "ја",
+    "ю": "ју",
+    "ё": "јо",
+    "й": "ј",
+    "э": "е",
+    "щ": "шч",
+    "Dž": "Џ",
+    "Lj": "Љ",
+    "Nj": "Њ",
+    "Sh": "Ш",
+    "Ch": "Ч",
+    "Zh": "Ж",
+    "Kh": "Х",
+    "Ph": "Ф",
+    "Th": "Т",
+    "Ck": "К",
+    "Qu": "Кв",
+    "Нь": "Њ",
+    "Ль": "Љ",
+    "A": "А",
+    "B": "Б",
+    "C": "Ц",
+    "D": "Д",
+    "E": "Е",
+    "F": "Ф",
+    "G": "Г",
+    "H": "Х",
+    "I": "И",
+    "J": "Ј",
+    "K": "К",
+    "L": "Л",
+    "M": "М",
+    "N": "Н",
+    "O": "О",
+    "P": "П",
+    "Q": "К",
+    "R": "Р",
+    "S": "С",
+    "T": "Т",
+    "U": "У",
+    "V": "В",
+    "W": "В",
+    "X": "Кс",
+    "Y": "И",
+    "Z": "З",
+    "Č": "Ч",
+    "Ć": "Ћ",
+    "Š": "Ш",
+    "Ž": "Ж",
+    "Đ": "Ђ",
+    "Ы": "И",
+    "Ь": "",
+    "Ъ": "",
+    "Я": "Ја",
+    "Ю": "Ју",
+    "Ё": "Јо",
+    "Й": "Ј",
+    "Э": "Е",
+    "Щ": "Шч",
+    "ø": "е",
+    "Ø": "Е",
+    "ð": "д",
+    "Ð": "Д",
+    "ł": "л",
+    "Ł": "Л",
+    "ı": "и",
+    "æ": "е",
+    "Æ": "Е",
+    "þ": "т",
+    "Þ": "Т"
+  }
+]
+export function cityLabel(catalog,code,lang=getWebLang()){
+  const base=catalog?.airports?.[code]?.[0]||'',ru=catalog?.ru?.[code]?.[0]||''
+  if(lang==='ru')return ru||base
+  const key=base.trim().toLowerCase()
+  if(['hr','bs','cnr-Latn','sr-Latn'].includes(lang)){
+    return ({moscow:'Moskva',belgrad:'Beograd',belgrade:'Beograd','arnavutköy, istanbul':'Istanbul',istanbul:'Istanbul',paris:'Pariz'})[key]||base||ru
+  }
+  if(lang==='de'&&key==='moscow')return 'Moskau'
+  if(lang==='es')return ({moscow:'Moscú',belgrad:'Belgrado',belgrade:'Belgrado','arnavutköy, istanbul':'Estambul',istanbul:'Estambul',paris:'París'})[key]||base||ru
+  if(!['sr','cnr-Cyrl'].includes(lang))return base||ru
+  const known=cityNames[base.trim().toLowerCase()]
+  if(known)return known
+  const src=/[\u0400-\u04ff]/.test(ru)?ru:base||ru
+  let result=''
+  for(let i=0;i<src.length;i++){
+    const pair=i+1<src.length?cityLetters[src.slice(i,i+2)]:undefined
+    result+=pair??cityLetters[src[i]]??cityLetters[src[i].normalize('NFD')[0]]??src[i]
+    if(pair!==undefined)i++
+  }
+  return result
+}
+
+// A calendar date has no timezone. Never shift it when the device changes timezone.
+export function calendarDate(iso,lang=getWebLang()){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return iso||''
+  const day=new Date(iso+'T12:00:00Z')
+  if(!Number.isFinite(day.valueOf())||day.toISOString().slice(0,10)!==iso)return iso
+  return new Intl.DateTimeFormat(intlLocale(lang),{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'}).format(day)
 }

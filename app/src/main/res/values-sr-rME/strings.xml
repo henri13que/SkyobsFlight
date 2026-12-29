@@ -284,7 +284,7 @@
     <string name="fl_candidates_n">кандидати %1$d</string>
     <string name="fl_close_track">Затвори траг</string>
     <string name="fl_conn_airport_change">Пресједање с промјеном аеродрома</string>
-    <string name="fl_conn_below_mct">Испод MCT</string>
+    <string name="fl_conn_below_mct">Премало времена за пресједање</string>
     <string name="fl_conn_risk">Ризик пропуштања пресједања</string>
     <string name="fl_conn_to_dep">Пресједање</string>
     <string name="fl_conn_to_gate">До затварања излаза</string>
@@ -314,7 +314,7 @@
     <string name="fl_manual_prefix">Ручно: %1$s</string>
     <string name="fl_manual_tracker_hint">Довољно је једно поље (ICAO24 или позивни знак). Ручни начин рада онемогућава двоструку провјеру и прати до слијетања.</string>
     <string name="fl_manual_tracker_title">Ручно праћење летова</string>
-    <string name="fl_mct_line">MCT ≈ %1$d мин · %2$s (%3$s)</string>
+    <string name="fl_mct_line">Минимално вријеме пресједања ≈ %1$d мин · %2$s (%3$s)</string>
     <string name="fl_mins_ago">%1$s · прије %2$d мин</string>
     <string name="fl_next_check_after">Сљедећа аутоматска провјера након %1$s</string>
     <string name="fl_no_http_code">Нема кода</string>
@@ -812,7 +812,7 @@
     <string name="to_airport322">%1$d км до аеродрома</string>
     <string name="todo321">Преостали задаци</string>
     <string name="transfer_empty">Нема предстојећих пресједања</string>
-    <string name="transfer_widget_desc">Одбројавање до затварања излаза и ризик пресједања (MCT).</string>
+    <string name="transfer_widget_desc">Одбројавање до затварања излаза и ризик пресједања.</string>
     <string name="transfer_widget_name">SkyObs · Пресједање</string>
     <string name="trip_active">Тренутно</string>
     <string name="trip_add_flight">Додај лет</string>

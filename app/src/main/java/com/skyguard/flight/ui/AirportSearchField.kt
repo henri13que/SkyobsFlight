@@ -77,7 +77,6 @@ fun AirportSearchField(
                 scheduleAirportLabel(selectedAirport, locale).orEmpty(),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.primary,
-                maxLines = 2,
             )
         } else {
             if (suggestions.isNotEmpty()) {
@@ -101,7 +100,6 @@ fun AirportSearchField(
                                 text = "${airport.iata} · ${airport.displayCity(locale)} · ${airport.displayName(locale)}",
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 fontSize = 12.sp,
-                                maxLines = 2,
                             )
                         }
                     }
