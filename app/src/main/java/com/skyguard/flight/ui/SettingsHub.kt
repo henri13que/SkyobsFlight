@@ -510,6 +510,8 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
         val quotaRows = remember(saved, quotaTick) { viewModel.monthlyQuotaRows() }
         var editingRow by remember { mutableStateOf<com.skyguard.flight.SourceQuotaRow?>(null) }
         var limitInput by remember { mutableStateOf("") }
+        var usedInput by remember { mutableStateOf("") }
+        var resetDayInput by remember { mutableStateOf("") }
         HubCard {
             Text(
                 tr("Нажмите на источник, чтобы задать свой расширенный лимит.", "Tap a source to set your own custom limit."),
@@ -523,18 +525,29 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
                     else -> MaterialTheme.colorScheme.primary
                 }
                 val period = if (row.isDaily) tr("/день", "/day") else tr("/мес", "/mo")
+                val metaSuffix = listOfNotNull(
+                    row.serverRemaining?.let { tr("ост. %1\$s", "left %1\$s").format(java.util.Locale.ROOT, it) },
+                    row.resetDay?.let { tr("сброс %1\$s-го", "resets day %1\$s").format(java.util.Locale.ROOT, it) },
+                ).joinToString(" · ")
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
                             editingRow = row
                             limitInput = row.limit.toString()
+                            usedInput = row.used.toString()
+                            resetDayInput = row.resetDay?.toString().orEmpty()
                         }
                         .padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(row.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text(row.label, style = MaterialTheme.typography.bodyMedium)
+                            if (metaSuffix.isNotBlank()) {
+                                Text(metaSuffix, style = MaterialTheme.typography.labelSmall, color = SkyTheme.colors.muted)
+                            }
+                        }
                         Text(
                             "${row.used} / ${row.limit}$period" + if (row.customLimit != null) " *" else "",
                             style = MaterialTheme.typography.labelMedium,
@@ -554,27 +567,45 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
                 onDismissRequest = { editingRow = null },
                 title = { Text(target.label) },
                 text = {
-                    androidx.compose.material3.OutlinedTextField(
-                        value = limitInput,
-                        onValueChange = { limitInput = it.filter(Char::isDigit).take(7) },
-                        label = { Text(if (target.isDaily) tr("Лимит в день", "Daily limit") else tr("Лимит в месяц", "Monthly limit")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = limitInput,
+                            onValueChange = { limitInput = it.filter(Char::isDigit).take(7) },
+                            label = { Text(if (target.isDaily) tr("Лимит в день", "Daily limit") else tr("Лимит в месяц", "Monthly limit")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = usedInput,
+                            onValueChange = { usedInput = it.filter(Char::isDigit).take(7) },
+                            label = { Text(tr("Уже потрачено в этом периоде", "Already used this period")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (!target.isDaily) {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = resetDayInput,
+                                onValueChange = { resetDayInput = it.filter(Char::isDigit).take(2) },
+                                label = { Text(tr("День сброса месяца (1–28)", "Monthly reset day (1–28)")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 },
                 confirmButton = {
                     androidx.compose.material3.TextButton(onClick = {
-                        val parsed = limitInput.toIntOrNull()
-                        if (parsed != null && parsed > 0) {
-                            viewModel.setCustomQuotaLimit(target.key, parsed)
-                            quotaTick++
-                        }
+                        val parsedLimit = limitInput.toIntOrNull()?.takeIf { it > 0 }
+                        val parsedUsed = usedInput.toIntOrNull()?.takeIf { it >= 0 }
+                        val parsedReset = resetDayInput.toIntOrNull()?.takeIf { it in 1..28 }
+                        viewModel.setQuotaSettings(target.key, parsedLimit, parsedUsed, parsedReset)
+                        quotaTick++
                         editingRow = null
                     }) { Text(tr("Сохранить", "Save")) }
                 },
                 dismissButton = {
                     androidx.compose.material3.TextButton(onClick = {
-                        viewModel.setCustomQuotaLimit(target.key, null)
+                        viewModel.setQuotaSettings(target.key, null, null, null)
                         quotaTick++
                         editingRow = null
                     }) { Text(tr("Сбросить", "Reset")) }

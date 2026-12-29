@@ -496,6 +496,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     fun requestStatistics(): String = repo.requestStatistics()
     internal fun monthlyQuotaRows(): List<SourceQuotaRow> = repo.monthlyQuotaRows()
     internal fun setCustomQuotaLimit(key: String, limit: Int?) = repo.setCustomQuotaLimit(key, limit)
+    internal fun setQuotaSettings(key: String, limit: Int?, usedNow: Int?, resetDay: Int?) =
+        repo.setQuotaSettings(key, limit, usedNow, resetDay)
     internal fun aeroDataBoxLimit(): ProviderQuotaObservation? = repo.aeroDataBoxLimit()
 
     /** Расширенный пример (8 рейсов с пересадками) для знакомства с приложением без ключей. */

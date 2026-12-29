@@ -194,6 +194,8 @@ class SkyGuardRepository(context: Context) {
     fun requestStatistics(): String = requestBudget.summary()
     internal fun monthlyQuotaRows(): List<SourceQuotaRow> = requestBudget.monthlyQuotaRows()
     internal fun setCustomQuotaLimit(key: String, limit: Int?) = requestBudget.setCustomQuotaLimit(key, limit)
+    internal fun setQuotaSettings(key: String, limit: Int?, usedNow: Int?, resetDay: Int?) =
+        requestBudget.setQuotaSettings(key, limit, usedNow, resetDay)
     internal fun aeroDataBoxLimit(): ProviderQuotaObservation? = requestBudget.aeroDataBoxObservation(storedKeys.rapidApi)
     fun positioningStatistics(): String = requestBudget.positioningSummary()
 

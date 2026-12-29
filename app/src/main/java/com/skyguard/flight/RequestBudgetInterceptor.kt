@@ -47,6 +47,8 @@ internal data class SourceQuotaRow(
     val limit: Int,
     val customLimit: Int?,
     val isDaily: Boolean,
+    val resetDay: Int? = null,
+    val serverRemaining: Int? = null,
 )
 
 internal class RequestBudgetInterceptor(
@@ -127,6 +129,14 @@ internal class RequestBudgetInterceptor(
             ) {
                 val apiKey = response.request.header("X-RapidAPI-Key").orEmpty()
                 recordAeroDataBoxQuota(apiKey, response, System.currentTimeMillis())
+            }
+            if (host == "opensky-network.org") {
+                response.header("X-Rate-Limit-Remaining")?.trim()?.toIntOrNull()?.takeIf { it >= 0 }?.let { rem ->
+                    prefs.edit {
+                        putInt("opensky_remaining", rem)
+                        putLong("opensky_remaining_at", System.currentTimeMillis())
+                    }
+                }
             }
             val code = response.code
             if (code == 429 || code == 401 || code == 403 || code >= 500) {
@@ -284,36 +294,84 @@ internal class RequestBudgetInterceptor(
         }
     }
 
+    private fun billingPeriodKey(nowMs: Long, isDaily: Boolean, resetDay: Int?): String {
+        val date = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+        if (isDaily) return date.toString()
+        val rDay = resetDay?.coerceIn(1, 28) ?: 1
+        val cycleDate = if (date.dayOfMonth < rDay) date.minusMonths(1) else date
+        return "${cycleDate.year}-${"%02d".format(cycleDate.monthValue)}-d$rDay"
+    }
+
     internal fun monthlyQuotaRows(): List<SourceQuotaRow> = synchronized(counterLock) {
         val nowMs = System.currentTimeMillis()
         val day = nowMs / 86_400_000L
         val month = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString().take(7)
         val sameDay = prefs.getLong("counter_day", -1) == day
         val sameMonth = prefs.getString("counter_month", null) == month
+        val openSkyRem = prefs.getInt("opensky_remaining", -1)
+            .takeIf { it >= 0 && prefs.getLong("opensky_remaining_at", 0L) / 86_400_000L == day }
         defaultQuotas
             .filter { q -> !Edition.play || absentInPlay.none { it in q.key } }
             .map { q ->
-                val used = if (q.isDaily) {
+                val resetDay = if (q.isDaily) null else prefs.getInt("reset_day:${q.key}", -1).takeIf { it in 1..28 }
+                val periodKey = billingPeriodKey(nowMs, q.isDaily, resetDay)
+                val rawUsed = if (q.isDaily) {
                     if (sameDay) q.hosts.sumOf { prefs.getLong("$it:network", 0) } else 0L
                 } else {
                     if (sameMonth) q.hosts.sumOf { prefs.getLong("month:$it", 0) } else 0L
                 }
+                val offset = if (prefs.getString("used_offset_period:${q.key}", null) == periodKey) {
+                    prefs.getLong("used_offset:${q.key}", 0L).coerceAtLeast(0L)
+                } else 0L
                 val custom = prefs.getInt("custom_limit:${q.key}", -1).takeIf { it > 0 }
+                val limit = custom ?: q.defaultLimit
+                val srvRem = if (q.key == "opensky_states") openSkyRem else null
+                val used = if (srvRem != null) {
+                    (limit - srvRem).coerceAtLeast(0).toLong()
+                } else {
+                    rawUsed + offset
+                }
                 SourceQuotaRow(
                     key = q.key,
                     label = q.label(),
                     used = used,
-                    limit = custom ?: q.defaultLimit,
+                    limit = limit,
                     customLimit = custom,
                     isDaily = q.isDaily,
+                    resetDay = resetDay,
+                    serverRemaining = srvRem,
                 )
             }
     }
 
-    internal fun setCustomQuotaLimit(key: String, limit: Int?) = synchronized(counterLock) {
+    internal fun setCustomQuotaLimit(key: String, limit: Int?) = setQuotaSettings(key, limit, null, null)
+
+    internal fun setQuotaSettings(key: String, limit: Int?, usedNow: Int?, resetDay: Int?) = synchronized(counterLock) {
+        val q = defaultQuotas.firstOrNull { it.key == key }
+        val nowMs = System.currentTimeMillis()
+        val day = nowMs / 86_400_000L
+        val month = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString().take(7)
+        val sameDay = prefs.getLong("counter_day", -1) == day
+        val sameMonth = prefs.getString("counter_month", null) == month
+        val rawUsed = if (q == null) 0L else if (q.isDaily) {
+            if (sameDay) q.hosts.sumOf { prefs.getLong("$it:network", 0) } else 0L
+        } else {
+            if (sameMonth) q.hosts.sumOf { prefs.getLong("month:$it", 0) } else 0L
+        }
+        val cleanResetDay = if (q?.isDaily == true) null else resetDay?.takeIf { it in 1..28 }
+        val periodKey = billingPeriodKey(nowMs, q?.isDaily == true, cleanResetDay)
         prefs.edit {
             if (limit != null && limit > 0) putInt("custom_limit:$key", limit)
             else remove("custom_limit:$key")
+            if (cleanResetDay != null && cleanResetDay > 1) putInt("reset_day:$key", cleanResetDay)
+            else remove("reset_day:$key")
+            if (usedNow != null && usedNow >= 0) {
+                putLong("used_offset:$key", (usedNow.toLong() - rawUsed).coerceAtLeast(0L))
+                putString("used_offset_period:$key", periodKey)
+            } else if (limit == null && resetDay == null) {
+                remove("used_offset:$key")
+                remove("used_offset_period:$key")
+            }
         }
     }
 
