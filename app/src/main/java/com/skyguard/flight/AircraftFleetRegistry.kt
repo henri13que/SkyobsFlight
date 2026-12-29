@@ -30,19 +30,19 @@ fun formatAircraftAge(years: Int, firstFlightYear: Int? = null): String {
     val clamped = years.coerceAtLeast(0)
     val yearText = when {
         clamped <= 0 -> tr("Новый борт (< 1 года)", "New aircraft (under 1 year)")
-        clamped % 100 in 11..14 -> tr("$clamped лет", "$clamped years")
-        clamped % 10 == 1 -> tr("$clamped год", "$clamped year")
-        clamped % 10 in 2..4 -> tr("$clamped года", "$clamped years")
-        else -> tr("$clamped лет", "$clamped years")
+        clamped % 100 in 11..14 -> tr("%1\$s лет", "%1\$s years").format(java.util.Locale.ROOT, clamped)
+        clamped == 1 || (clamped % 10 == 1 && activeUiLang() !in setOf("en", "de", "es")) -> tr("%1\$s год", "%1\$s year").format(java.util.Locale.ROOT, clamped)
+        clamped % 10 in 2..4 -> tr("%1\$s года", "%1\$s years").format(java.util.Locale.ROOT, clamped)
+        else -> tr("%1\$s лет", "%1\$s years").format(java.util.Locale.ROOT, clamped)
     }
-    return if (firstFlightYear != null) tr("$yearText (выпущен в $firstFlightYear г.)", "$yearText (built in $firstFlightYear)") else yearText
+    return if (firstFlightYear != null) tr("%1\$s (выпущен в %2\$s г.)", "%1\$s (built in %2\$s)").format(java.util.Locale.ROOT, yearText, firstFlightYear) else yearText
 }
 
 internal fun ageFromFirstFlight(raw: String?, today: java.time.LocalDate = java.time.LocalDate.now()): String? {
     val date = raw?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return null
     if (date.year < 1950 || date.isAfter(today)) return null
     return formatAircraftAge(java.time.Period.between(date, today).years) +
-        tr(" (первый полёт в ${date.year} г.)", " (first flight in ${date.year})")
+        tr(" (первый полёт в %1\$s г.)", " (first flight in %1\$s)").format(java.util.Locale.ROOT, date.year)
 }
 
 fun ageFromYear(year: Int?): String? {

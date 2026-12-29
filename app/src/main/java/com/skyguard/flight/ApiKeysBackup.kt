@@ -192,7 +192,7 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
                     requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
                 }
                 BackupReminder.markSaved(context, BackupKind.KEYS)
-                status = tr("Файл .skyobs-keys сохранён (ключей: ${exportable.size}). Загружайте в браузер и Telegram.", ".skyobs-keys file saved (keys: ${exportable.size}). You can load it in the browser and Telegram.")
+                status = tr("Файл .skyobs-keys сохранён (ключей: %1\$s). Загружайте в браузер и Telegram.", ".skyobs-keys file saved (keys: %1\$s). You can load it in the browser and Telegram.").format(java.util.Locale.ROOT, exportable.size)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -216,7 +216,7 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
                     val data = ApiKeysBackup.encodePlainJson(keys)
                     requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
                 }
-                status = tr("Открытый JSON сохранён (ключей: ${exportable.size}). Удалите файл после передачи клиенту.", "Plain JSON saved (keys: ${exportable.size}). Delete the file after giving it to the client.")
+                status = tr("Открытый JSON сохранён (ключей: %1\$s). Удалите файл после передачи клиенту.", "Plain JSON saved (keys: %1\$s). Delete the file after giving it to the client.").format(java.util.Locale.ROOT, exportable.size)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -244,7 +244,7 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
                 onClick = { dialogOpen = true },
                 shape = MaterialTheme.shapes.small,
             ) {
-                Text(if (working) tr("Шифрование…", "Encrypting…") else tr("Выгрузить .skyobs-keys (${exportable.size})", "Export .skyobs-keys (${exportable.size})"))
+                Text(if (working) tr("Шифрование…", "Encrypting…") else tr("Выгрузить .skyobs-keys (%1\$s)", "Export .skyobs-keys (%1\$s)").format(java.util.Locale.ROOT, exportable.size))
             }
         }
         if (!Edition.play) TextButton(
@@ -266,7 +266,7 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        tr("В файл попадут: ${ApiKeysBackup.keySourceLabels(exportable)}. Придумайте пароль от 12 символов — без него файл не расшифровать.", "The file will contain: ${ApiKeysBackup.keySourceLabels(exportable)}. Choose a password of at least 12 characters. The file can't be opened without it."),
+                        tr("В файл попадут: %1\$s. Придумайте пароль от 12 символов — без него файл не расшифровать.", "The file will contain: %1\$s. Choose a password of at least 12 characters. The file can't be opened without it.").format(java.util.Locale.ROOT, ApiKeysBackup.keySourceLabels(exportable)),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
@@ -306,7 +306,7 @@ internal fun ApiKeysBackupPanel(keys: ApiKeys) {
             title = { Text(tr("Экспорт JSON без пароля", "Export JSON without a password")) },
             text = {
                 Text(
-                    tr("Внимание: ключи (${ApiKeysBackup.keySourceLabels(exportable)}) будут сохранены В ОТКРЫТОМ ВИДЕ без шифрования!\n\nНе отправляйте файл в открытых чатах и удалите его после импорта клиентом. Для личного хранения используйте .skyobs-keys.", "Warning: the keys (${ApiKeysBackup.keySourceLabels(exportable)}) will be saved AS PLAIN TEXT, without encryption.\n\nDon't send the file in open chats, and delete it once the client has imported it. For your own storage, use .skyobs-keys."),
+                    tr("Внимание: ключи (%1\$s) будут сохранены В ОТКРЫТОМ ВИДЕ без шифрования!\n\nНе отправляйте файл в открытых чатах и удалите его после импорта клиентом. Для личного хранения используйте .skyobs-keys.", "Warning: the keys (%1\$s) will be saved AS PLAIN TEXT, without encryption.\n\nDon't send the file in open chats, and delete it once the client has imported it. For your own storage, use .skyobs-keys.").format(java.util.Locale.ROOT, ApiKeysBackup.keySourceLabels(exportable)),
                     style = MaterialTheme.typography.bodySmall,
                 )
             },
@@ -401,7 +401,7 @@ internal fun TesterKeysTabPanel(
                 }
                 lastFileName = fileName
                 lastPassword = secret
-                exportStatus = tr("Готово: $fileName (ключей: ${keysSnapshot.size} — ${ApiKeysBackup.keySourceLabels(keysSnapshot)}).", "Done: $fileName (keys: ${keysSnapshot.size}, ${ApiKeysBackup.keySourceLabels(keysSnapshot)}).")
+                exportStatus = tr("Готово: %1\$s (ключей: %2\$s — %3\$s).", "Done: %1\$s (keys: %2\$s, %3\$s).").format(java.util.Locale.ROOT, fileName, keysSnapshot.size, ApiKeysBackup.keySourceLabels(keysSnapshot))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -530,14 +530,14 @@ internal fun TesterKeysTabPanel(
             ) {
                 Text(
                     if (exportWorking) tr("Шифрование…", "Encrypting…")
-                    else tr("Создать .skyobs-keys (${draftMap.size})", "Create .skyobs-keys (${draftMap.size})"),
+                    else tr("Создать .skyobs-keys (%1\$s)", "Create .skyobs-keys (%1\$s)").format(java.util.Locale.ROOT, draftMap.size),
                 )
             }
             if (exportStatus.isNotBlank()) {
                 Text(exportStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             if (lastFileName.isNotBlank() && lastPassword.isNotBlank()) {
-                val note = tr("SkyObs: откройте Настройки → Ключи → Импорт .skyobs-keys, выберите $lastFileName и введите пароль: $lastPassword (рейсы и личные данные не затрагиваются).", "SkyObs: open Settings → Keys → Import .skyobs-keys, choose $lastFileName and enter the password: $lastPassword (flights and personal data are not affected).")
+                val note = tr("SkyObs: откройте Настройки → Ключи → Импорт .skyobs-keys, выберите %1\$s и введите пароль: %2\$s (рейсы и личные данные не затрагиваются).", "SkyObs: open Settings → Keys → Import .skyobs-keys, choose %1\$s and enter the password: %2\$s (flights and personal data are not affected).").format(java.util.Locale.ROOT, lastFileName, lastPassword)
                 OutlinedButton(
                     onClick = {
                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -617,7 +617,7 @@ internal fun TesterKeysTabPanel(
             title = { Text(tr("Подтвердите импорт ключей", "Confirm the key import")) },
             text = {
                 Text(
-                    tr("Будут обновлены ключи: ${ApiKeysBackup.keySourceLabels(map)}.\n\nРейсы, посадочные талоны, архив и статистика останутся без изменений.", "These keys will be updated: ${ApiKeysBackup.keySourceLabels(map)}.\n\nFlights, boarding passes, the archive and statistics stay as they are."),
+                    tr("Будут обновлены ключи: %1\$s.\n\nРейсы, посадочные талоны, архив и статистика останутся без изменений.", "These keys will be updated: %1\$s.\n\nFlights, boarding passes, the archive and statistics stay as they are.").format(java.util.Locale.ROOT, ApiKeysBackup.keySourceLabels(map)),
                     style = MaterialTheme.typography.bodySmall,
                 )
             },
@@ -627,7 +627,7 @@ internal fun TesterKeysTabPanel(
                         importPreview = null
                         val updated = ApiKeysBackup.applyImported(currentKeys, map)
                         onApplyImportedKeys(updated)
-                        exportStatus = tr("Импортированы ключи: ${ApiKeysBackup.keySourceLabels(map)}.", "Keys imported: ${ApiKeysBackup.keySourceLabels(map)}.")
+                        exportStatus = tr("Импортированы ключи: %1\$s.", "Keys imported: %1\$s.").format(java.util.Locale.ROOT, ApiKeysBackup.keySourceLabels(map))
                     },
                     shape = MaterialTheme.shapes.small,
                 ) { Text(tr("Применить", "Apply")) }

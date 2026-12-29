@@ -1,7 +1,7 @@
 // Only the Pages worker imports this file. Optional server-side OAG auto-poll uses env.OAG_KEY secret only.
 import {formatCountryTip,formatCountryShortTip,isRuAirportCode} from './country-info.mjs'
 import {oagQuery,parseFlights} from './normalize.mjs'
-import {statusEn,weatherEn} from './terms.mjs'
+import {statusEn,weatherEn,WEATHER_EN_TERMS,aircraftAgeText} from './terms.mjs'
 import {botIntlLocale,botTr,normalizeBotLang} from './bot-i18n.mjs'
 const agentDay=86400000
 const PRE_DEP_WINDOW_MS=3*3600000
@@ -324,8 +324,8 @@ async function telegramSend(env,id,text,replyMarkup){
 function displayNo(n){
   return String(n||'').replace(/\s/g,'').toUpperCase().replace(/^([A-Z]{3}|[A-Z]\d|\d[A-Z]|[A-Z]{2})0+(?=\d)/,'$1')
 }
-function hm(ms,zone){
-  return new Intl.DateTimeFormat('ru-RU',{timeZone:zone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ms)
+function hm(ms,zone,lang){
+  return new Intl.DateTimeFormat(botIntlLocale(lang),{timeZone:zone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ms)
 }
 function dayKey(ms,zone){
   return new Intl.DateTimeFormat('sv-SE',{timeZone:zone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(ms)
@@ -333,21 +333,30 @@ function dayKey(ms,zone){
 function shortDay(ms,zone,lang=false){
   return new Intl.DateTimeFormat(botIntlLocale(lang),{timeZone:zone||'UTC',day:'numeric',month:'short'}).format(ms)
 }
-function youngAircraftAge(age){
+function youngAircraftAge(age,lang){
   const m=/^(\d{1,2})\b/.exec(String(age||'').trim())
-  return m&&Number(m[1])<10?String(age).trim():null
+  return m&&Number(m[1])<10?aircraftAgeText(String(age).trim(),lang):null
 }
 function briefDuration(ms,lang){
-  const nonRu=normalizeBotLang(lang)!=='ru'
+  const code=normalizeBotLang(lang)
+  const [hour,minute]={ru:[' ч',' мин'],en:['h','m'],de:[' Std.',' Min.'],sr:[' ч',' мин'],'cnr-Cyrl':[' ч',' мин']}[code]||[' h',' min']
   const m=Math.max(1,Math.round(Math.abs(ms)/60000))
   const h=Math.floor(m/60),min=m%60
-  return [h?h+(nonRu?'h':' ч'):'',min||!h?min+(nonRu?'m':' мин'):''].filter(Boolean).join(' ')
+  return [h?h+hour:'',min||!h?min+minute:''].filter(Boolean).join(' ')
+}
+const alertWeatherPattern=new RegExp('(?<![a-z])('+WEATHER_EN_TERMS.map(term=>term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?![a-z])','gi')
+function alertWeather(raw,lang){
+  if(lang==='ru')return raw
+  return weatherEn(raw).replace(alertWeatherPattern,match=>{
+    const term=WEATHER_EN_TERMS.find(key=>key.toLowerCase()===match.toLowerCase())
+    return botTr(match,term||match,lang)
+  })
 }
 function formatAlertText(changes,legs,lang=false){
   const activeLang=normalizeBotLang(lang)
   const nonRu=activeLang!=='ru'
   const t=(ru,en)=>botTr(ru,en,activeLang)
-  const status=v=>nonRu?statusEn(v):v,weather=v=>nonRu?weatherEn(v):v
+  const status=v=>t(v,statusEn(v)),weather=v=>alertWeather(v,activeLang)
   const byLeg=new Map()
   for(const e of changes){
     if(!byLeg.has(e.i))byLeg.set(e.i,[])
@@ -361,7 +370,7 @@ function formatAlertText(changes,legs,lang=false){
     const depZone=leg.zone||'UTC'
     const arrZone=leg.destinationZone||depZone
     const baseDay=dayKey(leg.depActual||leg.depEstimate||leg.departure,depZone)
-    const fmtTime=(ms,z)=>hm(ms,z)+(dayKey(ms,z)!==baseDay?' ('+shortDay(ms,z,activeLang)+')':'')
+    const fmtTime=(ms,z)=>hm(ms,z,activeLang)+(dayKey(ms,z)!==baseDay?' ('+shortDay(ms,z,activeLang)+')':'')
     const depT=leg.depActual||leg.depEstimate||leg.departure
     const arrT=leg.arrActual||leg.arrEstimate||leg.arrival
     const landedEvent=items.find(e=>e.field==='arrActual')||items.find(e=>e.field==='status'&&/прибыл|приземлился|arrived|landed/i.test(String(e.to)))
@@ -372,18 +381,18 @@ function formatAlertText(changes,legs,lang=false){
     const critical=criticalStatus(statusEvent?.to)
     if(critical){
       const route=leg.from+' → '+leg.to
-      const plan=shortDay(leg.departure,depZone,activeLang)+', '+hm(leg.departure,depZone)
+      const plan=shortDay(leg.departure,depZone,activeLang)+', '+hm(leg.departure,depZone,activeLang)
       blocks.push(critical==='cancelled'
         ?(nonRu
-          ?'❌ Flight '+num+' '+t('отменён','is cancelled')+'\n'+route+' · '+t('вылет по плану','scheduled departure')+' '+plan+'\n'+t('Уточните у авиакомпании замену рейса или возврат.','Ask the airline about another flight or a refund.')
+          ?'❌ '+t('Рейс','Flight')+' '+num+' '+t('отменён','is cancelled')+'\n'+route+' · '+t('вылет по плану','scheduled departure')+' '+plan+'\n'+t('Уточните у авиакомпании замену рейса или возврат.','Ask the airline about another flight or a refund.')
           :'❌ Рейс '+num+' отменён\n'+route+' · вылет по плану '+plan+'\nУточните у авиакомпании замену рейса или возврат.')
         :(nonRu
-          ?'⚠️ Flight '+num+' '+t('изменён маршрут','is diverted')+'\n'+route+' · the aircraft is not going to '+leg.to+' as planned. Ask the airline for the new arrival airport.'
+          ?'⚠️ '+t('Рейс','Flight')+' '+num+' '+t('изменён маршрут','is diverted')+'\n'+route+' · '+t('Новый аэропорт прилёта уточняйте у авиакомпании.','Ask the airline for the new arrival airport.')
           :'⚠️ У рейса '+num+' изменён маршрут\n'+route+' · самолёт не следует в '+leg.to+' по плану. Новый аэропорт прилёта уточняйте у авиакомпании.'))
       continue
     }
     if(criticalStatus(statusEvent?.from)==='cancelled'&&!landedEvent&&!takeoffEvent){
-      lines.push(nonRu?'✅ Flight '+num+' '+t('снова выполняется, отмена снята','is operating again, the cancellation is withdrawn'):'✅ Рейс '+num+' снова выполняется, отмена снята',t('Вылет: ','Departure: ')+fmtTime(depT,depZone))
+      lines.push(nonRu?'✅ '+t('Рейс','Flight')+' '+num+' '+t('снова выполняется, отмена снята','is operating again, the cancellation is withdrawn'):'✅ Рейс '+num+' снова выполняется, отмена снята',t('Вылет: ','Departure: ')+fmtTime(depT,depZone))
       headerShown=true
     }
     if(landedEvent){
@@ -391,7 +400,7 @@ function formatAlertText(changes,legs,lang=false){
       const extras=[leg.arrivalTerminal?t('терм. ','term. ')+leg.arrivalTerminal:null,leg.baggage?t('багаж ','baggage belt ')+leg.baggage:null].filter(Boolean).join(' · ')
       lines.push('🛬 '+num+t(' прибыл в ',' arrived at ')+fmtTime(arrAt,arrZone)+(extras?' · '+extras:''))
       if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+weather(leg.destinationWeather))
-      const tip=formatCountryShortTip(leg.to,undefined,nonRu)
+      const tip=formatCountryShortTip(leg.to,undefined,botIntlLocale(activeLang))
       if(tip)lines.push(tip)
       headerShown=true
     }else if(takeoffEvent){
@@ -399,10 +408,10 @@ function formatAlertText(changes,legs,lang=false){
       const durText=arrT>depAt?t(' · в пути ~',' · flight time ~')+briefDuration(arrT-depAt,activeLang):''
       const etaText=arrT>depAt?t(' · прилёт около ',' · arrival around ')+fmtTime(arrT,arrZone):''
       lines.push('🛫 '+num+t(' вылетел в ',' departed at ')+fmtTime(depAt,depZone)+durText+etaText)
-      const acLine=[leg.model,leg.registration,youngAircraftAge(leg.age)].filter(Boolean).join(' · ')
+      const acLine=[leg.model,leg.registration,youngAircraftAge(leg.age,activeLang)].filter(Boolean).join(' · ')
       if(acLine)lines.push('🛩 '+acLine)
       if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+weather(leg.destinationWeather))
-      const tip=formatCountryTip(leg.to,undefined,nonRu)
+      const tip=formatCountryTip(leg.to,undefined,botIntlLocale(activeLang))
       if(tip)lines.push(tip)
       headerShown=true
     }
@@ -449,7 +458,7 @@ export function formatFavtDepartureAlert(flightNumber,airport,notice,lang=false)
     :notice?.state==='approval'
     ?(nonRu?'⚠️ Rosaviatsia · '+code+': '+t('аэропорт принимает и выпускает рейсы по согласованию','arrivals and departures only by approval'):'⚠️ Росавиация · '+code+': аэропорт принимает и выпускает рейсы по согласованию')
     :(nonRu?'⚠️ Rosaviatsia · '+code+': '+t('введены ограничения на приём и выпуск ВС','arrivals and departures are restricted'):'⚠️ Росавиация · '+code+': введены ограничения на приём и выпуск ВС')
-  const when=notice?.at?shortDay(notice.at,'Europe/Moscow',activeLang)+', '+hm(notice.at,'Europe/Moscow'):''
+  const when=notice?.at?shortDay(notice.at,'Europe/Moscow',activeLang)+', '+hm(notice.at,'Europe/Moscow',activeLang):''
   const posted=when?(nonRu?t('Сообщение от ','Posted ')+when+t(' МСК',' Moscow time'):'Сообщение от '+when+' МСК'):''
   return [head,t('Рейс вылета: ','Departing flight: ')+num,posted,excerpt&&(nonRu?t('','Original message in Russian: '):'')+excerpt].filter(Boolean).join('\n')
 }
@@ -656,8 +665,8 @@ export function formatSubscriptionSummary(card,lang='ru'){
     const depT=leg.depActual||leg.depEstimate||leg.departure
     const arrT=leg.arrActual||leg.arrEstimate||leg.arrival
     const dateStr=depT?shortDay(depT,depZone,activeLang):''
-    const times=depT&&arrT?hm(depT,depZone)+' → '+hm(arrT,arrZone):''
-    const statusText=leg.status?(nonRu?statusEn(leg.status):leg.status):t('По расписанию','Scheduled')
+    const times=depT&&arrT?hm(depT,depZone,activeLang)+' → '+hm(arrT,arrZone,activeLang):''
+    const statusText=leg.status?t(leg.status,statusEn(leg.status)):t('По расписанию','Scheduled')
     const legPrefix=legs.length>1?displayNo(leg.number)+' ('+leg.from+' → '+leg.to+') · ':''
     lines.push('📅 '+legPrefix+[dateStr,times,statusText].filter(Boolean).join(' · '))
     const facts=[
@@ -668,9 +677,9 @@ export function formatSubscriptionSummary(card,lang='ru'){
       leg.baggage?t('Багаж: ','Baggage belt: ')+leg.baggage:null,
     ].filter(Boolean)
     if(facts.length)lines.push(facts.join(' · '))
-    const acLine=[leg.model,leg.registration,youngAircraftAge(leg.age)].filter(Boolean).join(' · ')
+    const acLine=[leg.model,leg.registration,youngAircraftAge(leg.age,activeLang)].filter(Boolean).join(' · ')
     if(acLine)lines.push('🛩 '+acLine)
-    if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+(nonRu?weatherEn(leg.destinationWeather):leg.destinationWeather))
+    if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+alertWeather(leg.destinationWeather,activeLang))
   }
   lines.push(t('Отключить все уведомления — /stop','To turn off all notifications, send /stop'))
   return lines.join('\n')

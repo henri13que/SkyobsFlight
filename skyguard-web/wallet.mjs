@@ -1,3 +1,4 @@
+import {uiFormat} from './i18n.mjs'
 import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 // Local boarding pass wallet (never uploaded to server).
 // Supports IATA BCBP (M1..M9 + unique/repeated fields), Apple Wallet .pkpass parity
@@ -12,6 +13,7 @@ import { visaScope, visaAvailable, loadDocsProfile, IATA_TIMATIC_URL } from './v
 import { isRuAirportCode } from './country-info.mjs'
 import {
   airlineByNumericCode,
+  localizedBcbpLabel,
   bcbpDocCheckStatusRu,
   bcbpDocTypeRu,
   bcbpPassengerDescriptionRu,
@@ -23,7 +25,7 @@ import {
 } from './pass-enrich.mjs'
 import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
 import { computeBoardingDeadlines, extractEmbeddedJpegsFromPdf, groupPassesByFlight, haversineKm } from './boarding-rules.mjs'
-import { formatBaggageI18n, getWebLang, tr } from './i18n.mjs'
+import { formatBaggageI18n, getWebLang, tr, translateText } from './i18n.mjs'
 import { placeCode } from './pass-code.mjs'
 import { readStored } from './model.mjs'
 import { decodeBarcodeFromFile } from './barcode-scan.mjs'
@@ -1218,7 +1220,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const delBtn = el(card, 'button', t('Удалить', 'Delete'), 'quiet danger miniBtn')
       delBtn.type = 'button'
       delBtn.onclick = () => {
-        if (!confirm(tr('Удалить талон ' + view.number + '?', 'Delete the pass ' + view.number + '?'))) return
+        if (!confirm(uiFormat(tr('Удалить талон %1$s?','Delete the pass %1$s?'),view.number))) return
         const next = passes.filter(p => p.id !== pass.id)
         if (savePasses(next)) { passes = next; paint() }
       }
@@ -1351,14 +1353,14 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '')
       if (seatInfo) el(extraFold, 'small', `Место ${view.seat}: ${seatInfo.label}`, 'passHintLine')
       if (view.docCheckStatus) {
-        el(extraFold, 'small', 'Документы: ' + bcbpDocCheckStatusRu(view.docCheckStatus), view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')
+        el(extraFold, 'small', t('Документы', 'Documents') + ': ' + localizedBcbpLabel(bcbpDocCheckStatusRu, view.docCheckStatus, lang), view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')
       }
       const bcbpMeta = [
-        view.passengerStatus && ('Статус: ' + bcbpPassengerStatusRu(view.passengerStatus)),
-        view.passengerDescription && ('Пассажир: ' + bcbpPassengerDescriptionRu(view.passengerDescription)),
-        view.checkInSource && ('Регистрация: ' + bcbpSourceRu(view.checkInSource)),
-        view.issueSource && ('Оформлен: ' + bcbpSourceRu(view.issueSource)),
-        view.docType && ('Документ: ' + bcbpDocTypeRu(view.docType)),
+        view.passengerStatus && (t('Статус', 'Status') + ': ' + localizedBcbpLabel(bcbpPassengerStatusRu, view.passengerStatus, lang)),
+        view.passengerDescription && (t('Пассажир', 'Passenger') + ': ' + localizedBcbpLabel(bcbpPassengerDescriptionRu, view.passengerDescription, lang)),
+        view.checkInSource && (t('Регистрация', 'Check-in') + ': ' + localizedBcbpLabel(bcbpSourceRu, view.checkInSource, lang)),
+        view.issueSource && (t('Оформлен', 'Issued') + ': ' + localizedBcbpLabel(bcbpSourceRu, view.issueSource, lang)),
+        view.docType && (t('Документ', 'Document') + ': ' + localizedBcbpLabel(bcbpDocTypeRu, view.docType, lang)),
       ].filter(Boolean)
       for (const m of bcbpMeta) el(extraFold, 'small', m, 'passHintLine')
       if (pass.backFields?.length) {
@@ -1375,15 +1377,19 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const passBags = allBags.filter(b => b.passId === pass.id)
         const totalKg = totalBaggageWeightKg(passBags)
         const bagFold = el(card, 'details', '', 'walletDocCheck')
-        const bagSumParts = ['Багаж и бирки']
-        if (passBags.length) bagSumParts.push(`${passBags.length} шт.`)
-        if (totalKg > 0) bagSumParts.push(`${totalKg} кг`)
+        const bagText = value => translateText(value, lang)
+        const weightText = value => value.toLocaleString(intlLocale(lang), { maximumFractionDigits: 1 }) + ' ' + t('кг', 'kg')
+        const tagText = value => t('Бирка', 'Tag') + ' ' + value
+        const carrierText = decoded => decoded.airlineName || t('код', 'code') + ' ' + decoded.airlineCode
+        const bagSumParts = [t('Багаж и бирки', 'Baggage & tags')]
+        if (passBags.length) bagSumParts.push(passBags.length + ' ' + t('шт.', 'pcs'))
+        if (totalKg > 0) bagSumParts.push(weightText(totalKg))
         el(bagFold, 'summary', bagSumParts.join(' · '))
-        el(bagFold, 'small', t('Норма по талону: ', 'Pass allowance: ') + formatBaggageI18n(view.baggage, lang), 'passHintLine')
-        if (matched?.baggage) el(bagFold, 'small', 'Лента выдачи: ' + matched.baggage, 'passHintLine live')
+        el(bagFold, 'small', t('Норма по талону:', 'Pass allowance:') + ' ' + formatBaggageI18n(view.baggageInfo, lang), 'passHintLine')
+        if (matched?.baggage) el(bagFold, 'small', t('Лента выдачи', 'Baggage belt') + ': ' + matched.baggage, 'passHintLine live')
         const rulesUrl = baggageRulesFor(view.number || matched?.number || '')
         if (rulesUrl) {
-          const a = el(bagFold, 'a', `Правила багажа · ${(view.number || matched?.number || '').slice(0, 2).toUpperCase()}`, 'miniBtn')
+          const a = el(bagFold, 'a', `${t('Правила багажа', 'Baggage rules')} · ${(view.number || matched?.number || '').slice(0, 2).toUpperCase()}`, 'miniBtn')
           a.href = rulesUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'
         }
         const statusLabels = Object.fromEntries(BAGGAGE_STATUSES)
@@ -1391,23 +1397,25 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         for (const bag of passBags) {
           const row = el(bagFold, 'div', '', 'docRow')
           const decoded = parseBagTag(bag.tagNumber)
-          const title = bag.label || (bag.kind === 'cabin' ? 'Ручная кладь' : bag.kind === 'special' ? 'Спецбагаж' : 'Чемодан')
-          el(row, 'strong', `${title} · ${kindLabels[bag.kind] || ''}${bag.weightKg ? ` · ${bag.weightKg} кг` : ''}`)
+          const title = bag.label || bagText(bag.kind === 'cabin' ? 'Ручная кладь' : bag.kind === 'special' ? 'Спецбагаж' : 'Чемодан')
+          const details = [title, bagText(kindLabels[bag.kind] || '')]
+          if (bag.weightKg) details.push(weightText(bag.weightKg))
+          el(row, 'strong', details.filter(Boolean).join(' · '))
           if (decoded) {
-            el(row, 'small', `Бирка ${decoded.formattedPlate} · ${decoded.airlineName || 'код ' + decoded.airlineCode}`, 'passHintLine')
+            el(row, 'small', [tagText(decoded.formattedPlate), carrierText(decoded)].join(' · '), 'passHintLine')
           } else if (bag.tagNumber) {
-            el(row, 'small', `Бирка ${bag.tagNumber}`, 'passHintLine')
+            el(row, 'small', tagText(bag.tagNumber), 'passHintLine')
           }
           if (bag.notes) el(row, 'small', bag.notes, 'passHintLine')
           const acts = el(row, 'div', '', 'walletActions')
-          const stBtn = el(acts, 'button', statusLabels[bag.status] || bag.status, 'docChip' + (bag.status === 'received' ? ' active' : ''))
+          const stBtn = el(acts, 'button', bagText(statusLabels[bag.status] || bag.status), 'docChip' + (bag.status === 'received' ? ' active' : ''))
           stBtn.type = 'button'
           stBtn.onclick = () => {
             const nextList = loadBaggageItems().map(x => x.id === bag.id ? { ...x, status: nextBaggageStatus(x.status), updatedAt: Date.now() } : x)
             saveBaggageItems(nextList)
             renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled, onNotice, onOpenPassViewer, onPassAdded, onTrackPass })
           }
-          const delBtn = el(acts, 'button', 'Удалить', 'quiet miniBtn')
+          const delBtn = el(acts, 'button', t('Удалить', 'Delete'), 'quiet miniBtn')
           delBtn.type = 'button'
           delBtn.onclick = () => {
             saveBaggageItems(loadBaggageItems().filter(x => x.id !== bag.id))
@@ -1415,19 +1423,21 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           }
         }
         const addForm = el(bagFold, 'details', '', 'walletTextFold')
-        el(addForm, 'summary', '+ Добавить чемодан / бирку')
-        const lblIn = el(addForm, 'input'); lblIn.placeholder = 'Описание (например, чёрный Samsonite)'; lblIn.maxLength = 80
-        const tagIn = el(addForm, 'input'); tagIn.placeholder = 'Номер бирки (10 цифр, напр. 0235123456)'; tagIn.maxLength = 24
-        const wtIn = el(addForm, 'input'); wtIn.placeholder = 'Вес, кг'; wtIn.type = 'number'; wtIn.step = '0.1'; wtIn.min = '0'; wtIn.max = '200'
-        const noteIn = el(addForm, 'input'); noteIn.placeholder = 'Заметка (хрупкое, self-transfer...)'; noteIn.maxLength = 180
+        el(addForm, 'summary', bagText('+ Добавить чемодан / бирку'))
+        const lblIn = el(addForm, 'input'); lblIn.placeholder = bagText('Описание (например, чёрный Samsonite)'); lblIn.maxLength = 80
+        const tagIn = el(addForm, 'input'); tagIn.placeholder = bagText('Номер бирки (10 цифр, напр. 0235123456)'); tagIn.maxLength = 24
+        const wtIn = el(addForm, 'input'); wtIn.placeholder = bagText('Вес, кг'); wtIn.type = 'number'; wtIn.step = '0.1'; wtIn.min = '0'; wtIn.max = '200'
+        const noteIn = el(addForm, 'input'); noteIn.placeholder = bagText('Заметка (хрупкое, self-transfer...)'); noteIn.maxLength = 180
         const tagHint = el(addForm, 'small', '', 'passHintLine')
         tagIn.oninput = () => {
           const p = parseBagTag(tagIn.value)
-          tagHint.textContent = p ? `Распознано: ${p.formattedPlate} · ${p.airlineName || 'код ' + p.airlineCode}` : (tagIn.value.trim() ? 'Ожидается 9–10 цифр IATA' : '')
+          tagHint.textContent = p
+            ? t('Распознано', 'Recognised') + ': ' + [p.formattedPlate, carrierText(p)].join(' · ')
+            : (tagIn.value.trim() ? bagText('Ожидается 9–10 цифр IATA') : '')
         }
         const kindSel = el(addForm, 'select')
-        for (const [k, v] of BAGGAGE_KINDS) { const o = el(kindSel, 'option', v); o.value = k }
-        const saveBagBtn = el(addForm, 'button', 'Сохранить багаж', 'primary miniBtn')
+        for (const [k, v] of BAGGAGE_KINDS) { const o = el(kindSel, 'option', bagText(v)); o.value = k }
+        const saveBagBtn = el(addForm, 'button', bagText('Сохранить багаж'), 'primary miniBtn')
         saveBagBtn.type = 'button'
         saveBagBtn.onclick = () => {
           const id = 'b_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6)

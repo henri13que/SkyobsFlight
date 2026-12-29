@@ -47,7 +47,7 @@ internal data class BoostReport(
         return if (fieldsFilled.isNotEmpty()) {
             "$src → " + tr("обновлено", "updated") + ": " + fieldsFilled.joinToString(", ")
         } else {
-            tr("$src → новых полей не получено", "$src → no new fields")
+            tr("%1\$s → новых полей не получено", "%1\$s → no new fields").format(java.util.Locale.ROOT, src)
         }
     }
 }

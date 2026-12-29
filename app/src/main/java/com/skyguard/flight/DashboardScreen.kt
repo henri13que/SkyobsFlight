@@ -353,10 +353,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 if (tracked != null) {
                     viewModel.trackManualFlight(tracked)
                     viewModel.notifySnackbar(
-                        tr(
-                            "\u2713 Билет сохранён в Кошелёк, рейс ${tracked.flightNumber} добавлен в «Рейсы»",
-                            "\u2713 Ticket saved to Wallet, flight ${tracked.flightNumber} added to Flights",
-                        ),
+                        tr("✓ Билет сохранён в Кошелёк, рейс %1\$s добавлен в «Рейсы»", "✓ Ticket saved to Wallet, flight %1\$s added to Flights").format(java.util.Locale.ROOT, tracked.flightNumber),
                     )
                 } else {
                     walletDocuments = true

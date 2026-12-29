@@ -41,13 +41,13 @@
     try { localStorage.setItem(KEY, mode) } catch {}
     apply()
   }
-  function picker(en = false) {
+  function picker(en = false, t = (ru, english) => en ? english : ru) {
     const row = document.createElement('div'), label = document.createElement('span'), group = document.createElement('div')
     row.className = 'themePick'
-    label.textContent = en ? 'Appearance' : 'Оформление'
+    label.textContent = t('Оформление', 'Appearance')
     group.setAttribute('role', 'radiogroup')
     group.setAttribute('aria-label', label.textContent)
-    for (const [id, text] of en ? [['auto', 'System'], ['light', 'Light'], ['dark', 'Dark']] : [['auto', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']]) {
+    for (const [id, text] of [['auto', t('Как в системе', 'System')], ['light', t('Светлая', 'Light')], ['dark', t('Тёмная', 'Dark')]]) {
       const b = document.createElement('button')
       b.type = 'button'; b.dataset.themeMode = id; b.textContent = text
       b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(id === mode))
@@ -58,10 +58,10 @@
     const forms = document.createElement('div'), title = document.createElement('span')
     const options = document.createElement('div')
     forms.className = 'themePick formPick'
-    title.textContent = en ? 'Interface shape' : 'Форма интерфейса'
+    title.textContent = t('Форма интерфейса', 'Interface shape')
     options.setAttribute('role', 'radiogroup')
     options.setAttribute('aria-label', title.textContent)
-    for (const [id, text] of [['clean', en ? 'Clean lines' : 'Чёткие линии'], ['soft', en ? 'Soft curves' : 'Мягкие формы']]) {
+    for (const [id, text] of [['clean', t('Чёткие линии', 'Clean lines')], ['soft', t('Мягкие формы', 'Soft curves')]]) {
       const b = document.createElement('button')
       b.type = 'button'
       b.dataset.formMode = id

@@ -144,7 +144,7 @@ object WuWeatherUtils {
         val duration = Duration.between(sr, ss)
         val hours = duration.toHours()
         val minutes = duration.toMinutes() % 60
-        return if (isEn) tr("$hours ч $minutes мин", "${hours}h ${minutes}m") else "$hours ч $minutes мин"
+        return if (isEn) tr("%1\$s ч %2\$s мин", "%1\$sh %2\$sm").format(java.util.Locale.ROOT, hours, minutes) else "$hours ч $minutes мин"
     }
 
     fun weatherCodeToGlyph(code: Int?): String = when (code) {

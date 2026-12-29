@@ -294,7 +294,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const opName=opCode&&opCode!==flightCode?(catalog?.airlines?.[opCode]||opCode):null
   const flightDur=!timeUnknown&&arr>dep?connectionDuration(arr-dep,lang):null
   const routeKm=a&&b?km(a,b)+t(' км',' km'):null
-  const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
+  const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline,opName?t('Факт. перевозчик: ','Operated by ')+opName:null].filter(Boolean)
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
   if(!preview&&opts.logos!==false&&/^[A-Z0-9]{2}\d/.test(r.number)){
     const carrierId=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
@@ -523,7 +523,7 @@ export function agentDialog(row,catalog,rows=[]){
     const saved=found?.saved||null
     const targetKey=found?.key||storeKey(row)
     const card=(found&&buildStreamCard(found,row,catalog,rows))||forClient(row,catalog)
-    showTracking(modal,card,catalog,saved?.signature,true,{en:getWebLang()!=='ru'})
+    showTracking(modal,card,catalog,saved?.signature,true,{lang:getWebLang()})
     if(found?.secondary){
       const nums=[card,...(card.legs||[])].map(l=>l.number).filter(Boolean).join(' → ')
       element(modal,'strong',nums?tr('Общая ссылка маршрута: ','Shared route link: ')+nums+tr(' (включает этот рейс)',' (includes this flight)'):tr('Общая ссылка маршрута включает этот рейс','The shared route link includes this flight'))
@@ -780,7 +780,7 @@ export function startViewer(target){
       const p=data?.airports?.[code]
       if(!p){target.textContent=t('Аэропорт не найден.','Airport not found.');return}
       const ru=data?.ru?.[code]
-      const city=cityLabel(catalog,code,lang)||code
+      const city=cityLabel(data,code,lang)||code
       const name=en?(p[1]||''):(ru?.[1]||p[1]||'')
       target.replaceChildren()
       const card=element(target,'section','','clientCard')
@@ -789,7 +789,7 @@ export function startViewer(target){
       element(head,'strong',code+' / '+(p[5]||'—'))
       element(card,'h2',city+' ('+code+')')
       if(name&&name!==city)element(card,'p',name)
-      const tip=formatCountryTip(code,p[6],en)
+      const tip=formatCountryTip(code,p[6],trackLocale(lang))
       if(tip)element(card,'p',tip)
       const acts=element(card,'div','','actions')
       button(acts,t('Открыть карточку и погоду','Open full airport card'),()=>openClientAirportInfo(code,data,lang,favtByAirport),'')
@@ -801,7 +801,7 @@ export function startViewer(target){
     return
   }
   let themeRow=null
-  const themeBar=()=>{const next=globalThis.skyobsTheme?.picker(lang!=='ru');if(!next)return;themeRow?.remove();target.before(next);themeRow=next}
+  const themeBar=()=>{const next=globalThis.skyobsTheme?.picker(lang!=='ru',t);if(!next)return;themeRow?.remove();target.before(next);themeRow=next}
   themeBar()
   const clear=()=>{last=null;stale=false;target.textContent=t('Доступ завершён или ссылка недействительна.','Access expired or revoked')}
   async function render(){
@@ -838,8 +838,7 @@ export function startViewer(target){
         const cross=leg.from!==prev.to
         const cancelled=[prev,leg].some(l=>/отмен|изменён маршрут|cancel|divert/i.test(l.status||''))
         const title=cancelled?t('Проверьте маршрут','Check itinerary'):delta<=0?t('Риск опоздания','Connection at risk'):cross?t('Смена аэропорта','Change airports'):t('Пересадка','Connection')
-        const m=Math.floor(Math.abs(delta)/60000),d=Math.floor(m/1440),hr=Math.floor((m%1440)/60),mn=m%60
-        const gap=(delta<0?'−':'')+(en?[d?d+'d':'',hr?hr+'h':'',mn||(!d&&!hr)?mn+'m':''].filter(Boolean):[d?d+' д':'',hr?hr+' ч':'',mn||(!d&&!hr)?mn+' мин':''].filter(Boolean)).join(' ')
+        const gap=(delta<0?'−':'')+connectionDuration(Math.abs(delta),lang)
         element(target,'div',title+' · '+prev.to+(cross?' → '+leg.from:'')+(cancelled?'':' · '+gap),cross||delta<=0||cancelled?'gateNotice':'clientNote')
       }
       showTracking(target,leg,data,last.signature,false,{en,lang,zone,history:(last.card.history||[]).filter(e=>e.i===i),favt:clientFavt,onAirport:code=>openClientAirportInfo(code,data,lang,favtByAirport)})

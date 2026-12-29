@@ -1,3 +1,4 @@
+import { formatBaggageI18n, SUPPORTED_LANGS } from './i18n.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -8,6 +9,7 @@ import {
   totalBaggageWeightKg,
 } from './baggage.mjs'
 import {
+  localizedBcbpLabel,
   bcbpDocCheckStatusRu,
   bcbpDocTypeRu,
   bcbpPassengerDescriptionRu,
@@ -122,5 +124,34 @@ test('encodeWalletBackup / decodeWalletBackup round-trips v2 wallet (passes, tic
   } finally {
     if (prevStorage === undefined) delete globalThis.localStorage
     else globalThis.localStorage = prevStorage
+  }
+})
+
+test('allowances and boarding pass codes are localized in every app language', () => {
+  const allowances = ['NIL', '', '1PC', '2PC', '2X23KG', '50LB']
+  const fields = [
+    [bcbpPassengerDescriptionRu, '7'], [bcbpPassengerStatusRu, '7'],
+    [bcbpDocCheckStatusRu, '1'], [bcbpSourceRu, 'K'], [bcbpDocTypeRu, 'I'],
+  ]
+  const expected = {
+    "ru": ["Без багажа", "Не указан в талоне", "1 место", "2 места", "2 × 23 кг (46 кг)", "50 фунтов (≈ 23 кг)", "Ребёнок без сопровождения", "Переоформлен на другой рейс", "Требуется проверка на стойке", "Киоск саморегистрации", "Маршрутная квитанция"],
+    "en": ["No checked bag", "Not listed on pass", "1 piece", "2 pieces", "2 × 23 kg (46 kg)", "50 lb (≈ 23 kg)", "Unaccompanied minor", "Rebooked on another flight", "Check at the desk required", "Self-service kiosk", "Itinerary receipt"],
+    "hr": ["Nema predane prtljage", "Nije navedeno na propusnici", "1 kom.", "2 kom.", "2 × 23 kg (46 kg)", "50 lb (≈ 23 kg)", "Maloljetnik bez pratnje", "Prebačeno na drugi let", "Potrebna provjera na šalteru", "Samoposlužni kiosk", "Potvrda itinerera"],
+    "bs": ["Nema predatog prtljaga", "Nije navedeno na karti", "1 kom.", "2 kom.", "2 × 23 kg (46 kg)", "50 lb (≈ 23 kg)", "Maloljetnik bez pratnje", "Prebačeno na drugi let", "Potrebna provjera na šalteru", "Samouslužni kiosk", "Potvrda itinerera"],
+    "cnr-Latn": ["Nema predatog prtljaga", "Nije navedeno na karti", "1 kom.", "2 kom.", "2 × 23 kg (46 kg)", "50 lb (≈ 23 kg)", "Maloljetnik bez pratnje", "Prebačeno na drugi let", "Potrebna provjera na šalteru", "Samouslužni kiosk", "Potvrda itinerera"],
+    "cnr-Cyrl": ["Нема предатог пртљага", "Није наведено на карти", "1 ком.", "2 ком.", "2 × 23 кг (46 кг)", "50 фунт. (≈ 23 кг)", "Малољетник без пратње", "Пребачено на други лет", "Потребна провјера на шалтеру", "Самоуслужни киоск", "Потврда итинерера"],
+    "sr-Latn": ["Nema predatog prtljaga", "Nije navedeno na karti", "1 kom.", "2 kom.", "2 × 23 kg (46 kg)", "50 lb (≈ 23 kg)", "Maloletnik bez pratnje", "Prebačeno na drugi let", "Potrebna provera na šalteru", "Samouslužni kiosk", "Potvrda itinerera"],
+    "sr": ["Нема предатог пртљага", "Није наведено на карти", "1 ком.", "2 ком.", "2 × 23 кг (46 кг)", "50 фунт. (≈ 23 кг)", "Малолетник без пратње", "Пребачено на други лет", "Потребна провера на шалтеру", "Самоуслужни киоск", "Потврда итинерера"],
+    "de": ["Kein Aufgabegepäck", "Nicht auf der Bordkarte", "1 Gepäckstück", "2 Gepäckstücke", "2 × 23 kg (46 kg)", "50 lb (≈ 23 kg)", "Alleinreisendes Kind", "Auf anderen Flug umgebucht", "Prüfung am Schalter erforderlich", "Check-in-Automat", "Reiseplanbeleg"],
+    "es": ["Sin equipaje facturado", "No figura en la tarjeta", "1 pieza", "2 piezas", "2 × 23 kg (46 kg)", "50 lb (≈ 23 kg)", "Menor no acompañado", "Reubicado en otro vuelo", "Revisión en mostrador requerida", "Quiosco de autoservicio", "Recibo de itinerario"],
+  }
+  assert.deepEqual(Object.keys(expected), SUPPORTED_LANGS)
+  for (const lang of SUPPORTED_LANGS) {
+    assert.deepEqual([
+      ...allowances.map(raw => formatBaggageI18n(raw, lang)),
+      ...fields.map(([decode, code]) => localizedBcbpLabel(decode, code, lang)),
+    ], expected[lang], lang)
+    assert.equal(formatBaggageI18n('  Airline-specific  ', lang), 'Airline-specific', lang)
+    for (const [decode] of fields) assert.equal(localizedBcbpLabel(decode, 'ZZ', lang), 'ZZ', lang)
   }
 })

@@ -280,7 +280,7 @@ private fun AgentUrlCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    tr("Ссылка № ${index + 1} · …${tokenKey.takeLast(5)}", "Link ${index + 1} · …${tokenKey.takeLast(5)}"),
+                    tr("Ссылка № %1\$s · …%2\$s", "Link %1\$s · …%2\$s").format(java.util.Locale.ROOT, index + 1, tokenKey.takeLast(5)),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     color = SkyTheme.colors.heading,
@@ -527,7 +527,7 @@ internal fun ClientLinks(
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                                 AgentPill(text=stringResource(R.string.agent_links_count,sHeader.links.size))
                                 AgentPill(
-                                    text=tr("до ${date(sHeader.expires)}", "until ${date(sHeader.expires)}"),
+                                    text=tr("до %1\$s", "until %1\$s").format(java.util.Locale.ROOT, date(sHeader.expires)),
                                     bg=SkyTheme.colors.track,
                                     fg=SkyTheme.colors.body,
                                     border=SkyTheme.colors.outline,
@@ -553,7 +553,7 @@ internal fun ClientLinks(
                 if(s==null){
                     if(choices.isNotEmpty()){
                         AgentFoldCard(
-                            title=if(selected.isEmpty())tr("Продолжить маршрут (до 4 рейсов)", "Continue the route (up to 4 flights)") else tr("Продолжить маршрут · выбрано ${selected.size+1} из 4", "Continue the route · ${selected.size+1} of 4 selected"),
+                            title=if(selected.isEmpty())tr("Продолжить маршрут (до 4 рейсов)", "Continue the route (up to 4 flights)") else tr("Продолжить маршрут · выбрано %1\$s из 4", "Continue the route · %1\$s of 4 selected").format(java.util.Locale.ROOT, selected.size+1),
                             subtitle=tr("Добавьте следующие сегменты в одну ссылку", "Add the next legs to the same link"),
                             expanded=routeFoldOpen,
                             onToggle={routeFoldOpen=!routeFoldOpen},
@@ -634,7 +634,7 @@ internal fun ClientLinks(
                             }.getOrDefault("")
                         }
                         AgentPill(
-                            text=if(prevNums.isNotBlank())tr("Общая ссылка маршрута: $prevNums", "Shared route link: $prevNums") else tr("Общая ссылка маршрута включает этот рейс", "The shared route link includes this flight"),
+                            text=if(prevNums.isNotBlank())tr("Общая ссылка маршрута: %1\$s", "Shared route link: %1\$s").format(java.util.Locale.ROOT, prevNums) else tr("Общая ссылка маршрута включает этот рейс", "The shared route link includes this flight"),
                             bg=SkyTheme.colors.infoBg,
                             fg=SkyTheme.colors.accent,
                             border=SkyTheme.colors.infoLine,
@@ -885,7 +885,7 @@ internal fun ClientLinksDialog(onDismiss:()->Unit){
                     val publishedText=java.text.DateFormat.getDateTimeInstance(3,3,uiTextLocale()).format(java.util.Date(s.published))
                     AgentFoldCard(
                         title=numbers.joinToString(" → "),
-                        subtitle=tr("Ссылок: ${s.links.size} · $publishedText", "Links: ${s.links.size} · $publishedText") + (if(isStale)tr(" · проверить данные", " · check the data") else ""),
+                        subtitle=tr("Ссылок: %1\$s · %2\$s", "Links: %1\$s · %2\$s").format(java.util.Locale.ROOT, s.links.size, publishedText) + (if(isStale)tr(" · проверить данные", " · check the data") else ""),
                         expanded=id in expandedRoutes,
                         accent=if(isStale) SkyTheme.colors.warn else SkyTheme.colors.accent,
                         onToggle={expandedRoutes=if(id in expandedRoutes)expandedRoutes-id else expandedRoutes+id},

@@ -91,19 +91,19 @@ internal fun computeFreshnessDisplay(
         )
         ageMin < 30 -> FreshnessDisplay(
             tone = FreshnessTone.FRESH,
-            label = tr("Обновлено $ageMin мин назад", "Updated $ageMin min ago") + if (clock.isNotBlank()) " · $clock" else "",
+            label = tr("Обновлено %1\$s мин назад", "Updated %1\$s min ago").format(java.util.Locale.ROOT, ageMin) + if (clock.isNotBlank()) " · $clock" else "",
             showRefresh = true,
         )
         else -> {
             val ageText = if (ageMin < 60) {
-                tr("$ageMin мин назад", "$ageMin min ago")
+                tr("%1\$s мин назад", "%1\$s min ago").format(java.util.Locale.ROOT, ageMin)
             } else {
                 val hrs = ageMin / 60
-                tr("$hrs ч назад", "${hrs}h ago")
+                tr("%1\$s ч назад", "%1\$sh ago").format(java.util.Locale.ROOT, hrs)
             }
             FreshnessDisplay(
                 tone = FreshnessTone.STALE,
-                label = tr("Обновлено $ageText · проверьте статус", "Updated $ageText · refresh status"),
+                label = tr("Обновлено %1\$s · проверьте статус", "Updated %1\$s · refresh status").format(java.util.Locale.ROOT, ageText),
                 showRefresh = true,
             )
         }
@@ -257,7 +257,7 @@ internal fun GroupFlightsDialog(
                 onClick = { onConfirm(title.trim(), selected.toList()) },
                 enabled = selected.size >= 2,
                 shape = MaterialTheme.shapes.small,
-            ) { Text(tr("Объединить (${selected.size})", "Group (${selected.size})")) }
+            ) { Text(tr("Объединить (%1\$s)", "Group (%1\$s)").format(java.util.Locale.ROOT, selected.size)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shape = MaterialTheme.shapes.small) {

@@ -395,7 +395,7 @@ internal class RequestBudgetInterceptor(
             val network = prefs.getLong("$host:network", 0)
             val cache = prefs.getLong("$host:cache", 0)
             val blocked = prefs.getLong("$host:blocked", 0)
-            return tr("$label — сеть $network, кэш $cache, пауза $blocked", "$label: network $network, cache $cache, paused $blocked")
+            return tr("%1\$s — сеть %2\$s, кэш %3\$s, пауза %4\$s", "%1\$s: network %2\$s, cache %3\$s, paused %4\$s").format(java.util.Locale.ROOT, label, network, cache, blocked)
         }
         private val sources: Map<String, String> get() = linkedMapOf(
             AERODATABOX_HOST to "AeroDataBox",

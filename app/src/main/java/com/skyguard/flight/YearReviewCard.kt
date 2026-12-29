@@ -61,7 +61,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -126,7 +125,7 @@ internal fun buildYearReviewData(
     }
     val topAirportEntry = airports.groupingBy { it }.eachCount().maxByOrNull { it.value }
     val topAirportLabel = topAirportEntry?.let { (code, cnt) ->
-        val city = registry[code]?.let { if (englishUi()) it.cityEn.ifBlank { it.cityRu } else it.cityRu.ifBlank { it.cityEn } }
+        val city = registry[code]?.displayCity(uiTextLocale())
         listOfNotNull(code, city?.takeIf(String::isNotBlank)).joinToString(" · ") + " · $cnt"
     }
     val topAircraftEntry = models.groupingBy { it }.eachCount().maxByOrNull { it.value }
@@ -229,9 +228,9 @@ internal fun renderYearReviewBitmap(data: YearReviewData, portrait9x16: Boolean)
     val gap = 22f
     val colW = (w - pad * 2 - gap) / 2f
     val rowH = if (portrait9x16) 200f else 142f
-    val kmStr = if (data.totalKm > 0) String.format(Locale.US, "%,d", data.totalKm).replace(',', ' ') + tr(" км", " km") else "\u2014"
+    val kmStr = if (data.totalKm > 0) String.format(uiTextLocale(), "%,d", data.totalKm) + tr(" км", " km") else "\u2014"
     val lapsHint = if (data.earthLaps >= 0.05) {
-        String.format(Locale.US, "%.1f\u00d7 ", data.earthLaps) + tr("вокруг Земли", "around Earth")
+        String.format(uiTextLocale(), "%.1f\u00d7 ", data.earthLaps) + tr("вокруг Земли", "around Earth")
     } else tr("По дуге", "Great circle")
     val timeStr = if (data.totalMinutes > 0) profileTime(data.totalMinutes) else "\u2014"
 
@@ -272,7 +271,7 @@ internal fun renderYearReviewBitmap(data: YearReviewData, portrait9x16: Boolean)
     val hiTop = gridTop + 3 * (rowH + gap) + (if (portrait9x16) 28f else 12f)
     val hiRows = listOfNotNull(
         data.longestRoute?.let { r ->
-            val km = data.longestKm?.let { " · ${String.format(Locale.US, "%,d", it).replace(',', ' ')}${tr(" км", " km")}" }.orEmpty()
+            val km = data.longestKm?.let { " · ${String.format(uiTextLocale(), "%,d", it)}${tr(" км", " km")}" }.orEmpty()
             tr("Самый длинный маршрут", "Longest route") to "$r$km"
         },
         data.topAirline?.let { tr("Любимая авиакомпания", "Top airline") to it },

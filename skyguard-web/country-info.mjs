@@ -174,7 +174,11 @@ export function formatCountryTip(iata, fallbackIso, english = false) {
 export function formatCountryShortTip(iata, fallbackIso, english = false) {
   const c = countryForAirport(iata, fallbackIso)
   if (!c) return ''
-  if (english) return `${c.flag} ${englishName('currency', c.currency)}`
+  if (typeof english === 'string' && !/^(ru|en)(-|$)/.test(english)) {
+    try { return c.flag+' '+new Intl.DisplayNames(english,{type:'currency'}).of(c.currency) }
+    catch { return c.flag+' '+c.currency }
+  }
+  if (english && !/^ru(-|$)/.test(english)) return `${c.flag} ${englishName('currency', c.currency)}`
   const cur = CURRENCY_NAMES[c.currency] || c.currency
   return `${c.flag} ${cur}`
 }

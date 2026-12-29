@@ -1,3 +1,5 @@
+import { translateText } from './i18n.mjs'
+
 // Zero-network boarding pass enrichment:
 // 1) IATA 3-digit airline numeric ticket prefix lookup (validating carrier vs operating carrier)
 // 2) Email / PDF / OCR confirmation text extraction (boarding time, zone, baggage, carry-on, e-ticket, self-transfer)
@@ -104,7 +106,7 @@ export function bcbpPassengerDescriptionRu(code) {
     '4': 'Младенец',
     '5': 'Без места',
     '6': 'Взрослый с младенцем',
-    '7': 'Сопровождаемый ребёнок',
+    '7': 'Ребёнок без сопровождения',
   }
   return map[c] || c
 }
@@ -140,6 +142,11 @@ export function bcbpDocTypeRu(code) {
   if (!c) return ''
   const map = { B: 'Посадочный талон', I: 'Маршрутная квитанция' }
   return map[c] || c
+}
+
+export function localizedBcbpLabel(decode, code, lang) {
+  const label = decode(code)
+  return label === String(code ?? '').trim().toUpperCase() ? label : translateText(label, lang)
 }
 
 export function parsePassText(rawText) {

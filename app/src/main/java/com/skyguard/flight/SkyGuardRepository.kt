@@ -412,8 +412,8 @@ class SkyGuardRepository(context: Context) {
                 verified()
                 val flights = response.value.mapNotNull { yandexToTracked(it) }.distinctBy(TrackedFlight::movementKey)
                 return@withContext if (flights.isEmpty()) {
-                    tr("Яндекс Расписания ответили, но прямых рейсов по маршруту $from → $to на эту дату нет.", "Yandex Schedules responded, but there are no direct flights on $from → $to for this date.")
-                } else tr("Найдено рейсов: ${flights.size}", "Flights found: ${flights.size}") + "\n" + flights.take(5).joinToString("\n") { flight ->
+                    tr("Яндекс Расписания ответили, но прямых рейсов по маршруту %1\$s → %2\$s на эту дату нет.", "Yandex Schedules responded, but there are no direct flights on %1\$s → %2\$s for this date.").format(java.util.Locale.ROOT, from, to)
+                } else tr("Найдено рейсов: %1\$s", "Flights found: %1\$s").format(java.util.Locale.ROOT, flights.size) + "\n" + flights.take(5).joinToString("\n") { flight ->
                     listOfNotNull(
                         flight.flightNumber,
                         "${flight.departure?.iata ?: "?"} → ${flight.arrival?.iata ?: "?"}",
@@ -437,7 +437,7 @@ class SkyGuardRepository(context: Context) {
             if (result.error != null) trialFailure(result.statusCode, result.error)
             else if (source == TrialSource.YANDEX) tr("Рейс не найден в расписании хабов авиакомпании. Яндекс ищет по аэропортам — попробуйте маршрут, например SVO-LED.", "Flight not found in the airline hub schedule. Yandex searches by airports — try a route like SVO-LED.")
             else tr("Источник ответил, но рейса с таким номером на эту дату нет.", "The source responded, but it has no flight with this number on this date.")
-        } else tr("Найдено рейсов: ${flights.size}", "Flights found: ${flights.size}") + "\n" + flights.take(5).joinToString("\n") { flight ->
+        } else tr("Найдено рейсов: %1\$s", "Flights found: %1\$s").format(java.util.Locale.ROOT, flights.size) + "\n" + flights.take(5).joinToString("\n") { flight ->
             listOfNotNull(
                 flight.flightNumber,
                 "${flight.departure?.iata ?: "?"} → ${flight.arrival?.iata ?: "?"}",
@@ -465,7 +465,7 @@ class SkyGuardRepository(context: Context) {
         403 -> tr("Ошибка 403: у ключа нет доступа к этому продукту.", "Error 403: the key has no access to this product.")
         429 -> tr("Ошибка 429: лимит запросов исчерпан, повторите позже.", "Error 429: the request limit is used up. Try again later.")
         null -> error ?: tr("Источник не ответил. Проверьте подключение к интернету.", "The source did not respond. Check your internet connection.")
-        else -> tr("Источник вернул ошибку $status.", "The source returned error $status.")
+        else -> tr("Источник вернул ошибку %1\$s.", "The source returned error %1\$s.").format(java.util.Locale.ROOT, status)
     }
 
     private fun TrackedFlight.matchesSearchRoute(route: Pair<String, String>?): Boolean =
@@ -3456,7 +3456,7 @@ class SkyGuardRepository(context: Context) {
             val sunriseClock = sunTimes?.sunrise?.toString()?.take(5)
             val sunsetClock = sunTimes?.sunset?.toString()?.take(5)
             val daylightMinutes = sunTimes?.daylightMinutes
-            val daylight = daylightMinutes?.let { tr("${it / 60} ч ${it % 60} мин", "${it / 60} h ${it % 60} min") }
+            val daylight = daylightMinutes?.let { tr("%1\$s ч %2\$s мин", "%1\$s h %2\$s min").format(java.util.Locale.ROOT, it / 60, it % 60) }
             val dayProgress = localNow?.let {
                 (it.toLocalTime().toSecondOfDay() / 86_400f).coerceIn(0f, 1f)
             }

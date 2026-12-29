@@ -434,7 +434,7 @@ private fun ServerBlock(
         if (granted) run() else result = R.string.api_opensky_lan_permission
     }
     Column(Modifier.fillMaxWidth().border(1.dp, SkyTheme.colors.line).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        CheckLine(tr("$title через Docker", "$title via Docker"), on, onSwitch)
+        CheckLine(tr("%1\$s через Docker", "%1\$s via Docker").format(java.util.Locale.ROOT, title), on, onSwitch)
         if (on) {
             OutlinedTextField(
                 value = url, onValueChange = onUrl, label = { Text(tr("Адрес сервера, https://…", "Server address, https://…")) }, singleLine = true,

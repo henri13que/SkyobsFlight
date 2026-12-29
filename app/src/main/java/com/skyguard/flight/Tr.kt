@@ -24,7 +24,7 @@ private object TrCatalog {
 }
 
 /**
- * Активный код языка интерфейса (ru, en, hr, bs, sr-Latn, sr; для Черногории cnr используется sr-Latn).
+ * Активный язык приложения. Android хранит cnr-Latn как bs-ME, а cnr-Cyrl как sr-ME.
  */
 @Volatile internal var appLanguageLocale: Locale? = null
 
@@ -65,9 +65,11 @@ internal fun uiTextLocale(lang: String = activeUiLang()): Locale = when (lang) {
 
 /**
  * Пара «русский, английский» для текста, который собирается в коде.
- * Для дополнительных языков (hr, bs, sr-Latn, sr) ищет перевод по английскому ключу в ресурсе /i18n/tr-<lang>.json.
+ * Для восьми дополнительных языков ищет перевод по английскому ключу в /i18n/tr-<lang>.json.
  */
-internal fun tr(ru: String, en: String): String = when (val lang = activeUiLang()) {
+internal fun tr(ru: String, en: String): String = tr(ru, en, activeUiLang())
+
+internal fun tr(ru: String, en: String, lang: String): String = when (lang) {
     "ru" -> ru
     "en" -> en
     else -> TrCatalog.lookup(lang, en)
@@ -78,7 +80,7 @@ internal fun sourceName(stored: String): String = if (!englishUi()) stored else 
     .replace("Яндекс.Расписания", "Yandex Schedules")
     .replace("Яндекс Расписания", "Yandex Schedules")
     .replace("Яндекс", "Yandex")
-    .replace("(табло)", "(boards)")
-    .replace("(маршрут рейса)", "(flight route)")
+    .replace("(табло)", "(" + tr("Табло", "Boards") + ")")
+    .replace("(маршрут рейса)", "(" + tr("Маршрут", "Route") + ")")
     .replace("Посадочный талон", tr("Посадочный талон", "Boarding pass"))
     .replace("район приёмника (без GPS)", tr("район приёмника (без GPS)", "receiver area (no GPS)"))

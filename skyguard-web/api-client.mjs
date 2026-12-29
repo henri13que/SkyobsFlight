@@ -1,3 +1,4 @@
+import {uiFormat} from './i18n.mjs'
 import {personalRequest,personalVersion,requestFor,validKey,endpointNames} from './personal-api.mjs'
 import {flight} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
@@ -114,7 +115,7 @@ export function explain(provider,result,mode='gateway'){
   const {status,error,upstream,retry}=result
   const local={
     credential:tr('Проверьте формат ключа. Вставьте значение без кавычек и названия заголовка.','Check the key format. Paste the value without quotes or the header name.'),
-    missing_key:tr('Укажите личный ключ '+p+' в «Мои API».','Enter your personal '+p+' key in My APIs.'),
+    missing_key:uiFormat(tr('Укажите личный ключ %1$s в «Мои API».','Enter your personal %1$s key in My APIs.'),p),
     input:tr('Проверьте поля запроса.','Check the request fields.'),
     flight:tr('Введите номер рейса или трёхбуквенные коды разных аэропортов.','Enter a flight number or the three-letter codes of two different airports.'),
     date:tr('Проверьте местную дату рейса.','Check the local flight date.'),
@@ -125,8 +126,8 @@ export function explain(provider,result,mode='gateway'){
     gateway_network:tr('Нет связи с сайтом SkyObs. Проверьте интернет.','Cannot reach the SkyObs site. Check your internet connection.'),
     gateway_response:tr('Обработчик SkyObs не ответил в ожидаемом формате. Обновите страницу.','The SkyObs gateway replied in an unexpected format. Reload the page.'),
     gateway_timeout:tr('Сайт не получил ответ вовремя. Проверьте соединение.','The site did not get a response in time. Check your connection.'),
-    network:mode==='direct'?tr('Браузер не смог прочитать ответ '+p+'. Выберите «Через SkyObs» в «Мои API».','The browser could not read the response from '+p+'. Choose the connection via SkyObs in My APIs.'):
-      tr('Сайт доступен, но подключиться к '+p+' не удалось.','The site is available, but it could not connect to '+p+'.'),
+    network:mode==='direct'?uiFormat(tr('Браузер не смог прочитать ответ %1$s. Выберите «Через SkyObs» в «Мои API».','The browser could not read the response from %1$s. Choose the connection via SkyObs in My APIs.'),p):
+      uiFormat(tr('Сайт доступен, но подключиться к %1$s не удалось.','The site is available, but it could not connect to %1$s.'),p),
     timeout:provider==='sky'?tr('OpenSky не ответил вовремя. В «Источник» выберите ADSB.lol, чтобы проверить этот HEX без токена.','OpenSky did not respond in time. Choose ADSB.lol as the source to check this hex code without a token.'):
       tr(p+' не ответил вовремя. Автоповтора нет.',p+' did not respond in time. There is no automatic retry.'),
     origin:tr('Этот домен не разрешён. Откройте skyobs.fly.','This domain is not allowed. Open skyobs.fly.'),
@@ -135,12 +136,12 @@ export function explain(provider,result,mode='gateway'){
     endpoint:tr('Эта операция не поддерживается.','This operation is not supported.')
   }
   if(Object.hasOwn(local,error))return local[error]
-  if(status===429)return (error==='local_limit'?tr('Пауза в этой вкладке','Paused in this tab'):p+tr(' · лимит запросов',' · request limit'))+(retry?tr(' · повторите через '+retry+' с.',' · retry in '+retry+' s.'):tr(' · повторите позже.',' · try again later.'))
+  if(status===429)return (error==='local_limit'?tr('Пауза в этой вкладке','Paused in this tab'):p+tr(' · лимит запросов',' · request limit'))+(retry?uiFormat(tr(' · повторите через %1$s с.',' · retry in %1$s s.'),retry):tr(' · повторите позже.',' · try again later.'))
   if(status===401)return p+(provider==='sky'?tr(' отклонил токен. Получите новый access_token.',' rejected the token. Get a new access_token.'):tr(' отклонил ключ. Проверьте продукт и значение ключа.',' rejected the key. Check the product and the key value.'))+' (HTTP '+(upstream||status)+')'
   if(status===403)return p+tr(' · доступ запрещён (403). ',' · access denied (403). ')+(provider==='oag'?tr('Проверьте доступ к Flight Instances v2 и Status.','Check your access to Flight Instances v2 and Status.'):provider==='rapid'?tr('Проверьте ключ RapidAPI и подписку AeroDataBox.','Check your RapidAPI key and AeroDataBox subscription.'):tr('Проверьте права доступа к методу.','Check your access rights to this method.'))
   if(status===400||status===422)return p+tr(' не принял параметры. Проверьте дату, номер и коды аэропортов.',' did not accept the parameters. Check the date, number and airport codes.')
   if(status===404)return p+tr(' не нашёл запись для этих параметров (404).',' found no record for these parameters (404).')
-  return p+tr(' временно недоступен (HTTP '+(upstream||status)+'). Автоповтора нет.',' is temporarily unavailable (HTTP '+(upstream||status)+'). There is no automatic retry.')
+  return p+uiFormat(tr(' временно недоступен (HTTP %1$s). Автоповтора нет.',' is temporarily unavailable (HTTP %1$s). There is no automatic retry.'),(upstream||status))
 }
 export function positionText(provider,data,now=Date.now()){
   const label=providerLabels[provider]

@@ -91,7 +91,7 @@ object FlightChangeDetector {
                 route.takeIf(String::isNotBlank),
                 time?.let { context?.getString(expectedId, it) ?: it },
             ).joinToString(" · ")
-            val title = context?.getString(R.string.notification_delay, name, duration) ?: tr("$name · задержан на +$duration", "$name · delayed by +$duration")
+            val title = context?.getString(R.string.notification_delay, name, duration) ?: tr("%1\$s · задержан на +%2\$s", "%1\$s · delayed by +%2\$s").format(java.util.Locale.ROOT, name, duration)
             add(FlightChange(n.id, FlightChange.Kind.DELAY, title, info))
         }
 
@@ -115,15 +115,15 @@ object FlightChangeDetector {
             val title = when {
                 planned -> {
                     val after = timestamp(departure, departure.scheduledInstant, departure.scheduledClock()).orEmpty()
-                    context?.getString(R.string.live_departure_time_fact, name, after) ?: tr("$name · вылет $after", "$name · departure $after")
+                    context?.getString(R.string.live_departure_time_fact, name, after) ?: tr("%1\$s · вылет %2\$s", "%1\$s · departure %2\$s").format(java.util.Locale.ROOT, name, after)
                 }
                 estimated -> {
                     val after = timestamp(departure, departure.expectedInstant, departure.departureClock()).orEmpty()
-                    context?.getString(R.string.live_departure_time_fact, name, after) ?: tr("$name · вылет $after", "$name · departure $after")
+                    context?.getString(R.string.live_departure_time_fact, name, after) ?: tr("%1\$s · вылет %2\$s", "%1\$s · departure %2\$s").format(java.util.Locale.ROOT, name, after)
                 }
                 actual -> {
                     val time = departure.departureClock().orEmpty()
-                    context?.getString(R.string.live_actual_departure_fact, name, time) ?: tr("$name · вылетел $time", "$name · departed $time")
+                    context?.getString(R.string.live_actual_departure_fact, name, time) ?: tr("%1\$s · вылетел %2\$s", "%1\$s · departed %2\$s").format(java.util.Locale.ROOT, name, time)
                 }
                 else -> null
             }
@@ -140,7 +140,7 @@ object FlightChangeDetector {
             val oldGate = o.departure?.displayGate
             val newGate = departure?.displayGate
             if (!newGate.isNullOrBlank() && normalizeGateKey(newGate) != normalizeGateKey(oldGate)) {
-                val title = context?.getString(R.string.notification_gate, name, newGate) ?: tr("$name · выход $newGate", "$name · gate $newGate")
+                val title = context?.getString(R.string.notification_gate, name, newGate) ?: tr("%1\$s · выход %2\$s", "%1\$s · gate %2\$s").format(java.util.Locale.ROOT, name, newGate)
                 val changed = oldGate?.takeIf(String::isNotBlank)?.let {
                     context?.getString(R.string.notification_gate_changed, it, newGate) ?: "$it → $newGate"
                 }
@@ -151,7 +151,7 @@ object FlightChangeDetector {
             val newTerminal = departure?.displayTerminal
             if (!newTerminal.isNullOrBlank() && normalizeTerminalKey(newTerminal) != normalizeTerminalKey(oldTerminal)) {
                 val title = context?.getString(R.string.notification_terminal, name, newTerminal)
-                    ?: tr("$name · терминал $newTerminal", "$name · terminal $newTerminal")
+                    ?: tr("%1\$s · терминал %2\$s", "%1\$s · terminal %2\$s").format(java.util.Locale.ROOT, name, newTerminal)
                 val changed = oldTerminal?.takeIf(String::isNotBlank)?.let {
                     context?.getString(R.string.notification_terminal_changed, it, newTerminal) ?: "$it → $newTerminal"
                 }
@@ -245,7 +245,7 @@ object SkyGuardNotifications {
         return FlightChange(
             flight.id, FlightChange.Kind.AIRCRAFT,
             context?.getString(R.string.notification_aircraft, name, registration)
-                ?: tr("$name · назначен борт $registration", "$name · aircraft assigned $registration"),
+                ?: tr("%1\$s · назначен борт %2\$s", "%1\$s · aircraft assigned %2\$s").format(java.util.Locale.ROOT, name, registration),
             listOfNotNull(flight.effectiveAircraftModel, age).joinToString(" · "),
         )
     }

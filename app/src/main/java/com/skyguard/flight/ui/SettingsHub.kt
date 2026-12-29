@@ -147,7 +147,7 @@ internal fun SettingsHub(
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = SkyTheme.colors.heading)
-                    if (section == HubSection.MODULES) Text(tr("${picks.count { it in com.skyguard.flight.selectableModules() }} из ${com.skyguard.flight.selectableModules().size}", "${picks.count { it in com.skyguard.flight.selectableModules() }} of ${com.skyguard.flight.selectableModules().size}"),
+                    if (section == HubSection.MODULES) Text(tr("%1\$s из %2\$s", "%1\$s of %2\$s").format(java.util.Locale.ROOT, picks.count { it in com.skyguard.flight.selectableModules() }, com.skyguard.flight.selectableModules().size),
                         style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, tr("Закрыть", "Close"), tint = SkyTheme.colors.accent) }
                 }
@@ -623,8 +623,7 @@ private fun DataSection(viewModel: FlightDashboardViewModel, keys: ApiKeys, onEx
     if (missing.isNotEmpty()) Text(tr("Нет свежей копии: ", "No recent backup: ") + missing.joinToString { it.title },
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.accent)
     val damaged = remember(journal) { DamagedRecords.all(context).values.sumOf { it.size } }
-    if (damaged > 0) Text(tr("Не удалось прочитать записей: $damaged. Остальные на месте, а эти сохранены отдельно и попадут в полную копию JSON.",
-        "Records that could not be read: $damaged. The rest are in place. These are kept separately and go into the full JSON backup."),
+    if (damaged > 0) Text(tr("Не удалось прочитать записей: %1\$s. Остальные на месте, а эти сохранены отдельно и попадут в полную копию JSON.", "Records that could not be read: %1\$s. The rest are in place. These are kept separately and go into the full JSON backup.").format(java.util.Locale.ROOT, damaged),
         style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
     HubCard {
         Text(stringResource(R.string.data_hub_journal_title), style = MaterialTheme.typography.titleSmall)

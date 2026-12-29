@@ -116,9 +116,9 @@ fun formatDelay(minutes: Int): String {
     val h = minutes / 60
     val m = minutes % 60
     return when {
-        h > 0 && m > 0 -> tr("$h ч $m мин", "$h h $m min")
-        h > 0 -> tr("$h ч", "$h h")
-        else -> tr("$m мин", "$m min")
+        h > 0 && m > 0 -> tr("%1\$s ч %2\$s мин", "%1\$s h %2\$s min").format(java.util.Locale.ROOT, h, m)
+        h > 0 -> tr("%1\$s ч", "%1\$s h").format(java.util.Locale.ROOT, h)
+        else -> tr("%1\$s мин", "%1\$s min").format(java.util.Locale.ROOT, m)
     }
 }
 

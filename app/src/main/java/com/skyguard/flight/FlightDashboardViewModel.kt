@@ -904,7 +904,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             airportName = nameRu,
             sunrise = sun?.sunrise?.toString()?.take(5),
             sunset = sun?.sunset?.toString()?.take(5),
-            daylightHours = daylightMinutes?.let { tr("${it / 60} ч ${it % 60} мин", "${it / 60} h ${it % 60} min") },
+            daylightHours = daylightMinutes?.let { tr("%1\$s ч %2\$s мин", "%1\$s h %2\$s min").format(java.util.Locale.ROOT, it / 60, it % 60) },
             daylightMinutes = daylightMinutes,
             runwaysCount = runwaysCount,
             elevationMeters = elevationMeters,

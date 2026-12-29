@@ -227,11 +227,10 @@ internal fun QuotaCard(limit: ProviderQuotaObservation?, hasKey: Boolean) {
                     style = MaterialTheme.typography.bodyMedium)
                 else -> {
                     val flights = Economy.flightsLeft(limit.remaining, economy)
-                    Text(tr("Осталось ${limit.remaining} из ${limit.limit}", "${limit.remaining} of ${limit.limit} left"),
+                    Text(tr("Осталось %1\$s из %2\$s", "%1\$s of %2\$s left").format(java.util.Locale.ROOT, limit.remaining, limit.limit),
                         fontWeight = FontWeight.Bold, color = SkyTheme.colors.heading)
                     LinearProgressIndicator(progress = { limit.remaining.toFloat() / limit.limit }, Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraSmall))
-                    Text(tr("Примерно хватит на рейсов: $flights. Расчёт для рейса на 3 часа, данные на ${formatClock(limit.observedAt).orEmpty()}.",
-                        "Enough for about $flights flights. Estimated for a 3-hour flight, as of ${formatClock(limit.observedAt).orEmpty()}."),
+                    Text(tr("Примерно хватит на рейсов: %1\$s. Расчёт для рейса на 3 часа, данные на %2\$s.", "Enough for about %1\$s flights. Estimated for a 3-hour flight, as of %2\$s.").format(java.util.Locale.ROOT, flights, formatClock(limit.observedAt).orEmpty()),
                         style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
                 }
             }

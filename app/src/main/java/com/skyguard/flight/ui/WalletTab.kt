@@ -245,7 +245,7 @@ fun WalletTab(
             visaPdfScope.launch {
                 val res = com.skyguard.flight.VisaPdfExporter.writePdf(context, uri, selected, visaPdfLocale)
                 visaPdfStatus = res.fold(
-                    onSuccess = { count -> com.skyguard.flight.tr("PDF сохранён (посадочных: $count).", "PDF saved ($count boarding passes).") },
+                    onSuccess = { count -> com.skyguard.flight.tr("PDF сохранён (посадочных: %1\$s).", "PDF saved (%1\$s boarding passes).").format(java.util.Locale.ROOT, count) },
                     onFailure = { err -> com.skyguard.flight.tr("Ошибка сохранения PDF: ", "PDF save error: ") + (err.message ?: err.javaClass.simpleName) },
                 )
             }
@@ -1071,7 +1071,7 @@ private fun VisaPdfExportDialog(
                             selected = selectedYear.isBlank(),
                             onClick = { selectedYear = "" },
                             shape = MaterialTheme.shapes.small,
-                            label = { Text(com.skyguard.flight.tr("Все (${sorted.size})", "All (${sorted.size})")) },
+                            label = { Text(com.skyguard.flight.tr("Все (%1\$s)", "All (%1\$s)").format(java.util.Locale.ROOT, sorted.size)) },
                         )
                         years.forEach { y ->
                             val count = sorted.count { it.flightDateIso?.startsWith(y) == true }
@@ -1123,7 +1123,7 @@ private fun VisaPdfExportDialog(
                 enabled = chosen.isNotEmpty(),
                 shape = MaterialTheme.shapes.small,
             ) {
-                Text(com.skyguard.flight.tr("Сохранить PDF (${chosen.size})", "Save PDF (${chosen.size})"))
+                Text(com.skyguard.flight.tr("Сохранить PDF (%1\$s)", "Save PDF (%1\$s)").format(java.util.Locale.ROOT, chosen.size))
             }
         },
         dismissButton = {
@@ -1446,8 +1446,7 @@ internal fun BoardingPassFace(
     } ?: foreground
     val carrier = if (ambiguous) com.skyguard.flight.internationalName(suppliedName, "Air Montenegro".takeIf { colors != null }, carrierCode)
         else com.skyguard.flight.carrierLabel(carrierCode, suppliedName)
-    val isEnglish = locale.language.equals("en", ignoreCase = true)
-    val baggageBadge = com.skyguard.flight.formatBaggageAllowance(pass.baggageInfo, isEnglish).takeUnless { pass.baggageInfo.isNullOrBlank() }
+    val baggageBadge = com.skyguard.flight.localizedBaggageAllowance(pass.baggageInfo, locale).takeUnless { pass.baggageInfo.isNullOrBlank() }
     val badges = listOfNotNull(issued?.membershipStatus, issued?.priorityStatus, issued?.fareClass ?: context.localizedCabin(pass), baggageBadge)
         .distinct()
     val boardingDisplay = issued?.boardingTime ?: trackedFlight
@@ -1669,8 +1668,8 @@ internal fun PassInfoRows(pass: BoardingPass, flight: TrackedFlight?) {
         KeyValueRow(stringResource(R.string.ui_booking), pass.pnr)
         KeyValueRow(stringResource(R.string.sequence322), pass.sequence)
     }
-    val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
-    KeyValueRow(stringResource(R.string.ui_baggage), com.skyguard.flight.formatBaggageAllowance(pass.baggageInfo, isEnglish))
+    val locale = LocalContext.current.uiLocale()
+    KeyValueRow(stringResource(R.string.ui_baggage), com.skyguard.flight.localizedBaggageAllowance(pass.baggageInfo, locale))
 }
 
 @Composable
@@ -1681,30 +1680,30 @@ internal fun accessSummary(pass: BoardingPass): String? = listOfNotNull(
 
 @Composable
 internal fun PassDocumentRows(pass: BoardingPass) {
-    val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
+    val lang = com.skyguard.flight.activeUiLang(LocalContext.current.uiLocale())
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         LocalContext.current.localizedCabin(pass)?.let { Text(stringResource(R.string.text_bcbp_cabin, it)) }
         pass.passengerStatus?.let {
-            val label = com.skyguard.flight.BcbpCodes.passengerStatus(it, isEnglish) ?: it
+            val label = com.skyguard.flight.BcbpCodes.passengerStatus(it, lang) ?: it
             Text(stringResource(R.string.text_bcbp_status, "$label ($it)"))
         }
         pass.passengerDescription?.let {
-            Text(com.skyguard.flight.BcbpCodes.passengerDescription(it, isEnglish) ?: it)
+            Text(com.skyguard.flight.BcbpCodes.passengerDescription(it, lang) ?: it)
         }
         pass.docCheckStatus?.let {
-            val label = com.skyguard.flight.BcbpCodes.docCheckStatus(it, isEnglish) ?: it
+            val label = com.skyguard.flight.BcbpCodes.docCheckStatus(it, lang) ?: it
             Text(stringResource(R.string.text_bcbp_document_check, "$label ($it)"))
         }
         pass.checkInSource?.let {
-            val label = com.skyguard.flight.BcbpCodes.source(it, isEnglish) ?: it
+            val label = com.skyguard.flight.BcbpCodes.source(it, lang) ?: it
             Text(stringResource(R.string.text_bcbp_check_in, "$label ($it)"))
         }
         pass.issueSource?.let {
-            val label = com.skyguard.flight.BcbpCodes.source(it, isEnglish) ?: it
+            val label = com.skyguard.flight.BcbpCodes.source(it, lang) ?: it
             Text(stringResource(R.string.text_bcbp_issue, "$label ($it)"))
         }
         pass.docType?.let {
-            val label = com.skyguard.flight.BcbpCodes.docType(it, isEnglish) ?: it
+            val label = com.skyguard.flight.BcbpCodes.docType(it, lang) ?: it
             Text(stringResource(R.string.text_bcbp_document, "$label ($it)"))
         }
         pass.airlineNumericCode?.let {

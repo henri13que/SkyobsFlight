@@ -149,3 +149,25 @@ export function weatherEn(text) {
   }
   return out
 }
+
+export function aircraftAgeText(age,lang) {
+  const s = String(age || '')
+  const simple=/^(\d+) (?:год|года|лет|years?)$/.exec(s)
+  if(simple&&lang!=='ru'){
+    const one=simple[1]==='1'
+    const unit={en:one?'year':'years',de:one?'Jahr':'Jahre',es:one?'año':'años',sr:'год.','cnr-Cyrl':'год.'}[lang]||'god.'
+    return simple[1]+' '+unit
+  }
+  const m = lang !== 'ru' && /^(\d+) (?:год|года|лет) \((первый полёт|выпущен) в (\d{4}) г\.\)$/.exec(s)
+  if (!m) return s
+  if(lang!=='en'){
+    const [age,unit,built,first]={
+      de:['Alter','J.','Baujahr','Erstflug'],es:['Edad',m[1]==='1'?'año':'años','Fabricación','Primer vuelo'],
+      hr:['Starost','god.','Proizvodnja','Prvi let'],bs:['Starost','god.','Proizvodnja','Prvi let'],
+      'sr-Latn':['Starost','god.','Proizvodnja','Prvi let'],'cnr-Latn':['Starost','god.','Proizvodnja','Prvi let'],
+      sr:['Старост','год.','Производња','Први лет'],'cnr-Cyrl':['Старост','год.','Производња','Први лет'],
+    }[lang]
+    return `${age} ${m[1]} ${unit} · ${m[2]==='выпущен'?built:first} ${m[3]}`
+  }
+  return `${m[1]} ${m[1] === '1' ? 'year' : 'years'} (${m[2] === 'выпущен' ? 'built' : 'first flight'} in ${m[3]})`
+}

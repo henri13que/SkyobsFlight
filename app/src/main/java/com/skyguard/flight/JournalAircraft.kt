@@ -108,7 +108,7 @@ internal fun ProfileFleet(rows: List<JournalLeg>) {
         val ungrouped = known.count { it.family == null }
         Text(listOfNotNull(if (active == null) tr("Модель указана · ", "Model given · ") + known.size + tr(" из ", " of ") + rows.size
             else tr("Перелёты · ", "Flights · ") + data.sumOf { it.second },
-            if (ungrouped > 0 && familyMode) tr("Без семейства · $ungrouped, см. типы", "No family · $ungrouped, see types") else null,
+            if (ungrouped > 0 && familyMode) tr("Без семейства · %1\$s, см. типы", "No family · %1\$s, see types").format(java.util.Locale.ROOT, ungrouped) else null,
             if (familyMode) tr("Нажмите на семейство, чтобы увидеть типы", "Tap a family to see its types") else null).joinToString("\n"),
             color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
         val first = (page * 5).takeIf { it in data.indices } ?: 0

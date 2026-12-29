@@ -277,10 +277,7 @@ internal fun FlightsTab(
                         ) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    com.skyguard.flight.tr(
-                                        "Поездка туда-обратно ${prompt.label} (через ${prompt.gapDays} дн.). Объединить в одну поездку?",
-                                        "Round-trip ${prompt.label} (${prompt.gapDays} days apart). Group into one trip?",
-                                    ),
+                                    com.skyguard.flight.tr("Поездка туда-обратно %1\$s (через %2\$s дн.). Объединить в одну поездку?", "Round-trip %1\$s (%2\$s days apart). Group into one trip?").format(java.util.Locale.ROOT, prompt.label, prompt.gapDays),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

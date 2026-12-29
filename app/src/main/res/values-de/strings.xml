@@ -170,7 +170,7 @@
     <string name="bag_status_dropped">Eingecheckt</string>
     <string name="bag_status_hint">Zum Weiterstellen auf Status tippen</string>
     <string name="bag_status_home">Zu Hause</string>
-    <string name="bag_status_received">Gesammelt</string>
+    <string name="bag_status_received">Abgeholt</string>
     <string name="bag_status_transit">Im Transit</string>
     <string name="bag_summary_count">%1$d Stk.</string>
     <string name="bag_summary_weight">%1$s kg</string>
@@ -727,7 +727,7 @@
     <string name="text_bcbp_document">Dokument: %1$s</string>
     <string name="text_bcbp_document_check">Dokumentenprüfung: %1$s</string>
     <string name="text_bcbp_document_check_short">Dokumentenprüfung: %1$s</string>
-    <string name="text_bcbp_issue">Problemquelle: %1$s</string>
+    <string name="text_bcbp_issue">Ausstellungsquelle: %1$s</string>
     <string name="text_bcbp_issue_short">Ausgestellt über: %1$s</string>
     <string name="text_bcbp_numeric">Numerischer Airline-Code: %1$s</string>
     <string name="text_bcbp_origin">Quelle: %1$s · Code: %2$s</string>

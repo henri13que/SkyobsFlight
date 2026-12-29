@@ -1,3 +1,4 @@
+import {uiFormat} from './i18n.mjs'
 import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 import {airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
 document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
@@ -26,7 +27,7 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 })()
 const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)
 const checksByFlight=new Map()
-import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,tripRouteHeaderLabel} from './routes.mjs'
+import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,updatedAgo,tripRouteHeaderLabel} from './routes.mjs'
 import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs,statusPauseMs} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
@@ -44,7 +45,7 @@ import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
-import {identifyLegs,wall,instant,km,duration,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
+import {identifyLegs,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 const $=s=>document.querySelector(s)
@@ -57,7 +58,6 @@ const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
 // Collect and translate the static page text before anything dynamic is rendered.
 document.title='SkyObs · '+tKey('nav.flights')
 applyWebLang(document,getWebLang())
-const en=()=>getWebLang()!=='ru'
 const dateLocale=()=>intlLocale()
 const dateFormats=new Map()
 const format=t=>{
@@ -263,7 +263,7 @@ async function revoke(row){
   notice(tr('Ссылка закрыта.','Link closed.'))
 }
 function preview(row){
-  const text=shareText(row,zone,en())
+  const text=shareText(row,zone,getWebLang())
   $('#summary').textContent=text
   $('#copied').textContent=''
   const tg=fragment.has('tgWebAppData') && window.Telegram?.WebApp
@@ -319,12 +319,12 @@ function renderFlightExtras(container,row){
     grid.append(dt,dd)
   }
   const stamp=(ms,z)=>wall(ms,z).slice(11)+' · '+new Date(ms).toLocaleDateString(dateLocale(),{timeZone:z,day:'numeric',month:'short'})
-  add(tr('В пути / расстояние','Travel time / distance'),[arr>dep?duration(arr-dep,en()):'',a&&b?km(a,b)+tr(' км',' km'):''].filter(Boolean).join(' · '))
+  add(tr('В пути / расстояние','Travel time / distance'),[arr>dep?connectionDuration(arr-dep,getWebLang()):'',a&&b?km(a,b)+tr(' км',' km'):''].filter(Boolean).join(' · '))
   if(a?.[5]||b?.[5])add(tr('Коды ICAO','ICAO codes'),(a?.[5]||row.from)+' → '+(b?.[5]||row.to))
   if(srcTz!==dstTz){
     const offsetDiff=Math.round((Date.parse(wall(dep,dstTz)+'Z')-Date.parse(wall(dep,srcTz)+'Z'))/60000)
     const sign=offsetDiff>0?'+':'−',abs=Math.abs(offsetDiff)
-    const diffText=duration(abs*60000,en())
+    const diffText=connectionDuration(abs*60000,getWebLang())
     add(tr('По поясу вылета (','In the departure time zone (')+row.from+')',stamp(dep,srcTz)+' → '+stamp(arr,srcTz)+tr(' (разница ',' (difference ')+sign+diffText+')')
   }
   add(tr('Время в UTC','Time in UTC'),stamp(dep,'UTC')+' → '+stamp(arr,'UTC'))
@@ -421,16 +421,16 @@ function show(row,passes=[]){
     canvas.hidden=false
     draw(canvas,a,b,catalog.lines,null,getWebLang())
   }
-  put('details',duration(row.arrival-row.departure,en())+(a&&b?' · '+km(a,b)+tr(' км',' km')+(canvas.hidden?'':' · '+routeMapLabel()):''))
+  put('details',connectionDuration(row.arrival-row.departure,getWebLang())+(a&&b?' · '+km(a,b)+tr(' км',' km')+(canvas.hidden?'':' · '+routeMapLabel()):''))
   if(row.updated&&!viewKey)put('live',live(row))
   const weatherId=[row.number,row.from,row.to,row.departure].join('/')
   const open=expandedWeather.has(weatherId)
   if(enabled.has('weather')&&open)put('weather',weatherText(row)||tr('Погода недоступна или устарела','Weather is unavailable or out of date'))
   put('kind',viewKey?tr('СНИМОК','SNAPSHOT'):row.demo?tr('ПРИМЕР','SAMPLE'):row.updated?(row.source||'OAG')+tr(' · ПЛАН',' · SCHEDULED'):tr('ВРУЧНУЮ','MANUAL'))
   put('terminal',row.terminal?tr('Терм. ','Term. ')+row.terminal:'')
-  const {label,progress,minutes}=timeline(row,Date.now(),en())
+  const {label,progress,minutes}=timeline(row,Date.now(),getWebLang())
   card.querySelector('progress').value=progress
-  put('remaining',label+(minutes?' · '+duration(minutes*60000,en()):''))
+  put('remaining',label+(minutes?' · '+connectionDuration(minutes*60000,getWebLang()):''))
   const depDone=Boolean(row.dep?.actual||row.airborne||/в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(row.status||''))
   const depBestMs=row.dep?.time??row.departure
   if(!viewKey&&!depDone&&Number.isFinite(depBestMs)&&depBestMs>Date.now()&&depBestMs-Date.now()<=86400000&&!/отмен|cancel/i.test(row.status||'')){
@@ -582,7 +582,7 @@ function show(row,passes=[]){
     const host=showTarget||$('#cards')
     host.append(card)
     const data=forClient(clientRow(row),catalog)
-    showTracking(card,data,catalog,'',false,{en:en(),map:enabled.has('map'),logos:true,zone:'local',history:Array.isArray(row.history)?row.history:[],favt:favtState,onAirport:openAirportInfo})
+    showTracking(card,data,catalog,'',false,{lang:getWebLang(),map:enabled.has('map'),logos:true,zone:'local',history:Array.isArray(row.history)?row.history:[],favt:favtState,onAirport:openAirportInfo})
     if(active('weather'))queueWeather(row)
     queueAircraftPhoto(row)
     // Keep the shared tracking page untouched. Prioritise gate and boarding on personal cards.
@@ -666,7 +666,7 @@ function render(){
       lastSyncAt:latestSync,
       now,
       hasRealFlights:rows.some(r=>!r.demo),
-      en:en(),
+      lang:getWebLang(),
     })
     const bar=document.createElement('div');bar.className='freshnessBar '+fresh.tone
     const dot=document.createElement('span');dot.className='freshnessDot';dot.setAttribute('aria-hidden','true')
@@ -1148,7 +1148,7 @@ function queueAircraftPhoto(row){
   }).catch(()=>{})
 }
 async function findInSky(row){
-  notice(tr('Ищу '+row.number+' в небе (adsb.lol)…','Looking for '+row.number+' in the sky (adsb.lol)…'))
+  notice(uiFormat(tr('Ищу %1$s в небе (adsb.lol)…','Looking for %1$s in the sky (adsb.lol)…'),row.number))
   const {position,error}=await locateAircraft(row)
   if(!position){
     const at=Date.now()
@@ -1228,7 +1228,7 @@ function openAirportInfo(code){
   openRichAirportDialog({
     code,
     catalog,
-    en:en(),
+    lang:getWebLang(),
     favtNotice:favtState.byAirport?.[code]||null,
     onOpenBoard:openInlineBoard,
   })
@@ -1742,9 +1742,9 @@ function renderBoards(){
   else{
     const ageMs=favtState.fetchedAt?Math.max(0,Date.now()-favtState.fetchedAt):null
     const ageMin=ageMs==null?null:Math.floor(ageMs/60000)
-    const freshTxt=ageMin==null?'':ageMin<1?tr('обновлено только что','updated just now'):tr('обновлено '+duration(ageMin*60000)+' назад','updated '+duration(ageMin*60000,true)+' ago')
+    const freshTxt=ageMin==null?'':updatedAgo(ageMin)
     const staleWarn=ageMs!=null&&ageMs>1800000?tr(' (устарело)',' (out of date)'):''
-    favtSum.textContent=tr('Росавиация (@favt_info) · ','Rosaviatsia (@favt_info) · ')+(restrictedCount?tr('ограничения: '+restrictedCount+' аэроп.','airports with restrictions: '+restrictedCount):tr('ограничений не найдено','no restrictions found'))+tr(' · сообщений: ',' · messages: ')+posts.length+(freshTxt?' · '+freshTxt+staleWarn:'')
+    favtSum.textContent=tr('Росавиация (@favt_info) · ','Rosaviatsia (@favt_info) · ')+(restrictedCount?uiFormat(tr('ограничения: %1$s аэроп.','airports with restrictions: %1$s'),restrictedCount):tr('ограничений не найдено','no restrictions found'))+tr(' · сообщений: ',' · messages: ')+posts.length+(freshTxt?' · '+freshTxt+staleWarn:'')
   }
   favtList.replaceChildren()
   if(favtState.ok&&posts.length){
@@ -2377,8 +2377,8 @@ function setupSettingsHub(){
   const refreshHubCounts=()=>{
     refreshDamaged()
     const jCount=$('#dhJournalCount'),wCount=$('#dhWalletCount')
-    if(jCount)jCount.textContent='Перелётов в журнале: '+readArr('skyobs-history-1').length
-    if(wCount)wCount.textContent='Багаж: '+loadBaggageItems().length+' · Лаунж-карты: '+readArr('skyobs.loungeCards.v1').length+' · Карточки: '+readArr('skyobs.travelWallet.v1').length
+    if(jCount)jCount.textContent=uiFormat(tr('Перелётов в журнале: %1$s','Flights in the logbook: %1$s'),readArr('skyobs-history-1').length)
+    if(wCount)wCount.textContent=uiFormat(tr('Багаж: %1$s · Лаунж-карты: %2$s · Карточки: %3$s','Bags: %1$s · Lounge cards: %2$s · Cards: %3$s'),loadBaggageItems().length,readArr('skyobs.loungeCards.v1').length,readArr('skyobs.travelWallet.v1').length)
   }
   const openDataHub=()=>{
     if(!dlg)return

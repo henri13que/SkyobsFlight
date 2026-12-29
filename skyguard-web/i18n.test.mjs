@@ -173,9 +173,11 @@ test('the settings dialogs have an English version', () => {
 
 test('the Wallet has an English version, values included', () => {
   // Whole texts only: parts of longer lines are checked with values below.
-  const texts = [...source('wallet.mjs').matchAll(/(?:\bel\([\w.]+, '\w+', |\w+\.placeholder = |\binp\(|\breport\(|textContent = )'([^']*)'(?! \+)/g)].map(m => m[1])
-  assert.ok(texts.filter(x => cyrillic.test(x)).length > 60)
+  const texts = [...source('wallet.mjs').matchAll(/(?:\bel\([\w.]+, '\w+', |\w+\.placeholder = |\binp\(|\breport\(|\bbagText\(|textContent = )'([^']*)'(?! \+)/g)].map(m => m[1])
+  const explicitPairs = [...source('wallet.mjs').matchAll(/\bt\('([^']+)', '([^']+)'\)/g)]
+  assert.ok(texts.filter(x => cyrillic.test(x)).length + explicitPairs.length > 60)
   assert.deepEqual(untranslated(texts), [])
+  for (const [, ru, en] of explicitPairs) assert.equal(tr(ru, en, 'en'), en)
   const port = (lat, lon) => [, , , lat, lon]
   for (const model of ['', 'A320', 'A350', 'E190', 'ATR 72', 'SU95']) for (const letter of 'ABCDEFGHK') for (const reg of ['', 'RA-1']) for (const hour of [0, 6, 12, 18]) {
     const seat = describeSeat('12' + letter, port(55, 37), port(41, 28), Date.UTC(2026, 5, 1, hour), model, reg)
