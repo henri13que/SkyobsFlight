@@ -2596,6 +2596,17 @@ class SkyGuardRepository(context: Context) {
     fun getLiveMetricStyle(): Boolean = prefs.getBoolean(KEY_LIVE_METRIC_STYLE, false)
     fun setLiveMetricStyle(enabled: Boolean) = prefs.edit { putBoolean(KEY_LIVE_METRIC_STYLE, enabled) }
 
+    fun getLiveStatusBarEnabled(): Boolean = prefs.getBoolean(SkyGuardNotifications.KEY_LIVE_STATUS_BAR, true)
+    fun setLiveStatusBarEnabled(enabled: Boolean) = prefs.edit { putBoolean(SkyGuardNotifications.KEY_LIVE_STATUS_BAR, enabled) }
+
+    fun getFlightAlertMode(): FlightAlertMode =
+        FlightAlertMode.fromPref(prefs.getString(SkyGuardNotifications.KEY_FLIGHT_ALERT_MODE, null))
+    fun setFlightAlertMode(mode: FlightAlertMode) =
+        prefs.edit { putString(SkyGuardNotifications.KEY_FLIGHT_ALERT_MODE, mode.prefValue) }
+
+    fun getAlertVibrationEnabled(): Boolean = prefs.getBoolean(SkyGuardNotifications.KEY_ALERT_VIBRATION, true)
+    fun setAlertVibrationEnabled(enabled: Boolean) = prefs.edit { putBoolean(SkyGuardNotifications.KEY_ALERT_VIBRATION, enabled) }
+
     private data class AppBackup(
         val flights: List<TrackedFlight?>?,
         val archivedFlights: List<TrackedFlight?>?,
@@ -3847,7 +3858,16 @@ class SkyGuardRepository(context: Context) {
                     baggageBelt = registrySaved.baggageBelt?.takeIf(String::isNotBlank) ?: merged.baggageBelt,
                     checkInDesk = registrySaved.checkInDesk?.takeIf(String::isNotBlank) ?: merged.checkInDesk,
                 )
-                if (!freshStatusWins) {
+                val incomingStatusUnknown = fresh.status == null || fresh.status == FlightStatus.UNKNOWN
+                val savedWasDelayed = old.status == FlightStatus.DELAYED ||
+                    (registrySaved.delayMinutes ?: 0) > 0 ||
+                    (registrySaved.revisedInstant != null && registrySaved.scheduledInstant != null &&
+                        registrySaved.revisedInstant!!.isAfter(registrySaved.scheduledInstant))
+                val keepSavedDelay = savedWasDelayed &&
+                    registrySaved.revisedInstant != null &&
+                    registryIncoming.actualInstant == null &&
+                    (incomingStatusUnknown || registryIncoming.revisedInstant == null)
+                if (!freshStatusWins || keepSavedDelay) {
                     merged = merged.copy(
                         revised = if (registrySaved.revisedInstant != null) registrySaved.revised else merged.revised,
                         revisedUtc = if (registrySaved.revisedInstant != null) registrySaved.revisedUtc else merged.revisedUtc,

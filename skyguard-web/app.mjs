@@ -26,12 +26,12 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 })()
 const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)
 const checksByFlight=new Map()
-import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState} from './routes.mjs'
+import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,tripRouteHeaderLabel} from './routes.mjs'
 import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs,statusPauseMs} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
-import {passengerLabel,renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE} from './wallet.mjs'
+import {passengerLabel,renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE,loadStoredTickets,matchTicketForFlight,focusWalletPass} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
@@ -336,7 +336,24 @@ function renderFlightExtras(container,row){
   const lastCheck=lastCheckText(row)
   add(tr('Источник','Source'),row.updated?(row.source||'OAG')+(row.imported?tr(' (импорт)',' (import)'):'')+tr(' · обновлено ',' · updated ')+format(row.updated):tr('Вручную · без онлайн-проверки','Manual · not checked online'))
   if(lastCheck)add(tr('Последняя проверка','Last check'),lastCheck)
+  const depIso=wall(dep,srcTz).slice(0,10)
+  const linkedBooking=matchTicketForFlight(loadStoredTickets(),row,depIso)
+  if(linkedBooking){
+    if(linkedBooking.pnr)add('PNR',linkedBooking.pnr)
+    if(linkedBooking.ticketNumber)add(tr('Билет','Ticket'),linkedBooking.ticketNumber)
+    if(linkedBooking.baggageFare)add(tr('Багаж','Baggage'),linkedBooking.baggageFare)
+  }
   container.append(grid)
+  if(linkedBooking?.pnr){
+    const cp=document.createElement('button')
+    cp.type='button';cp.className='quiet miniBtn';cp.style.marginTop='8px'
+    cp.textContent=tr('Копировать PNR','Copy PNR')+' · '+linkedBooking.pnr
+    cp.onclick=async()=>{
+      try{await navigator.clipboard.writeText(linkedBooking.pnr);notice(tr('Скопировано','Copied'))}
+      catch{prompt('PNR',linkedBooking.pnr)}
+    }
+    container.append(cp)
+  }
 }
 function addBoardingShortcut(host,row,passes) {
   if (!host || !passes.length || (row.arr?.time ?? row.arrival) <= Date.now()) return
@@ -354,7 +371,7 @@ function addBoardingShortcut(host,row,passes) {
     btn.type='button'
     const label=matches.length===1?tr('Показать талон','Show boarding pass'):tr('Пассажир ','Passenger ')+(i+1)
     btn.textContent=[label,pass.seat].filter(Boolean).join(' · ')
-    btn.addEventListener('click',()=>openPassViewer(pass))
+    btn.addEventListener('click',()=>{focusWalletPass(pass.id);switchTab('wallet');window.scrollTo?.({top:0,behavior:'smooth'})})
     picker.append(btn)
   })
   host.before(picker)
@@ -464,11 +481,17 @@ function show(row,passes=[]){
   if(!viewKey&&!row.demo){
     detail=document.createElement('details')
     detail.className='flightExtra'
+    const extraKey='extra:'+(row.id||checkKey(row))
+    detail.dataset.foldKey=extraKey
     const heading=document.createElement('summary')
     heading.textContent=tr('Подробнее','Details')
     detail.append(heading)
+    if(openCardFolds.has(extraKey)){detail.open=true;renderFlightExtras(detail,row)}
     detail.addEventListener('toggle',()=>{
-      if(detail.open&&detail.children.length===1)renderFlightExtras(detail,row)
+      if(detail.open){
+        openCardFolds.add(extraKey)
+        if(detail.children.length===1)renderFlightExtras(detail,row)
+      }else openCardFolds.delete(extraKey)
     })
     actions.before(detail)
     if(canPublish)btnTo(gPrimary,tr('Отслеживание для клиента','Client tracking'),async()=>{
@@ -481,6 +504,11 @@ function show(row,passes=[]){
     },'tonal')
   }
   if(!viewKey){
+    btnTo(gShare,tr('Копировать','Copy'),async()=>{
+      const txt=[row.number,row.from&&row.to?row.from+' → '+row.to:''].filter(Boolean).join(' · ')
+      try{await navigator.clipboard.writeText(txt);notice(tr('Скопировано','Copied'))}
+      catch{prompt(tr('Копировать','Copy'),txt)}
+    },'quiet')
     btnTo(gShare,tr('Поделиться','Share'),()=>preview(row),'quiet')
     if(a&&b&&enabled.has('weather')){
       const toggle=document.createElement('button')
@@ -563,11 +591,12 @@ function show(row,passes=[]){
     const map=card.querySelector('.clientCard > .routeMapWrap')
     if(map && route && facts)map.before(route,facts)
     if(facts){
-      for(const field of facts.children) {
-        if(field.querySelector('.unknown'))field.classList.add('pendingFact')
+      for(const field of [...facts.children]) {
+        if(field.querySelector('.unknown'))field.remove()
       }
+      if(!facts.children.length)facts.hidden=true
     }
-    addBoardingShortcut(facts,row,passes)
+    addBoardingShortcut(facts||route,row,passes)
     card.append(detail,actions,meta)
     flightDisclosure(card,row)
     return
@@ -707,10 +736,11 @@ function render(){
       hdr.className='tripGroupHeader'
       const titleBox=document.createElement('div')
       const title=document.createElement('strong')
-      const routeTxt=(group[0].from||'?')+' → '+(group[group.length-1].to||'?')
-      title.textContent=groupObj.title||routeTxt
+      const routeTxt=tripRouteHeaderLabel(group,catalog,en(),Boolean(groupObj.isRoundTrip))||((group[0].from||'?')+' → '+(group[group.length-1].to||'?'))
+      const isCustomTitle=Boolean(groupObj.manualGroupId&&groupObj.title)
+      title.textContent=isCustomTitle?groupObj.title:routeTxt
       titleBox.append(title)
-      if(groupObj.title){
+      if(isCustomTitle){
         const sub=document.createElement('small');sub.className='muted';sub.textContent=' · '+routeTxt
         titleBox.append(sub)
       }
@@ -1677,6 +1707,7 @@ function renderWallet(){
     onOpenPassViewer:openPassViewer,
     onPassAdded:ensureFlightsForPass,
     onTrackPass:ensureFlightsForPass,
+    onOpenFlight:()=>switchTab('flights'),
   })
 }
 
@@ -2117,11 +2148,47 @@ function paintInlineResults(items){
     })
   }
 }
+const RECENT_SEARCH_KEY='skyobs.recent_search.v1'
+function loadRecentSearches(){
+  try{const arr=JSON.parse(localStorage.getItem(RECENT_SEARCH_KEY)||'[]');return Array.isArray(arr)?arr.filter(x=>typeof x==='string'&&x.trim()).slice(0,5):[]}
+  catch{return []}
+}
+function saveRecentSearch(q){
+  const clean=String(q||'').trim().slice(0,48)
+  if(clean.length<2)return
+  const next=[clean,...loadRecentSearches().filter(x=>x.toLowerCase()!==clean.toLowerCase())].slice(0,5)
+  try{localStorage.setItem(RECENT_SEARCH_KEY,JSON.stringify(next))}catch{}
+  renderRecentSearches()
+}
+function renderRecentSearches(){
+  const form=$('#inlineSmartForm')
+  if(!form)return
+  let box=$('#recentSearchChips')
+  const items=loadRecentSearches()
+  if(!items.length){box?.remove();return}
+  if(!box){
+    box=document.createElement('div');box.id='recentSearchChips';box.className='recentSearchRow'
+    form.after(box)
+  }
+  box.replaceChildren()
+  for(const q of items){
+    const b=document.createElement('button')
+    b.type='button';b.className='quiet miniBtn';b.textContent=q
+    b.onclick=()=>{
+      const inp=$('#inlineSmartQuery')
+      if(inp)inp.value=q
+      form.requestSubmit()
+    }
+    box.append(b)
+  }
+}
+renderRecentSearches()
 if($('#inlineSmartForm'))$('#inlineSmartForm').onsubmit=e=>{
   e.preventDefault()
   const inp=$('#inlineSmartQuery')
   const q=String(inp?.value||'').trim()
   if(!q)return
+  saveRecentSearch(q)
   const f=$('#inlineFind')?.elements
   if(!f)return
   const flightRe=/^([A-Z0-9]{2,3})\s*(\d{1,4}[A-Z]?)$/i

@@ -1413,6 +1413,18 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         repo.setLiveMetricStyle(enabled)
         viewModelScope.launch { FlightLiveNotifications.sync(app, repo) }
     }
+
+    fun getLiveStatusBarEnabled(): Boolean = repo.getLiveStatusBarEnabled()
+    fun setLiveStatusBarEnabled(enabled: Boolean) {
+        repo.setLiveStatusBarEnabled(enabled)
+        viewModelScope.launch { FlightLiveNotifications.sync(app, repo) }
+    }
+
+    fun getFlightAlertMode(): FlightAlertMode = repo.getFlightAlertMode()
+    fun setFlightAlertMode(mode: FlightAlertMode) = repo.setFlightAlertMode(mode)
+
+    fun getAlertVibrationEnabled(): Boolean = repo.getAlertVibrationEnabled()
+    fun setAlertVibrationEnabled(enabled: Boolean) = repo.setAlertVibrationEnabled(enabled)
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {
             val success = withContext(Dispatchers.IO) {

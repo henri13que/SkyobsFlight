@@ -487,7 +487,12 @@ fun WalletTab(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "tickets_section") { com.skyguard.flight.TicketsSection() }
+                item(key = "tickets_section") {
+                    com.skyguard.flight.TicketsSection(
+                        trackedFlights = trackedFlights,
+                        onOpenFlight = onOpenFlight,
+                    )
+                }
                 item(key = "travel_wallet_cards") { TravelWalletSection() }
                 item(key = "wallet_backup_panel") {
                     com.skyguard.flight.WalletBackupPanel(profileLoungeCodes, onRestored = onWalletRestored)

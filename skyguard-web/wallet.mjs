@@ -479,6 +479,45 @@ function expandableCode(parent,payload,format,title){
   }
 }
 
+export function loadStoredTickets() {
+  try {
+    const r = JSON.parse(localStorage.getItem('skyobs.tickets.v1') || '[]')
+    return Array.isArray(r) ? r : []
+  } catch {
+    return []
+  }
+}
+
+function normFlightCode(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+    .replace(/^([A-Z]{3}|[A-Z]\d|\d[A-Z]|[A-Z]{2})0+(?=\d)/, '$1')
+}
+
+export function matchTicketForFlight(tickets, row, depDateIso = '') {
+  if (!Array.isArray(tickets) || !tickets.length || !row) return null
+  const flNum = normFlightCode(row.number)
+  const from = String(row.from || '').trim().toUpperCase()
+  const to = String(row.to || '').trim().toUpperCase()
+  const flDate = String(depDateIso || '').slice(0, 10)
+  const dateOk = tkDate => {
+    const d = String(tkDate || '').trim().slice(0, 10)
+    if (!d || !flDate) return true
+    if (d === flDate) return true
+    const a = Date.parse(d + 'T12:00:00Z'), b = Date.parse(flDate + 'T12:00:00Z')
+    return Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a - b) <= 86400000 : true
+  }
+  const useful = tickets.filter(t => t && (t.pnr || t.ticketNumber || t.baggageFare))
+  if (flNum) {
+    const hit = useful.find(t => normFlightCode(t.flightNumber) === flNum && dateOk(t.date || t.flightDate))
+    if (hit) return hit
+  }
+  if (/^[A-Z]{3}$/.test(from) && /^[A-Z]{3}$/.test(to) && from !== to) {
+    const re = new RegExp(`\\b${from}\\s*(?:→|->|–|—|-)\\s*${to}\\b`)
+    const hit = useful.find(t => re.test(String(t.route || '').toUpperCase()) && dateOk(t.date || t.flightDate))
+    if (hit) return hit
+  }
+  return null
+}
 export function loadPasses() {
   return readStored(PASS_STORE, normalizePass).rows
 }
@@ -557,7 +596,12 @@ export function passesForFlight(passes, row, localDay) {
   })
 }
 
-export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled = false, onNotice, onOpenPassViewer, onPassAdded, onTrackPass }) {
+let pendingFocusPassId = ''
+export function focusWalletPass(passId) {
+  pendingFocusPassId = String(passId || '')
+}
+
+export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled = false, onNotice, onOpenPassViewer, onPassAdded, onTrackPass, onOpenFlight }) {
   if (!container) return
   const catalog = getCatalog()
   const rows = getRows()
@@ -902,6 +946,19 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const activePasses = passes.filter(p => !isCompletedPass(p))
     const archivedPasses = passes.filter(p => isCompletedPass(p))
     const groups = groupPassesByFlight(activePasses).sort((a, b) => String(a.items[0]?.date || '9999').localeCompare(String(b.items[0]?.date || '9999')))
+    if (pendingFocusPassId) {
+      const targetId = pendingFocusPassId
+      pendingFocusPassId = ''
+      for (const grp of groups) {
+        const idx = grp.items.findIndex(item => item.id === targetId)
+        if (idx >= 0) {
+          activeGroupKey = grp.key
+          activePaxByGroup.set(grp.key, idx)
+          selectPanel('passes')
+          break
+        }
+      }
+    }
     if (!activeGroupKey || !groups.some(g => g.key === activeGroupKey)) activeGroupKey = groups[0]?.key || ''
     const selectedGroup = groups.find(g => g.key === activeGroupKey) || null
     const rearGroups = groups.filter(g => g.key !== activeGroupKey)
@@ -1796,10 +1853,25 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         if (meta) el(tc, 'small', meta, 'muted')
         if (tk.baggageFare) el(tc, 'small', tk.baggageFare, 'muted')
         const tFoot = el(tc, 'div', '', 'actions')
+        const matchedRow = onOpenFlight ? rows.find(r => {
+          const z = catalog?.airports?.[r.from]?.[2] || 'UTC'
+          const depIso = Number.isFinite(r.departure) ? wall(r.departure, z).slice(0, 10) : ''
+          return Boolean(matchTicketForFlight([tk], r, depIso))
+        }) : null
+        if (matchedRow) {
+          const openBtn = el(tFoot, 'button', `${tr('Открыть', 'Open')} · ${matchedRow.number}`, 'tonal')
+          openBtn.type = 'button'
+          openBtn.onclick = () => onOpenFlight(matchedRow)
+        }
         if (tk.pnr) {
           const cpBtn = el(tFoot, 'button', tr('Скопировать PNR', 'Copy PNR'), 'quiet')
           cpBtn.type = 'button'
           cpBtn.onclick = async () => { try { await navigator.clipboard?.writeText(tk.pnr); report(tr('PNR скопирован.', 'PNR copied.'), 'ok') } catch {} }
+        }
+        if (tk.ticketNumber) {
+          const cpNo = el(tFoot, 'button', `${tr('Копировать', 'Copy')} №`, 'quiet')
+          cpNo.type = 'button'
+          cpNo.onclick = async () => { try { await navigator.clipboard?.writeText(tk.ticketNumber); report(tr('Скопировано', 'Copied'), 'ok') } catch {} }
         }
         const rmTk = el(tFoot, 'button', tr('Удалить', 'Delete'), 'quiet danger')
         rmTk.type = 'button'
