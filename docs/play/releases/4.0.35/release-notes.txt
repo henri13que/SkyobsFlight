@@ -1,0 +1,15 @@
+<ru-RU>
+SkyObs 4.0.35 — полная локализация (10 языков), крупный шрифт и новый Live статус-бар:
+• Статус-бар рейса за 3 ч до вылета: комбо-иконки (чемодан → талон → самолёт → посадка), отсчёт до посадки/вылета, место из талона, быстрый переход к посадочному и погода по прилёту.
+• Настройка уведомлений: режимы «Только важные / Только статус-бар / Все события», отключаемая вибрация, автоскрытие алертов и защита времени вылета после задержки.
+• Города в заголовках поездок, привязанная бронь (PNR/билет) в деталях рейса и 1-тап переход из Кошелька.
+• Полная локализация погоды, пересадок, карт, AQI/PM2.5 и общих ссылок; адаптация под крупный шрифт (до 200%).
+</ru-RU>
+
+<en-US>
+SkyObs 4.0.35 — 10-language localization, large-font layout & Live status bar v2:
+• Live flight status bar from T−3h: phase icons (luggage → pass → cruise → landing), boarding/departure countdown, seat tag, 1-tap boarding pass and arrival weather.
+• Custom notification settings: Critical only / Status bar only / All updates, vibration toggle, 10-min auto-dismiss alerts and delay preservation on UNKNOWN status.
+• City names in trip headers, linked booking (PNR/ticket) in flight details and 1-tap jump from Wallet.
+• Full localization of weather warnings, connections, maps, AQI/PM2.5 and shared links; large-font support (up to 200%).
+</en-US>
