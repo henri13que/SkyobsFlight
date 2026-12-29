@@ -102,6 +102,40 @@ internal fun hasNearTermLiveFlight(flights: List<TrackedFlight>, now: Long): Boo
     }
 }
 
+internal data class NextConnectionInfo(
+    val flightNumber: String,
+    val gapMinutes: Long,
+    val isTight: Boolean,
+)
+
+internal fun findNextConnection(flight: TrackedFlight, allFlights: List<TrackedFlight>): NextConnectionInfo? {
+    val arrCode = flight.arrival.airportKey() ?: return null
+    val arrMs = flight.arrival?.expectedInstant?.toEpochMilli() ?: return null
+    val next = allFlights.asSequence()
+        .filter { it.id != flight.id && !it.isDemo && it.status != FlightStatus.CANCELED }
+        .filter { it.departure.airportKey() == arrCode }
+        .mapNotNull { candidate ->
+            val depMs = candidate.departure?.expectedInstant?.toEpochMilli() ?: return@mapNotNull null
+            val gapMin = (depMs - arrMs) / 60_000L
+            if (gapMin in 20L..720L) candidate to gapMin else null
+        }
+        .minByOrNull { it.second } ?: return null
+    return NextConnectionInfo(
+        flightNumber = displayFlightNumber(next.first.flightNumber),
+        gapMinutes = next.second,
+        isTight = next.second < 60L,
+    )
+}
+
+internal fun gateCloseClock(flight: TrackedFlight, now: Long): String? {
+    val depInstant = flight.departure?.expectedInstant ?: return null
+    val diffMin = (depInstant.toEpochMilli() - now) / 60_000L
+    if (diffMin !in 15L..60L) return null
+    val zone = flight.departure?.effectiveTimeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return null
+    val closeAt = depInstant.minusSeconds(20L * 60L).atZone(zone).toLocalTime()
+    return "%02d:%02d".format(closeAt.hour, closeAt.minute)
+}
+
 internal object FlightLiveNotifications {
     private const val CHANNEL = "skyguard_flight_live"
     internal const val LIVE_WORK_NAME = "SkyGuardFlightLiveWork"
@@ -166,17 +200,21 @@ internal object FlightLiveNotifications {
                 }
                 val progressPct = (flightProgress(flight, now).fraction * 100).toInt().coerceIn(0, 100)
                 val prePhase = if (flight.hasDeparted(now)) null else flight.preDepartureLiveState(now).phase
+                val nextConn = if (flight.hasDeparted(now)) findNextConnection(flight, savedFlights) else null
+                val depFavt = if (!flight.hasDeparted(now)) repository.cachedFavtRestriction(flight.departure.airportKey()) else null
+                val gateClose = if (!flight.hasDeparted(now)) gateCloseClock(flight, now) else null
                 val sig = listOf(
                     flight.status?.name, flight.statusRaw, progressPct, prePhase?.name,
                     flight.departure?.displayGate, flight.departure?.displayTerminal, flight.departure?.checkInDesk,
                     flight.departure?.departureClock(), flight.departure?.delayMinutes,
                     flight.arrival?.departureClock(), flight.arrival?.displayTerminal, flight.arrival?.baggageBelt,
                     flight.arrWeather?.tempC, flight.effectiveAircraftModel,
+                    nextConn?.flightNumber, nextConn?.gapMinutes, depFavt?.name, gateClose,
                     flight.departure?.expectedInstant?.epochSecond, flight.arrival?.expectedInstant?.epochSecond,
                     window.offerPass, window.promote, shortcut?.passId, shortcut?.segment, passSeat, useMetricStyle,
                 ).joinToString("|")
                 if (tag in activeTags && lastSignatureByTag[tag] == sig) continue
-                val notification = build(context, flight, window, shortcut, passSeat, now, useMetricStyle)
+                val notification = build(context, flight, window, shortcut, passSeat, nextConn, depFavt, gateClose, now, useMetricStyle)
                 if (runCatching { manager.notify(tag, NOTIFICATION_ID, notification) }.isSuccess) {
                     lastSignatureByTag[tag] = sig
                 }
@@ -190,6 +228,9 @@ internal object FlightLiveNotifications {
         window: FlightLiveWindow,
         pass: FlightPassShortcut?,
         passSeat: String?,
+        nextConn: NextConnectionInfo?,
+        depFavt: AirspaceStatus?,
+        gateClose: String?,
         now: Long,
         useMetricStyle: Boolean,
     ): Notification {
@@ -230,10 +271,20 @@ internal object FlightLiveNotifications {
             pass != null -> "\uD83C\uDFAB " + context.getString(R.string.live_open_pass)
             else -> null
         }
+        val connText = nextConn?.let {
+            tr("Пересадка ", "Connection ") + context.durationText(it.gapMinutes.toInt()) + " → " + it.flightNumber
+        }
+        val favtText = depFavt?.let {
+            val code = flight.departure.airportKey().orEmpty()
+            if (it == AirspaceStatus.CLOSED) "\u26A0\uFE0F $code: " + tr("ограничения", "restrictions")
+            else "\u26A0\uFE0F $code: " + tr("по согласованию", "by approval")
+        }
+        val gateCloseText = gateClose?.let { tr("Гейт до ", "Gate until ") + it }
         val detail = if (departed) {
             listOfNotNull(
                 flight.arrival?.departureClock()?.let { context.getString(R.string.widget_arrival, it) },
                 arrWxShort,
+                connText,
                 remaining?.km?.let { context.getString(if (remaining.estimated) R.string.approx322 else R.string.to_airport322, it) },
                 flight.arrival?.displayTerminal?.let { context.getString(R.string.widget_terminal, it) },
                 flight.arrival?.baggageBelt?.let { context.getString(R.string.w_belt, it) },
@@ -241,8 +292,10 @@ internal object FlightLiveNotifications {
             ).distinct().joinToString(" · ")
         } else {
             listOfNotNull(
+                favtText,
                 prePhaseLabel,
                 depClockText,
+                gateCloseText,
                 flight.departure?.displayTerminal?.let { context.getString(R.string.widget_terminal, it) },
                 flight.departure?.checkInDesk?.takeIf {
                     preState?.phase == PreDepartureLivePhase.BEFORE_BOARDING && it.isNotBlank()
@@ -261,8 +314,8 @@ internal object FlightLiveNotifications {
         val delayed = flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN
         val disrupted = flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED
         val accentColor = when {
-            disrupted -> 0xFFFF6B6B.toInt()
-            delayed || flight.status == FlightStatus.GATE_CLOSED -> 0xFFFFB547.toInt()
+            disrupted || depFavt == AirspaceStatus.CLOSED -> 0xFFFF6B6B.toInt()
+            delayed || flight.status == FlightStatus.GATE_CLOSED || nextConn?.isTight == true || depFavt == AirspaceStatus.RESTRICTED -> 0xFFFFB547.toInt()
             flight.status == FlightStatus.BOARDING || arrivingSoon -> 0xFF4ADE80.toInt()
             else -> 0xFF4CC2FF.toInt()
         }
@@ -296,7 +349,7 @@ internal object FlightLiveNotifications {
             // Android renders the countdown locally (to boarding, departure, or arrival).
             builder.setWhen(activeCountdown).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
         }
-        if (pass != null) {
+        if (pass != null && !departed) {
             val action = Notification.Action.Builder(
                 Icon.createWithResource(context, R.drawable.ic_stat_ticket),
                 context.getString(R.string.live_open_pass),
@@ -304,6 +357,14 @@ internal object FlightLiveNotifications {
             )
             if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true)
             builder.addAction(action.build())
+        } else if (departed) {
+            builder.addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(context, R.drawable.ic_stat_cruise),
+                    tr("Карта", "Map"),
+                    flightPendingIntent(context, flight.id, null),
+                ).build(),
+            )
         }
         val refreshIntent = PendingIntent.getBroadcast(
             context,

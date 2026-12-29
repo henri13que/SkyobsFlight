@@ -140,4 +140,45 @@ class TicketFlightMatchTest {
         assertEquals(3, points[1].windMs)
         assertEquals(true, points[1].isArrival)
     }
+
+    @Test
+    fun wave3LiveStatusBarV3AndAllEightDictionariesComplete() {
+        val leg1 = TrackedFlight(
+            id = "l1",
+            flightNumber = "TK410",
+            departure = FlightEndpoint(iata = "VKO", scheduledUtc = "2026-12-30T07:00:00Z", timeZoneId = "Europe/Moscow"),
+            arrival = FlightEndpoint(iata = "IST", scheduledUtc = "2026-12-30T11:00:00Z", timeZoneId = "Europe/Istanbul"),
+        )
+        val leg2 = TrackedFlight(
+            id = "l2",
+            flightNumber = "TK1825",
+            departure = FlightEndpoint(iata = "IST", scheduledUtc = "2026-12-30T11:50:00Z", timeZoneId = "Europe/Istanbul"),
+            arrival = FlightEndpoint(iata = "CDG", scheduledUtc = "2026-12-30T14:30:00Z", timeZoneId = "Europe/Paris"),
+        )
+        val conn = findNextConnection(leg1, listOf(leg1, leg2))
+        assertEquals("TK1825", conn?.flightNumber)
+        assertEquals(50L, conn?.gapMinutes)
+        assertEquals(true, conn?.isTight)
+
+        val depMs = java.time.Instant.parse("2026-12-30T07:00:00Z").toEpochMilli()
+        assertEquals("09:40", gateCloseClock(leg1, depMs - 45 * 60_000L))
+        assertNull(gateCloseClock(leg1, depMs - 90 * 60_000L))
+
+        val requiredKeys = listOf(
+            "Notifications and status bar", "Source quotas", "Sources & METAR",
+            "Format: YYYY-MM-DD", "00:00 to 23:59", "Wallet entry updated without duplicating.",
+            "Connection ", "restrictions", "by approval", "Gate until ", "Map",
+        )
+        val locales = listOf("de", "es", "hr", "bs", "sr-Latn", "sr", "cnr-Latn", "cnr-Cyrl")
+        for (loc in locales) {
+            val stream = javaClass.classLoader!!.getResourceAsStream("i18n/tr-$loc.json")
+            assertEquals("Missing i18n/tr-$loc.json", true, stream != null)
+            val txt = stream!!.bufferedReader().use { it.readText() }
+            val obj = com.google.gson.JsonParser.parseString(txt).asJsonObject
+            for (k in requiredKeys) {
+                val v = obj.get(k)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                assertEquals("Missing or empty key '$k' in tr-$loc.json", true, v.isNotBlank())
+            }
+        }
+    }
 }

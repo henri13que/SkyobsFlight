@@ -3526,6 +3526,19 @@ class SkyGuardRepository(context: Context) {
         }
     }
 
+    /** Читает активные ограничения Росавиации только из свежего локального кэша (без сетевых запросов). */
+    internal fun cachedFavtRestriction(iata: String?): AirspaceStatus? {
+        val code = iata?.trim()?.uppercase()?.takeIf { it.length == 3 } ?: return null
+        val posts = favtPostsCache?.takeIf { System.currentTimeMillis() - favtPostsFetchedAt in 0..TimeUnit.MINUTES.toMillis(60) }
+            ?: return null
+        val ap = AviationRegistry.findAirport(code)?.let {
+            AirportRef(it.lookupCode, it.icao, it.cityRu, it.nameRu, FavtNotices.russianNames(it.lookupCode, it.nameRu, it.cityRu), it.country)
+        } ?: airportRef(code) ?: return null
+        if (!ap.isRussian) return null
+        val status = FavtNotices.latest(posts, ap.russianNames)?.second ?: return null
+        return status.takeIf { it == AirspaceStatus.CLOSED || it == AirspaceStatus.RESTRICTED }
+    }
+
     /** Страницы канала до суток назад: за одну ночь сообщений бывает больше, чем помещается на первой. */
     private fun loadFavtPages(now: Long): List<FavtPost> {
         val result = mutableListOf<FavtPost>()
