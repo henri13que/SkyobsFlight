@@ -40,6 +40,15 @@ test('airport weather fits a narrow screen across all languages',async({page,bas
     await page.screenshot({path:info.outputPath('VKO-'+lang+'.png'),animations:'disabled'})
     const overflow=await tiles.locator('small,strong').evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth+1||n.scrollHeight>n.clientHeight+1).map(n=>n.textContent))
     expect.soft(overflow,lang).toEqual([])
+    const hero=dialog.locator('.apWxHero')
+    await hero.evaluate(el=>{
+      for(const n of el.querySelectorAll('strong,small,.apWxGlyph')){
+        n.style.fontSize=(parseFloat(getComputedStyle(n).fontSize)*1.5)+'px'
+      }
+    })
+    const clipped=await hero.evaluate(el=>[el,...el.querySelectorAll('strong,small')]
+      .filter(n=>n.scrollWidth>n.clientWidth+2||n.scrollHeight>n.clientHeight+2).map(n=>n.innerText))
+    expect.soft(clipped,lang+' 150%').toEqual([])
     await dialog.evaluate(node=>node.close())
   }
   expect(errors).toEqual([])
