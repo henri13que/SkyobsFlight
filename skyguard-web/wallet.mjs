@@ -462,6 +462,22 @@ export function sameAttachment(a,b){
   return true
 }
 
+export function isDuplicateTicket(a, b) {
+  if (!a || !b) return false
+  if (sameAttachment(a, b)) return true
+  const t1 = String(a.ticketNumber || '').replace(/\D/g, '')
+  const t2 = String(b.ticketNumber || '').replace(/\D/g, '')
+  if (t1.length >= 10 && t1 === t2) return true
+  const p1 = String(a.pnr || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const p2 = String(b.pnr || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (p1.length >= 5 && p1 === p2) {
+    const f1 = normFlightCode(a.flightNumber)
+    const f2 = normFlightCode(b.flightNumber)
+    if (!f1 || !f2 || f1 === f2) return true
+  }
+  return false
+}
+
 function expandableCode(parent,payload,format,title){
   const button=el(parent,'button','','passQrFrame expandCode')
   button.type='button'
@@ -1801,7 +1817,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim() && !tkFlight.value.trim()) return
       const flNum = tkFlight.value.trim().toUpperCase().slice(0, 12)
       const flDate = tkDate.value || ''
-      const next = [{
+      const candidate = {
         id: 'tk-' + Date.now(),
         pnr: tkPnr.value.trim().toUpperCase().slice(0, 12),
         ticketNumber: tkNo.value.trim().slice(0, 24),
@@ -1812,11 +1828,36 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         baggageFare: tkBag.value.trim().slice(0, 120),
         price: tkPrice.value.trim().slice(0, 32),
         addedAt: Date.now(),
-      }, ...loadTickets()]
-      if (next.slice(1).some(x=>sameAttachment(x,next[0]))) {
-        report(tr('Такая запись уже есть в кошельке.', 'This item is already in the wallet.'),'info')
+      }
+      const existingTickets = loadTickets()
+      const dupIdx = existingTickets.findIndex(x => isDuplicateTicket(x, candidate))
+      if (dupIdx >= 0) {
+        const prev = existingTickets[dupIdx]
+        const merged = {
+          ...prev,
+          pnr: prev.pnr || candidate.pnr,
+          ticketNumber: prev.ticketNumber || candidate.ticketNumber,
+          route: prev.route || candidate.route,
+          date: prev.date || candidate.date,
+          flightNumber: prev.flightNumber || candidate.flightNumber,
+          vendor: prev.vendor || candidate.vendor,
+          baggageFare: prev.baggageFare || candidate.baggageFare,
+          price: prev.price || candidate.price,
+        }
+        const changed = JSON.stringify(merged) !== JSON.stringify(prev)
+        if (!changed) {
+          report(tr('Такая запись уже есть в кошельке.', 'This item is already in the wallet.'), 'info')
+          return
+        }
+        const updatedList = existingTickets.slice()
+        updatedList[dupIdx] = merged
+        if (saveTickets(updatedList)) {
+          report(tr('Запись в кошельке обновлена без дублирования.', 'Wallet entry updated without duplicating.'), 'ok')
+          paint()
+        }
         return
       }
+      const next = [candidate, ...existingTickets]
       if (saveTickets(next)) {
         const rtM = tkRoute.value.toUpperCase().match(/\b([A-Z]{3})\s*(?:→|->|–|—|-)\s*([A-Z]{3})\b/)
         const canTrack = Boolean(tkTrackBox.checked && onTrackPass && flNum && rtM && rtM[1] !== rtM[2] && flDate)

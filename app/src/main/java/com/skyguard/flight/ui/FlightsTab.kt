@@ -1458,13 +1458,6 @@ fun FlightDetailsDialog(
                                 )
                             }
                             if (!archived) {
-                                IconButton(onClick = onTogglePin) {
-                                    Icon(
-                                        if (flight.isPinnedForWidget) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                        stringResource(R.string.ui_widget),
-                                        tint = if (flight.isPinnedForWidget) SkyTheme.colors.warn else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                                 IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.ui_delete), tint = SkyTheme.colors.bad) }
                             }
                         },

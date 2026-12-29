@@ -989,3 +989,11 @@ test('UX v2: trip city headers (parens only for multi-airport cities), delay pre
  assert.match(subOld,/Boeing 737-800 · RA-73100/)
  assert.doesNotMatch(subOld,/14 лет/)
 })
+
+test('4.0.36 Wave 1: duplicate PNR and 13-digit ticket numbers are deduplicated',async()=>{
+ const {isDuplicateTicket}=await import('./wallet.mjs')
+ const base={pnr:'ABC123',ticketNumber:'555-2100012345',flightNumber:'SU2404',route:'SVO → FCO'}
+ assert.equal(isDuplicateTicket(base,{pnr:'abc123',ticketNumber:''}),true)
+ assert.equal(isDuplicateTicket(base,{pnr:'',ticketNumber:'5552100012345'}),true)
+ assert.equal(isDuplicateTicket(base,{pnr:'XYZ999',ticketNumber:'5559999999999'}),false)
+})

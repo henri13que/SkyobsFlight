@@ -82,4 +82,41 @@ class TicketFlightMatchTest {
         assertEquals(true, SkyGuardNotifications.shouldPostChange(routineChange, FlightAlertMode.CRITICAL_ONLY, liveActive = false))
         assertEquals(true, SkyGuardNotifications.shouldPostChange(routineChange, FlightAlertMode.ALL, liveActive = true))
     }
+
+    @Test
+    fun dateClockValidationAndTicketDedupPreventTesterBugs() {
+        assertEquals(true, com.skyguard.flight.ui.isValidIsoDate("2027-03-05"))
+        assertEquals(false, com.skyguard.flight.ui.isValidIsoDate("2027-03-50"))
+        assertEquals(false, com.skyguard.flight.ui.isValidIsoDate("2026-02-29"))
+        assertEquals(true, com.skyguard.flight.ui.isValidIsoDate("2028-02-29"))
+        assertEquals(true, com.skyguard.flight.ui.isValidClock("11:20"))
+        assertEquals(false, com.skyguard.flight.ui.isValidClock("25:00"))
+        assertEquals(false, com.skyguard.flight.ui.isValidClock("11:65"))
+
+        val dateTx = com.skyguard.flight.ui.IsoDateVisualTransformation()
+            .filter(androidx.compose.ui.text.AnnotatedString("20270305"))
+        assertEquals("2027-03-05", dateTx.text.text)
+        assertEquals(10, dateTx.offsetMapping.originalToTransformed(8))
+        assertEquals(8, dateTx.offsetMapping.transformedToOriginal(10))
+
+        val clockTx = com.skyguard.flight.ui.ClockVisualTransformation()
+            .filter(androidx.compose.ui.text.AnnotatedString("1120"))
+        assertEquals("11:20", clockTx.text.text)
+        assertEquals(5, clockTx.offsetMapping.originalToTransformed(4))
+        assertEquals(4, clockTx.offsetMapping.transformedToOriginal(5))
+
+        val first = TicketRecord("t1", pnr = "ABC123", ticketNumber = "555-2100012345", route = "SVO → FCO", vendor = "", baggageFare = "", price = "", addedAt = 1L)
+        val dupPnr = TicketRecord("t2", pnr = "abc123", ticketNumber = "", route = "", vendor = "", baggageFare = "23 kg", price = "", addedAt = 2L)
+        val (merged, wasDup) = TicketStore.upsertDedup(listOf(first), dupPnr)
+        assertEquals(true, wasDup)
+        assertEquals(1, merged.size)
+        assertEquals("23 kg", merged.first().baggageFare)
+        assertEquals("555-2100012345", merged.first().ticketNumber)
+
+        val dupTicket = TicketRecord("t3", pnr = "", ticketNumber = "5552100012345", route = "", vendor = "", baggageFare = "", price = "120 EUR", addedAt = 3L)
+        val (merged2, wasDup2) = TicketStore.upsertDedup(merged, dupTicket)
+        assertEquals(true, wasDup2)
+        assertEquals(1, merged2.size)
+        assertEquals("120 EUR", merged2.first().price)
+    }
 }

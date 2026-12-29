@@ -267,25 +267,21 @@ internal fun AddBookingDialog(
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
-                        OutlinedTextField(
-                            date,
-                            { date = formatIsoDateInput(date, it) },
-                            label = { Text(tr("Дата · YYYY-MM-DD", "Date · YYYY-MM-DD")) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1.2f),
+                        IsoDateField(
+                            value = date,
+                            onValueChange = { date = it },
+                            label = tr("Дата · ГГГГ-ММ-ДД", "Date · YYYY-MM-DD"),
+                            modifier = Modifier.weight(1.25f),
                         )
                     }
                 }
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            depTime,
-                            { depTime = formatClockInput(depTime, it) },
-                            label = { Text(tr("Вылет · HH:mm", "Dep · HH:mm")) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
+                        ClockTimeField(
+                            value = depTime,
+                            onValueChange = { depTime = it },
+                            label = tr("Вылет · ЧЧ:ММ", "Dep · HH:mm"),
+                            modifier = Modifier.weight(1.1f),
                         )
                         OutlinedTextField(
                             price,
@@ -357,7 +353,8 @@ internal fun AddBookingDialog(
                                     flightNumber = flightNo.trim(),
                                 )
                                 val existing = TicketStore.load(context)
-                                TicketStore.save(context, listOf(record) + existing)
+                                val (deduped, _) = TicketStore.upsertDedup(existing, record)
+                                TicketStore.save(context, deduped)
                                 val tracked = if (alsoTrack && canAlsoTrack && routeMatch != null) {
                                     withTimeoutOrNull(8_000L) { AviationRegistry.airportTimeZonesLoaded.first { it } }
                                     manualFlight(
@@ -373,7 +370,10 @@ internal fun AddBookingDialog(
                                 onSaved(record, tracked)
                             }
                         },
-                        enabled = !ocrBusy && (pnr.isNotBlank() || ticketNo.isNotBlank() || route.isNotBlank() || flightNo.isNotBlank()),
+                        enabled = !ocrBusy &&
+                            (date.isBlank() || isValidIsoDate(date)) &&
+                            (depTime.isBlank() || isValidClock(depTime)) &&
+                            (pnr.isNotBlank() || ticketNo.isNotBlank() || route.isNotBlank() || flightNo.isNotBlank()),
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(tr("Сохранить билет", "Save ticket")) }

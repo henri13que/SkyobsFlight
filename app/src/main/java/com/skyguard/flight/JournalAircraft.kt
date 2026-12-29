@@ -118,7 +118,7 @@ internal fun ProfileFleet(rows: List<JournalLeg>) {
                 filter = name
                 byFamily = false
             } else Modifier
-            Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).then(action).heightIn(min = 44.dp),verticalArrangement = Arrangement.Center) {
+            Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraSmall).then(action).heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 6.dp),verticalArrangement = Arrangement.Center) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                     Text(name,Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium)
                     Text(n.toString(),color = tint,style = MaterialTheme.typography.titleSmall)
