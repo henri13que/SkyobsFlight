@@ -569,14 +569,16 @@ export function agentDialog(row,catalog,rows=[]){
       const code=element(createFold,'input');code.type='password';code.autocomplete='off';code.placeholder=tr('Личный код агента (скрытый ввод)','Personal agent code (hidden input)')
       const labelBox=element(createFold,'label',tr('Могу передавать данные клиентам по условиям моих источников','The terms of my sources allow me to share data with clients'),'agentCheckRow')
       const consent=element(labelBox,'input');consent.type='checkbox';labelBox.prepend(consent)
+      const boostBox=element(createFold,'label',tr('Усиливать посадку через VariFlight (для подписчиков Telegram · до 3 проверок за 75–15 мин до вылета)','Boost boarding via VariFlight (Telegram subscribers · up to 3 checks 75–15 min before departure)'),'agentCheckRow')
+      const boardingBoost=element(boostBox,'input');boardingBoost.type='checkbox';boostBox.prepend(boardingBoost)
       button(createFold,tr('Создать ссылку','Create link'),()=>run(async()=>{
         if(!consent.checked||!code.value.trim())throw Error(tr('Введите код и подтвердите право на передачу данных.','Enter the code and confirm that you may share the data.'))
         if(following.some((v,i)=>i&&v.departure<following[i-1].arrival))throw Error(tr('Проверьте порядок рейсов','Check the order of the flights'))
         if(following.length)card.legs=following.map(r=>forClient(r,catalog));else delete card.legs
         const owner=secret(),token=secret(),signature=name.value.trim()
-        const data=await exchange({op:'create',code:await codeProof(code.value),owner,token,signature,card})
+        const data=await exchange({op:'create',code:await codeProof(code.value),owner,token,signature,card,boardingBoost:boardingBoost.checked})
         code.value=''
-        persist({...data,owner,following:following.map(storeKey),links:[token],signature,previous:JSON.stringify(card)})
+        persist({...data,owner,following:following.map(storeKey),links:[token],signature,boardingBoost:boardingBoost.checked,previous:JSON.stringify(card)})
       }),'agentPrimaryBtn')
     }else{
       const dirty=saved.previous!==JSON.stringify(card)
@@ -863,6 +865,11 @@ export function startViewer(target){
           }
         }catch{refresh()}
       })
+    }
+    const tgApp=globalThis.Telegram?.WebApp
+    if(typeof tgApp?.addToHomeScreen==='function'){
+      const homeBtn=button(target,t('Добавить на экран','Add to Home Screen'),()=>{try{tgApp.addToHomeScreen()}catch{}},'quiet miniBtn')
+      try{tgApp.checkHomeScreenStatus?.(status=>{if(status==='added'||status==='unsupported')homeBtn.remove()})}catch{}
     }
     element(target,'small',t('Доступ до ','Available until ')+new Date(last.expires).toLocaleString(loc)+t(' · время устройства',' · device time'))
   }

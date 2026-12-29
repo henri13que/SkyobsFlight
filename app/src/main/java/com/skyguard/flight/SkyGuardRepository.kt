@@ -2132,6 +2132,14 @@ class SkyGuardRepository(context: Context) {
 
     private data class InboundCache(val key: String, val storedAt: Long, val leg: InboundAircraftLeg?)
 
+    internal fun cachedInboundAircraftLeg(flight: TrackedFlight, now: Long = System.currentTimeMillis()): InboundAircraftLeg? {
+        val query = flight.inboundQuery() ?: return null
+        val cached = prefs.getString("aircraft_inbound_v1_${flight.id}", null)?.let { raw ->
+            runCatching { gson.fromJson(raw, InboundCache::class.java) }.getOrNull()
+        }?.takeIf { it.key == query.key && now - it.storedAt in 0..7_200_000L }
+        return cached?.leg ?: selectInboundAircraftLeg(flight, getSavedFlights(), localSource = true)
+    }
+
     suspend fun lookupInboundAircraft(flight: TrackedFlight, requestNetwork: Boolean): InboundAircraftUi? =
         withContext(Dispatchers.IO) {
             val query = flight.inboundQuery() ?: return@withContext null

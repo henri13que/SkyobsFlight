@@ -998,3 +998,24 @@ test('4.0.36 Wave 1: duplicate PNR and 13-digit ticket numbers are deduplicated'
  assert.equal(isDuplicateTicket(base,{pnr:'',ticketNumber:'5552100012345'}),true)
  assert.equal(isDuplicateTicket(base,{pnr:'XYZ999',ticketNumber:'5559999999999'}),false)
 })
+
+test('4.0.37: Telegram live pinned card formats all 10 languages with progress bar and VariFlight boarding boost obeys 75–15m window & 3-call cap',async()=>{
+ const {formatLiveCardText,shouldPollVariFlightBoarding}=await import('./agent-api.mjs')
+ const {BOT_LANGS}=await import('./bot-i18n.mjs')
+ const t0=Date.parse('2026-12-29T10:00:00Z')
+ const inFlight={number:'TK410',from:'VKO',to:'IST',departure:t0,arrival:t0+4*3600000,depActual:t0,status:'В полёте',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',model:'Airbus A321neo',registration:'TC-LTA',age:'3 года',destinationWeather:'+14 °C Ясно'}
+ for(const lang of BOT_LANGS){
+  const card=formatLiveCardText(inFlight,lang,t0+2*3600000)
+  assert.match(card,/📌 TK410 · VKO → IST/,lang)
+  assert.match(card,/✈️ ▓▓▓▓▓░░░░░ 50%/,lang)
+  assert.match(card,/🔄 .*\/stop/,lang)
+ }
+ const preDep={number:'TK410',from:'VKO',to:'IST',departure:t0,arrival:t0+4*3600000,status:'По расписанию'}
+ assert.equal(shouldPollVariFlightBoarding(preDep,0,t0-90*60000),false)
+ assert.equal(shouldPollVariFlightBoarding(preDep,0,t0-60*60000),true)
+ assert.equal(shouldPollVariFlightBoarding(preDep,2,t0-20*60000),true)
+ assert.equal(shouldPollVariFlightBoarding(preDep,3,t0-20*60000),false)
+ assert.equal(shouldPollVariFlightBoarding(preDep,0,t0-10*60000),false)
+ assert.equal(shouldPollVariFlightBoarding({...preDep,status:'Посадка'},0,t0-30*60000),false)
+ assert.equal(shouldPollVariFlightBoarding({...preDep,depActual:t0-5*60000},0,t0-30*60000),false)
+})

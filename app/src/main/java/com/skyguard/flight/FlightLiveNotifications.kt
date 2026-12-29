@@ -168,6 +168,14 @@ internal fun gateCloseClock(flight: TrackedFlight, now: Long): String? {
     return "%02d:%02d".format(closeAt.hour, closeAt.minute)
 }
 
+internal fun incomingAircraftDelayLabel(flight: TrackedFlight, inbound: InboundAircraftLeg?): String? {
+    if (inbound == null || inbound.actual) return null
+    val clock = inbound.arrivalClock?.takeIf(String::isNotBlank) ?: return null
+    val tightTurnaround = inbound.turnaroundMinutes != null && inbound.turnaroundMinutes < 45L
+    if (inbound.status != FlightStatus.DELAYED && !tightTurnaround) return null
+    return tr("Борт прилетит в %1\$s", "Aircraft arrives at %1\$s").format(java.util.Locale.ROOT, clock)
+}
+
 internal object FlightLiveNotifications {
     private const val CHANNEL = "skyguard_flight_live"
     internal const val LIVE_WORK_NAME = "SkyGuardFlightLiveWork"
@@ -235,18 +243,21 @@ internal object FlightLiveNotifications {
                 val nextConn = if (flight.hasDeparted(now)) findNextConnection(flight, savedFlights) else null
                 val depFavt = if (!flight.hasDeparted(now)) repository.cachedFavtRestriction(flight.departure.airportKey()) else null
                 val gateClose = if (!flight.hasDeparted(now)) gateCloseClock(flight, now) else null
+                val incomingDelay = if (!flight.hasDeparted(now)) {
+                    incomingAircraftDelayLabel(flight, repository.cachedInboundAircraftLeg(flight, now))
+                } else null
                 val sig = listOf(
                     flight.status?.name, flight.statusRaw, progressPct, prePhase?.name,
                     flight.departure?.displayGate, flight.departure?.displayTerminal, flight.departure?.checkInDesk,
                     flight.departure?.departureClock(), flight.departure?.delayMinutes,
                     flight.arrival?.departureClock(), flight.arrival?.displayTerminal, flight.arrival?.baggageBelt,
                     flight.arrWeather?.tempC, flight.effectiveAircraftModel,
-                    nextConn?.flightNumber, nextConn?.gapMinutes, depFavt?.name, gateClose,
+                    nextConn?.flightNumber, nextConn?.gapMinutes, depFavt?.name, gateClose, incomingDelay,
                     flight.departure?.expectedInstant?.epochSecond, flight.arrival?.expectedInstant?.epochSecond,
                     window.offerPass, window.promote, shortcut?.passId, shortcut?.segment, passSeat, useMetricStyle,
                 ).joinToString("|")
                 if (tag in activeTags && lastSignatureByTag[tag] == sig) continue
-                val notification = build(context, flight, window, shortcut, passSeat, nextConn, depFavt, gateClose, now, useMetricStyle)
+                val notification = build(context, flight, window, shortcut, passSeat, nextConn, depFavt, gateClose, incomingDelay, now, useMetricStyle)
                 if (runCatching { manager.notify(tag, NOTIFICATION_ID, notification) }.isSuccess) {
                     lastSignatureByTag[tag] = sig
                 }
@@ -263,6 +274,7 @@ internal object FlightLiveNotifications {
         nextConn: NextConnectionInfo?,
         depFavt: AirspaceStatus?,
         gateClose: String?,
+        incomingDelay: String?,
         now: Long,
         useMetricStyle: Boolean,
     ): Notification {
@@ -339,6 +351,7 @@ internal object FlightLiveNotifications {
         } else {
             listOfNotNull(
                 favtText,
+                incomingDelay,
                 prePhaseLabel,
                 depClockText,
                 gateCloseText,
@@ -361,7 +374,7 @@ internal object FlightLiveNotifications {
         val disrupted = flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED
         val accentColor = when {
             disrupted || depFavt == AirspaceStatus.CLOSED -> 0xFFFF6B6B.toInt()
-            delayed || flight.status == FlightStatus.GATE_CLOSED || nextConn?.isTight == true || depFavt == AirspaceStatus.RESTRICTED -> 0xFFFFB547.toInt()
+            delayed || flight.status == FlightStatus.GATE_CLOSED || nextConn?.isTight == true || depFavt == AirspaceStatus.RESTRICTED || incomingDelay != null -> 0xFFFFB547.toInt()
             flight.status == FlightStatus.BOARDING || arrivingSoon -> 0xFF4ADE80.toInt()
             else -> 0xFF4CC2FF.toInt()
         }

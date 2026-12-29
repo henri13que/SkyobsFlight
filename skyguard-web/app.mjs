@@ -23,6 +23,20 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
     document.addEventListener('click',()=>setTimeout(syncBack,50))
     document.addEventListener('close',syncBack,true)
     if(tg.themeParams?.bg_color)document.documentElement.style.setProperty('--tg-bg',tg.themeParams.bg_color)
+    if(typeof tg.addToHomeScreen==='function'){
+      const mountHomeBtn=()=>{
+        const host=document.querySelector('footer')
+        if(!host||host.querySelector('.tgHomeBtn'))return
+        const btn=document.createElement('button')
+        btn.type='button';btn.className='quiet miniBtn tgHomeBtn'
+        btn.textContent=tr('Добавить на экран','Add to Home Screen')
+        btn.onclick=()=>{try{tg.addToHomeScreen()}catch{}}
+        host.append(btn)
+        try{tg.checkHomeScreenStatus?.(status=>{if(status==='added'||status==='unsupported')btn.remove()})}catch{}
+      }
+      if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mountHomeBtn,{once:true})
+      else mountHomeBtn()
+    }
   }catch{}
 })()
 const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)

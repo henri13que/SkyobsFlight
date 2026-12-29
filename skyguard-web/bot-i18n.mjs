@@ -69,6 +69,7 @@ const BOT_PACK = {
     'arrivals and departures are restricted': 'dolasci i polasci su ograničeni',
     'Posted ': 'Objavljeno ',
     ' Moscow time': ' (moskovsko vrijeme)',
+    'Updated ': 'Ažurirano ',
   },
   bs: {
     '✈️ Open flight ': '✈️ Otvori let ',
@@ -109,6 +110,7 @@ const BOT_PACK = {
     'arrivals and departures are restricted': 'dolasci i polasci su ograničeni',
     'Posted ': 'Objavljeno ',
     ' Moscow time': ' (moskovsko vrijeme)',
+    'Updated ': 'Ažurirano ',
   },
   'sr-Latn': {
     '✈️ Open flight ': '✈️ Otvori let ',
@@ -149,6 +151,7 @@ const BOT_PACK = {
     'arrivals and departures are restricted': 'dolasci i polasci su ograničeni',
     'Posted ': 'Objavljeno ',
     ' Moscow time': ' (moskovsko vreme)',
+    'Updated ': 'Ažurirano ',
   },
   sr: {
     '✈️ Open flight ': '✈️ Отвори лет ',
@@ -189,6 +192,7 @@ const BOT_PACK = {
     'arrivals and departures are restricted': 'доласци и поласци су ограничени',
     'Posted ': 'Објављено ',
     ' Moscow time': ' (московско време)',
+    'Updated ': 'Ажурирано ',
   },
   de: {
     '✈️ Open flight ': '✈️ Flug öffnen ',
@@ -229,6 +233,7 @@ const BOT_PACK = {
     'arrivals and departures are restricted': 'Ankünfte und Abflüge sind eingeschränkt',
     'Posted ': 'Veröffentlicht ',
     ' Moscow time': ' Moskauer Zeit',
+    'Updated ': 'Aktualisiert ',
   },
   es: {
     '✈️ Open flight ': '✈️ Abrir vuelo ',
@@ -269,6 +274,7 @@ const BOT_PACK = {
     'arrivals and departures are restricted': 'llegadas y salidas restringidas',
     'Posted ': 'Publicado ',
     ' Moscow time': ' (hora de Moscú)',
+    'Updated ': 'Actualizado ',
   },
 }
 BOT_PACK['cnr-Latn'] = {...BOT_PACK.bs}
