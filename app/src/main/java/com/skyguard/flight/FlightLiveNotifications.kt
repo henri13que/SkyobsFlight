@@ -28,7 +28,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal data class FlightLiveWindow(val offerPass: Boolean, val promote: Boolean, val expiresAt: Long)
+internal data class FlightLiveWindow(
+    val offerPass: Boolean,
+    val promote: Boolean,
+    val expiresAt: Long,
+    val postArrival: Boolean = false,
+)
 
 internal enum class PreDepartureLivePhase { BEFORE_BOARDING, BOARDING, BEFORE_DEPARTURE, AWAITING_DEPARTURE }
 
@@ -53,7 +58,19 @@ internal fun TrackedFlight.preDepartureLiveState(now: Long): PreDepartureLiveSta
 }
 
 internal fun TrackedFlight.liveWindow(now: Long): FlightLiveWindow? {
-    if (isDemo || status?.isFinal == true || hasLandedAtDestination(now)) return null
+    if (isDemo || status == FlightStatus.CANCELED || status == FlightStatus.DIVERTED) return null
+    if (status == FlightStatus.ARRIVED || hasLandedAtDestination(now)) {
+        val hasPostInfo = !arrival?.baggageBelt.isNullOrBlank() || !arrival?.displayTerminal.isNullOrBlank()
+        val landedAt = arrival?.actualInstant?.toEpochMilli() ?: statusUpdatedAt?.takeIf { it > 0L }
+        if (hasPostInfo && landedAt != null) {
+            val postExpiry = landedAt + TimeUnit.MINUTES.toMillis(35)
+            if (now in landedAt until postExpiry) {
+                return FlightLiveWindow(offerPass = false, promote = false, expiresAt = postExpiry, postArrival = true)
+            }
+        }
+        return null
+    }
+    if (status?.isFinal == true) return null
     val expected = departure?.expectedInstant?.toEpochMilli()
     val departed = hasDeparted(now)
     if (!departed && (expected == null || now < expected - TimeUnit.HOURS.toMillis(3))) return null
@@ -106,6 +123,7 @@ internal data class NextConnectionInfo(
     val flightNumber: String,
     val gapMinutes: Long,
     val isTight: Boolean,
+    val nextGate: String? = null,
 )
 
 internal fun findNextConnection(flight: TrackedFlight, allFlights: List<TrackedFlight>): NextConnectionInfo? {
@@ -124,7 +142,21 @@ internal fun findNextConnection(flight: TrackedFlight, allFlights: List<TrackedF
         flightNumber = displayFlightNumber(next.first.flightNumber),
         gapMinutes = next.second,
         isTight = next.second < 60L,
+        nextGate = next.first.departure?.displayGate?.takeIf(String::isNotBlank),
     )
+}
+
+internal fun arrivalTzDeltaLabel(flight: TrackedFlight): String? {
+    val depZone = flight.departure?.effectiveTimeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return null
+    val arrZone = flight.arrival?.effectiveTimeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return null
+    val instant = flight.arrival?.expectedInstant ?: flight.departure?.expectedInstant ?: return null
+    val diffSec = arrZone.rules.getOffset(instant).totalSeconds - depZone.rules.getOffset(instant).totalSeconds
+    if (diffSec == 0) return null
+    val hours = diffSec / 3600
+    val remMin = kotlin.math.abs((diffSec % 3600) / 60)
+    val sign = if (diffSec > 0) "+" else "-"
+    val absH = kotlin.math.abs(hours)
+    return if (remMin == 0) "($sign$absH" + tr("ч", "h") + ")" else "($sign$absH:${"%02d".format(remMin)})"
 }
 
 internal fun gateCloseClock(flight: TrackedFlight, now: Long): String? {
@@ -244,6 +276,7 @@ internal object FlightLiveNotifications {
         val depTarget = preState?.countdownTargetMs?.takeIf { it > now }
         val arrivingSoon = remaining?.minutes?.let { it <= 45 } == true
         val stageIcon = when {
+            window.postArrival -> R.drawable.ic_stat_luggage
             arrivingSoon -> R.drawable.ic_stat_landing
             departed -> R.drawable.ic_stat_cruise
             preState?.phase == PreDepartureLivePhase.BEFORE_BOARDING -> R.drawable.ic_stat_luggage
@@ -256,7 +289,7 @@ internal object FlightLiveNotifications {
             PreDepartureLivePhase.AWAITING_DEPARTURE -> tr("Ожидает вылет", "Awaiting departure")
             null -> null
         }
-        val arrWxShort = if (departed) {
+        val arrWxShort = if (departed || window.postArrival) {
             flight.arrWeather?.tempC?.let { temp ->
                 listOfNotNull(flight.arrWeather.weatherGlyph?.takeIf(String::isNotBlank), "${if (temp > 0) "+$temp" else "$temp"}°C").joinToString(" ")
             }
@@ -272,7 +305,8 @@ internal object FlightLiveNotifications {
             else -> null
         }
         val connText = nextConn?.let {
-            tr("Пересадка ", "Connection ") + context.durationText(it.gapMinutes.toInt()) + " → " + it.flightNumber
+            val gatePart = it.nextGate?.let { g -> " · $g" }.orEmpty()
+            tr("Пересадка ", "Connection ") + context.durationText(it.gapMinutes.toInt()) + " → " + it.flightNumber + gatePart
         }
         val favtText = depFavt?.let {
             val code = flight.departure.airportKey().orEmpty()
@@ -280,9 +314,21 @@ internal object FlightLiveNotifications {
             else "\u26A0\uFE0F $code: " + tr("по согласованию", "by approval")
         }
         val gateCloseText = gateClose?.let { tr("Гейт до ", "Gate until ") + it }
-        val detail = if (departed) {
+        val tzDelta = arrivalTzDeltaLabel(flight)
+        val arrClockWithTz = flight.arrival?.departureClock()?.let { clock ->
+            val base = context.getString(R.string.widget_arrival, clock)
+            if (tzDelta != null) "$base $tzDelta" else base
+        }
+        val detail = if (window.postArrival) {
             listOfNotNull(
-                flight.arrival?.departureClock()?.let { context.getString(R.string.widget_arrival, it) },
+                context.flightStatus(FlightStatus.ARRIVED, flight.statusRaw),
+                flight.arrival?.displayTerminal?.let { context.getString(R.string.widget_terminal, it) },
+                flight.arrival?.baggageBelt?.let { context.getString(R.string.w_belt, it) },
+                arrWxShort,
+            ).distinct().joinToString(" · ")
+        } else if (departed) {
+            listOfNotNull(
+                arrClockWithTz,
                 arrWxShort,
                 connText,
                 remaining?.km?.let { context.getString(if (remaining.estimated) R.string.approx322 else R.string.to_airport322, it) },
@@ -336,7 +382,8 @@ internal object FlightLiveNotifications {
             .setContentTitle(titleText)
             .setContentText(detail)
             .setSubText(subLine)
-            .setOngoing(true)
+            .setOngoing(!window.postArrival)
+            .setAutoCancel(window.postArrival)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setLocalOnly(true)

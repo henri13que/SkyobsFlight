@@ -152,13 +152,23 @@ class TicketFlightMatchTest {
         val leg2 = TrackedFlight(
             id = "l2",
             flightNumber = "TK1825",
-            departure = FlightEndpoint(iata = "IST", scheduledUtc = "2026-12-30T11:50:00Z", timeZoneId = "Europe/Istanbul"),
+            departure = FlightEndpoint(iata = "IST", scheduledUtc = "2026-12-30T11:50:00Z", timeZoneId = "Europe/Istanbul", gate = "D12"),
             arrival = FlightEndpoint(iata = "CDG", scheduledUtc = "2026-12-30T14:30:00Z", timeZoneId = "Europe/Paris"),
         )
         val conn = findNextConnection(leg1, listOf(leg1, leg2))
         assertEquals("TK1825", conn?.flightNumber)
         assertEquals(50L, conn?.gapMinutes)
         assertEquals(true, conn?.isTight)
+        assertEquals("D12", conn?.nextGate)
+        assertEquals("(-2ч)", arrivalTzDeltaLabel(leg2))
+
+        val arrivedAt = java.time.Instant.parse("2026-12-30T14:30:00Z").toEpochMilli()
+        val arrivedWithBelt = leg2.copy(
+            status = FlightStatus.ARRIVED,
+            arrival = leg2.arrival?.copy(actualUtc = "2026-12-30T14:30:00Z", baggageBelt = "5"),
+        )
+        assertEquals(true, arrivedWithBelt.liveWindow(arrivedAt + 10 * 60_000L)?.postArrival)
+        assertNull(arrivedWithBelt.liveWindow(arrivedAt + 40 * 60_000L))
 
         val depMs = java.time.Instant.parse("2026-12-30T07:00:00Z").toEpochMilli()
         assertEquals("09:40", gateCloseClock(leg1, depMs - 45 * 60_000L))
