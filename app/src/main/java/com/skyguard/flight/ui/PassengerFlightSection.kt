@@ -109,16 +109,45 @@ internal fun ManualFlightDialog(
                             if (arrivalDate == date) arrivalDate = newDate
                             date = newDate
                         }, Modifier.testTag("departureDate"))
+                        IsoDateField(
+                            value = date,
+                            onValueChange = { newDate ->
+                                if (arrivalDate == date) arrivalDate = newDate
+                                date = newDate
+                            },
+                            label = stringResource(R.string.flight_manual_departure_date),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
-                item { PassengerInput(R.string.flight_manual_departure_time, departure, { departure = formatClockInput(departure, it) }, "HH:mm", numeric = true) }
+                item {
+                    ClockTimeField(
+                        value = departure,
+                        onValueChange = { departure = it },
+                        label = stringResource(R.string.flight_manual_departure_time),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.flight_manual_arrival_date), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         DateSelector(arrivalDate, { arrivalDate = it }, Modifier.testTag("arrivalDate"))
+                        IsoDateField(
+                            value = arrivalDate,
+                            onValueChange = { arrivalDate = it },
+                            label = stringResource(R.string.flight_manual_arrival_date),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
-                item { PassengerInput(R.string.flight_manual_arrival_time, arrival, { arrival = formatClockInput(arrival, it) }, "HH:mm", numeric = true) }
+                item {
+                    ClockTimeField(
+                        value = arrival,
+                        onValueChange = { arrival = it },
+                        label = stringResource(R.string.flight_manual_arrival_time),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (error) item { Text(stringResource(R.string.flight_manual_invalid), color = MaterialTheme.colorScheme.error) }
                 item {
                     Button(
@@ -252,9 +281,9 @@ private fun EditPassengerDeadlines(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.flight_deadline_input_hint))
-                PassengerInput(PassengerDeadlineKind.GATE.label(), gate, { gate = formatClockInput(gate, it) }, "HH:mm", numeric = true)
-                PassengerInput(PassengerDeadlineKind.CHECK_IN.label(), checkIn, { checkIn = formatClockInput(checkIn, it) }, "HH:mm", numeric = true)
-                PassengerInput(PassengerDeadlineKind.BAG_DROP.label(), bagDrop, { bagDrop = formatClockInput(bagDrop, it) }, "HH:mm", numeric = true)
+                ClockTimeField(gate, { gate = it }, stringResource(PassengerDeadlineKind.GATE.label()), Modifier.fillMaxWidth())
+                ClockTimeField(checkIn, { checkIn = it }, stringResource(PassengerDeadlineKind.CHECK_IN.label()), Modifier.fillMaxWidth())
+                ClockTimeField(bagDrop, { bagDrop = it }, stringResource(PassengerDeadlineKind.BAG_DROP.label()), Modifier.fillMaxWidth())
                 if (error) Text(stringResource(R.string.flight_deadline_invalid), color = MaterialTheme.colorScheme.error)
             }
         },

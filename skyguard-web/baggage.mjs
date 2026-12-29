@@ -48,57 +48,7 @@ export function baggageRulesFor(flightNumber) {
   return BAGGAGE_RULES[code] || ''
 }
 
-function ruUnit(n, one, few, many) {
-  const mod100 = n % 100
-  const mod10 = n % 10
-  if (mod100 >= 11 && mod100 <= 14) return many
-  if (mod10 === 1) return one
-  if (mod10 >= 2 && mod10 <= 4) return few
-  return many
-}
-
-export function formatBaggageRu(raw) {
-  const clean = String(raw || '').trim().toUpperCase()
-  if (!clean) return 'Не указан в талоне'
-  if (clean === 'NIL' || clean === 'NO' || clean === 'NON' || clean === 'NONE' || clean === '0' || clean === '00') {
-    return 'Без багажа'
-  }
-  const mult = /^(\d{1,2})\s*[X×]\s*(\d{1,2})\s*(K|KG|КГ|L|LB|LBS|P|PC)$/.exec(clean)
-  if (mult) {
-    const count = Number(mult[1])
-    const amount = Number(mult[2])
-    const unit = mult[3]
-    if (count === 0 || amount === 0) return 'Без багажа'
-    if (unit === 'K' || unit === 'KG' || unit === 'КГ') {
-      return `${count} × ${amount} кг (${count * amount} кг)`
-    }
-    if (unit === 'L' || unit === 'LB' || unit === 'LBS') {
-      const approxKg = Math.round(amount * 0.453592)
-      return `${count} × ${amount} фунтов (≈ ${approxKg} кг)`
-    }
-    const total = count * amount
-    return `${total} ${ruUnit(total, 'место', 'места', 'мест')}`
-  }
-  const kg = /^(\d{1,2})\s*(?:K|KG|КГ)$/.exec(clean)
-  if (kg) {
-    const n = Number(kg[1])
-    return n === 0 ? 'Без багажа' : `${n} кг`
-  }
-  const lb = /^(\d{1,2})\s*(?:L|LB|LBS)$/.exec(clean)
-  if (lb) {
-    const n = Number(lb[1])
-    if (n === 0) return 'Без багажа'
-    const approxKg = Math.round(n * 0.453592)
-    return `${n} ${ruUnit(n, 'фунт', 'фунта', 'фунтов')} (≈ ${approxKg} кг)`
-  }
-  const pc = /^(\d{1,2})\s*(?:PC|P)$/.exec(clean)
-  if (pc) {
-    const n = Number(pc[1])
-    if (n === 0) return 'Без багажа'
-    return `${n} ${ruUnit(n, 'место', 'места', 'мест')}`
-  }
-  return String(raw).trim()
-}
+export { formatBaggageRu } from './i18n.mjs'
 
 export function parseBagTag(raw) {
   const digits = String(raw || '').replace(/\D/g, '')

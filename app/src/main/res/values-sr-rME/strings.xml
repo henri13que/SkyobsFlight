@@ -86,10 +86,10 @@
     <string name="ap_raw_metar">Необрађени METAR (напредно)</string>
     <string name="ap_snow_cm">снијег %1$s цм</string>
     <string name="ap_terminal_map">Мапа терминала %1$s</string>
-    <string name="ap_uv_max">УВ маx</string>
+    <string name="ap_uv_max">УВ макс.</string>
     <string name="ap_wind_gusts">Удари вјетра</string>
-    <string name="api_opensky_invalid">Унесите HTTPS адресу и проxy токен</string>
-    <string name="api_opensky_lan_permission">Дозволите приступ локалној мрежи за повезивање с проxyјем, па провјерите поново.</string>
+    <string name="api_opensky_invalid">Унесите HTTPS адресу и proxy токен</string>
+    <string name="api_opensky_lan_permission">Дозволите приступ локалној мрежи за повезивање с proxyјем, па провјерите поново.</string>
     <string name="api_opensky_lan_preset">Користи адресу доцкер.лан и токен</string>
     <string name="api_opensky_lan_settings">Отвори дозволе апликације</string>
     <string name="api_opensky_license_confirm">Имам писану OpenSky лиценцу за кориштење REST API-ја у активном производу</string>
@@ -107,17 +107,17 @@
     <string name="api_variflight_ready">VariFlight је повезан</string>
     <string name="api_variflight_rejected">VariFlight је одбио кључ или токен</string>
     <string name="api_variflight_result_empty">успјешан одговор, летови нису пронађени</string>
-    <string name="api_variflight_result_legacy">проxy није послао детаљну дијагностику; ажурирајте Docker</string>
+    <string name="api_variflight_result_legacy">proxy није послао детаљну дијагностику; ажурирајте Docker</string>
     <string name="api_variflight_result_matched">пронађена подударања</string>
     <string name="api_variflight_result_mcp_error">Грешка MCP протокола</string>
     <string name="api_variflight_result_parse_error">Одговор MCP-а није било могуће обрадити; то не потврђује да летови не постоје</string>
     <string name="api_variflight_result_provider_http_error">HTTP грешка пружаоца</string>
-    <string name="api_variflight_result_proxy_error">грешка проxyја</string>
+    <string name="api_variflight_result_proxy_error">грешка proxyја</string>
     <string name="api_variflight_result_tool_error">Алат за претрагу MCP вратио је грешку</string>
     <string name="api_variflight_result_transport_error">Неуспјешно повезивање с MCP-ом</string>
     <string name="api_variflight_result_unknown">неразврстани резултат</string>
     <string name="api_variflight_result_unmatched">одговор је примљен, али редови нису прошли локално подударање</string>
-    <string name="api_variflight_search_diagnostic">VariFlight: фнум=%1$s, дате=%2$s, роуте=%3$s, цалл=%4$s; проxy HTTP=%5$s, добављач HTTP=%6$s; обрађени редови=%7$s, подударни редови=%8$s — %9$s.</string>
+    <string name="api_variflight_search_diagnostic">VariFlight: фнум=%1$s, дате=%2$s, роуте=%3$s, цалл=%4$s; proxy HTTP=%5$s, добављач HTTP=%6$s; обрађени редови=%7$s, подударни редови=%8$s — %9$s.</string>
     <string name="api_variflight_status_unknown">није враћено</string>
     <string name="api_variflight_unavailable">Није могуће повезати се с услугом VariFlight</string>
     <string name="app_name">SkyObs</string>
@@ -132,7 +132,7 @@
     <string name="assignment_last_known_value">%1$s · задње познато</string>
     <string name="assignment_no_source">Извор недоступан</string>
     <string name="assignment_scheduled">Планирано</string>
-    <string name="assignment_source_yandex">Yандеx Распореди</string>
+    <string name="assignment_source_yandex">Yandex Распореди</string>
     <string name="attached_barcode">Код приложен карти за укрцавање</string>
     <string name="backup_baggage_items">Пртљаг · %1$d</string>
     <string name="backup_items">Летови: %1$d · архивирани летови: %2$d · карте за укрцавање: %3$d</string>
@@ -180,7 +180,7 @@
     <string name="bags321">Пртљаг и преузимање</string>
     <string name="barcode_choice">Код %1$d · %2$s</string>
     <string name="board_error">Табла летова се није могла учитати.</string>
-    <string name="board_iata_required">Yандеx табле аеродрома захтијевају IATA код</string>
+    <string name="board_iata_required">Yandex табле аеродрома захтијевају IATA код</string>
     <string name="board_loaded_count">Учитано летова: %1$d</string>
     <string name="board_loaded_total">Учитано %1$d од %2$d</string>
     <string name="board_no_loaded_matches">Нема подударања међу учитаним летовима</string>
@@ -188,8 +188,8 @@
     <string name="board_page_error">Сљедећа страница се није могла учитати. Покушајте поново.</string>
     <string name="board_partial_error">Табла је непотпуна. Покушајте поново да учитате преостале летове.</string>
     <string name="board_partial_loading">Табла се још учитава. Претрага обухвата учитане летове.</string>
-    <string name="board_source_missing">Подесите Yандеx Сцхедулес у Поставкама</string>
-    <string name="board_yandex_timeout">Yандеx није одговорио на вријеме. Покушајте поново.</string>
+    <string name="board_source_missing">Подесите Yandex Сцхедулес у Поставкама</string>
+    <string name="board_yandex_timeout">Yandex није одговорио на вријеме. Покушајте поново.</string>
     <string name="cabin_business">Пословна (%1$s)</string>
     <string name="cabin_economy">Економска (%1$s)</string>
     <string name="cabin_first">Први (%1$s)</string>
@@ -219,7 +219,7 @@
     <string name="cover_widget_name">SkyObs · Вањски екран</string>
     <string name="data_hub_journal_desc">Уноси у дневнику: %1$d · АЕС-256-ГЦМ, компатибилно с wебом</string>
     <string name="data_hub_journal_restored">Враћени уноси: %1$d</string>
-    <string name="data_hub_journal_title">Дневник летова (.скyобс)</string>
+    <string name="data_hub_journal_title">Дневник летова (.skyobs)</string>
     <string name="data_hub_json_desc">Нешифрирани JSON укључује летове и архиву, путовања, подсјетнике, карте, пртљаг, лоунге картице, картице путног новчаника и аеродроме. API кључеви се не извозе.</string>
     <string name="data_hub_json_title">Потпуна сигурносна копија апликације (JSON)</string>
     <string name="dc_cam_denied">Дозвола за камеру је одбијена. Умјесто тога можете одабрати фотографију.</string>
@@ -244,7 +244,7 @@
     <string name="dp_citizenship">Држављанство</string>
     <string name="dp_expiry_label">Датум истека: %1$s</string>
     <string name="dp_fold_title">Моји документи и визе</string>
-    <string name="dp_iso2_label">ИСО2 (нпр. ЦY)</string>
+    <string name="dp_iso2_label">ISO2 (нпр. CY)</string>
     <string name="dp_manual_fold">Унеси / уреди ручно (точкићи)</string>
     <string name="dp_mrz_not_found">MRZ није препознат. Усмјерите на доња 2–3 реда пасоша или визе.</string>
     <string name="dp_no_camera">Нема приступа камери. Одаберите фотографију пасоша или визе.</string>
@@ -291,7 +291,7 @@
     <string name="fl_cs_auto">Аутоматски: %1$s</string>
     <string name="fl_cs_err">2–8 латиничних слова или цифара</string>
     <string name="fl_cs_label">Позивни знак (АТЦ)</string>
-    <string name="fl_cs_placeholder">Примјер: ТХY414</string>
+    <string name="fl_cs_placeholder">Примјер: THY414</string>
     <string name="fl_date_line_badge">Пређена датумска граница · %1$s</string>
     <string name="fl_dur_hm">%1$d х %2$d мин</string>
     <string name="fl_dur_m">%1$d мин</string>
@@ -370,14 +370,14 @@
     <string name="flight_manual_hint">Унесите број лета и кодове аеродрома из вашег документа. Можете додати планирана времена ако су приказана.</string>
     <string name="flight_manual_invalid">Провјерите број лета, различите аеродроме и локалне датуме и времена. За ноћни лет унесите датум доласка.</string>
     <string name="flight_manual_source">Унесено ручно</string>
-    <string name="flight_number_format">Унесите код авиокомпаније и број лета, на примјер TK1, С7-2039 или ТХY0001.</string>
+    <string name="flight_number_format">Унесите код авиокомпаније и број лета, на примјер TK1, S7-2039 или THY0001.</string>
     <string name="flight_official_board">Званична табла летова (%1$s)</string>
     <string name="flight_official_carrier">Правила авиокомпаније (%1$s)</string>
     <string name="flight_official_link_error">Није могуће отворити линк</string>
     <string name="flight_progress_estimate">У лету (процј. %1$d%%)</string>
     <string name="flight_removed">Лет %1$s уклоњен</string>
     <string name="flight_restored">Лет враћен</string>
-    <string name="flight_search_enable_sources">Подесите AeroDataBox, АвиатионСтацк или Yандеx Сцхедулес у подешавањима извора.</string>
+    <string name="flight_search_enable_sources">Подесите AeroDataBox, АвиатионСтацк или Yandex Сцхедулес у подешавањима извора.</string>
     <string name="flight_widget_desc">Активан лет, трака напретка, излаз/трака за пртљаг, пребацивање летова и карта за укрцавање једним додиром.</string>
     <string name="flight_widget_name">SkyObs · Лет</string>
     <string name="fm_arr_marker">Долазак · %1$s</string>
@@ -416,7 +416,7 @@
     <string name="inbound_lookup">Провјери претходни сегмент</string>
     <string name="inbound_no_match">Извор није потврдио долазни лет авиона.</string>
     <string name="inbound_observed">Задњи пут опажено</string>
-    <string name="inbound_opensky">OpenSky Нетwорк · забиљежено путем ICAO24, аеродроми процијењени из путање</string>
+    <string name="inbound_opensky">OpenSky Network · забиљежено путем ICAO24, аеродроми процијењени из путање</string>
     <string name="inbound_recent">Задња провјера · %1$s</string>
     <string name="inbound_status_checking">Тражење долазног лета…</string>
     <string name="inbound_title">Долазни лет авиона</string>
@@ -563,7 +563,7 @@
     <string name="os_less">Скупи ▴</string>
     <string name="os_license320">Потврдите услове за OpenSky у подешавањима</string>
     <string name="os_live320">Примљена недавна позиција</string>
-    <string name="os_m">%1$.1ф м</string>
+    <string name="os_m">%1$.1f м</string>
     <string name="os_mismatch321">Други позивни знак</string>
     <string name="os_more">Детаљи OpenSky ▾</string>
     <string name="os_network322">Услуга није доступна. Провјерите везу.</string>
@@ -571,13 +571,13 @@
     <string name="os_position_time">Вријеме позиције</string>
     <string name="os_probe322">Директни API доступан. Нема опажања за тестирану адресу.</string>
     <string name="os_probe_position322">Директни API доступан. Примљено опажање авиона.</string>
-    <string name="os_rate">%1$+.1ф м/с</string>
+    <string name="os_rate">%1$+.1f м/с</string>
     <string name="os_reg320">Регистрација доступна, чека се потврда ICAO24</string>
     <string name="os_saved">Задње опажање с OpenSky</string>
     <string name="os_sensors">Пријемници</string>
     <string name="os_setup320">Довршите подешавања OpenSky</string>
     <string name="os_signal">Извор позиције</string>
-    <string name="os_snapshot">Снимак ОпенСкyја</string>
+    <string name="os_snapshot">Снимак OpenSky</string>
     <string name="os_stale320">ICAO24 познат, нема недавне потврђене позиције</string>
     <string name="os_verify321">Само посматрање авиона</string>
     <string name="os_vertical">Вертикална брзина</string>
@@ -625,7 +625,7 @@
     <string name="rp_zoom_reset">%1$d%% · Ресетуј</string>
     <string name="saved_barcodes">Сачувано кодова: %1$d</string>
     <string name="saved_keys">API кључеви сачувани</string>
-    <string name="schedule_key_required">Додај кључ за Yандеx Сцхедулес у Поставкама.</string>
+    <string name="schedule_key_required">Додај кључ за Yandex Сцхедулес у Поставкама.</string>
     <string name="schedule_only_status">Само ред летења</string>
     <string name="schedule_open_sources">Подеси изворе</string>
     <string name="schedule_use_route">Претражи по рути</string>
@@ -642,7 +642,7 @@
     <string name="sg_aero_empty">Нема AeroDataBox летова у овом распону</string>
     <string name="sg_aero_error">Није могуће учитати AeroDataBox</string>
     <string name="sg_arrival_weather">Прогноза доласка у %1$s · %2$s</string>
-    <string name="sg_back_board">−2/+10 х · Назад на Yандеx</string>
+    <string name="sg_back_board">−2/+10 х · Назад на Yandex</string>
     <string name="sg_board">Табле</string>
     <string name="sg_data">Подаци</string>
     <string name="sg_departure">Полазак</string>
@@ -757,10 +757,10 @@
     <string name="text_format_unavailable">Подаци не стану у %1$s. Додирните двапут за промјену формата.</string>
     <string name="text_found_count">Пронађено: %1$d</string>
     <string name="text_history_delays">Кашњења: %1$d у посљедњих %2$d дана</string>
-    <string name="text_history_source_missing">Повежите OpenSky проxy или AeroDataBox путем RapidAPI-ја за учитавање хисторије.</string>
+    <string name="text_history_source_missing">Повежите OpenSky proxy или AeroDataBox путем RapidAPI-ја за учитавање хисторије.</string>
     <string name="text_history_updated">Учитано %1$s · AeroDataBox</string>
-    <string name="text_history_updated_opensky">Учитано %1$s · OpenSky Нетwорк</string>
-    <string name="text_history_updated_yandex">Учитано %1$s · Yандеx Сцхедулес</string>
+    <string name="text_history_updated_opensky">Учитано %1$s · OpenSky Network</string>
+    <string name="text_history_updated_yandex">Учитано %1$s · Yandex Сцхедулес</string>
     <string name="text_hpa">%1$d хПа</string>
     <string name="text_local_time">локално вријеме</string>
     <string name="text_meters">%1$d м</string>
@@ -786,8 +786,8 @@
     <string name="text_unchecked_pages">Провјерене су прве 24 странице. Преостало страница: %1$d.</string>
     <string name="text_version">Верзија %1$s</string>
     <string name="text_wind_speed">вјетар %1$d м/с</string>
-    <string name="text_yandex_history_summary">Објављени редови летења за %1$d дана; Yандеx не пружа податке о стварним кашњењима</string>
-    <string name="text_yandex_results">Пронађено летова: %1$d · Yандеx Сцхедулес</string>
+    <string name="text_yandex_history_summary">Објављени редови летења за %1$d дана; Yandex не пружа податке о стварним кашњењима</string>
+    <string name="text_yandex_results">Пронађено летова: %1$d · Yandex Сцхедулес</string>
     <string name="theme">Тема апликације</string>
     <string name="theme_dark">Тамна</string>
     <string name="theme_light">Свијетло</string>
@@ -956,7 +956,7 @@
     <string name="tw_hint_entry">TDAC, ЕТА-ИЛ, КН-еТА, Алл Индонесиа и улазни QR</string>
     <string name="tw_hint_esim">Тарифа, АПН, картице за превоз и ваучери за путовање</string>
     <string name="tw_hint_insurance">Број полице, датуми и телефон помоћи 24/7</string>
-    <string name="tw_hint_loyalty">Aeroflot Бонус, С7 Приоритy, Милес&amp;Смилес, Флyинг Блуе</string>
+    <string name="tw_hint_loyalty">Aeroflot Бонус, С7 Priority, Милес&amp;Смилес, Flying Blue</string>
     <string name="tw_hint_stay">Резервација хотела, најам аутомобила или паркинг на аеродрому</string>
     <string name="tw_hint_transit">Аеродромски експрес, возови, аутобуси и трансфери</string>
     <string name="tw_kind_entry">е-виза / ЕТА</string>
@@ -1038,7 +1038,7 @@
     <string name="ui_details">Детаљи</string>
     <string name="ui_distance">Удаљеност</string>
     <string name="ui_elevation">Надморска висина</string>
-    <string name="ui_empty_yandex_schedule">Yандеx Распореди нису вратили летове за овај датум</string>
+    <string name="ui_empty_yandex_schedule">Yandex Распореди нису вратили летове за овај датум</string>
     <string name="ui_estimated">Процијењено</string>
     <string name="ui_export_backup">Извези сигурносну копију</string>
     <string name="ui_extra_details">Додатне информације</string>
@@ -1056,7 +1056,7 @@
     <string name="ui_find_flight">Пронађи лет</string>
     <string name="ui_flight_number">Број лета</string>
     <string name="ui_flight_number_example">TK0001 или С72039</string>
-    <string name="ui_flight_search_sources">По броју: VariFlight (када је укључен), AeroDataBox и АвиатионСтацк. Yандеx се користи за редове летења на рутама и аеродромске табле.</string>
+    <string name="ui_flight_search_sources">По броју: VariFlight (када је укључен), AeroDataBox и АвиатионСтацк. Yandex се користи за редове летења на рутама и аеродромске табле.</string>
     <string name="ui_flight_time">Вријеме лета</string>
     <string name="ui_flight_time_actual">Вријеме лета (стварно)</string>
     <string name="ui_flight_time_estimate">Вријеме лета (процј.)</string>
@@ -1075,7 +1075,7 @@
     <string name="ui_history_cancellations">Отказано</string>
     <string name="ui_history_delay_average">Просјечно кашњење</string>
     <string name="ui_history_flights">Летови</string>
-    <string name="ui_history_hint">OpenSky приказује забиљежене летове у протеклих 30 пуних дана; ако нема подударања, покушава се с АероДатаБоxом. OpenSky не пријављује кашњења ни отказивања.</string>
+    <string name="ui_history_hint">OpenSky приказује забиљежене летове у протеклих 30 пуних дана; ако нема подударања, покушава се с AeroDataBox. OpenSky не пријављује кашњења ни отказивања.</string>
     <string name="ui_humidity">Влажност</string>
     <string name="ui_iata_icao">IATA / ICAO</string>
     <string name="ui_import_backup">Увези сигурносну копију</string>
@@ -1087,7 +1087,7 @@
     <string name="ui_lookup_age">Тражење старости и фотографије авиона…</string>
     <string name="ui_lookup_age_empty">Старост авиона није доступна. Поновним отварањем лета можете покушати поново након 15 минута.</string>
     <string name="ui_lounge_access">Приступ салону</string>
-    <string name="ui_lounge_add_hint">Додај свој код из сервиса ЛоунгеКеy, Виса Аирпорт Цомпанион или Приоритy Пасс.</string>
+    <string name="ui_lounge_add_hint">Додај свој код из сервиса LoungeKey, Visa Airport Companion или Priority Pass.</string>
     <string name="ui_lounge_saved">Сачувани код за салон</string>
     <string name="ui_map_wait_coordinates">Мапа се приказује када су доступне координате аеродрома.</string>
     <string name="ui_msn">Серијски број (МСН)</string>
@@ -1099,7 +1099,7 @@
     <string name="ui_no_map_data">Координате за авион или аеродроме још нису доступне.</string>
     <string name="ui_no_metar">Нема METAR извјештаја</string>
     <string name="ui_no_results">Нема резултата</string>
-    <string name="ui_no_rosaviatsiya_data">Нема потврђених извјештаја Росавиатсиyа</string>
+    <string name="ui_no_rosaviatsiya_data">Нема потврђених извјештаја Росавијација</string>
     <string name="ui_no_tracked">Нема праћених летова</string>
     <string name="ui_no_tracked_hint">Пронађите лет по броју да пратите његов статус, излаз, кашњења и позицију авиона.</string>
     <string name="ui_notifications">Обавјештења</string>
@@ -1145,7 +1145,7 @@
     <string name="ui_select_codes">Одаберите кодове за увоз</string>
     <string name="ui_settings">Подешавања</string>
     <string name="ui_settings_backup">Подешавања и сигурносна копија</string>
-    <string name="ui_settings_sources">AeroDataBox (RapidAPI) пружа претрагу летова, статус, аеродромске табле и хисторију. АвиатионСтацк служи као резерва за претрагу летова. Yандеx пружа редове летења.</string>
+    <string name="ui_settings_sources">AeroDataBox (RapidAPI) пружа претрагу летова, статус, аеродромске табле и хисторију. АвиатионСтацк служи као резерва за претрагу летова. Yandex пружа редове летења.</string>
     <string name="ui_show">Прикажи</string>
     <string name="ui_show_code">Прикажи код</string>
     <string name="ui_show_flights">Прикажи летове</string>
@@ -1153,7 +1153,7 @@
     <string name="ui_source_added">Додали сте ви</string>
     <string name="ui_source_not_added">Код није додан</string>
     <string name="ui_sources">Извори података</string>
-    <string name="ui_squawk">Сqуаwк</string>
+    <string name="ui_squawk">Squawk</string>
     <string name="ui_status">Статус</string>
     <string name="ui_subscribe">Претплати се на обавјештења</string>
     <string name="ui_swap_airports">Замијени аеродроме</string>
@@ -1164,7 +1164,7 @@
     <string name="ui_to_airport">До</string>
     <string name="ui_to_upper">ДО</string>
     <string name="ui_track">Прати</string>
-    <string name="ui_track_yandex">Прати уз Yандеx</string>
+    <string name="ui_track_yandex">Прати уз Yandex</string>
     <string name="ui_tracking_active">Праћење</string>
     <string name="ui_tracking_inactive">Прати лет</string>
     <string name="ui_try_another_search">Покушајте с другом претрагом.</string>
@@ -1175,9 +1175,9 @@
     <string name="ui_weather">Вријеме</string>
     <string name="ui_widget">Wидгет</string>
     <string name="ui_wind">Вјетар</string>
-    <string name="ui_yandex_route_source">Именик аеродрома даје приједлоге претраге. Yандеx даје руте и времена.</string>
+    <string name="ui_yandex_route_source">Именик аеродрома даје приједлоге претраге. Yandex даје руте и времена.</string>
     <string name="ui_yandex_schedule_screen">Пронађи летове</string>
-    <string name="ui_yandex_schedules">Yандеx Распореди</string>
+    <string name="ui_yandex_schedules">Yandex Распореди</string>
     <string name="unchecked_pdf">На прве 24 странице нису пронађени кодови. Преостало страница: %1$d.</string>
     <string name="unit_hour_minute">%1$d х %2$d мин</string>
     <string name="unit_hour_only">%1$d х</string>
@@ -1242,7 +1242,7 @@
     <string name="wallet_gate_short">излаз %1$s</string>
     <string name="wallet_import_camera">Скенирај код (резервно)</string>
     <string name="wallet_import_email">Из е-маила</string>
-    <string name="wallet_import_email_hint">Отвори прилог .pkpass или PDF и подијели га са СкyОбсом</string>
+    <string name="wallet_import_email_hint">Отвори прилог .pkpass или PDF и подијели га са SkyObs</string>
     <string name="wallet_import_file_hint">Препоручено: баркод + аутоматско очитавање укрцавања, зоне и пртљаге</string>
     <string name="wallet_import_pkpass_hint">Најбоља опција: потпуни подаци карте за укрцавање и тачно вријеме укрцавања</string>
     <string name="wallet_import_prefer_full">Увезите пуну датотеку (.pkpass или PDF) кад год је могуће — вријеме укрцаја, зона, пртљаг и подаци о карти увозе се аутоматски. Снимци екрана и скенирање кода служе као резервна опција.</string>
@@ -1250,8 +1250,8 @@
     <string name="wallet_import_share_hint">Користите Подијели или Отвори помоћу</string>
     <string name="wallet_import_title">Додај карту за укрцавање</string>
     <string name="wallet_linked_flight">Повезани лет</string>
-    <string name="wallet_lounge_sheet_hint">Сачувајте картицу ЛоунгеКеy, Виса Аирпорт Цомпанион или Приоритy Пасс за брзи приступ на аеродрому.</string>
-    <string name="wallet_lounge_tile_empty">Додај ЛоунгеКеy / ПП</string>
+    <string name="wallet_lounge_sheet_hint">Сачувајте картицу LoungeKey, Visa Airport Companion или Priority Pass за брзи приступ на аеродрому.</string>
+    <string name="wallet_lounge_tile_empty">Додај LoungeKey / ПП</string>
     <string name="wallet_lounge_tile_many">Картице: %1$d</string>
     <string name="wallet_lounge_tile_one">Прикажи картицу</string>
     <string name="wallet_lounge_tile_title">Салони</string>
@@ -1262,9 +1262,9 @@
     <string name="wallet_pass_fallback">Карта за укрцавање</string>
     <string name="wallet_pax_count">%1$d пут.</string>
     <string name="wallet_pick_file">Одабери PDF или датотеку карте</string>
-    <string name="wallet_pick_pkpass">Одабери Apple Wаллет карту (.pkpass)</string>
+    <string name="wallet_pick_pkpass">Одабери Apple Новчаник карту (.pkpass)</string>
     <string name="wallet_pick_screenshot">Снимак екрана (резервно)</string>
-    <string name="wallet_pkpass_unverified">Apple Wаллет карта · потпис није потврђен</string>
+    <string name="wallet_pkpass_unverified">Apple Новчаник карта · потпис није потврђен</string>
     <string name="wallet_precipitation_probability">Вјероватноћа падавина %1$d%%</string>
     <string name="wallet_restore_pass">Врати у новчаник</string>
     <string name="wallet_revised_dep">Измијењени полазак</string>
@@ -1288,7 +1288,7 @@
     <string name="wb_confirm_title">Вратити новчаник?</string>
     <string name="wb_error">Провјерите лозинку и датотеку резервне копије.</string>
     <string name="wb_export">Извоз</string>
-    <string name="wb_hint">Шифрирана датотека компатибилна са SkyObs Wебом: пртљаг, лоунге картице и 6 категорија (без фотографија ознака).</string>
+    <string name="wb_hint">Шифрирана датотека компатибилна са SkyObs вебом: пртљаг, лоунге картице и 6 категорија (без фотографија ознака).</string>
     <string name="wb_import">Увези</string>
     <string name="wb_password">Лозинка</string>
     <string name="wb_password_hint">Лозинка од најмање 12 знакова. Не може се повратити.</string>
@@ -1296,7 +1296,7 @@
     <string name="wb_restore">Врати</string>
     <string name="wb_restored">Новчаник је враћен (поново отворите картицу да освјежите листе).</string>
     <string name="wb_saved">Шифрирана резервна копија новчаника је сачувана.</string>
-    <string name="wb_title">Пријенос новчаника и пртљага (.скyобс-wаллет)</string>
+    <string name="wb_title">Пријенос новчаника и пртљага (.skyobs-wallet)</string>
     <string name="weather321">Вријеме на аеродрому</string>
     <string name="weather_clear">Очисти</string>
     <string name="weather_cloud">Облачно</string>
@@ -1315,7 +1315,7 @@
     <string name="widget_gate">Излаз %1$s</string>
     <string name="widget_terminal">Терминал %1$s</string>
     <string name="wind321">Вјетар %1$d м/с</string>
-    <string name="yandex_attribution_text">Податке пружа Yандеx Сцхедулес</string>
+    <string name="yandex_attribution_text">Податке пружа Yandex Сцхедулес</string>
     <string-array name="os_categories">
         <item>Непознато</item>
         <item>Није наведено</item>

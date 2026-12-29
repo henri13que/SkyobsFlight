@@ -76,7 +76,8 @@ internal fun TrackedFlight.clientFields(now:Long):Map<String,Any?> {
 
 private const val base="https://skyobs.fly"
 internal data class Stream(val owner:String,val identity:String,val signature:String,val links:List<String>,
-    val revision:Int,val expires:Long,val published:Long,val previous:String,val following:List<String>?=null)
+    val revision:Int,val expires:Long,val published:Long,val previous:String,val following:List<String>?=null,
+    val boardingBoost:Boolean=false)
 private val streamGson=Gson()
 private val secretPattern=Regex("[a-f0-9]{64}")
 /** Finds the access key in a pasted client link. */
@@ -117,8 +118,8 @@ private object ClientStreams {
     fun save(c:Context,id:String,s:Stream?) {
         check(prefs(c).edit().putString(id,s?.let { gson.toJson(it) }).commit())
     }
-    fun send(op:String,owner:String?,link:String?=null,card:Map<String,Any?>?=null,revision:Int?=null,signature:String?=null,code:String?=null,message:String?=null,contact:String?=null):JSONObject {
-        val data=mapOf("message" to message,"contact" to contact,"op" to op,"owner" to owner,"token" to link,"card" to card,"revision" to revision,"signature" to signature,"code" to code?.let { raw -> java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } })
+    fun send(op:String,owner:String?,link:String?=null,card:Map<String,Any?>?=null,revision:Int?=null,signature:String?=null,code:String?=null,message:String?=null,contact:String?=null,boardingBoost:Boolean?=null):JSONObject {
+        val data=mapOf("message" to message,"contact" to contact,"op" to op,"owner" to owner,"token" to link,"card" to card,"revision" to revision,"signature" to signature,"boardingBoost" to boardingBoost,"code" to code?.let { raw -> java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } })
         val req=Request.Builder().url("$base/api/v1/agent").post(gson.toJson(data).toRequestBody("application/json".toMediaType())).build()
         return http.newCall(req).execute().use {
             if (it.code == 409 && op == "publish" && revision != null) {
@@ -280,7 +281,7 @@ private fun AgentUrlCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    tr("Ссылка № ${index + 1} · …${tokenKey.takeLast(5)}", "Link ${index + 1} · …${tokenKey.takeLast(5)}"),
+                    tr("Ссылка № %1\$s · …%2\$s", "Link %1\$s · …%2\$s").format(java.util.Locale.ROOT, index + 1, tokenKey.takeLast(5)),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     color = SkyTheme.colors.heading,
@@ -374,6 +375,7 @@ internal fun ClientLinks(
     var code by remember{mutableStateOf("")}
     var name by remember{mutableStateOf(stream?.signature.orEmpty())}
     var consent by remember{mutableStateOf(false)}
+    var boardingBoost by remember{mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
     var msg by remember{mutableStateOf("")}
     var routeFoldOpen by remember(f.id) { mutableStateOf(false) }
@@ -410,9 +412,9 @@ internal fun ClientLinks(
                                 }
                                 val following=ordered.map(::identity)
                                 val fields=ClientStreams.route(f,following,choices)
-                                val response=ClientStreams.send("create",owner,link,fields,signature=name,code=code.trim())
+                                val response=ClientStreams.send("create",owner,link,fields,signature=name,code=code.trim(),boardingBoost=boardingBoost)
                                 Stream(owner,identity(f),name,listOf(link),1,response.getLong("expires"),
-                                    response.getLong("published"),ClientStreams.gson.toJson(fields),following)
+                                    response.getLong("published"),ClientStreams.gson.toJson(fields),following,boardingBoost)
                             }else{
                                 require(identity(f)==s.identity || identity(f) in s.following.orEmpty())
                                 ClientStreams.send("add",s.owner,link)
@@ -527,7 +529,7 @@ internal fun ClientLinks(
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                                 AgentPill(text=stringResource(R.string.agent_links_count,sHeader.links.size))
                                 AgentPill(
-                                    text=tr("до ${date(sHeader.expires)}", "until ${date(sHeader.expires)}"),
+                                    text=tr("до %1\$s", "until %1\$s").format(java.util.Locale.ROOT, date(sHeader.expires)),
                                     bg=SkyTheme.colors.track,
                                     fg=SkyTheme.colors.body,
                                     border=SkyTheme.colors.outline,
@@ -553,7 +555,7 @@ internal fun ClientLinks(
                 if(s==null){
                     if(choices.isNotEmpty()){
                         AgentFoldCard(
-                            title=if(selected.isEmpty())tr("Продолжить маршрут (до 4 рейсов)", "Continue the route (up to 4 flights)") else tr("Продолжить маршрут · выбрано ${selected.size+1} из 4", "Continue the route · ${selected.size+1} of 4 selected"),
+                            title=if(selected.isEmpty())tr("Продолжить маршрут (до 4 рейсов)", "Continue the route (up to 4 flights)") else tr("Продолжить маршрут · выбрано %1\$s из 4", "Continue the route · %1\$s of 4 selected").format(java.util.Locale.ROOT, selected.size+1),
                             subtitle=tr("Добавьте следующие сегменты в одну ссылку", "Add the next legs to the same link"),
                             expanded=routeFoldOpen,
                             onToggle={routeFoldOpen=!routeFoldOpen},
@@ -607,6 +609,16 @@ internal fun ClientLinks(
                             Checkbox(consent,{consent=it})
                             Text(stringResource(R.string.agent_consent),fontSize=12.sp)
                         }
+                        Row(
+                            modifier=Modifier.fillMaxWidth().clickable{boardingBoost=!boardingBoost},
+                            verticalAlignment=Alignment.CenterVertically,
+                        ){
+                            Checkbox(boardingBoost,{boardingBoost=it})
+                            Text(
+                                tr("Усиливать посадку через VariFlight (для подписчиков Telegram · до 3 проверок за 75–15 мин до вылета)", "Boost boarding via VariFlight (Telegram subscribers · up to 3 checks 75–15 min before departure)"),
+                                fontSize=12.sp,
+                            )
+                        }
                         Button(
                             enabled=!busy,
                             shape=androidx.compose.material3.MaterialTheme.shapes.small,
@@ -634,7 +646,7 @@ internal fun ClientLinks(
                             }.getOrDefault("")
                         }
                         AgentPill(
-                            text=if(prevNums.isNotBlank())tr("Общая ссылка маршрута: $prevNums", "Shared route link: $prevNums") else tr("Общая ссылка маршрута включает этот рейс", "The shared route link includes this flight"),
+                            text=if(prevNums.isNotBlank())tr("Общая ссылка маршрута: %1\$s", "Shared route link: %1\$s").format(java.util.Locale.ROOT, prevNums) else tr("Общая ссылка маршрута включает этот рейс", "The shared route link includes this flight"),
                             bg=SkyTheme.colors.infoBg,
                             fg=SkyTheme.colors.accent,
                             border=SkyTheme.colors.infoLine,
@@ -885,7 +897,7 @@ internal fun ClientLinksDialog(onDismiss:()->Unit){
                     val publishedText=java.text.DateFormat.getDateTimeInstance(3,3,uiTextLocale()).format(java.util.Date(s.published))
                     AgentFoldCard(
                         title=numbers.joinToString(" → "),
-                        subtitle=tr("Ссылок: ${s.links.size} · $publishedText", "Links: ${s.links.size} · $publishedText") + (if(isStale)tr(" · проверить данные", " · check the data") else ""),
+                        subtitle=tr("Ссылок: %1\$s · %2\$s", "Links: %1\$s · %2\$s").format(java.util.Locale.ROOT, s.links.size, publishedText) + (if(isStale)tr(" · проверить данные", " · check the data") else ""),
                         expanded=id in expandedRoutes,
                         accent=if(isStale) SkyTheme.colors.warn else SkyTheme.colors.accent,
                         onToggle={expandedRoutes=if(id in expandedRoutes)expandedRoutes-id else expandedRoutes+id},

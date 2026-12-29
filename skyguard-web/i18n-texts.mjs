@@ -324,7 +324,7 @@ export const EXTRA_EN = {
   'Младенец': 'Infant',
   'Без места': 'No seat',
   'Взрослый с младенцем': 'Adult with infant',
-  'Сопровождаемый ребёнок': 'Unaccompanied minor',
+  'Ребёнок без сопровождения': 'Unaccompanied minor',
   'Не требуется': 'Not required',
   'Требуется проверка на стойке': 'Check at the desk required',
   'Документы уже проверены': 'Documents already checked',

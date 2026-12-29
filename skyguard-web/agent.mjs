@@ -294,7 +294,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const opName=opCode&&opCode!==flightCode?(catalog?.airlines?.[opCode]||opCode):null
   const flightDur=!timeUnknown&&arr>dep?connectionDuration(arr-dep,lang):null
   const routeKm=a&&b?km(a,b)+t(' км',' km'):null
-  const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
+  const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline,opName?t('Факт. перевозчик: ','Operated by ')+opName:null].filter(Boolean)
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
   if(!preview&&opts.logos!==false&&/^[A-Z0-9]{2}\d/.test(r.number)){
     const carrierId=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
@@ -523,7 +523,7 @@ export function agentDialog(row,catalog,rows=[]){
     const saved=found?.saved||null
     const targetKey=found?.key||storeKey(row)
     const card=(found&&buildStreamCard(found,row,catalog,rows))||forClient(row,catalog)
-    showTracking(modal,card,catalog,saved?.signature,true,{en:getWebLang()!=='ru'})
+    showTracking(modal,card,catalog,saved?.signature,true,{lang:getWebLang()})
     if(found?.secondary){
       const nums=[card,...(card.legs||[])].map(l=>l.number).filter(Boolean).join(' → ')
       element(modal,'strong',nums?tr('Общая ссылка маршрута: ','Shared route link: ')+nums+tr(' (включает этот рейс)',' (includes this flight)'):tr('Общая ссылка маршрута включает этот рейс','The shared route link includes this flight'))
@@ -569,14 +569,16 @@ export function agentDialog(row,catalog,rows=[]){
       const code=element(createFold,'input');code.type='password';code.autocomplete='off';code.placeholder=tr('Личный код агента (скрытый ввод)','Personal agent code (hidden input)')
       const labelBox=element(createFold,'label',tr('Могу передавать данные клиентам по условиям моих источников','The terms of my sources allow me to share data with clients'),'agentCheckRow')
       const consent=element(labelBox,'input');consent.type='checkbox';labelBox.prepend(consent)
+      const boostBox=element(createFold,'label',tr('Усиливать посадку через VariFlight (для подписчиков Telegram · до 3 проверок за 75–15 мин до вылета)','Boost boarding via VariFlight (Telegram subscribers · up to 3 checks 75–15 min before departure)'),'agentCheckRow')
+      const boardingBoost=element(boostBox,'input');boardingBoost.type='checkbox';boostBox.prepend(boardingBoost)
       button(createFold,tr('Создать ссылку','Create link'),()=>run(async()=>{
         if(!consent.checked||!code.value.trim())throw Error(tr('Введите код и подтвердите право на передачу данных.','Enter the code and confirm that you may share the data.'))
         if(following.some((v,i)=>i&&v.departure<following[i-1].arrival))throw Error(tr('Проверьте порядок рейсов','Check the order of the flights'))
         if(following.length)card.legs=following.map(r=>forClient(r,catalog));else delete card.legs
         const owner=secret(),token=secret(),signature=name.value.trim()
-        const data=await exchange({op:'create',code:await codeProof(code.value),owner,token,signature,card})
+        const data=await exchange({op:'create',code:await codeProof(code.value),owner,token,signature,card,boardingBoost:boardingBoost.checked})
         code.value=''
-        persist({...data,owner,following:following.map(storeKey),links:[token],signature,previous:JSON.stringify(card)})
+        persist({...data,owner,following:following.map(storeKey),links:[token],signature,boardingBoost:boardingBoost.checked,previous:JSON.stringify(card)})
       }),'agentPrimaryBtn')
     }else{
       const dirty=saved.previous!==JSON.stringify(card)
@@ -780,7 +782,7 @@ export function startViewer(target){
       const p=data?.airports?.[code]
       if(!p){target.textContent=t('Аэропорт не найден.','Airport not found.');return}
       const ru=data?.ru?.[code]
-      const city=cityLabel(catalog,code,lang)||code
+      const city=cityLabel(data,code,lang)||code
       const name=en?(p[1]||''):(ru?.[1]||p[1]||'')
       target.replaceChildren()
       const card=element(target,'section','','clientCard')
@@ -789,7 +791,7 @@ export function startViewer(target){
       element(head,'strong',code+' / '+(p[5]||'—'))
       element(card,'h2',city+' ('+code+')')
       if(name&&name!==city)element(card,'p',name)
-      const tip=formatCountryTip(code,p[6],en)
+      const tip=formatCountryTip(code,p[6],trackLocale(lang))
       if(tip)element(card,'p',tip)
       const acts=element(card,'div','','actions')
       button(acts,t('Открыть карточку и погоду','Open full airport card'),()=>openClientAirportInfo(code,data,lang,favtByAirport),'')
@@ -801,7 +803,7 @@ export function startViewer(target){
     return
   }
   let themeRow=null
-  const themeBar=()=>{const next=globalThis.skyobsTheme?.picker(lang!=='ru');if(!next)return;themeRow?.remove();target.before(next);themeRow=next}
+  const themeBar=()=>{const next=globalThis.skyobsTheme?.picker(lang!=='ru',t);if(!next)return;themeRow?.remove();target.before(next);themeRow=next}
   themeBar()
   const clear=()=>{last=null;stale=false;target.textContent=t('Доступ завершён или ссылка недействительна.','Access expired or revoked')}
   async function render(){
@@ -838,8 +840,7 @@ export function startViewer(target){
         const cross=leg.from!==prev.to
         const cancelled=[prev,leg].some(l=>/отмен|изменён маршрут|cancel|divert/i.test(l.status||''))
         const title=cancelled?t('Проверьте маршрут','Check itinerary'):delta<=0?t('Риск опоздания','Connection at risk'):cross?t('Смена аэропорта','Change airports'):t('Пересадка','Connection')
-        const m=Math.floor(Math.abs(delta)/60000),d=Math.floor(m/1440),hr=Math.floor((m%1440)/60),mn=m%60
-        const gap=(delta<0?'−':'')+(en?[d?d+'d':'',hr?hr+'h':'',mn||(!d&&!hr)?mn+'m':''].filter(Boolean):[d?d+' д':'',hr?hr+' ч':'',mn||(!d&&!hr)?mn+' мин':''].filter(Boolean)).join(' ')
+        const gap=(delta<0?'−':'')+connectionDuration(Math.abs(delta),lang)
         element(target,'div',title+' · '+prev.to+(cross?' → '+leg.from:'')+(cancelled?'':' · '+gap),cross||delta<=0||cancelled?'gateNotice':'clientNote')
       }
       showTracking(target,leg,data,last.signature,false,{en,lang,zone,history:(last.card.history||[]).filter(e=>e.i===i),favt:clientFavt,onAirport:code=>openClientAirportInfo(code,data,lang,favtByAirport)})
@@ -864,6 +865,11 @@ export function startViewer(target){
           }
         }catch{refresh()}
       })
+    }
+    const tgApp=globalThis.Telegram?.WebApp
+    if(typeof tgApp?.addToHomeScreen==='function'){
+      const homeBtn=button(target,t('Добавить на экран','Add to Home Screen'),()=>{try{tgApp.addToHomeScreen()}catch{}},'quiet miniBtn')
+      try{tgApp.checkHomeScreenStatus?.(status=>{if(status==='added'||status==='unsupported')homeBtn.remove()})}catch{}
     }
     element(target,'small',t('Доступ до ','Available until ')+new Date(last.expires).toLocaleString(loc)+t(' · время устройства',' · device time'))
   }

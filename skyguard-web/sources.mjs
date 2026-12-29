@@ -1,3 +1,4 @@
+import {uiFormat} from './i18n.mjs'
 import {encodeApiKeys,decodeApiKeys} from './skyobs-backup.mjs'
 const LOCAL_KEYS_STORE='skyobs_keys_v1'
 const PERSIST_SOURCES=['oag','rapid','yandex','sky','variflight']
@@ -372,8 +373,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     const payload=collectKeys()
     const count=Object.keys(payload).length
     if(!count)return show('Нет ключей для выгрузки. Сначала примените хотя бы один ключ.')
-    if(!confirm(tr('Внимание: ключи будут сохранены в открытом виде (JSON без пароля)!\nНе пересылайте файл в открытых чатах и удалите его после импорта клиентом.\n\nВыгрузить ключей: '+count+'?',
-      'Warning: the keys will be saved unencrypted (JSON without a password)!\nDo not send the file in open chats, and delete it once the client has imported it.\n\nKeys to export: '+count+'. Continue?')))return
+    if(!confirm(uiFormat(tr('Внимание: ключи будут сохранены в открытом виде (JSON без пароля)!\nНе пересылайте файл в открытых чатах и удалите его после импорта клиентом.\n\nВыгрузить ключей: %1$s?','Warning: the keys will be saved unencrypted (JSON without a password)!\nDo not send the file in open chats, and delete it once the client has imported it.\n\nKeys to export: %1$s. Continue?'),count)))return
     const link=document.createElement('a')
     link.download='SkyObs-client-keys.json'
     link.href=URL.createObjectURL(new Blob([JSON.stringify({format:'skyobs-keys-plain-1',keys:payload},null,2)],{type:'application/json'}))

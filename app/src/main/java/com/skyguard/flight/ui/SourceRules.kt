@@ -63,7 +63,7 @@ internal fun SourceRulesCard(source: ApiSource) {
     val uri = LocalUriHandler.current
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = SkyTheme.colors.warnBg, contentColor = SkyTheme.colors.onWarnBg, border = BorderStroke(1.dp, SkyTheme.colors.warn)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(tr("Правила ${rules.name}", "${rules.name} rules"), fontWeight = FontWeight.Bold)
+            Text(tr("Правила %1\$s", "%1\$s rules").format(java.util.Locale.ROOT, rules.name), fontWeight = FontWeight.Bold)
             rules.rules.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
             Text(sourceDisclaimer(), style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { runCatching { uri.openUri(rules.terms) } }, shape = MaterialTheme.shapes.small) {

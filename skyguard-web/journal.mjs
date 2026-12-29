@@ -1,8 +1,9 @@
+import {uiFormat} from './i18n.mjs'
 import {calendarDate,intlLocale} from './i18n.mjs'
 import {drawProfile} from './stats.mjs'
 import {encodeSkyobs,decodeSkyobs} from './skyobs-backup.mjs'
 export {world} from './stats.mjs'
-import {wall,instant,km,duration} from './routes.mjs'
+import {wall,instant,km,connectionDuration} from './routes.mjs'
 import {flight,readStored} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
 const route=r=>[r.day,r.from,r.to].join('/')
@@ -539,7 +540,7 @@ export function setupJournal(catalog,flights,save,zone){
     const unlink=line(body,'button',tr('Снять привязку','Remove link'))
     unlink.hidden=!linked.has(code.value)
     unlink.onclick=()=>{
-      if(!confirm(tr('Вернуть исходный код '+code.value+' во всех связанных записях?','Restore the original code '+code.value+' in all linked entries?')))return
+      if(!confirm(uiFormat(tr('Вернуть исходный код %1$s во всех связанных записях?','Restore the original code %1$s in all linked entries?'),code.value)))return
       try{commit(repairRows(saved,ports(),code.value,code.value).next,true)}
       catch{msg(tr('Изменение создаёт дубль или совпадающие аэропорты.','This change creates a duplicate or identical airports.'))}
     }
@@ -561,7 +562,7 @@ export function setupJournal(catalog,flights,save,zone){
           let change
           try{change=repairRows(saved,ports(),code.value,id)}
           catch{return msg(tr('Проверьте привязку. Она создаст дубль или одинаковые аэропорты.','Check the link. It would create a duplicate or identical airports.'))}
-          if(confirm(tr('Заменить '+code.value+' на '+id+' во всём журнале? Пересчитаются расстояния. Изменится длительность · '+change.changed+'.','Replace '+code.value+' with '+id+' throughout the logbook? Distances will be recalculated. Durations changed · '+change.changed+'.')))commit(change.next,true)
+          if(confirm(uiFormat(tr('Заменить %1$s на %2$s во всём журнале? Пересчитаются расстояния. Изменится длительность · %3$s.','Replace %1$s with %2$s throughout the logbook? Distances will be recalculated. Durations changed · %3$s.'),code.value,id,change.changed)))commit(change.next,true)
         }
       }
     }
@@ -616,7 +617,7 @@ export function setupJournal(catalog,flights,save,zone){
         const d=line(panel,'details','');line(d,'summary',tr('Сравнить годы · ','Compare years · ')+yearStats.length)
         const max=Math.max(...yearStats.map(y=>y.count))
         for(const y of yearStats){
-          const button=line(d,'button',y.year+' · '+y.count+tr(' рейс. · ',' flights · ')+(y.routes?y.km.toLocaleString(intlLocale())+tr(' км',' km'):'—')+' · '+(y.timed?duration(y.minutes*60000,getWebLang()!=='ru'):'—'))
+          const button=line(d,'button',y.year+' · '+y.count+tr(' рейс. · ',' flights · ')+(y.routes?y.km.toLocaleString(intlLocale())+tr(' км',' km'):'—')+' · '+(y.timed?connectionDuration(y.minutes*60000,getWebLang()):'—'))
           button.className='yearLink';button.onclick=()=>{period.value=y.year;refresh();window.scrollTo(0,0)}
           const bar=line(d,'progress','');bar.max=max;bar.value=y.count;bar.setAttribute('aria-label',y.year)
         }
@@ -736,7 +737,7 @@ export function setupJournal(catalog,flights,save,zone){
   $('restorePart').onclick=()=>{
     if(!undo)return
     const next=restorePeriod(saved,undo,future)
-    if(confirm(tr('Восстановить '+(future?'планы и связанные карточки':'историю')+' до импорта? Другой раздел сохранится. Повторная отмена будет недоступна.','Restore '+(future?'plans and linked cards':'history')+' to the state before the import? The other section stays as it is. You cannot undo this again.')))commit(next)
+    if(confirm(uiFormat(tr('Восстановить %1$s до импорта? Другой раздел сохранится. Повторная отмена будет недоступна.','Restore %1$s to the state before the import? The other section stays as it is. You cannot undo this again.'),future?tr('планы и связанные карточки','plans and linked cards'):tr('историю','history'))))commit(next)
   }
   $('rollback').onclick=()=>{if(undo&&confirm(tr('Вернуть журнал и планы к состоянию до импорта?','Return the logbook and plans to the state before the import?')))commit(undo)}
   const askSecret=(title,confirmTwice=false)=>new Promise(resolve=>{
@@ -795,10 +796,9 @@ export function setupJournal(catalog,flights,save,zone){
       const pastCount=added.filter(r=>!r.future).length
       const futureCount=added.filter(r=>r.future).length
       const dups=imported.length-added.length
-      if(!confirm(tr('Импорт из .skyobs\nНайдено перелётов: '+imported.length+'\nНовых: '+added.length+' (прошлых: '+pastCount+', будущих планов: '+futureCount+')\nПропущено дублей: '+dups+'\n\nДобавить новые записи в журнал?',
-        'Import from .skyobs\nFlights found: '+imported.length+'\nNew: '+added.length+' (past: '+pastCount+', upcoming plans: '+futureCount+')\nDuplicates skipped: '+dups+'\n\nAdd the new entries to the logbook?')))return msg(tr('Импорт .skyobs отменён.','The .skyobs import was cancelled.'))
+      if(!confirm(uiFormat(tr('Импорт из .skyobs\nНайдено перелётов: %1$s\nНовых: %2$s (прошлых: %3$s, будущих планов: %4$s)\nПропущено дублей: %5$s\n\nДобавить новые записи в журнал?','Import from .skyobs\nFlights found: %1$s\nNew: %2$s (past: %3$s, upcoming plans: %4$s)\nDuplicates skipped: %5$s\n\nAdd the new entries to the logbook?'),imported.length,added.length,pastCount,futureCount,dups)))return msg(tr('Импорт .skyobs отменён.','The .skyobs import was cancelled.'))
       commit([...saved,...added],true,false)
-      msg(tr('✓ Импортировано из .skyobs: +'+added.length+' (прошлых: '+pastCount+', будущих: '+futureCount+', дублей: '+dups+').','✓ Imported from .skyobs: +'+added.length+' (past: '+pastCount+', upcoming: '+futureCount+', duplicates: '+dups+').'))
+      msg(uiFormat(tr('✓ Импортировано из .skyobs: +%1$s (прошлых: %2$s, будущих: %3$s, дублей: %4$s).','✓ Imported from .skyobs: +%1$s (past: %2$s, upcoming: %3$s, duplicates: %4$s).'),added.length,pastCount,futureCount,dups))
     }catch(e){
       msg(e?.message==='format'?tr('Файл не похож на резервную копию SkyObs (.skyobs).','This file does not look like a SkyObs backup (.skyobs).'):tr('Не удалось расшифровать копию. Проверьте пароль.','Could not decrypt the backup. Check the password.'))
     }

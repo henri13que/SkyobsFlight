@@ -494,6 +494,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun requestStatistics(): String = repo.requestStatistics()
+    internal fun monthlyQuotaRows(): List<SourceQuotaRow> = repo.monthlyQuotaRows()
+    internal fun setCustomQuotaLimit(key: String, limit: Int?) = repo.setCustomQuotaLimit(key, limit)
     internal fun aeroDataBoxLimit(): ProviderQuotaObservation? = repo.aeroDataBoxLimit()
 
     /** Расширенный пример (8 рейсов с пересадками) для знакомства с приложением без ключей. */
@@ -599,7 +601,14 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             val updated = repo.setManualTracking(flightId, modeS, callsign)
             _ui.update { it.copy(flights = sort(updated)) }
-            if (checkNow) checkAssignedAircraft(flightId)
+            if (checkNow) {
+                runCatching {
+                    val refreshed = repo.checkAssignedAircraft(flightId)
+                    _ui.update { it.copy(flights = sort(refreshed)) }
+                }
+            }
+            // Immediately push updated aircraft / age (< 10y filtered in bot) to subscribed client links.
+            scheduleClientLinks(app)
         }
     }
 
@@ -895,7 +904,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             airportName = nameRu,
             sunrise = sun?.sunrise?.toString()?.take(5),
             sunset = sun?.sunset?.toString()?.take(5),
-            daylightHours = daylightMinutes?.let { tr("${it / 60} ч ${it % 60} мин", "${it / 60} h ${it % 60} min") },
+            daylightHours = daylightMinutes?.let { tr("%1\$s ч %2\$s мин", "%1\$s h %2\$s min").format(java.util.Locale.ROOT, it / 60, it % 60) },
             daylightMinutes = daylightMinutes,
             runwaysCount = runwaysCount,
             elevationMeters = elevationMeters,

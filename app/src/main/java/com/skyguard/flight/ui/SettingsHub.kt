@@ -147,7 +147,7 @@ internal fun SettingsHub(
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = SkyTheme.colors.heading)
-                    if (section == HubSection.MODULES) Text(tr("${picks.count { it in com.skyguard.flight.selectableModules() }} из ${com.skyguard.flight.selectableModules().size}", "${picks.count { it in com.skyguard.flight.selectableModules() }} of ${com.skyguard.flight.selectableModules().size}"),
+                    if (section == HubSection.MODULES) Text(tr("%1\$s из %2\$s", "%1\$s of %2\$s").format(java.util.Locale.ROOT, picks.count { it in com.skyguard.flight.selectableModules() }, com.skyguard.flight.selectableModules().size),
                         style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, tr("Закрыть", "Close"), tint = SkyTheme.colors.accent) }
                 }
@@ -503,6 +503,85 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
     MetroFold(if (Edition.play) tr("Загрузить ключи из файла", "Load keys from a file")
         else tr("Загрузить ключи или выдать клиенту", "Load keys or give them to a client"), transfer, ".skyobs-keys") { transfer = !transfer }
     if (transfer) TesterKeysTabPanel(currentKeys = draft, onApplyImportedKeys = { viewModel.saveKeys(it, close = false) })
+    var quotasOpen by rememberSaveable { mutableStateOf(!Edition.play) }
+    MetroFold(tr("Квоты источников", "Source quotas"), quotasOpen, tr("Месяц / день", "Monthly / daily")) { quotasOpen = !quotasOpen }
+    if (quotasOpen) {
+        var quotaTick by remember { mutableStateOf(0) }
+        val quotaRows = remember(saved, quotaTick) { viewModel.monthlyQuotaRows() }
+        var editingRow by remember { mutableStateOf<com.skyguard.flight.SourceQuotaRow?>(null) }
+        var limitInput by remember { mutableStateOf("") }
+        HubCard {
+            Text(
+                tr("Нажмите на источник, чтобы задать свой расширенный лимит.", "Tap a source to set your own custom limit."),
+                style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
+            )
+            quotaRows.forEach { row ->
+                val frac = (row.used.toFloat() / row.limit.coerceAtLeast(1)).coerceIn(0f, 1f)
+                val barColor = when {
+                    frac >= 0.95f -> SkyTheme.colors.bad
+                    frac >= 0.8f -> SkyTheme.colors.warn
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val period = if (row.isDaily) tr("/день", "/day") else tr("/мес", "/mo")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            editingRow = row
+                            limitInput = row.limit.toString()
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(
+                            "${row.used} / ${row.limit}$period" + if (row.customLimit != null) " *" else "",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = barColor,
+                        )
+                    }
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { frac },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = barColor,
+                    )
+                }
+            }
+        }
+        editingRow?.let { target ->
+            AlertDialog(
+                onDismissRequest = { editingRow = null },
+                title = { Text(target.label) },
+                text = {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = limitInput,
+                        onValueChange = { limitInput = it.filter(Char::isDigit).take(7) },
+                        label = { Text(if (target.isDaily) tr("Лимит в день", "Daily limit") else tr("Лимит в месяц", "Monthly limit")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        val parsed = limitInput.toIntOrNull()
+                        if (parsed != null && parsed > 0) {
+                            viewModel.setCustomQuotaLimit(target.key, parsed)
+                            quotaTick++
+                        }
+                        editingRow = null
+                    }) { Text(tr("Сохранить", "Save")) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        viewModel.setCustomQuotaLimit(target.key, null)
+                        quotaTick++
+                        editingRow = null
+                    }) { Text(tr("Сбросить", "Reset")) }
+                },
+            )
+        }
+    }
     var usage by rememberSaveable { mutableStateOf(false) }
     MetroFold(stringResource(R.string.ui_request_stats), usage) { usage = !usage }
     if (usage) {
@@ -544,8 +623,7 @@ private fun DataSection(viewModel: FlightDashboardViewModel, keys: ApiKeys, onEx
     if (missing.isNotEmpty()) Text(tr("Нет свежей копии: ", "No recent backup: ") + missing.joinToString { it.title },
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.accent)
     val damaged = remember(journal) { DamagedRecords.all(context).values.sumOf { it.size } }
-    if (damaged > 0) Text(tr("Не удалось прочитать записей: $damaged. Остальные на месте, а эти сохранены отдельно и попадут в полную копию JSON.",
-        "Records that could not be read: $damaged. The rest are in place. These are kept separately and go into the full JSON backup."),
+    if (damaged > 0) Text(tr("Не удалось прочитать записей: %1\$s. Остальные на месте, а эти сохранены отдельно и попадут в полную копию JSON.", "Records that could not be read: %1\$s. The rest are in place. These are kept separately and go into the full JSON backup.").format(java.util.Locale.ROOT, damaged),
         style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
     HubCard {
         Text(stringResource(R.string.data_hub_journal_title), style = MaterialTheme.typography.titleSmall)

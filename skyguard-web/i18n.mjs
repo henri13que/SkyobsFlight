@@ -1,9 +1,8 @@
 // Lightweight RU/EN i18n engine for SkyObs Web (localStorage persisted, zero dependencies).
-import { formatBaggageRu } from './baggage.mjs'
 import { EXTRA_EN, extraPatterns } from './i18n-texts.mjs'
 import { BCSM_PACKS } from './i18n-bcsm.mjs'
 import { DE_ES_PACKS } from './i18n-de-es.mjs'
-import { statusEn, weatherEn, WEATHER_EN_TERMS } from './terms.mjs'
+import { aircraftAgeText, statusEn, weatherEn, WEATHER_EN_TERMS } from './terms.mjs'
 
 export const LANG_STORAGE_KEY = 'skyobs.lang.v1'
 export const SUPPORTED_LANGS = ['ru', 'en', 'hr', 'bs', 'cnr-Latn', 'cnr-Cyrl', 'sr-Latn', 'sr', 'de', 'es']
@@ -17,6 +16,7 @@ function mapEnToLang(enText, lang) {
   if (!enText || lang === 'en' || lang === 'ru') return enText
   const pack = packFor(lang)
   if (!pack) return enText
+  if (Object.hasOwn(pack,enText)) return pack[enText]
   const lead = enText.match(/^\s*/)?.[0] || ''
   const trail = enText.match(/\s*$/)?.[0] || ''
   const trimmed = enText.trim()
@@ -87,6 +87,9 @@ export const WEB_DICT = {
 
 // Comprehensive RU -> EN phrase map for static HTML and dynamic DOM content.
 export const RU_TO_EN_EXACT = {
+  'Форма интерфейса': 'Interface shape',
+  'Чёткие линии': 'Clean lines',
+  'Мягкие формы': 'Soft curves',
   // Titles & generic controls
   'SkyObs · Рейсы': 'SkyObs · Flights',
   'Рейс · SkyObs': 'Flight · SkyObs',
@@ -862,20 +865,7 @@ export function weatherLabel(text, en = getWebLang() !== 'ru') {
 }
 
 export function ageLabel(age, en = getWebLang() !== 'ru') {
-  const s = String(age || '')
-  const lang = resolveLang(en)
-  const m = lang !== 'ru' && /^(\d+) (?:год|года|лет) \((первый полёт|выпущен) в (\d{4}) г\.\)$/.exec(s)
-  if (!m) return s
-  if(lang!=='en'){
-    const [age,unit,built,first]={
-      de:['Alter','J.','Baujahr','Erstflug'],es:['Edad',m[1]==='1'?'año':'años','Fabricación','Primer vuelo'],
-      hr:['Starost','god.','Proizvodnja','Prvi let'],bs:['Starost','god.','Proizvodnja','Prvi let'],
-      'sr-Latn':['Starost','god.','Proizvodnja','Prvi let'],'cnr-Latn':['Starost','god.','Proizvodnja','Prvi let'],
-      sr:['Старост','год.','Производња','Први лет'],'cnr-Cyrl':['Старост','год.','Производња','Први лет'],
-    }[lang]
-    return `${age} ${m[1]} ${unit} · ${m[2]==='выпущен'?built:first} ${m[3]}`
-  }
-  return `${m[1]} ${m[1] === '1' ? 'year' : 'years'} (${m[2] === 'выпущен' ? 'built' : 'first flight'} in ${m[3]})`
+  return aircraftAgeText(age,resolveLang(en))
 }
 
 const staticNodes = new WeakMap()
@@ -930,6 +920,11 @@ export function setWebLang(lang) {
   const next = normalizeLang(lang)
   try { localStorage.setItem(LANG_STORAGE_KEY, next) } catch {}
   return next
+}
+
+// Substitute once, after translation. Values may contain arbitrary user text.
+export function uiFormat(template,...values) {
+  return template.replace(/%(\d+)\$s/g,(token,n)=>n>0&&n<=values.length?String(values[n-1]):token)
 }
 
 export function tr(ru, en, lang = getWebLang()) {
@@ -1027,8 +1022,70 @@ export function applyWebLang(doc = globalThis.document, lang = getWebLang()) {
   }
 }
 
+function ruUnit(n, one, few, many) {
+  const mod100 = n % 100
+  const mod10 = n % 10
+  if (mod100 >= 11 && mod100 <= 14) return many
+  if (mod10 === 1) return one
+  if (mod10 >= 2 && mod10 <= 4) return few
+  return many
+}
+
+export function formatBaggageRu(raw) {
+  const clean = String(raw || '').trim().toUpperCase()
+  if (!clean) return 'Не указан в талоне'
+  if (clean === 'NIL' || clean === 'NO' || clean === 'NON' || clean === 'NONE' || clean === '0' || clean === '00') {
+    return 'Без багажа'
+  }
+  const mult = /^(\d{1,2})\s*[X×]\s*(\d{1,2})\s*(K|KG|КГ|L|LB|LBS|P|PC)$/.exec(clean)
+  if (mult) {
+    const count = Number(mult[1])
+    const amount = Number(mult[2])
+    const unit = mult[3]
+    if (count === 0 || amount === 0) return 'Без багажа'
+    if (unit === 'K' || unit === 'KG' || unit === 'КГ') {
+      return `${count} × ${amount} кг (${count * amount} кг)`
+    }
+    if (unit === 'L' || unit === 'LB' || unit === 'LBS') {
+      const approxKg = Math.round(amount * 0.453592)
+      return `${count} × ${amount} фунтов (≈ ${approxKg} кг)`
+    }
+    const total = count * amount
+    return `${total} ${ruUnit(total, 'место', 'места', 'мест')}`
+  }
+  const kg = /^(\d{1,2})\s*(?:K|KG|КГ)$/.exec(clean)
+  if (kg) {
+    const n = Number(kg[1])
+    return n === 0 ? 'Без багажа' : `${n} кг`
+  }
+  const lb = /^(\d{1,2})\s*(?:L|LB|LBS)$/.exec(clean)
+  if (lb) {
+    const n = Number(lb[1])
+    if (n === 0) return 'Без багажа'
+    const approxKg = Math.round(n * 0.453592)
+    return `${n} ${ruUnit(n, 'фунт', 'фунта', 'фунтов')} (≈ ${approxKg} кг)`
+  }
+  const pc = /^(\d{1,2})\s*(?:PC|P)$/.exec(clean)
+  if (pc) {
+    const n = Number(pc[1])
+    if (n === 0) return 'Без багажа'
+    return `${n} ${ruUnit(n, 'место', 'места', 'мест')}`
+  }
+  return String(raw).trim()
+}
+
 export function formatBaggageI18n(raw, lang = getWebLang()) {
   if (lang === 'ru') return formatBaggageRu(raw)
+  const value = formatBaggageEnglish(raw)
+  if (lang === 'en' || value === String(raw ?? '').trim()) return value
+  if (value === 'No checked bag' || value === 'Not listed on pass') return tr('', value, lang)
+  const pieces = /^(\d+) (pieces?)$/.exec(value)
+  if (pieces) return pieces[1] + ' ' + tr('', pieces[2], lang)
+  return value.replaceAll(' kg', ' ' + tr('кг', 'kg', lang))
+    .replaceAll(' lb', ' ' + tr('фунт', 'lb', lang))
+}
+
+function formatBaggageEnglish(raw) {
   const clean = String(raw || '').trim().toUpperCase()
   if (!clean) return 'Not listed on pass'
   if (clean === 'NIL' || clean === 'NO' || clean === 'NON' || clean === 'NONE' || clean === '0' || clean === '00') {
@@ -1060,6 +1117,85 @@ export function formatBaggageI18n(raw, lang = getWebLang()) {
   return String(raw).trim()
 }
 
+const latinCityNames={
+  "latin": {
+    "moscow": "Moskva",
+    "belgrad": "Beograd",
+    "belgrade": "Beograd",
+    "arnavutköy, istanbul": "Istanbul",
+    "istanbul": "Istanbul",
+    "paris": "Pariz",
+    "vienna": "Beč",
+    "london": "London",
+    "munich": "Minhen",
+    "rome": "Rim",
+    "prague": "Prag",
+    "warsaw": "Varšava",
+    "athens": "Atina",
+    "zurich": "Cirih",
+    "copenhagen": "Kopenhagen",
+    "budapest": "Budimpešta",
+    "st. petersburg": "Sankt Peterburg",
+    "cologne": "Keln",
+    "brussels": "Brisel",
+    "milan": "Milano",
+    "lisbon": "Lisabon"
+  },
+  "de": {
+    "moscow": "Moskau",
+    "belgrad": "Belgrad",
+    "belgrade": "Belgrad",
+    "arnavutköy, istanbul": "Istanbul",
+    "istanbul": "Istanbul",
+    "paris": "Paris",
+    "vienna": "Wien",
+    "london": "London",
+    "munich": "München",
+    "rome": "Rom",
+    "prague": "Prag",
+    "warsaw": "Warschau",
+    "athens": "Athen",
+    "zurich": "Zürich",
+    "copenhagen": "Kopenhagen",
+    "budapest": "Budapest",
+    "st. petersburg": "Sankt Petersburg",
+    "cologne": "Köln",
+    "brussels": "Brüssel",
+    "milan": "Mailand",
+    "lisbon": "Lissabon"
+  },
+  "es": {
+    "moscow": "Moscú",
+    "belgrad": "Belgrado",
+    "belgrade": "Belgrado",
+    "arnavutköy, istanbul": "Estambul",
+    "istanbul": "Estambul",
+    "paris": "París",
+    "vienna": "Viena",
+    "london": "Londres",
+    "munich": "Múnich",
+    "rome": "Roma",
+    "prague": "Praga",
+    "warsaw": "Varsovia",
+    "athens": "Atenas",
+    "zurich": "Zúrich",
+    "copenhagen": "Copenhague",
+    "budapest": "Budapest",
+    "st. petersburg": "San Petersburgo",
+    "cologne": "Colonia",
+    "brussels": "Bruselas",
+    "milan": "Milán",
+    "lisbon": "Lisboa"
+  },
+  "hr": {
+    "athens": "Atena",
+    "munich": "München",
+    "zurich": "Zürich",
+    "cologne": "Köln",
+    "brussels": "Bruxelles",
+    "milan": "Milano"
+  }
+}
 const [cityNames,cityLetters]=[
   {
     "moscow": "Москва",
@@ -1338,12 +1474,13 @@ export function cityLabel(catalog,code,lang=getWebLang()){
   const base=catalog?.airports?.[code]?.[0]||'',ru=catalog?.ru?.[code]?.[0]||''
   if(lang==='ru')return ru||base
   const key=base.trim().toLowerCase()
-  if(['hr','bs','cnr-Latn','sr-Latn'].includes(lang)){
-    return ({moscow:'Moskva',belgrad:'Beograd',belgrade:'Beograd','arnavutköy, istanbul':'Istanbul',istanbul:'Istanbul',paris:'Pariz'})[key]||base||ru
+  if(!['sr','cnr-Cyrl'].includes(lang)){
+    const common=['hr','bs','cnr-Latn','sr-Latn'].includes(lang)?latinCityNames.latin:null
+    const names=latinCityNames[lang]
+    if(names&&Object.hasOwn(names,key))return names[key]
+    if(common&&Object.hasOwn(common,key))return common[key]
+    return base||ru
   }
-  if(lang==='de'&&key==='moscow')return 'Moskau'
-  if(lang==='es')return ({moscow:'Moscú',belgrad:'Belgrado',belgrade:'Belgrado','arnavutköy, istanbul':'Estambul',istanbul:'Estambul',paris:'París'})[key]||base||ru
-  if(!['sr','cnr-Cyrl'].includes(lang))return base||ru
   const known=cityNames[base.trim().toLowerCase()]
   if(known)return known
   const src=/[\u0400-\u04ff]/.test(ru)?ru:base||ru

@@ -49,6 +49,25 @@ internal data class InboundQuery(
     val lastDay: String,
 )
 
+private val FLIGHT_NUM_SPLIT = Regex("^([A-Z0-9]{2,3}?)(\\d{1,5})$")
+
+/**
+ * Предлагает парные прилетающие номера рейсов (N-1, затем N+1) с сохранением ведущих нулей,
+ * например TK410 -> [TK409, TK411], SU1202 -> [SU1201, SU1203].
+ */
+internal fun candidateInboundFlightNumbers(flightNumber: String?): List<String> {
+    val clean = flightNumber.orEmpty().uppercase().filter(Char::isLetterOrDigit)
+    val match = FLIGHT_NUM_SPLIT.matchEntire(clean) ?: return emptyList()
+    val carrier = match.groupValues[1]
+    val digits = match.groupValues[2]
+    val num = digits.toIntOrNull() ?: return emptyList()
+    val padLen = digits.length
+    return buildList {
+        if (num > 1) add(carrier + (num - 1).toString().padStart(padLen, '0'))
+        add(carrier + (num + 1).toString().padStart(padLen, '0'))
+    }
+}
+
 internal fun TrackedFlight.inboundQuery(): InboundQuery? {
     if (status?.isFinal == true) return null
     val registration = aircraftReg?.trim()?.uppercase()

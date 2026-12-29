@@ -66,7 +66,7 @@ import com.skyguard.flight.BoardingPass
 import com.skyguard.flight.R
 import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.baggageRulesFor
-import com.skyguard.flight.formatBaggageAllowance
+import com.skyguard.flight.localizedBaggageAllowance
 import com.skyguard.flight.parseBagTag
 import com.skyguard.flight.ui.theme.SkyTheme
 import com.skyguard.flight.uiLocale
@@ -80,7 +80,7 @@ internal fun BaggageSection(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val english = context.uiLocale().language == "en"
+    val locale = context.uiLocale()
 
     var expanded by remember(pass.id) { mutableStateOf(false) }
     var items by remember(pass.id) { mutableStateOf(BaggageStore.loadForPass(context, pass.id)) }
@@ -102,12 +102,12 @@ internal fun BaggageSection(
     }
 
     val totalWeight = remember(items) { BaggageStore.totalWeightKg(items) }
-    val summary = remember(items, totalWeight, english) {
+    val summary = remember(items, totalWeight, locale) {
         if (items.isEmpty()) null
         else listOfNotNull(
             context.getString(R.string.bag_summary_count, items.size),
             totalWeight.takeIf { it > 0.0 }?.let {
-                context.getString(R.string.bag_summary_weight, String.format(Locale.US, "%.1f", it))
+                context.getString(R.string.bag_summary_weight, String.format(context.uiLocale(), "%.1f", it))
             },
         ).joinToString(" · ")
     }
@@ -115,7 +115,7 @@ internal fun BaggageSection(
     MetroFold(stringResource(R.string.bag_section_title), expanded, summary) { expanded = !expanded }
     if (expanded) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val allowance = formatBaggageAllowance(pass.baggageInfo, english)
+            val allowance = localizedBaggageAllowance(pass.baggageInfo, locale)
             Text(
                 stringResource(R.string.bag_allowance_line, allowance),
                 style = MaterialTheme.typography.bodySmall,
@@ -285,7 +285,7 @@ private fun BaggageItemCard(
                     Text(
                         listOfNotNull(
                             stringResource(item.kind.labelRes),
-                            item.weightKg?.let { stringResource(R.string.bag_summary_weight, String.format(Locale.US, "%.1f", it)) },
+                            item.weightKg?.let { stringResource(R.string.bag_summary_weight, String.format(context.uiLocale(), "%.1f", it)) },
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

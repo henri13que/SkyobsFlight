@@ -416,19 +416,19 @@ export function isMultiAirportCity(code,airports={}){
   }
   return false
 }
-export function tripEndpointLabel(code,catalog,en=false){
+export function tripEndpointLabel(code,catalog,lang=false){
   const c=String(code||'').trim().toUpperCase()
   if(!c)return ''
   const airports=catalog?.airports||{}
-  const city=en?(airports[c]?.[0]||''):(catalog?.ru?.[c]?.[0]||airports[c]?.[0]||'')
+  const city=cityLabel(catalog,c,resolveLang(lang))
   if(!city)return c
   return isMultiAirportCity(c,airports)?`${city} (${c})`:city
 }
-export function tripRouteHeaderLabel(legs,catalog,en=false,isRoundTrip=false){
+export function tripRouteHeaderLabel(legs,catalog,lang=false,isRoundTrip=false){
   if(!Array.isArray(legs)||!legs.length)return ''
   const first=legs[0],last=legs[legs.length-1]
-  const start=tripEndpointLabel(first.from,catalog,en)
-  const end=tripEndpointLabel(isRoundTrip?first.to:last.to,catalog,en)
+  const start=tripEndpointLabel(first.from,catalog,lang)
+  const end=tripEndpointLabel(isRoundTrip?first.to:last.to,catalog,lang)
   return [start,end].filter(Boolean).join(isRoundTrip?' ⇄ ':' → ')
 }
 export function sameMetroArea(c1,c2,airports={}){
@@ -524,28 +524,28 @@ export function buildTripGroups(rows,now,state={groups:[],detachedIds:[]},airpor
   return out.sort((a,b)=>Number(ended(a))-Number(ended(b))||((a.legs[0].dep?.time??a.legs[0].departure)-(b.legs[0].dep?.time??b.legs[0].departure)))
 }
 
-export function formatFreshnessState({online=true,lastSyncAt=0,now=Date.now(),hasRealFlights=false,en=false}){
+export function updatedAgo(minutes,lang=getWebLang()){
+  if(minutes<1)return tr('Обновлено только что','Updated just now',lang)
+  return tr('Обновлено %1$s мин назад','Updated %1$s min ago',lang).replace('%1$s',String(minutes))
+}
+
+export function formatFreshnessState({online=true,lastSyncAt=0,now=Date.now(),hasRealFlights=false,en=false,lang=resolveLang(en)}){
+  const t=(ru,english)=>tr(ru,english,lang)
   const clock=t=>{
     if(!t)return ''
-    try{return new Intl.DateTimeFormat(en?'en-GB':'ru',{hour:'2-digit',minute:'2-digit'}).format(t)}catch{return ''}
+    try{return ' · '+new Intl.DateTimeFormat(intlLocale(lang),{hour:'2-digit',minute:'2-digit'}).format(t)}catch{return ''}
   }
-  if(!online){
-    const c=clock(lastSyncAt)
-    return {tone:'offline',label:(en?'Offline · showing saved data':'Офлайн · показаны сохранённые данные')+(c?' · '+c:''),showRefresh:false}
-  }
-  if(!lastSyncAt||lastSyncAt<=0){
-    return {
-      tone:hasRealFlights?'stale':'fresh',
-      label:hasRealFlights?(en?'Online · statuses not refreshed yet':'Онлайн · статусы ещё не обновлялись'):(en?'Online':'Онлайн'),
-      showRefresh:hasRealFlights,
-    }
+  if(!online)return {tone:'offline',label:t('Офлайн · показаны сохранённые данные','Offline · showing saved data')+clock(lastSyncAt),showRefresh:false}
+  if(!lastSyncAt||lastSyncAt<=0)return {
+    tone:hasRealFlights?'stale':'fresh',
+    label:hasRealFlights?t('Онлайн · статусы ещё не обновлялись','Online · statuses not refreshed yet'):t('Онлайн','Online'),
+    showRefresh:hasRealFlights,
   }
   const ageMin=Math.max(0,Math.floor((now-lastSyncAt)/60000))
-  const c=clock(lastSyncAt)
-  if(ageMin<1)return {tone:'fresh',label:(en?'Updated just now':'Обновлено только что')+(c?' · '+c:''),showRefresh:true}
-  if(ageMin<30)return {tone:'fresh',label:(en?`Updated ${ageMin} min ago`:`Обновлено ${ageMin} мин назад`)+(c?' · '+c:''),showRefresh:true}
-  const ageText=ageMin<60?(en?`${ageMin} min ago`:`${ageMin} мин назад`):(en?`${Math.floor(ageMin/60)}h ago`:`${Math.floor(ageMin/60)} ч назад`)
-  return {tone:'stale',label:en?`Updated ${ageText} · refresh status`:`Обновлено ${ageText} · проверьте статус`,showRefresh:true}
+  if(ageMin<30)return {tone:'fresh',label:updatedAgo(ageMin,lang)+clock(lastSyncAt),showRefresh:true}
+  const ageText=ageMin<60?t('%1$s мин назад','%1$s min ago').replace('%1$s',String(ageMin)):
+    t('%1$s ч назад','%1$sh ago').replace('%1$s',String(Math.floor(ageMin/60)))
+  return {tone:'stale',label:t('Обновлено %1$s · проверьте статус','Updated %1$s · refresh status').replace('%1$s',ageText),showRefresh:true}
 }
 
 // Legacy Web flights had no ID. Keep the same ID across reloads before the first write.

@@ -277,10 +277,7 @@ internal fun FlightsTab(
                         ) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    com.skyguard.flight.tr(
-                                        "Поездка туда-обратно ${prompt.label} (через ${prompt.gapDays} дн.). Объединить в одну поездку?",
-                                        "Round-trip ${prompt.label} (${prompt.gapDays} days apart). Group into one trip?",
-                                    ),
+                                    com.skyguard.flight.tr("Поездка туда-обратно %1\$s (через %2\$s дн.). Объединить в одну поездку?", "Round-trip %1\$s (%2\$s days apart). Group into one trip?").format(java.util.Locale.ROOT, prompt.label, prompt.gapDays),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -371,7 +368,10 @@ internal fun FlightsTab(
                             val first = chain.first()
                             val last = chain.last()
                             val routeTitle = com.skyguard.flight.tripRouteHeaderLabel(context, chain, group.isRoundTrip)
-                            val displayTitle = if (group.manualGroupId != null && !group.title.isNullOrBlank()) {
+                            val rawIataTitle = Regex("^[A-Z]{3}\\s*(?:\\u2192|\\u21C4|->|<->|-)\\s*[A-Z]{3}$")
+                            val hasCustomTitle = group.manualGroupId != null && !group.title.isNullOrBlank() &&
+                                !rawIataTitle.matches(group.title.trim())
+                            val displayTitle = if (hasCustomTitle) {
                                 group.title
                             } else {
                                 routeTitle.ifBlank { group.title ?: com.skyguard.flight.tr("Поездка", "Trip") }
@@ -1260,7 +1260,7 @@ internal fun flightSourceTimestamp(timestamp: Long, zoneId: String?): String {
 }
 
 @Composable
-private fun FlightWeatherSources(endpoint: FlightEndpoint?, weather: AirportWeatherSummary?, now: Long, label: Int) {
+internal fun FlightWeatherSources(endpoint: FlightEndpoint?, weather: AirportWeatherSummary?, now: Long, label: Int) {
     endpoint ?: return
     val code = endpoint.iata ?: endpoint.icao ?: return
     val context = LocalContext.current
@@ -1458,13 +1458,6 @@ fun FlightDetailsDialog(
                                 )
                             }
                             if (!archived) {
-                                IconButton(onClick = onTogglePin) {
-                                    Icon(
-                                        if (flight.isPinnedForWidget) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                        stringResource(R.string.ui_widget),
-                                        tint = if (flight.isPinnedForWidget) SkyTheme.colors.warn else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                                 IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.ui_delete), tint = SkyTheme.colors.bad) }
                             }
                         },
@@ -1599,26 +1592,7 @@ fun FlightDetailsDialog(
                         MetroFold(stringResource(R.string.weather321), weather, summary?.let { com.skyguard.flight.arrivalLine(it) }.takeUnless { weather }) { weather = !weather }
                     }
                     if (weatherOn && weather) item {
-                        SectionCard {
-                            if (flight.outlookEta == flight.arrival?.expectedInstant?.toEpochMilli() &&
-                                flight.arrWeather?.forecastReading?.isExpired(now) == false && !flight.hasLandedAtDestination(now)) {
-                                flight.arrivalOutlook.orEmpty().forEach { line ->
-                                    Text(com.skyguard.flight.arrivalLine(line), style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                            listOf(flight.departure to flight.depWeather, flight.arrival to flight.arrWeather).forEachIndexed { index, (point, report) ->
-                                FlightWeatherSources(point, report, now, if (index == 0) R.string.source_weather_departure else R.string.source_weather_arrival)
-                                report?.let {
-                                    RouteWeather(it, now)
-                                    Text(listOfNotNull(
-                                        com.skyguard.flight.WuWeatherUtils.localizeWeatherText(it.weatherDescription),
-                                        com.skyguard.flight.WuWeatherUtils.localizeWeatherText(it.phenomenaRu),
-                                        it.windMs?.let { speed -> stringResource(R.string.wind321, speed) },
-                                        it.visibilityMeters?.let { distance -> stringResource(R.string.vis321, distance) }
-                                    ).distinct().joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
+                        FlightWeatherCard(flight = flight, now = now)
                     }
                     item { MetroFold(stringResource(R.string.ui_aircraft), aircraft,
                         listOfNotNull(flight.effectiveAircraftModel, flight.aircraftReg).joinToString(" · "),

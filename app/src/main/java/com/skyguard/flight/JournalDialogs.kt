@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.skyguard.flight.ui.ClockTimeField
+import com.skyguard.flight.ui.IsoDateField
 import com.skyguard.flight.ui.theme.SkyTheme
 import java.time.LocalDate
 import java.time.LocalTime
@@ -193,7 +195,29 @@ internal fun EditJournal(row: JournalLeg?, old: List<JournalLeg>, close: () -> U
                 Text(stringResource(R.string.jr_meta_ids, listOf(row.depId,row.arrId,row.airlineId,row.aircraftId).joinToString(" / ") { it ?: "—" }), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.jr_meta_cabin_note), style = MaterialTheme.typography.bodySmall)
             }
-            labels.forEachIndexed { i,name -> OutlinedTextField(fields[i],{ fields[i] = it.take(96) },singleLine = true,label = { Text(name) }) }
+            labels.forEachIndexed { i, name ->
+                when (i) {
+                    0 -> IsoDateField(
+                        value = fields[0],
+                        onValueChange = { fields[0] = it },
+                        label = name,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    4 -> ClockTimeField(
+                        value = fields[4],
+                        onValueChange = { fields[4] = it },
+                        label = name,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    else -> OutlinedTextField(
+                        fields[i],
+                        { fields[i] = it.take(96) },
+                        singleLine = true,
+                        label = { Text(name) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             Text(error,color = MaterialTheme.colorScheme.error)
         } }, confirmButton = { TextButton(onClick = {
             val result = runCatching {

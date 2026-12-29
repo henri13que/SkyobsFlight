@@ -204,6 +204,23 @@ internal fun BoardingPass.canArchive(
 }
 
 internal object BcbpCodes {
+    private fun localized(code: String?, lang: String, decode: (String?, Boolean) -> String?): String? {
+        val en = decode(code, true) ?: return null
+        if (en == code?.trim()?.uppercase()) return en
+        val ru = decode(code, false) ?: return en
+        return tr(ru, en, lang)
+    }
+
+    fun passengerStatus(code: String?, lang: String): String? = localized(code, lang, ::passengerStatus)
+
+    fun passengerDescription(code: String?, lang: String): String? = localized(code, lang, ::passengerDescription)
+
+    fun docCheckStatus(code: String?, lang: String): String? = localized(code, lang, ::docCheckStatus)
+
+    fun source(code: String?, lang: String): String? = localized(code, lang, ::source)
+
+    fun docType(code: String?, lang: String): String? = localized(code, lang, ::docType)
+
     fun passengerStatusRu(code: String?): String? = passengerStatus(code, english = false)
     fun passengerStatus(code: String?, english: Boolean): String? {
         val c = code?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
@@ -228,7 +245,7 @@ internal object BcbpCodes {
             "5" -> "Не прошёл досмотр"
             "6" -> "Ожидание / резерв"
             "7" -> "Переоформлен на другой рейс"
-            "8" -> tr("Пересадка", "Transfer")
+            "8" -> "Пересадка"
             "9" -> "Особый статус"
             else -> c
         }
@@ -246,7 +263,7 @@ internal object BcbpCodes {
             "5" -> "Passenger: No seat"
             "6" -> "Passenger: Adult with infant"
             "7" -> "Passenger: Unaccompanied minor"
-            else -> "Passenger type: $c"
+            else -> c
         } else when (c) {
             "0" -> "Пассажир: Взрослый"
             "1" -> "Пассажир: Мужчина"
@@ -255,8 +272,8 @@ internal object BcbpCodes {
             "4" -> "Пассажир: Младенец"
             "5" -> "Пассажир: Без места"
             "6" -> "Пассажир: Взрослый с младенцем"
-            "7" -> "Пассажир: Сопровождаемый ребёнок"
-            else -> "Тип пассажира: $c"
+            "7" -> "Пассажир: Ребёнок без сопровождения"
+            else -> c
         }
     }
 
@@ -339,7 +356,7 @@ internal fun formatBaggageAllowance(raw: String?, english: Boolean): String {
                 val approxKg = kotlin.math.round(amount * 0.453592).toInt()
                 if (english) "$count × $amount lb (≈ $approxKg kg)" else "$count × $amount фунтов (≈ $approxKg кг)"
             }
-            else -> formatBaggageAllowance("${count * amount}PC", english)
+            else -> formatBaggagePieces(count * amount, english)
         }
     }
     val kg = Regex("""^(\d{1,2})\s*(?:K|KG|КГ)$""").matchEntire(clean)
@@ -367,14 +384,7 @@ internal fun formatBaggageAllowance(raw: String?, english: Boolean): String {
     if (pc != null) {
         val n = pc.groupValues[1].toIntOrNull() ?: return clean
         if (n == 0) return if (english) "No checked bag" else "Без багажа"
-        if (english) return if (n == 1) "1 piece" else "$n pieces"
-        val unit = when {
-            n % 100 in 11..14 -> "мест"
-            n % 10 == 1 -> "место"
-            n % 10 in 2..4 -> "места"
-            else -> "мест"
-        }
-        return "$n $unit"
+        return formatBaggagePieces(n, english)
     }
     return raw.trim()
 }
@@ -493,10 +503,10 @@ object IataBcbpParser {
     }
 
     private fun formatCabinTitle(code: String): String = when (code) {
-        "F", "A" -> tr("Первый ($code)", "First ($code)")
-        "J", "C", "D", "I", "Z" -> tr("Бизнес ($code)", "Business ($code)")
-        "W", "P", "E" -> tr("Комфорт ($code)", "Premium economy ($code)")
-        "Y", "B", "M", "H", "K", "L", "Q", "T", "V", "S", "N", "O", "G", "U", "X" -> tr("Эконом ($code)", "Economy ($code)")
+        "F", "A" -> tr("Первый (%1\$s)", "First (%1\$s)").format(java.util.Locale.ROOT, code)
+        "J", "C", "D", "I", "Z" -> tr("Бизнес (%1\$s)", "Business (%1\$s)").format(java.util.Locale.ROOT, code)
+        "W", "P", "E" -> tr("Комфорт (%1\$s)", "Premium economy (%1\$s)").format(java.util.Locale.ROOT, code)
+        "Y", "B", "M", "H", "K", "L", "Q", "T", "V", "S", "N", "O", "G", "U", "X" -> tr("Эконом (%1\$s)", "Economy (%1\$s)").format(java.util.Locale.ROOT, code)
         else -> code
     }
 
@@ -517,3 +527,34 @@ internal fun BoardingPass.sameImportedPass(other: BoardingPass) =
     flightNumber == other.flightNumber && flightDateIso == other.flightDateIso &&
     fromIata == other.fromIata && toIata == other.toIata &&
     normalizedBcbpPassengerName(passengerName) == normalizedBcbpPassengerName(other.passengerName)
+
+private fun formatBaggagePieces(n: Int, english: Boolean): String {
+    if (english) return if (n == 1) "1 piece" else "$n pieces"
+    val unit = when {
+        n % 100 in 11..14 -> "мест"
+        n % 10 == 1 -> "место"
+        n % 10 in 2..4 -> "места"
+        else -> "мест"
+    }
+    return "$n $unit"
+}
+
+internal fun localizedBaggageAllowance(raw: String?, locale: java.util.Locale): String {
+    val lang = activeUiLang(locale)
+    val value = formatBaggageAllowance(raw, english = lang != "ru")
+    if (lang == "ru" || lang == "en" || value == raw?.trim()) return value
+    return when (value) {
+        "Not listed on pass" -> tr("Не указан в талоне", "Not listed on pass", lang)
+        "No checked bag" -> tr("Без багажа", "No checked bag", lang)
+        else -> {
+            val pieces = Regex("""(\d+) (pieces?)""").matchEntire(value)
+            if (pieces != null) {
+                val (count, unit) = pieces.destructured
+                "$count " + tr("", unit, lang)
+            } else {
+                value.replace(" kg", " " + tr("кг", "kg", lang))
+                    .replace(" lb", " " + tr("фунт", "lb", lang))
+            }
+        }
+    }
+}

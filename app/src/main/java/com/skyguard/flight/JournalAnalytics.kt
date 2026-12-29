@@ -138,7 +138,7 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
                 "Страны" -> if (key.matches(Regex("[A-Za-z]{2}"))) java.util.Locale.Builder().setRegion(key).build().getDisplayCountry(uiTextLocale()) else key
                 else -> airline?.nameEn?.takeIf(String::isNotBlank) ?: key
             }
-            Column(Modifier.clip(MaterialTheme.shapes.small).clickable {
+            Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraSmall).clickable {
                 drill=label to mine.filter { row ->
                     when(title){
                         "Аэропорты"->row.from==key||row.to==key
@@ -152,7 +152,7 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
                         else->registrationKey(row.registration)==key
                     }
                 }
-            }.heightIn(min=48.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            }.heightIn(min=48.dp).padding(horizontal = 8.dp, vertical = 6.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = Alignment.CenterVertically) {
                     Text((first + index + 1).toString().padStart(2,'0'),color = SkyTheme.colors.muted,style = MaterialTheme.typography.labelSmall)
                     if (airline != null) CarrierLogo(airline.iata,null,MaterialTheme.colorScheme.primary)

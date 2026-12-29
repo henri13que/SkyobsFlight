@@ -102,6 +102,42 @@ internal object TicketStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
         _revision.value++
     }
+
+    private fun normPnr(raw: String): String = raw.uppercase().filter(Char::isLetterOrDigit)
+    private fun normTicketDigits(raw: String): String = raw.filter(Char::isDigit)
+
+    internal fun isDuplicate(a: TicketRecord, b: TicketRecord): Boolean {
+        val t1 = normTicketDigits(a.ticketNumber)
+        val t2 = normTicketDigits(b.ticketNumber)
+        if (t1.length >= 10 && t1 == t2) return true
+        val p1 = normPnr(a.pnr)
+        val p2 = normPnr(b.pnr)
+        if (p1.length >= 5 && p1 == p2) {
+            val f1 = normFlightCode(a.flightNumber)
+            val f2 = normFlightCode(b.flightNumber)
+            if (f1.isEmpty() || f2.isEmpty() || f1 == f2) return true
+        }
+        return false
+    }
+
+    /** Inserts [incoming] or merges newly filled fields into the matching existing PNR/ticket without duplicating. */
+    internal fun upsertDedup(existing: List<TicketRecord>, incoming: TicketRecord): Pair<List<TicketRecord>, Boolean> {
+        val idx = existing.indexOfFirst { isDuplicate(it, incoming) }
+        if (idx < 0) return (listOf(incoming) + existing) to false
+        val prev = existing[idx]
+        val merged = prev.copy(
+            pnr = prev.pnr.ifBlank { incoming.pnr },
+            ticketNumber = prev.ticketNumber.ifBlank { incoming.ticketNumber },
+            route = prev.route.ifBlank { incoming.route },
+            vendor = prev.vendor.ifBlank { incoming.vendor },
+            baggageFare = prev.baggageFare.ifBlank { incoming.baggageFare },
+            price = prev.price.ifBlank { incoming.price },
+            flightDate = prev.flightDate.ifBlank { incoming.flightDate },
+            flightNumber = prev.flightNumber.ifBlank { incoming.flightNumber },
+        )
+        val updated = existing.toMutableList().apply { this[idx] = merged }
+        return updated to true
+    }
 }
 
 private fun normFlightCode(raw: String?): String =
@@ -226,12 +262,13 @@ internal fun TicketsSection(
                             flightDate = flightDate.trim(),
                             flightNumber = flightNo.trim().uppercase(),
                         )
-                        val next = listOf(item) + tickets
+                        val (next, wasDup) = TicketStore.upsertDedup(tickets, item)
                         TicketStore.save(context, next)
                         tickets = next
                         pnr = ""; ticketNo = ""; route = ""; flightNo = ""; flightDate = ""; vendor = ""; baggageFare = ""; price = ""
                         formOpen = false
-                        notice = tr("Билет сохранён локально.", "Ticket saved locally.")
+                        notice = if (wasDup) tr("Запись в кошельке обновлена без дублирования.", "Wallet entry updated without duplicating.")
+                        else tr("Билет сохранён локально.", "Ticket saved locally.")
                     },
                     enabled = pnr.isNotBlank() || ticketNo.isNotBlank() || route.isNotBlank(),
                     shape = MaterialTheme.shapes.small,

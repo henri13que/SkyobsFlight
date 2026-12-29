@@ -61,8 +61,7 @@ internal fun savingSteps(): List<String> = listOf(
 
 internal fun freeCoverage(): String {
     val flights = Economy.flightsLeft(400, true)
-    return tr("Нескольких бесплатных источников хватает на большинство обычных задач: статус, терминал и выход, задержка, табло, положение самолёта, погода и карта. По нашему расчёту 400 единиц AeroDataBox в режиме «Экономно» хватит примерно на $flights трёхчасовых рейсов в месяц. Полнота данных зависит от аэропорта и авиакомпании.",
-        "A few free sources cover most everyday needs: status, terminal and gate, delays, airport boards, aircraft position, weather and the map. By our estimate, 400 AeroDataBox units in Save quota mode last for about $flights three-hour flights a month. How complete the data is depends on the airport and airline.")
+    return tr("Нескольких бесплатных источников хватает на большинство обычных задач: статус, терминал и выход, задержка, табло, положение самолёта, погода и карта. По нашему расчёту 400 единиц AeroDataBox в режиме «Экономно» хватит примерно на %1\$s трёхчасовых рейсов в месяц. Полнота данных зависит от аэропорта и авиакомпании.", "A few free sources cover most everyday needs: status, terminal and gate, delays, airport boards, aircraft position, weather and the map. By our estimate, 400 AeroDataBox units in Save quota mode last for about %1\$s three-hour flights a month. How complete the data is depends on the airport and airline.").format(java.util.Locale.ROOT, flights)
 }
 
 /** Два раздела в начале справочника. */

@@ -41,7 +41,7 @@ internal class YandexScheduleProvider(
         if (result.statusCode == 204 && offset == 0) return ScheduleResult(ScheduleOutcome.EmptyConfirmed,
             AirportBoardPage(emptyList(), null, 0, result.receivedAt))
         val response = result.value ?: return scheduleFailure(result.statusCode, result.error)
-        response.error?.text?.let { return scheduleFailure(null, tr("Яндекс: $it", "Yandex: $it")) }
+        response.error?.text?.let { return scheduleFailure(null, tr("Яндекс: %1\$s", "Yandex: %1\$s").format(java.util.Locale.ROOT, it)) }
         val total = response.pagination?.total
         val rows = response.schedule ?: response.segments ?: if (total == 0) emptyList() else return badPage()
         val next = offset + rows.size
@@ -79,7 +79,7 @@ internal class YandexScheduleProvider(
             } ?: return@get ScheduleResult(ScheduleOutcome.Timeout, error = message(R.string.board_yandex_timeout))
             if (result.statusCode == 204) return@get ScheduleResult(ScheduleOutcome.EmptyConfirmed, emptyList())
             val response = result.value ?: return@get scheduleFailure(result.statusCode, result.error)
-            response.error?.text?.let { return@get scheduleFailure(null, tr("Яндекс: $it", "Yandex: $it")) }
+            response.error?.text?.let { return@get scheduleFailure(null, tr("Яндекс: %1\$s", "Yandex: %1\$s").format(java.util.Locale.ROOT, it)) }
             if (response.segments == null) return@get scheduleFailure(null, message(R.string.network_empty))
             val segments = withContext(Dispatchers.Default) {
                 response.routeSegments()
