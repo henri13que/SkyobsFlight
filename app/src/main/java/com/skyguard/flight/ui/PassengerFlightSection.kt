@@ -109,6 +109,15 @@ internal fun ManualFlightDialog(
                             if (arrivalDate == date) arrivalDate = newDate
                             date = newDate
                         }, Modifier.testTag("departureDate"))
+                        IsoDateField(
+                            value = date,
+                            onValueChange = { newDate ->
+                                if (arrivalDate == date) arrivalDate = newDate
+                                date = newDate
+                            },
+                            label = stringResource(R.string.flight_manual_departure_date),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
                 item {
@@ -123,6 +132,12 @@ internal fun ManualFlightDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.flight_manual_arrival_date), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         DateSelector(arrivalDate, { arrivalDate = it }, Modifier.testTag("arrivalDate"))
+                        IsoDateField(
+                            value = arrivalDate,
+                            onValueChange = { arrivalDate = it },
+                            label = stringResource(R.string.flight_manual_arrival_date),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
                 item {
