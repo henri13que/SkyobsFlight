@@ -259,3 +259,46 @@ test('API connection check is explicit and defaults to a sample request',async({
   await page.locator('#customProbe summary').click()
   await expect(page.locator('#probeCode')).toBeVisible()
 })
+
+test('legacy flights group, persist and enter the journal in one batch',async({page})=>{
+  await page.goto('/')
+  await page.evaluate(()=>{
+    const departure=Date.UTC(new Date().getUTCFullYear()+1,4,10,11)
+    localStorage.setItem('skyguard-web-v1',JSON.stringify([
+      {number:'JU101',from:'BEG',to:'TIV',departure,arrival:departure+3600000},
+      {number:'JU102',from:'BEG',to:'VIE',departure:departure+86400000,arrival:departure+90000000}
+    ]))
+  })
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  await page.locator('.tripToolsBar button').first().click()
+  const items=page.locator('.groupPickList input')
+  await items.nth(0).check()
+  await items.nth(1).check()
+  await page.getByText('Объединить (2)',{exact:true}).click()
+  await page.reload()
+  await expect(page.locator('.tripGroupHeader').first()).toBeVisible()
+  await tab(page,'stats').click()
+  await page.locator('#future').click()
+  const fold=page.locator('#personalList details').filter({hasText:'Добавить из отслеживания'})
+  await fold.locator('summary').click()
+  const boxes=fold.locator('input[type=checkbox]')
+  await boxes.first().check()
+  await expect(fold).toHaveJSProperty('open',true)
+  await boxes.nth(1).check()
+  await fold.getByText('Добавить выбранные (2)').click()
+  await expect(page.locator('#personalList')).toContainText('Мои отметки и ручные записи')
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('skyobs-history-1')).length)).toBe(2)
+})
+
+test('lounge code expands and returns focus',async({page})=>{
+  await page.goto('/')
+  await page.evaluate(()=>localStorage.setItem('skyobs.loungeCards.v1',JSON.stringify([{service:'LoungeKey',payload:'DEMO-123'}])))
+  await tab(page,'wallet').click()
+  await page.locator('button[data-panel=cards]').click()
+  const code=page.locator('.expandCode').first()
+  await code.click()
+  await expect(page.locator('.walletCodeDialog svg')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(code).toBeFocused()
+})

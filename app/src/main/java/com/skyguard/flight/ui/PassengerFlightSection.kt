@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -107,14 +108,14 @@ internal fun ManualFlightDialog(
                         DateSelector(date, { newDate ->
                             if (arrivalDate == date) arrivalDate = newDate
                             date = newDate
-                        })
+                        }, Modifier.testTag("departureDate"))
                     }
                 }
                 item { PassengerInput(R.string.flight_manual_departure_time, departure, { departure = formatClockInput(departure, it) }, "HH:mm", numeric = true) }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.flight_manual_arrival_date), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        DateSelector(arrivalDate, { arrivalDate = it })
+                        DateSelector(arrivalDate, { arrivalDate = it }, Modifier.testTag("arrivalDate"))
                     }
                 }
                 item { PassengerInput(R.string.flight_manual_arrival_time, arrival, { arrival = formatClockInput(arrival, it) }, "HH:mm", numeric = true) }
