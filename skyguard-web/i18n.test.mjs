@@ -237,3 +237,19 @@ test('weather and precipitation descriptions localize cleanly across all 10 lang
   assert.deepEqual(wmoWeatherPair(77), ['🌨', 'Снежные зёрна', 'Snow grains'])
   assert.deepEqual(decodeMetarWx('-SN BR'), { ru: 'Небольшой снег, дымка', en: 'Light snow, mist' })
 })
+
+test('route map and stored airport weather follow the app language',async()=>{
+  const {routeMapLabel,weatherLabel}=await import('./i18n.mjs')
+  for(const lang of ["ru","en","sr","cnr-Cyrl","sr-Latn","cnr-Latn","hr","bs","de","es"]){
+    const labels=lang==='ru'||lang==='en'?null:JSON.parse(source('../app/src/main/resources/i18n/tr-'+lang+'.json'))
+    const row=weatherLabel('К прилёту · 29.12 15:00 · -11 °C · осадки 0% · ветер 1 м/с',lang)
+    assert.equal(row,weatherLabel('On arrival · 29.12 15:00 · -11 °C · rain 0% · wind 1 m/s',lang))
+    assert.match(row,/15:00 · -11 °C/)
+    if(labels){
+      assert.equal(routeMapLabel(lang),labels['Route map · not live track'])
+      assert.ok(row.startsWith(labels['On arrival'])&&row.includes(labels.Wind),lang)
+      assert.equal(weatherLabel('Небольшой снег',lang),labels['Light snow'])
+      assert.equal(weatherLabel('Переменная облачность',lang),labels['Partly cloudy'])
+    }
+  }
+})

@@ -790,11 +790,32 @@ export function statusLabel(status, en = getWebLang() !== 'ru') {
   return lang === 'en' ? out : mapEnToLang(out, lang)
 }
 
+const routeTerms = {
+  'ru': ["Схема · не трек", "К прилёту", "Ветер"],
+  'en': ["Route map · not live track", "On arrival", "Wind"],
+  'sr-Latn': ["Šema rute · bez praćenja uživo", "Pri dolasku", "Vetar"],
+  'sr': ["Шема руте · без праћења уживо", "При доласку", "Ветар"],
+  'cnr-Cyrl': ["Шема руте · без праћења уживо", "При доласку", "Вјетар"],
+  'hr': ["Shema rute · bez praćenja uživo", "Pri dolasku", "Vjetar"],
+  'de': ["Routenskizze · keine Live-Verfolgung", "Bei Ankunft", "Wind"],
+  'es': ["Esquema de ruta · sin seguimiento en vivo", "A la llegada", "Viento"],
+  'cnr-Latn': ["Šema rute · bez praćenja uživo", "Pri dolasku", "Vjetar"],
+  'bs': ["Šema rute · bez praćenja uživo", "Pri dolasku", "Vjetar"],
+}
+export function routeMapLabel(lang = getWebLang()) {
+  return (routeTerms[lang] || routeTerms.en)[0]
+}
+
 export function weatherLabel(text, en = getWebLang() !== 'ru') {
   const raw = String(text || '')
   const lang = resolveLang(en)
-  if (lang === 'ru' || !raw) return raw
-  let out = weatherEn(raw)
+  if (!raw) return raw
+  const [,arrival,wind] = routeTerms[lang] || routeTerms.en
+  const prepared = raw.replace(/(^|[ ·/])(К прилёту|On arrival)(?= ·|$)/gi, (_,sep)=>sep+arrival)
+    .replace(/(^|[ ·/])(ветер|wind)(?= [-+]?\d)/gi, (_,sep)=>sep+wind)
+    .replace(/\brain (?=\d+%)/gi, 'осадки ')
+  if (lang === 'ru') return prepared.replace(/\bm\/s\b/g,'м/с')
+  let out = weatherEn(prepared)
   if (lang === 'en') return out
   const pack = packFor(lang)
   if (!pack) return out

@@ -271,9 +271,8 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
             }
         }
     }
-    val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
     val info = listOfNotNull(
-        routeCaption(flight, now, isEnglish),
+        routeCaption(flight, now),
         flight.distanceKm?.let { stringResource(R.string.text_distance_km, it) },
         remaining?.minutes?.let { stringResource(R.string.until_arrival322, LocalContext.current.countdownDuration(it)) },
         remaining?.km?.let { stringResource(if (remaining.estimated) R.string.approx322 else R.string.to_airport322, it) }
@@ -349,40 +348,33 @@ private fun drawTu204Canvas(canvas: android.graphics.Canvas) {
     canvas.drawLine(0f, 13.5f, 0f, 21.6f, stroke)
 }
 
-internal fun signalAgeLabel(fetchedAt: Long, now: Long, english: Boolean = false): String {
+internal fun signalAgeLabel(fetchedAt: Long, now: Long): String {
     val mins = ((now - fetchedAt).coerceAtLeast(0L)) / 60_000L
-    return if (english) when {
-        mins == 0L -> "<1 min ago"
-        mins >= 60L -> "${mins / 60L} h ${mins % 60L} min ago".replace(" 0 min ago", " ago")
-        else -> "$mins min ago"
-    } else when {
-        mins == 0L -> "<1 мин назад"
-        mins >= 60L -> "${mins / 60L} ч ${mins % 60L} мин назад".replace(" 0 мин назад", " назад")
-        else -> "$mins мин назад"
+    val unit = tr("мин", "min")
+    val age = when {
+        mins == 0L -> "<1 $unit"
+        mins < 60L -> "$mins $unit"
+        else -> "${mins / 60L} " + tr("ч", "h") +
+            if (mins % 60L == 0L) "" else " ${mins % 60L} $unit"
     }
+    return tr("%s назад", "%s ago").format(age)
 }
 
-internal fun routeCaption(flight: TrackedFlight, now: Long, english: Boolean = false): String? {
+internal fun routeCaption(flight: TrackedFlight, now: Long): String? {
     val progress = flight.routeProgress(now)
     val point = flight.routeObservation(now)
     val isApprox = point?.source?.contains("район приёмника", ignoreCase = true) == true
-    val ageLabel = point?.let { signalAgeLabel(it.fetchedAt, now, english) }
     return listOfNotNull(
-        if (english) when {
-            point == null -> "Route map · not live track"
-            isApprox -> "Receiver area (no GPS)"
-            flight.currentPosition(now) == null -> "Location updated"
-            else -> "Position"
-        } else when {
-            point == null -> "Схема · не трек"
-            isApprox -> "Район приёмника (без GPS)"
-            flight.currentPosition(now) == null -> "Местоположение получено"
-            else -> "Позиция"
+        when {
+            point == null -> tr("Схема · не трек", "Route map · not live track")
+            isApprox -> tr("Район приёмника (без GPS)", "Receiver area (no GPS)")
+            flight.currentPosition(now) == null -> tr("Местоположение получено", "Location updated")
+            else -> tr("Позиция", "Position")
         },
-        progress?.takeIf { point == null }?.let { if (english) "By time ≈${(it * 100).toInt()}%" else "По времени ≈${(it * 100).toInt()}%" },
-        if (point != null) listOfNotNull(sourceName(point.source), ageLabel).joinToString(" · ")
+        progress?.takeIf { point == null }?.let { tr("По времени", "By time") + " ≈${(it * 100).toInt()}%" },
+        if (point != null) listOfNotNull(sourceName(point.source), signalAgeLabel(point.fetchedAt, now)).joinToString(" · ")
         else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..3_600_000L }?.let {
-            if (english) "Aircraft found · flight not confirmed" else "Борт найден · рейс не подтверждён"
+            tr("Борт найден · рейс не подтверждён", "Aircraft found · flight not confirmed")
         }
     ).joinToString(" · ").ifEmpty { null }
 }

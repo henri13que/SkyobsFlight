@@ -35,7 +35,7 @@ import {passengerLabel,renderWalletView,passesForFlight,loadPasses,savePasses,re
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
-import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
+import {ageLabel,applyWebLang,routeMapLabel,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
 import {wmoWeatherPair} from './terms.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
 import {visaAvailable,visaScope,VISA_OPTIONS,visaOptionLabel,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
@@ -402,9 +402,9 @@ function show(row,passes=[]){
   const canvas=card.querySelector('canvas')
   if(a&&b&&enabled.has('map')){
     canvas.hidden=false
-    draw(canvas,a,b,catalog.lines,null,en())
+    draw(canvas,a,b,catalog.lines,null,getWebLang())
   }
-  put('details',duration(row.arrival-row.departure,en())+(a&&b?' · '+km(a,b)+tr(' км',' km')+(canvas.hidden?'':tr(' · схема',' · diagram')):''))
+  put('details',duration(row.arrival-row.departure,en())+(a&&b?' · '+km(a,b)+tr(' км',' km')+(canvas.hidden?'':' · '+routeMapLabel()):''))
   if(row.updated&&!viewKey)put('live',live(row))
   const weatherId=[row.number,row.from,row.to,row.departure].join('/')
   const open=expandedWeather.has(weatherId)
@@ -1286,7 +1286,7 @@ function configure(){
   if($('#walletSection')&&!$('#walletSection').hidden)renderWallet()
 }
 const refreshVisa=setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),canvas=>{
-  if(port('CDG')&&port('HKG'))draw(canvas,localPort(catalog,'CDG',getWebLang()),localPort(catalog,'HKG',getWebLang()),catalog.lines,null,en())
+  if(port('CDG')&&port('HKG'))draw(canvas,localPort(catalog,'CDG',getWebLang()),localPort(catalog,'HKG',getWebLang()),catalog.lines,null,getWebLang())
 })
 configure()
 function showAccess(k){

@@ -1221,7 +1221,8 @@ private fun RouteAirportCity(
     }
 }
 
-internal fun mainPhenomenon(text: String): String? = text.split(',', ';').firstOrNull()?.trim()
+internal fun mainPhenomenon(text: String): String? =
+    com.skyguard.flight.WuWeatherUtils.localizeWeatherText(text.split(',', ';').firstOrNull())
 
 @Composable
 private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
@@ -1487,8 +1488,7 @@ fun FlightDetailsDialog(
                             )
                             obs?.let { point ->
                                 val isLive = flight.currentPosition(now) != null
-                                val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
-                                val age = signalAgeLabel(point.fetchedAt, now, isEnglish)
+                                val age = signalAgeLabel(point.fetchedAt, now)
                                 Text(
                                     text = stringResource(R.string.fl_pos_updated, age),
                                     color = if (isLive) SkyTheme.colors.good else SkyTheme.colors.warn,
@@ -1519,8 +1519,7 @@ fun FlightDetailsDialog(
                     item(key = "routeMap") {
                         val route = flight.copy(live = flight.routeObservation(now))
                         val obs = flight.routeObservation(now)
-                        val isEnglish = LocalContext.current.uiLocale().language.equals("en", ignoreCase = true)
-                        val mapMeta = if (obs != null) stringResource(R.string.fl_pos_source, sourceName(obs.source)) else routeCaption(flight, now, isEnglish)
+                        val mapMeta = if (obs != null) stringResource(R.string.fl_pos_source, sourceName(obs.source)) else routeCaption(flight, now)
                         mapMeta?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (route.hasMapData()) {
                             FlightMap(route, Modifier.fillMaxWidth().height(236.dp), onMapVisibilityChanged, isMapActive)
@@ -1564,14 +1563,14 @@ fun FlightDetailsDialog(
                     }
                     if (weatherOn) item {
                         val summary = flight.arrivalOutlook?.firstOrNull { it.startsWith("К прилёту") || it.startsWith("On arrival") }?.takeIf { flight.outlookEta == flight.arrival?.expectedInstant?.toEpochMilli() && flight.arrWeather?.forecastReading?.isExpired(now) == false && !flight.hasLandedAtDestination(now) }
-                        MetroFold(stringResource(R.string.weather321), weather, summary.takeUnless { weather }) { weather = !weather }
+                        MetroFold(stringResource(R.string.weather321), weather, summary?.let { com.skyguard.flight.arrivalLine(it) }.takeUnless { weather }) { weather = !weather }
                     }
                     if (weatherOn && weather) item {
                         SectionCard {
                             if (flight.outlookEta == flight.arrival?.expectedInstant?.toEpochMilli() &&
                                 flight.arrWeather?.forecastReading?.isExpired(now) == false && !flight.hasLandedAtDestination(now)) {
                                 flight.arrivalOutlook.orEmpty().forEach { line ->
-                                    Text(line, style = MaterialTheme.typography.bodySmall)
+                                    Text(com.skyguard.flight.arrivalLine(line), style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                             listOf(flight.departure to flight.depWeather, flight.arrival to flight.arrWeather).forEachIndexed { index, (point, report) ->

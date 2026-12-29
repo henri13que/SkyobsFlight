@@ -225,7 +225,8 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     ctx.font='700 20px "Mulish", "Segoe UI", Arial, sans-serif'
     ctx.textAlign='left'
     ctx.textBaseline='alphabetic'
-    const text=(first?(english?'From · ':'Вылет · '):(english?'To · ':'Прилёт · '))+(first?a:b)[0]
+    const label=first?tr('Вылет','Departure',connectionLanguage(english)):tr('Прилёт','Arrival',connectionLanguage(english))
+    const text=label+' · '+(first?a:b)[0]
     const measured=ctx.measureText(text).width
     const w=Math.min(290,(measured>0?measured:text.length*11)+22)
     const left=Math.max(4,Math.min(656-w,pt[0]-w/2))
