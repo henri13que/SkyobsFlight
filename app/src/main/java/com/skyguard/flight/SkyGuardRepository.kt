@@ -192,6 +192,8 @@ class SkyGuardRepository(context: Context) {
 
     private val requestBudget = RequestBudgetInterceptor(appContext)
     fun requestStatistics(): String = requestBudget.summary()
+    internal fun monthlyQuotaRows(): List<SourceQuotaRow> = requestBudget.monthlyQuotaRows()
+    internal fun setCustomQuotaLimit(key: String, limit: Int?) = requestBudget.setCustomQuotaLimit(key, limit)
     internal fun aeroDataBoxLimit(): ProviderQuotaObservation? = requestBudget.aeroDataBoxObservation(storedKeys.rapidApi)
     fun positioningStatistics(): String = requestBudget.positioningSummary()
 

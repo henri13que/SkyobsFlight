@@ -503,6 +503,85 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
     MetroFold(if (Edition.play) tr("Загрузить ключи из файла", "Load keys from a file")
         else tr("Загрузить ключи или выдать клиенту", "Load keys or give them to a client"), transfer, ".skyobs-keys") { transfer = !transfer }
     if (transfer) TesterKeysTabPanel(currentKeys = draft, onApplyImportedKeys = { viewModel.saveKeys(it, close = false) })
+    var quotasOpen by rememberSaveable { mutableStateOf(!Edition.play) }
+    MetroFold(tr("Квоты источников", "Source quotas"), quotasOpen, tr("Месяц / день", "Monthly / daily")) { quotasOpen = !quotasOpen }
+    if (quotasOpen) {
+        var quotaTick by remember { mutableStateOf(0) }
+        val quotaRows = remember(saved, quotaTick) { viewModel.monthlyQuotaRows() }
+        var editingRow by remember { mutableStateOf<com.skyguard.flight.SourceQuotaRow?>(null) }
+        var limitInput by remember { mutableStateOf("") }
+        HubCard {
+            Text(
+                tr("Нажмите на источник, чтобы задать свой расширенный лимит.", "Tap a source to set your own custom limit."),
+                style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
+            )
+            quotaRows.forEach { row ->
+                val frac = (row.used.toFloat() / row.limit.coerceAtLeast(1)).coerceIn(0f, 1f)
+                val barColor = when {
+                    frac >= 0.95f -> SkyTheme.colors.bad
+                    frac >= 0.8f -> SkyTheme.colors.warn
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val period = if (row.isDaily) tr("/день", "/day") else tr("/мес", "/mo")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            editingRow = row
+                            limitInput = row.limit.toString()
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(
+                            "${row.used} / ${row.limit}$period" + if (row.customLimit != null) " *" else "",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = barColor,
+                        )
+                    }
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { frac },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = barColor,
+                    )
+                }
+            }
+        }
+        editingRow?.let { target ->
+            AlertDialog(
+                onDismissRequest = { editingRow = null },
+                title = { Text(target.label) },
+                text = {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = limitInput,
+                        onValueChange = { limitInput = it.filter(Char::isDigit).take(7) },
+                        label = { Text(if (target.isDaily) tr("Лимит в день", "Daily limit") else tr("Лимит в месяц", "Monthly limit")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        val parsed = limitInput.toIntOrNull()
+                        if (parsed != null && parsed > 0) {
+                            viewModel.setCustomQuotaLimit(target.key, parsed)
+                            quotaTick++
+                        }
+                        editingRow = null
+                    }) { Text(tr("Сохранить", "Save")) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        viewModel.setCustomQuotaLimit(target.key, null)
+                        quotaTick++
+                        editingRow = null
+                    }) { Text(tr("Сбросить", "Reset")) }
+                },
+            )
+        }
+    }
     var usage by rememberSaveable { mutableStateOf(false) }
     MetroFold(stringResource(R.string.ui_request_stats), usage) { usage = !usage }
     if (usage) {

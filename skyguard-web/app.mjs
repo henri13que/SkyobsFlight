@@ -737,7 +737,8 @@ function render(){
       const titleBox=document.createElement('div')
       const title=document.createElement('strong')
       const routeTxt=tripRouteHeaderLabel(group,catalog,en(),Boolean(groupObj.isRoundTrip))||((group[0].from||'?')+' → '+(group[group.length-1].to||'?'))
-      const isCustomTitle=Boolean(groupObj.manualGroupId&&groupObj.title)
+      const rawIataTitle=/^[A-Z]{3}\s*(?:→|⇄|->|<->|-)\s*[A-Z]{3}$/
+      const isCustomTitle=Boolean(groupObj.manualGroupId&&groupObj.title&&!rawIataTitle.test(String(groupObj.title).trim()))
       title.textContent=isCustomTitle?groupObj.title:routeTxt
       titleBox.append(title)
       if(isCustomTitle){
@@ -1270,8 +1271,11 @@ function clientRow(row){
     destinationWeatherAt:report(row.to)?forecasts.get(row.to).at:undefined}
 }
 function weatherText(row){
-  const parts=[row.from,row.to].map(k=>forecasts.get(k)).filter(o=>o?.until>Date.now()).map(o=>o.text)
-  return parts.length?weatherLabel(parts.join(' / '))+' · Open-Meteo · CC BY 4.0':''
+  const arr=forecasts.get(row.to), dep=forecasts.get(row.from), now=Date.now()
+  const parts=[]
+  if(arr?.until>now)parts.push(tr('Прилёт · ','Arrival · ')+weatherLabel(arr.text))
+  if(dep?.until>now)parts.push(tr('Вылет · ','Departure · ')+weatherLabel(dep.text))
+  return parts.length?parts.join('  |  '):''
 }
 function guest(row){
   if(!confirm(tr('В ссылке будут номер, маршрут, время и терминал. Сайт показывает копию сутки. Данные можно прочитать из ссылки и позже, отозвать её нельзя. Продолжить?','The link will contain the number, route, times and terminal. The site shows the copy for 24 hours. The data can still be read from the link later, and the link cannot be revoked. Continue?')))return

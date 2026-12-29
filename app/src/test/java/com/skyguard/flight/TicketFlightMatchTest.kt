@@ -119,4 +119,25 @@ class TicketFlightMatchTest {
         assertEquals(1, merged2.size)
         assertEquals("120 EUR", merged2.first().price)
     }
+
+    @Test
+    fun wave2WeatherCurveAndInboundFlightCandidatesWork() {
+        assertEquals(listOf("TK409", "TK411"), candidateInboundFlightNumbers("TK410"))
+        assertEquals(listOf("SU1201", "SU1203"), candidateInboundFlightNumbers("SU 1202"))
+        assertEquals(listOf("W95799", "W95801"), candidateInboundFlightNumbers("W95800"))
+
+        val points = com.skyguard.flight.ui.parseOutlookPoints(
+            listOf(
+                "29 дек. 13:00 · -13 °C · осадки 10% · ветер 2 м/с",
+                "К прилёту · 29 дек. 15:00 · -12 °C · осадки 40% · ветер 3 м/с",
+                "29 дек. 17:00 · -10 °C · осадки 0% · ветер 1 м/с",
+            ),
+        )
+        assertEquals(3, points.size)
+        assertEquals("15:00", points[1].hour)
+        assertEquals(-12, points[1].tempC)
+        assertEquals(40, points[1].precipPct)
+        assertEquals(3, points[1].windMs)
+        assertEquals(true, points[1].isArrival)
+    }
 }

@@ -40,6 +40,15 @@ internal object RequestBackoff {
 }
 
 /** Shared request locks/cache across repository instances. Persistent attempts survive process restarts. */
+internal data class SourceQuotaRow(
+    val key: String,
+    val label: String,
+    val used: Long,
+    val limit: Int,
+    val customLimit: Int?,
+    val isDaily: Boolean,
+)
+
 internal class RequestBudgetInterceptor(
     private val prefs: SharedPreferences,
     private val credentials: SharedPreferences,
@@ -248,16 +257,63 @@ internal class RequestBudgetInterceptor(
     fun recordExternalRequest(host: String) { count(host, "network") }
 
     private fun count(host: String, kind: String) = synchronized(counterLock) {
-        val day = System.currentTimeMillis() / 86_400_000L
+        val nowMs = System.currentTimeMillis()
+        val day = nowMs / 86_400_000L
+        val month = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString().take(7)
         prefs.edit {
-            if (prefs.getLong("counter_day", -1) != day) {
+            val sameDay = prefs.getLong("counter_day", -1) == day
+            if (!sameDay) {
                 sources.keys.forEach { source ->
                     listOf("network", "cache", "blocked").forEach { putLong("$source:$it", 0) }
                 }
                 putLong("counter_day", day)
             }
             val key = "$host:$kind"
-            putLong(key, if (prefs.getLong("counter_day", -1) == day) prefs.getLong(key, 0) + 1 else 1)
+            putLong(key, if (sameDay) prefs.getLong(key, 0) + 1 else 1)
+
+            if (kind == "network") {
+                val sameMonth = prefs.getString("counter_month", null) == month
+                if (!sameMonth) {
+                    defaultQuotas.forEach { q -> putLong("month:${q.key}", 0) }
+                    putLong("month:$host", 0)
+                    putString("counter_month", month)
+                }
+                val mKey = "month:$host"
+                putLong(mKey, if (sameMonth) prefs.getLong(mKey, 0) + 1 else 1)
+            }
+        }
+    }
+
+    internal fun monthlyQuotaRows(): List<SourceQuotaRow> = synchronized(counterLock) {
+        val nowMs = System.currentTimeMillis()
+        val day = nowMs / 86_400_000L
+        val month = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString().take(7)
+        val sameDay = prefs.getLong("counter_day", -1) == day
+        val sameMonth = prefs.getString("counter_month", null) == month
+        defaultQuotas
+            .filter { q -> !Edition.play || absentInPlay.none { it in q.key } }
+            .map { q ->
+                val used = if (q.isDaily) {
+                    if (sameDay) q.hosts.sumOf { prefs.getLong("$it:network", 0) } else 0L
+                } else {
+                    if (sameMonth) q.hosts.sumOf { prefs.getLong("month:$it", 0) } else 0L
+                }
+                val custom = prefs.getInt("custom_limit:${q.key}", -1).takeIf { it > 0 }
+                SourceQuotaRow(
+                    key = q.key,
+                    label = q.label(),
+                    used = used,
+                    limit = custom ?: q.defaultLimit,
+                    customLimit = custom,
+                    isDaily = q.isDaily,
+                )
+            }
+    }
+
+    internal fun setCustomQuotaLimit(key: String, limit: Int?) = synchronized(counterLock) {
+        prefs.edit {
+            if (limit != null && limit > 0) putInt("custom_limit:$key", limit)
+            else remove("custom_limit:$key")
         }
     }
 
@@ -303,6 +359,23 @@ internal class RequestBudgetInterceptor(
             }
         )
         private const val AERODATABOX_HOST = "aerodatabox.p.rapidapi.com"
+        private data class QuotaSpec(
+            val key: String,
+            val hosts: List<String>,
+            val defaultLimit: Int,
+            val isDaily: Boolean,
+            val label: () -> String,
+        )
+        private val defaultQuotas = listOf(
+            QuotaSpec(OAG_HOST, listOf(OAG_HOST), 1000, false) { "OAG Flight Info" },
+            QuotaSpec("oag_connections", listOf("oag_connections"), 1000, false) { OAG_CONNECTIONS_SOURCE },
+            QuotaSpec("oag_master", listOf("oag_master"), 100, false) { OAG_MASTER_SOURCE },
+            QuotaSpec(AERODATABOX_HOST, listOf(AERODATABOX_HOST), 400, false) { "AeroDataBox" },
+            QuotaSpec("api.aviationstack.com", listOf("api.aviationstack.com"), 100, false) { "AviationStack" },
+            QuotaSpec("variflight_search", listOf("variflight_search", "variflight_proxy"), 100, false) { "VariFlight MCP" },
+            QuotaSpec("api.rasp.yandex-net.ru", listOf("api.rasp.yandex-net.ru", "api.rasp.yandex.net"), 500, true) { tr("Яндекс Расписания", "Yandex Schedules") },
+            QuotaSpec("opensky_states", listOf("opensky_states", "opensky_tracks", "opensky_flights"), 4000, true) { "OpenSky Network" },
+        )
         private val positioningSources = setOf(
             "api.airplanes.live",
             "api.adsb.lol",
