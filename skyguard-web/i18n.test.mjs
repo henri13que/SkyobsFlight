@@ -273,6 +273,14 @@ test('airport badges, low cloud, gusts and visibility use the same ten locales a
   }
 })
 
+test('airport measurements use the selected locale for all ten languages',async()=>{
+  const {airportDecimal}=await import('./airport-card.mjs')
+  for(const lang of ["ru","en","sr","cnr-Cyrl","sr-Latn","cnr-Latn","hr","bs","de","es"]){
+    assert.equal(airportDecimal(2.9,lang),lang==='en'?'2.9':'2,9',lang)
+    assert.equal(airportDecimal(0.4,lang),lang==='en'?'0.4':'0,4',lang)
+  }
+})
+
 test('saved Moscow route and interactive map labels follow each app language',async()=>{
   const {mapText,localPort}=await import('./routes.mjs')
   const data=JSON.parse(source('catalog.json'))

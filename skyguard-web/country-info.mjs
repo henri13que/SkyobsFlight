@@ -157,6 +157,15 @@ function englishName(type, code) {
 export function formatCountryTip(iata, fallbackIso, english = false) {
   const c = countryForAirport(iata, fallbackIso)
   if (!c) return ''
+  if (typeof english === 'string') {
+    if (!/^(ru|en)(-|$)/.test(english)) {
+      try {
+        const name = (type,code) => new Intl.DisplayNames(english,{type}).of(code)
+        return `${c.flag} ${name('region',c.iso)} · ${name('currency',c.currency)}`
+      } catch { return `${c.flag} ${c.iso} · ${c.currency}` }
+    }
+    english = /^en(-|$)/.test(english)
+  }
   if (english) return `${c.flag} ${englishName('region', c.iso)} · ${englishName('currency', c.currency)}`
   const cur = CURRENCY_NAMES[c.currency] || c.currency
   return `${c.flag} ${c.name} · ${cur}`

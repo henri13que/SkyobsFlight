@@ -118,7 +118,7 @@ data class InfoTileData(
 
 /** Маленькая плашка «подпись / значение». Показывается только если значение пришло из API. */
 @Composable
-fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent: Color = MaterialTheme.colorScheme.onSurface, note: String? = null) {
+fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent: Color = MaterialTheme.colorScheme.onSurface, note: String? = null, lineLimit: Int = 2) {
     val lineColor = MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier = modifier
@@ -133,7 +133,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.6.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
+            maxLines = lineLimit,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         Text(
@@ -141,7 +141,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = accent,
-            maxLines = 2,
+            maxLines = lineLimit,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
         )
@@ -150,7 +150,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
                 it,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                maxLines = 2,
+                maxLines = lineLimit,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }

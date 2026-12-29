@@ -1127,59 +1127,62 @@ fun AirportDetailsDialog(
 
                             // Расширенные показатели в стиле WuDailyForecast (облачность, порывы, UV, осадки, световой день, AQI / PM2.5 / пыльца).
                             val resContext = LocalContext.current
-                            var extraWeather by remember(airport.iata) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+                            val displayLocale = LocalConfiguration.current.locales[0]
+                            var readings by remember(airport.iata, airport.latitude, airport.longitude) {
+                                mutableStateOf<Pair<com.skyguard.flight.OpenMeteoForecastResponse?, com.skyguard.flight.AirQualityCurrent?>?>(null)
+                            }
                             LaunchedEffect(airport.iata, airport.latitude, airport.longitude) {
                                 val lat = airport.latitude ?: return@LaunchedEffect
                                 val lon = airport.longitude ?: return@LaunchedEffect
-                                val items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    buildList {
-                                        runCatching {
-                                            val fc = OpenMeteoClient.api.getForecast(latitude = lat, longitude = lon)
-                                            val cur = fc.current
-                                            val day0 = fc.daily
-                                            cur?.cloudCover?.let { add(resContext.getString(R.string.ap_cloud_cover) to "$it%") }
-                                            cur?.windGusts?.let { g ->
-                                                val dir = WuWeatherUtils.windCompassLabel(cur.windDirection)
-                                                add(resContext.getString(R.string.ap_wind_gusts) to listOfNotNull(resContext.getString(R.string.text_meters_per_second, g.toInt()), dir).joinToString(" · "))
-                                            }
-                                            day0?.uvIndexMax?.firstOrNull()?.let { uv ->
-                                                add(resContext.getString(R.string.ap_uv_max) to String.format(Locale.US, "%.1f", uv))
-                                            }
-                                            val rain = day0?.rainSum?.firstOrNull() ?: 0.0
-                                            val snow = day0?.snowfallSum?.firstOrNull() ?: 0.0
-                                            if (rain >= 0.5 || snow >= 0.5) {
-                                                val pText = listOfNotNull(
-                                                    if (rain >= 0.5) resContext.getString(R.string.ap_rain_mm, String.format(Locale.US, "%.1f", rain)) else null,
-                                                    if (snow >= 0.5) resContext.getString(R.string.ap_snow_cm, String.format(Locale.US, "%.1f", snow)) else null,
-                                                ).joinToString(" · ")
-                                                add(resContext.getString(R.string.ap_precip_day) to pText)
-                                            }
-                                        }
-                                        runCatching {
-                                            val aq = OpenMeteoAirQualityClient.api.getAirQuality(latitude = lat, longitude = lon).current
-                                            val aqi = aq?.europeanAqi?.toInt()
-                                            val label = WuWeatherUtils.aqiLabel(aqi)
-                                            if (aqi != null) {
-                                                val pm = aq.pm25?.let { " · PM2.5 ${String.format(Locale.US, "%.1f", it)}" }.orEmpty()
-                                                add(resContext.getString(R.string.ap_air_quality) to "AQI $aqi" + (label?.let { " · $it" } ?: "") + pm)
-                                            }
-                                            val pollenPeak = listOfNotNull(aq?.birchPollen, aq?.grassPollen, aq?.ragweedPollen).maxOrNull() ?: 0.0
-                                            if (pollenPeak >= 10.0) {
-                                                add(resContext.getString(R.string.ap_pollen) to resContext.getString(R.string.ap_pollen_peak, pollenPeak.toInt()))
-                                            }
-                                        }
+                                readings = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    val forecast = runCatching { OpenMeteoClient.api.getForecast(latitude = lat, longitude = lon) }.getOrNull()
+                                    val air = runCatching { OpenMeteoAirQualityClient.api.getAirQuality(latitude = lat, longitude = lon).current }.getOrNull()
+                                    forecast to air
+                                }
+                            }
+                            val extraWeather = remember(readings, displayLocale, resContext) {
+                                val cur = readings?.first?.current
+                                val day0 = readings?.first?.daily
+                                val aq = readings?.second
+                                buildList<Pair<String, String>> {
+                                    cur?.cloudCover?.let { add(resContext.getString(R.string.ap_cloud_cover) to "$it%") }
+                                    cur?.windGusts?.let { g ->
+                                        val dir = WuWeatherUtils.windCompassLabel(cur.windDirection)
+                                        add(resContext.getString(R.string.ap_wind_gusts) to listOfNotNull(resContext.getString(R.string.text_meters_per_second, g.toInt()), dir).joinToString(" · "))
+                                    }
+                                    day0?.uvIndexMax?.firstOrNull()?.let { uv ->
+                                        add(resContext.getString(R.string.ap_uv_max) to airportDecimal(uv, displayLocale))
+                                    }
+                                    val rain = day0?.rainSum?.firstOrNull() ?: 0.0
+                                    val snow = day0?.snowfallSum?.firstOrNull() ?: 0.0
+                                    if (rain >= 0.5 || snow >= 0.5) {
+                                        val pText = listOfNotNull(
+                                            if (rain >= 0.5) resContext.getString(R.string.ap_rain_mm, airportDecimal(rain, displayLocale)) else null,
+                                            if (snow >= 0.5) resContext.getString(R.string.ap_snow_cm, airportDecimal(snow, displayLocale)) else null,
+                                        ).joinToString(" · ")
+                                        add(resContext.getString(R.string.ap_precip_day) to pText)
+                                    }
+                                    val aqi = aq?.europeanAqi?.toInt()
+                                    val label = WuWeatherUtils.aqiLabel(aqi)
+                                    if (aqi != null) {
+                                        add(resContext.getString(R.string.ap_air_quality) to "AQI $aqi" + (label?.let { " · $it" } ?: ""))
+                                    }
+                                    aq?.pm25?.let { add("PM2.5" to (airportDecimal(it, displayLocale) + " µg/m³")) }
+                                    val pollenPeak = listOfNotNull(aq?.birchPollen, aq?.grassPollen, aq?.ragweedPollen).maxOrNull() ?: 0.0
+                                    if (pollenPeak >= 10.0) {
+                                        add(resContext.getString(R.string.ap_pollen) to resContext.getString(R.string.ap_pollen_peak, pollenPeak.toInt()))
                                     }
                                 }
-                                extraWeather = items
                             }
                             if (extraWeather.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    extraWeather.chunked(2).forEach { pair ->
+                                    val columns = if (LocalConfiguration.current.screenWidthDp < 380 || LocalConfiguration.current.fontScale > 1.15f) 1 else 2
+                                    extraWeather.chunked(columns).forEach { pair ->
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             pair.forEach { (lbl, valText) ->
-                                                InfoTile(label = lbl, value = valText, modifier = Modifier.weight(1f))
+                                                InfoTile(label = lbl, value = valText, modifier = Modifier.weight(1f), lineLimit = Int.MAX_VALUE)
                                             }
-                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                            if (pair.size < columns) Spacer(Modifier.weight(1f))
                                         }
                                     }
                                 }
@@ -1240,10 +1243,10 @@ fun AirportDetailsDialog(
                                         )
                                         val details = buildList {
                                             day.precipChance?.let { add(stringResource(R.string.ap_day_precip_chance, it)) }
-                                            day.rainMm?.takeIf { it >= 0.5 }?.let { add(stringResource(R.string.ap_day_rain, "%.1f".format(it))) }
-                                            day.snowCm?.takeIf { it >= 0.5 }?.let { add(stringResource(R.string.ap_day_snow, "%.1f".format(it))) }
+                                            day.rainMm?.takeIf { it >= 0.5 }?.let { add(stringResource(R.string.ap_day_rain, airportDecimal(it, context.uiLocale()))) }
+                                            day.snowCm?.takeIf { it >= 0.5 }?.let { add(stringResource(R.string.ap_day_snow, airportDecimal(it, context.uiLocale()))) }
                                             day.gustMs?.takeIf { it > 0 }?.let { add(stringResource(R.string.ap_day_gusts, it)) }
-                                            day.uvMax?.takeIf { it > 0.0 }?.let { add("UV max: ${"%.1f".format(it)}") }
+                                            day.uvMax?.takeIf { it > 0.0 }?.let { add("UV max: ${airportDecimal(it, context.uiLocale())}") }
                                         }
                                         if (details.isNotEmpty()) {
                                             Text(details.joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1406,3 +1409,5 @@ private fun AirportTerminalMiniMap(iata: String, lat: Double, lon: Double) {
         }
     }
 }
+
+internal fun airportDecimal(value: Number, locale: Locale): String = String.format(locale, "%.1f", value.toDouble())

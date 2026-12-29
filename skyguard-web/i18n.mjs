@@ -771,10 +771,19 @@ export function resolveLang(enOrLang = getWebLang()) {
   return cur === 'ru' ? 'en' : cur
 }
 
+let bosnianIntlLocale
 export function intlLocale(lang = getWebLang()) {
   const l = normalizeLang(lang)
   if (l === 'en') return 'en-GB'
-  if (l === 'cnr-Latn') return 'bs'
+  if (l === 'bs' || l === 'cnr-Latn') {
+    if (bosnianIntlLocale) return bosnianIntlLocale
+    // Some browsers claim support for bs but return "M12" and English defaults.
+    for (const code of ['bs','bs-Latn-BA']) {
+      const month = new Intl.DateTimeFormat(code,{month:'long',timeZone:'UTC'}).format(Date.UTC(2020,11,1))
+      if (/decembar/i.test(month) && new Intl.NumberFormat(code).format(2.9)==='2,9') return (bosnianIntlLocale = code)
+    }
+    return (bosnianIntlLocale = 'sr-Latn')
+  }
   if (l === 'cnr-Cyrl') return 'sr-Cyrl'
   if (l === 'sr-Latn') return 'sr-Latn'
   if (l === 'sr') return 'sr-Cyrl'

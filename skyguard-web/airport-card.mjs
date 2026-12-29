@@ -181,7 +181,7 @@ function buildDaylightArc(container, sunriseIso, sunsetIso, zone, lang) {
 
   const wrap = el(container, 'div', '', 'apSunArc')
   const head = el(wrap, 'div', '', 'apSunHead')
-  el(head, 'strong', friendlyTimeZone(zone, Date.now(), en) || tr('местное время', 'Local time', lang))
+  el(head, 'strong', friendlyTimeZone(zone, Date.now(), lang) || tr('местное время', 'Local time', lang))
   el(head, 'small', `${tr('Сейчас', 'Now', lang)} ${nowStr}`)
 
   const pill = el(wrap, 'div', '', 'apSunPill')
@@ -270,18 +270,19 @@ export function openRichAirportDialog({ code, catalog, en = false, lang = null, 
   const subRow = el(dlg, 'div', '', 'apHeroSub')
   const nameTxt = name && name !== city ? name + (p[1] && p[1] !== name ? ' · ' + p[1] : '') : (p[1] || '')
   if (nameTxt) el(subRow, 'span', nameTxt, 'muted')
-  const tip = formatCountryTip(code, country, nonRu)
+  const tip = formatCountryTip(code, country, loc)
   if (tip) el(subRow, 'span', tip, 'apCountryPill')
 
   // Live ticking airport clock bar
   const clockBar = el(dlg, 'div', '', 'apLiveClock')
   const clockTime = el(clockBar, 'strong', '')
-  const clockMeta = el(clockBar, 'small', friendlyTimeZone(z, Date.now(), nonRu))
+  clockTime.style.whiteSpace = 'nowrap'
+  const clockMeta = el(clockBar, 'small', friendlyTimeZone(z, Date.now(), activeLang))
   const tick = () => {
     const w = wall(Date.now(), z)
     const sec = new Date().toLocaleTimeString('ru', { timeZone: z, second: '2-digit' }).padStart(2, '0')
     clockTime.textContent = `${w.slice(11)}:${sec}`
-    clockMeta.textContent = `${w.slice(8, 10)}.${w.slice(5, 7)} · ${friendlyTimeZone(z, Date.now(), nonRu)}`
+    clockMeta.textContent = `${w.slice(8, 10)}.${w.slice(5, 7)} · ${friendlyTimeZone(z, Date.now(), activeLang)}`
   }
   tick()
   activeClockTimer = setInterval(() => { if (dlg.open) tick() }, 1000)
@@ -380,6 +381,7 @@ export function openRichAirportDialog({ code, catalog, en = false, lang = null, 
     if (days?.[0]?.sunrise && days?.[0]?.sunset) {
       buildDaylightArc(sunSlot, days[0].sunrise, days[0].sunset, z, activeLang)
     }
+    const decimal = value => airportDecimal(value,activeLang)
     const cur = days?.current
     if (cur) {
       const [glyph, desc] = wmoInfo(cur.code, activeLang)
@@ -398,9 +400,9 @@ export function openRichAirportDialog({ code, catalog, en = false, lang = null, 
       if (cur.pressureMmHg != null) items.push([tr('Давление', 'Pressure', activeLang), `${cur.pressureMmHg} ${tr('мм рт. ст.', 'mmHg', activeLang)}`])
       if (cur.humidity != null) items.push([tr('Влажность', 'Humidity', activeLang), `${cur.humidity}%`])
       if (cur.cloudCover != null) items.push([tr('Облачность', 'Cloud cover', activeLang), `${cur.cloudCover}%`])
-      if (cur.precipMm != null) items.push([tr('Осадки сейчас', 'Precipitation', activeLang), `${cur.precipMm} ${tr('мм', 'mm', activeLang)}`])
+      if (cur.precipMm != null) items.push([tr('Осадки сейчас', 'Precipitation', activeLang), `${decimal(cur.precipMm)} ${tr('мм', 'mm', activeLang)}`])
       if (aqi?.aqi != null) items.push([tr('Качество воздуха', 'Air quality', activeLang), `AQI ${aqi.aqi} · ${aqiLabelFor(aqi.label, activeLang)}`])
-      if (aqi?.pm25 != null) items.push(['PM2.5', `${aqi.pm25} µg/m³`])
+      if (aqi?.pm25 != null) items.push(['PM2.5', `${decimal(aqi.pm25)} µg/m³`])
       if (aqi?.pollenPeak != null) items.push([tr('Пыльца', 'Pollen', activeLang), `${aqi.pollenPeak} ${tr('/м³', '/m³', activeLang)}`])
       if (aurora != null) items.push([tr('Северное сияние', 'Aurora (NOAA)', activeLang), `~${aurora}%`])
       for (const [lbl, val] of items) {
@@ -419,22 +421,22 @@ export function openRichAirportDialog({ code, catalog, en = false, lang = null, 
         Array.from(row.children).forEach((ch, i) => ch.classList.toggle('active', i === idx))
         const d = days[idx]
         const [g, desc] = wmoInfo(d.code, activeLang)
-        const dt = new Date(d.date + 'T12:00:00Z').toLocaleDateString(loc, { weekday: 'short', day: 'numeric', month: 'long' })
+        const dt = new Date(d.date + 'T12:00:00Z').toLocaleDateString(loc, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long' })
         detail.replaceChildren()
         el(detail, 'strong', `${g} ${dt} · ${desc}`)
         const parts = []
         if (d.precip != null) parts.push(`${tr('Вероятность осадков', 'Precip', activeLang)}: ${d.precip}%`)
-        if (d.rainMm >= 0.5) parts.push(`${tr('Дождь', 'Rain', activeLang)}: ${d.rainMm} ${tr('мм', 'mm', activeLang)}`)
-        if (d.snowCm >= 0.5) parts.push(`${tr('Снег', 'Snow', activeLang)}: ${d.snowCm} ${tr('см', 'cm', activeLang)}`)
+        if (d.rainMm >= 0.5) parts.push(`${tr('Дождь', 'Rain', activeLang)}: ${decimal(d.rainMm)} ${tr('мм', 'mm', activeLang)}`)
+        if (d.snowCm >= 0.5) parts.push(`${tr('Снег', 'Snow', activeLang)}: ${decimal(d.snowCm)} ${tr('см', 'cm', activeLang)}`)
         if (d.gustMs != null) parts.push(`${tr('Порывы', 'Gusts', activeLang)}: ${d.gustMs} ${tr('м/с', 'm/s', activeLang)}`)
-        if (d.uvMax != null) parts.push(`UV max: ${d.uvMax}`)
+        if (d.uvMax != null) parts.push(`UV max: ${decimal(d.uvMax)}`)
         el(detail, 'small', parts.join(' · ') || '—')
       }
       days.forEach((d, idx) => {
         const [g] = wmoInfo(d.code, activeLang)
         const box = el(row, 'button', '', 'forecastDay')
         box.type = 'button'
-        el(box, 'span', new Date(d.date + 'T12:00:00Z').toLocaleDateString(loc, { day: 'numeric', month: 'short' }))
+        el(box, 'span', new Date(d.date + 'T12:00:00Z').toLocaleDateString(loc, { timeZone: 'UTC', day: 'numeric', month: 'short' }))
         el(box, 'div', g, 'fGlyph')
         el(box, 'strong', `${d.max != null ? d.max + '°' : '—'} / ${d.min != null ? d.min + '°' : '—'}`)
         el(box, 'span', d.precip != null ? `${d.precip}%` : '—')
@@ -466,4 +468,9 @@ export function openRichAirportDialog({ code, catalog, en = false, lang = null, 
   }
 
   dlg.showModal()
+}
+
+export function airportDecimal(value,lang){
+  const locale=intlLocale(lang)
+  return new Intl.NumberFormat(locale,{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:false}).format(value)
 }
