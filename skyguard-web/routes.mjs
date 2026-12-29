@@ -1,4 +1,4 @@
-import {cityLabel} from './i18n.mjs'
+import {cityLabel,intlLocale} from './i18n.mjs'
 const formats=new Map()
 export function wall(t,z){
   if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat('sv-SE',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))
@@ -59,9 +59,9 @@ export function friendlyTimeZone(zoneId,at=Date.now(),english=false){
     if(offset==='GMT')offset='GMT+0'
   }catch{}
   let label=''
-  if(english){
+  if(english&&english!=='ru'){
     try{
-      const parts=new Intl.DateTimeFormat('en-US',{timeZone:clean,timeZoneName:'longGeneric'}).formatToParts(at)
+      const parts=new Intl.DateTimeFormat(typeof english==='string'?intlLocale(english):'en-US',{timeZone:clean,timeZoneName:'longGeneric'}).formatToParts(at)
       label=parts.find(p=>p.type==='timeZoneName')?.value||''
     }catch{}
   }else{

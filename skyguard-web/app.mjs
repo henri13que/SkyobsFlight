@@ -1,4 +1,4 @@
-import {cityLabel,intlLocale} from './i18n.mjs'
+import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 import {airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
 document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
 // Native Telegram Mini App integration (safe no-op outside Telegram WebView).
@@ -107,7 +107,10 @@ function resolvePortCode(raw){
   return up
 }
 const tz=code=>port(code)?.[2]||'UTC'
-const local=(t,code)=>wall(t,tz(code)).replace(/^(\d+)-(\d+)-(\d+)T/,'$3.$2.$1 ')+'\n'+friendlyTimeZone(tz(code),t,en())
+const local=(t,code)=>{
+  const stamp=wall(t,tz(code))
+  return calendarDate(stamp.slice(0,10))+' '+stamp.slice(11)+'\n'+friendlyTimeZone(tz(code),t,getWebLang())
+}
 function describeZones(){
   $('#zone').textContent=tr('Местное время аэропортов','Local time at each airport')
   $('#formZone').textContent=tr('Для неизвестных аэропортов выберите UTC или время устройства.','For unknown airports choose UTC or device time.')
@@ -1546,7 +1549,7 @@ function openPassViewer(pass){
   grid.className='scannerGrid'
   for(const [lbl,lblEn,val] of [
     ['Рейс','Flight',pass.number||'—'],
-    ['Дата','Date',pass.date?pass.date.split('-').reverse().join('.'):'—'],
+    ['Дата','Date',pass.date?calendarDate(pass.date):'—'],
     ['Место','Seat',pass.seat||'—'],
     ['Выход','Gate',pass.gate||'—'],
     ['Посадка','Boarding',pass.boarding||'—'],
@@ -1754,7 +1757,7 @@ function renderBoards(){
     head.append(left,star)
 
     const meta=document.createElement('div');meta.className='boardMeta'
-    const clock=document.createElement('span');clock.textContent=wall(Date.now(),z).slice(11)+' · '+friendlyTimeZone(z,Date.now(),en()).split(' · ')[0]
+    const clock=document.createElement('span');clock.textContent=wall(Date.now(),z).slice(11)+' · '+friendlyTimeZone(z,Date.now(),getWebLang()).split(' · ')[0]
     meta.append(clock)
     if(wx?.text){const wxBadge=document.createElement('span');wxBadge.className='boardBadge';wxBadge.textContent=weatherLabel(wx.text.slice(code.length+1));meta.append(wxBadge)}
     if(favt){

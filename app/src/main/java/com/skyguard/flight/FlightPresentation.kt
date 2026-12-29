@@ -217,7 +217,11 @@ internal fun Context.localizedAirportCity(point: FlightEndpoint?): String? =
                 AviationRegistry.russianCity(found.iata) ?: city
             } else city
         } else {
-            (if (locale.language != "en") AviationRegistry.russianCity(it.iata) else null) ?: it.city
+            when (activeUiLang(locale)) {
+                "ru" -> AviationRegistry.russianCity(it.iata) ?: it.city
+                "sr", "cnr-Cyrl" -> cyrillicCity(it.city.orEmpty(), AviationRegistry.russianCity(it.iata).orEmpty())
+                else -> it.city
+            }
         }
     }
 

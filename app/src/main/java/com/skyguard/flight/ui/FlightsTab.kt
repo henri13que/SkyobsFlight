@@ -1109,7 +1109,7 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
                 val absMin = kotlin.math.abs(minutes)
                 val h = absMin / 60
                 val m = absMin % 60
-                val unit = if (LocalContext.current.uiLocale().language == "en") "h" else "ч"
+                val unit = com.skyguard.flight.tr("ч", "h")
                 if (m == 0) "$sign$h $unit" else "$sign$h:$m $unit"
             } ?: "±12+"
             Surface(

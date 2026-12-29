@@ -355,7 +355,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const route=element(card,'div','','clientRoute')
   const sides=[[a,r.from,dep,r.departure,r.depActual,'origin',true,zone],[b,r.to,arr,r.arrival,r.arrActual,'destination',false,opts.zone==='local'?dest:zone]]
   for(const [port,code,v,plan,actual,side,first,z] of sides)
-    element(route,'small',(first?t('Вылет','Departure'):t('Прилёт','Arrival'))+' · '+friendlyTimeZone(z,v,en),'routeLabel')
+    element(route,'small',(first?t('Вылет','Departure'):t('Прилёт','Arrival'))+' · '+friendlyTimeZone(z,v,lang),'routeLabel')
   for(const [port,code,v,plan,actual,side,first] of sides){
     if(opts.onAirport&&port){
       const bEl=element(route,'button','','routeCode codeBtn')

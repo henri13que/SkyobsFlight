@@ -1,4 +1,4 @@
-import {intlLocale} from './i18n.mjs'
+import {calendarDate,intlLocale} from './i18n.mjs'
 import {drawProfile} from './stats.mjs'
 import {encodeSkyobs,decodeSkyobs} from './skyobs-backup.mjs'
 export {world} from './stats.mjs'
@@ -445,7 +445,7 @@ export function setupJournal(catalog,flights,save,zone){
     const e=document.createElement(kind);e.textContent=s;parent.append(e);return e
   }
   function label(r){
-    return [r.day,r.clock,r.number,r.from+' → '+r.to].filter(Boolean).join(' · ')
+    return [calendarDate(r.day),r.clock,r.number,r.from+' → '+r.to].filter(Boolean).join(' · ')
   }
   function check(parent,title,active,fn){
     const row=line(parent,'label',title),c=document.createElement('input')

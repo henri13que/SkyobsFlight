@@ -1,4 +1,4 @@
-import {cityLabel,intlLocale} from './i18n.mjs'
+import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 // Local boarding pass wallet (never uploaded to server).
 // Supports IATA BCBP (M1..M9 + unique/repeated fields), Apple Wallet .pkpass parity
 // (semantics, backFields, colors, logo.png, relevantDate), PDF/email text enrichment,
@@ -926,7 +926,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         if (sLogo) spineLeft.append(sLogo)
         el(spineLeft, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
         if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
-        else if (rep.date) el(btn, 'small', rep.date.split('-').reverse().join('.'))
+        else if (rep.date) el(btn, 'small', calendarDate(rep.date))
         btn.onclick = () => { activeGroupKey = grp.key; paint() }
       }
     }
@@ -1007,7 +1007,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       el(left, 'strong', airlineName || passLogoCode || t('Посадочный талон', 'Boarding pass'), 'passCarrierName')
       const right = el(top, 'div', '', 'passDate')
       el(right, 'strong', view.number, 'passFlightNum' + (isWizz && faceVars?.accent ? ' isAccentPill' : ''))
-      el(right, 'small', view.date ? view.date.split('-').reverse().join('.') : (matched ? wall(matched.departure, fromPort?.[2] || 'UTC').slice(0, 10).split('-').reverse().join('.') : '—'))
+      el(right, 'small', view.date ? calendarDate(view.date) : (matched ? calendarDate(wall(matched.departure, fromPort?.[2] || 'UTC').slice(0, 10)) : '—'))
 
       const route = el(face, 'div', '', 'passFaceRoute')
       const depCol = el(route, 'div', '', 'passPortCol')
@@ -1471,7 +1471,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           const fCity = cityLabel(catalog,ap.from,lang)
           const tCity = cityLabel(catalog,ap.to,lang)
           const routeCities = [ap.from ? (fCity ? `${fCity} (${ap.from})` : ap.from) : '', ap.to ? (tCity ? `${tCity} (${ap.to})` : ap.to) : ''].filter(Boolean).join(' → ')
-          el(ac, 'strong', [ap.number, ap.date ? ap.date.split('-').reverse().join('.') : ''].filter(Boolean).join(' · '))
+          el(ac, 'strong', [ap.number, ap.date ? calendarDate(ap.date) : ''].filter(Boolean).join(' · '))
           if (routeCities) el(ac, 'div', routeCities, 'archiveRouteLine')
           if (ap.passenger) el(ac, 'small', passengerLabel(ap.passenger), 'muted')
           const aFoot = el(ac, 'div', '', 'actions')
@@ -1552,7 +1552,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             saveBtn.textContent = tr(`Печать / PDF (${n})`, `Print / PDF (${n})`)
           }
           row.append(cb)
-          const txt = el(row, 'span', [p.from && p.to ? `${p.from} → ${p.to}` : '—', p.number, p.date].filter(Boolean).join(' · '))
+          const txt = el(row, 'span', [p.from && p.to ? `${p.from} → ${p.to}` : '—', p.number, calendarDate(p.date)].filter(Boolean).join(' · '))
           void txt
         }
         const n = vis.filter(x => !excluded.has(x.id)).length
@@ -1573,7 +1573,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         printHost.replaceChildren()
         const head = el(printHost, 'div', '', 'vpHead')
         el(head, 'h1', tr('SkyObs · Архив посадочных талонов', 'SkyObs · Boarding Pass Archive'))
-        el(head, 'p', tr(`Перелётов: ${chosen.length} · Сформировано: ${new Date().toLocaleDateString('ru-RU')} · Локальный экспорт`, `Flights: ${chosen.length} · Generated: ${new Date().toLocaleDateString('en-US')} · Local offline export`))
+        el(head, 'p', tr(`Перелётов: ${chosen.length} · Сформировано: ${new Date().toLocaleDateString('ru-RU')} · Локальный экспорт`, `Flights: ${chosen.length} · Generated: ${new Date().toLocaleDateString(intlLocale())} · Local offline export`))
         for (const p of chosen) {
           const card = el(printHost, 'div', '', 'vpCard')
           const left = el(card, 'div', '')
@@ -1787,7 +1787,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const tkList = el(tkWrap, 'div', '', 'passList')
       for (const tk of tickets) {
         const tc = el(tkList, 'article', '', 'passCard')
-        el(tc, 'strong', [tk.route, tk.date, tk.flightNumber, tk.pnr].filter(Boolean).join(' · ') || tr('Билет', 'Ticket'))
+        el(tc, 'strong', [tk.route, calendarDate(tk.date), tk.flightNumber, tk.pnr].filter(Boolean).join(' · ') || tr('Билет', 'Ticket'))
         const meta = [tk.ticketNumber ? '№ ' + tk.ticketNumber : '', tk.vendor, tk.price].filter(Boolean).join(' · ')
         if (meta) el(tc, 'small', meta, 'muted')
         if (tk.baggageFare) el(tc, 'small', tk.baggageFare, 'muted')
