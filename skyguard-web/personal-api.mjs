@@ -268,6 +268,14 @@ function mapVariFlightRows(rawRows,q){
 // The flight card accepts only short terminal codes, any other text would reject the whole answer.
 const code6=v=>short(String(v??''),20).toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,6)
 
+export function variFlightTarget(rawKey){
+  const clean=String(rawKey||'').trim().replace(/^Bearer\s+/i,'')
+  if(/^vf_usr_/i.test(clean)){
+    return {url:'https://c-gw.variflight.com/chat_message/mcp/api',authHeader:'Authorization',authValue:'Bearer '+clean,toolName:'getFlightStatus',clean}
+  }
+  return {url:'https://ai.variflight.com/servers/aviation/mcp',authHeader:'X-API-Key',authValue:clean,toolName:'searchFlightsByNumber',clean}
+}
+
 async function runVariFlightRequest(req,fetcher){
   const runOnce=async()=>{
     const keys=req.keys||[]
@@ -275,16 +283,17 @@ async function runVariFlightRequest(req,fetcher){
     const start=Math.min(variFlightActiveKeyIdx,keys.length-1)
     const args={fnum:req.q.number,date:req.q.date}
     if(req.q.from&&req.q.to){args.dep=req.q.from;args.arr=req.q.to}
-    const body=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'searchFlightsByNumber',arguments:args}})
     let lastErr=fail(502,'network')
     for(let off=0;off<keys.length;off++){
       const idx=(start+off)%keys.length
+      const target=variFlightTarget(keys[idx])
+      const body=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:target.toolName,arguments:args}})
       const controller=new AbortController()
       const timer=setTimeout(()=>controller.abort(),25000)
       try{
-        const res=await fetcher(req.url,{
+        const res=await fetcher(target.url,{
           method:'POST',
-          headers:{'X-API-Key':keys[idx],'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
+          headers:{[target.authHeader]:target.authValue,'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
           body,cache:'no-store',credentials:'omit',redirect:'manual',referrerPolicy:'no-referrer',signal:controller.signal
         })
         if(res.type==='opaqueredirect'||res.status>=300&&res.status<400){lastErr=fail(502,'redirect');continue}

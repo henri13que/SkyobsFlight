@@ -18,6 +18,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 internal const val VARIFLIGHT_DEFAULT_MCP_URL = "https://ai.variflight.com/servers/aviation/mcp"
+internal const val VARIFLIGHT_CN_MCP_URL = "https://c-gw.variflight.com/chat_message/mcp/api"
+
+internal fun isVariFlightBearerKey(key: String): Boolean = key.startsWith("vf_usr_", ignoreCase = true)
 
 internal data class VariFlightStream(val endpoint: String, val key: String)
 
@@ -28,7 +31,7 @@ internal data class VariFlightDirectConfig(
         fun from(rawUrl: String, rawTokens: String): VariFlightDirectConfig? {
             val keys = rawTokens
                 .split(',', ';', '\n', '\r')
-                .map { it.trim() }
+                .map { it.trim().replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "") }
                 .filter { it.length >= 16 && !it.any(Char::isWhitespace) }
                 .distinct()
             if (keys.isEmpty()) return null
@@ -37,7 +40,7 @@ internal data class VariFlightDirectConfig(
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             val resolvedUrls = if (rawUrls.isEmpty()) {
-                listOf(VARIFLIGHT_DEFAULT_MCP_URL)
+                emptyList()
             } else {
                 rawUrls.map { candidate ->
                     val parsed = candidate.toHttpUrlOrNull() ?: return null
@@ -48,7 +51,14 @@ internal data class VariFlightDirectConfig(
                 }
             }
             val streams = keys.mapIndexed { idx, key ->
-                VariFlightStream(resolvedUrls.getOrElse(idx) { resolvedUrls.last() }, key)
+                val url = if (resolvedUrls.isNotEmpty()) {
+                    resolvedUrls.getOrElse(idx) { resolvedUrls.last() }
+                } else if (isVariFlightBearerKey(key)) {
+                    VARIFLIGHT_CN_MCP_URL
+                } else {
+                    VARIFLIGHT_DEFAULT_MCP_URL
+                }
+                VariFlightStream(url, key)
             }
             return VariFlightDirectConfig(streams)
         }
@@ -80,7 +90,7 @@ internal object VariFlightDirectClient {
         val res = callMcp(config, "tools/list", emptyMap())
         val tools = res.value?.getAsJsonArray("tools")
         val hasSearch = tools?.any { el ->
-            el.isJsonObject && el.asJsonObject.str("name") == "searchFlightsByNumber"
+            el.isJsonObject && el.asJsonObject.str("name") in setOf("searchFlightsByNumber", "getFlightStatus")
         } == true
         return when {
             hasSearch -> R.string.api_variflight_ready
@@ -194,20 +204,32 @@ internal object VariFlightDirectClient {
         method: String,
         params: Map<String, Any>,
     ): VariFlightDirectResult<JsonObject> {
+        val toolName = if (isVariFlightBearerKey(apiKey) || endpoint.contains("c-gw.variflight.com", ignoreCase = true)) {
+            "getFlightStatus"
+        } else {
+            "searchFlightsByNumber"
+        }
+        val effectiveParams = if (method == "tools/call" && params["name"] == "searchFlightsByNumber") {
+            params + ("name" to toolName)
+        } else params
         val payload = linkedMapOf<String, Any>(
             "jsonrpc" to "2.0",
             "id" to 1,
             "method" to method,
         )
-        if (params.isNotEmpty()) payload["params"] = params
+        if (effectiveParams.isNotEmpty()) payload["params"] = effectiveParams
         val body = gson.toJson(payload).toRequestBody(jsonMediaType)
-        val req = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url(endpoint)
-            .header("X-API-Key", apiKey)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
             .post(body)
-            .build()
+        if (isVariFlightBearerKey(apiKey) || endpoint.contains("c-gw.variflight.com", ignoreCase = true)) {
+            reqBuilder.header("Authorization", "Bearer $apiKey")
+        } else {
+            reqBuilder.header("X-API-Key", apiKey)
+        }
+        val req = reqBuilder.build()
         return try {
             client.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
