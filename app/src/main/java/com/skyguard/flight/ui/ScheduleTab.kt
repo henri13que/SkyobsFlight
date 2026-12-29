@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -70,6 +71,28 @@ import com.skyguard.flight.uiLocale
 
 private val QUICK_AIRPORTS = listOf("SVO", "LED", "AER", "DME", "VKO", "KZN", "SVX", "OVB", "IST", "DXB")
 
+private object RecentSearchStore {
+    private const val PREFS = "skyobs_recent_search_v1"
+    private const val KEY = "queries"
+    private const val MAX = 5
+
+    fun load(context: android.content.Context): List<String> = runCatching {
+        val raw = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(KEY, "[]").orEmpty()
+        val arr = org.json.JSONArray(raw)
+        (0 until arr.length()).mapNotNull { arr.optString(it).trim().takeIf(String::isNotEmpty) }.take(MAX)
+    }.getOrDefault(emptyList())
+
+    fun record(context: android.content.Context, query: String): List<String> {
+        val clean = query.trim().take(48)
+        if (clean.length < 2) return load(context)
+        val next = (listOf(clean) + load(context).filterNot { it.equals(clean, ignoreCase = true) }).take(MAX)
+        val arr = org.json.JSONArray()
+        next.forEach { arr.put(it) }
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+        return next
+    }
+}
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleTab(
@@ -102,10 +125,14 @@ fun ScheduleTab(
     val toCode = toAirport?.iata
     val routeCanRun = fromCode?.let(AviationRegistry::isValidIata) == true &&
         toCode?.let(AviationRegistry::isValidIata) == true && fromCode != toCode
+    val context = LocalContext.current
     var smartQuery by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
-    fun runSmartSearch() {
-        val q = smartQuery.trim()
+    var recentQueries by remember { androidx.compose.runtime.mutableStateOf(RecentSearchStore.load(context)) }
+    fun runSmartSearch(overrideQuery: String? = null) {
+        val q = (overrideQuery ?: smartQuery).trim()
         if (q.isBlank()) return
+        if (overrideQuery != null) smartQuery = q
+        recentQueries = RecentSearchStore.record(context, q)
         val flightRe = Regex("""^([A-Z0-9]{2,3})\s*(\d{1,4}[A-Z]?)$""", RegexOption.IGNORE_CASE)
         val routeSep = Regex("""^(.+?)\s*(?:\u2192|->|-|\u2013|\u2014)\s*(.+)$""")
         val fm = flightRe.matchEntire(q)
@@ -150,14 +177,37 @@ fun ScheduleTab(
                 placeholder = { Text(com.skyguard.flight.tr("SU2404 · SVO-IST · Москва Рим", "SU2404 · SVO-IST · Moscow Rome")) },
                 singleLine = true,
                 trailingIcon = {
-                    IconButton(onClick = { runSmartSearch() }, enabled = smartQuery.isNotBlank()) {
-                        Icon(Icons.Default.Search, stringResource(R.string.ui_search))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (smartQuery.isNotEmpty()) {
+                            IconButton(onClick = { smartQuery = "" }) {
+                                Icon(Icons.Default.Close, com.skyguard.flight.tr("Очистить поиск", "Clear search"))
+                            }
+                        }
+                        IconButton(onClick = { runSmartSearch() }, enabled = smartQuery.isNotBlank()) {
+                            Icon(Icons.Default.Search, stringResource(R.string.ui_search))
+                        }
                     }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { runSmartSearch() }),
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+        if (recentQueries.isNotEmpty()) {
+            item(key = "recent_searches") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    recentQueries.forEach { q ->
+                        AssistChip(
+                            onClick = { runSmartSearch(q) },
+                            shape = MaterialTheme.shapes.small,
+                            label = { Text(q) },
+                        )
+                    }
+                }
+            }
         }
         item {
             androidx.compose.material3.PrimaryTabRow(

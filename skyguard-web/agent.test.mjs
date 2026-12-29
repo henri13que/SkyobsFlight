@@ -929,3 +929,19 @@ test('client tracking cards and Telegram bot localize cleanly across all 10 lang
  assert.match(rendered,/Abflugterminal/)
  assert.match(rendered,/Ankunftsterminal/)
 })
+
+test('user stories: linked booking matches flight by number or route, and Details fold persists across re-renders',async()=>{
+ const {matchTicketForFlight}=await import('./wallet.mjs')
+ const tickets=[
+  {id:'1',pnr:'KLM789',ticketNumber:'5551234567890',route:'SVO → FCO',flightNumber:'SU02404',date:'2026-12-29',baggageFare:'23 kg'},
+  {id:'2',pnr:'WZZ111',ticketNumber:'',route:'TGD → LTN',flightNumber:'',date:'2027-01-08',baggageFare:'10 kg'},
+ ]
+ assert.equal(matchTicketForFlight(tickets,{number:'SU2404',from:'SVO',to:'FCO'},'2026-12-29')?.pnr,'KLM789')
+ assert.equal(matchTicketForFlight(tickets,{number:'SU2404',from:'SVO',to:'FCO'},'2027-02-01'),null)
+ assert.equal(matchTicketForFlight(tickets,{number:'W95800',from:'TGD',to:'LTN'},'2027-01-08')?.pnr,'WZZ111')
+ const fs=await import('node:fs')
+ const appSrc=fs.readFileSync(new URL('./app.mjs',import.meta.url),'utf8')
+ assert.match(appSrc,/const extraKey='extra:'\+/)
+ assert.match(appSrc,/if\(openCardFolds\.has\(extraKey\)\)\{detail\.open=true;renderFlightExtras\(detail,row\)\}/)
+ assert.match(appSrc,/const RECENT_SEARCH_KEY='skyobs\.recent_search\.v1'/)
+})

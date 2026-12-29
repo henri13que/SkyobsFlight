@@ -104,8 +104,45 @@ internal object TicketStore {
     }
 }
 
+private fun normFlightCode(raw: String?): String =
+    raw.orEmpty().uppercase().replace(Regex("[^A-Z0-9]"), "")
+        .replace(Regex("^([A-Z]{3}|[A-Z]\\d|\\d[A-Z]|[A-Z]{2})0+(?=\\d)"), "$1")
+
+/** Находит подходящую сохранённую бронь для рейса (по номеру рейса или маршруту FROM → TO и дате ±1 день). */
+internal fun matchTicketForFlight(tickets: List<TicketRecord>, flight: TrackedFlight): TicketRecord? {
+    if (tickets.isEmpty()) return null
+    val flNum = normFlightCode(flight.flightNumber)
+    val from = flight.departure?.iata?.trim()?.uppercase().orEmpty()
+    val to = flight.arrival?.iata?.trim()?.uppercase().orEmpty()
+    val flDate = flight.date?.take(10).orEmpty()
+    fun dateCompatible(tkDate: String): Boolean {
+        val d = tkDate.trim().take(10)
+        if (d.isEmpty() || flDate.isEmpty()) return true
+        if (d == flDate) return true
+        val a = runCatching { java.time.LocalDate.parse(d) }.getOrNull() ?: return true
+        val b = runCatching { java.time.LocalDate.parse(flDate) }.getOrNull() ?: return true
+        return kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(a, b)) <= 1L
+    }
+    val useful = tickets.filter { it.pnr.isNotBlank() || it.ticketNumber.isNotBlank() || it.baggageFare.isNotBlank() }
+    if (flNum.isNotEmpty()) {
+        useful.firstOrNull { tk ->
+            normFlightCode(tk.flightNumber) == flNum && dateCompatible(tk.flightDate)
+        }?.let { return it }
+    }
+    if (from.length == 3 && to.length == 3 && from != to) {
+        val routeRe = Regex("""\b${Regex.escape(from)}\s*(?:→|->|–|—|-)\s*${Regex.escape(to)}\b""")
+        useful.firstOrNull { tk ->
+            routeRe.containsMatchIn(tk.route.uppercase()) && dateCompatible(tk.flightDate)
+        }?.let { return it }
+    }
+    return null
+}
+
 @Composable
-internal fun TicketsSection() {
+internal fun TicketsSection(
+    trackedFlights: List<TrackedFlight> = emptyList(),
+    onOpenFlight: ((TrackedFlight) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val rev by TicketStore.revision.collectAsState()
     var tickets by remember(rev) { mutableStateOf(TicketStore.load(context)) }
@@ -113,6 +150,8 @@ internal fun TicketsSection() {
     var pnr by rememberSaveable { mutableStateOf("") }
     var ticketNo by rememberSaveable { mutableStateOf("") }
     var route by rememberSaveable { mutableStateOf("") }
+    var flightNo by rememberSaveable { mutableStateOf("") }
+    var flightDate by rememberSaveable { mutableStateOf("") }
     var vendor by rememberSaveable { mutableStateOf("") }
     var baggageFare by rememberSaveable { mutableStateOf("") }
     var price by rememberSaveable { mutableStateOf("") }
@@ -155,6 +194,8 @@ internal fun TicketsSection() {
                             parsed.pnr?.let { pnr = it }
                             parsed.ticketNumber?.let { ticketNo = it }
                             parsed.route?.let { route = it }
+                            parsed.flightNumber?.let { flightNo = it }
+                            parsed.date?.let { flightDate = it }
                             parsed.baggageFare?.let { baggageFare = it }
                             parsed.price?.let { price = it }
                             notice = tr("Поля заполнены из текста. Проверьте перед сохранением.", "Fields filled from text. Review before saving.")
@@ -183,11 +224,13 @@ internal fun TicketsSection() {
                             baggageFare = baggageFare.trim(),
                             price = price.trim(),
                             addedAt = System.currentTimeMillis(),
+                            flightDate = flightDate.trim(),
+                            flightNumber = flightNo.trim().uppercase(),
                         )
                         val next = listOf(item) + tickets
                         TicketStore.save(context, next)
                         tickets = next
-                        pnr = ""; ticketNo = ""; route = ""; vendor = ""; baggageFare = ""; price = ""
+                        pnr = ""; ticketNo = ""; route = ""; flightNo = ""; flightDate = ""; vendor = ""; baggageFare = ""; price = ""
                         formOpen = false
                         notice = tr("Билет сохранён локально.", "Ticket saved locally.")
                     },
@@ -238,6 +281,33 @@ internal fun TicketsSection() {
                         }
                         if (t.baggageFare.isNotBlank()) {
                             Text(t.baggageFare, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val matchedFlight = remember(t.id, t.flightNumber, t.route, t.flightDate, trackedFlights) {
+                            trackedFlights.firstOrNull { fl -> matchTicketForFlight(listOf(t), fl) != null }
+                        }
+                        if (t.ticketNumber.isNotBlank() || (matchedFlight != null && onOpenFlight != null)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (matchedFlight != null && onOpenFlight != null) {
+                                    OutlinedButton(
+                                        onClick = { onOpenFlight(matchedFlight) },
+                                        shape = MaterialTheme.shapes.small,
+                                    ) {
+                                        Text("${tr("Открыть", "Open")} · ${displayFlightNumber(matchedFlight.flightNumber)}")
+                                    }
+                                }
+                                if (t.ticketNumber.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("ticket", t.ticketNumber))
+                                            notice = tr("Скопировано", "Copied")
+                                        },
+                                        shape = MaterialTheme.shapes.small,
+                                    ) {
+                                        Text("${tr("Копировать", "Copy")} №")
+                                    }
+                                }
+                            }
                         }
                     }
                 }

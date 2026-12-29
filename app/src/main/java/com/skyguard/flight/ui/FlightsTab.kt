@@ -39,6 +39,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
@@ -1440,6 +1441,22 @@ fun FlightDetailsDialog(
                         },
                         navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) } },
                         actions = {
+                            IconButton(onClick = {
+                                val summary = listOfNotNull(
+                                    displayFlightNumber(flight.flightNumber).takeIf(String::isNotBlank),
+                                    listOfNotNull(flight.departure?.iata, flight.arrival?.iata)
+                                        .takeIf { it.size == 2 }?.joinToString(" → "),
+                                ).joinToString(" · ")
+                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("flight", summary))
+                                android.widget.Toast.makeText(context, com.skyguard.flight.tr("Скопировано", "Copied"), android.widget.Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(
+                                    Icons.Outlined.ContentCopy,
+                                    com.skyguard.flight.tr("Копировать", "Copy"),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             if (!archived) {
                                 IconButton(onClick = onTogglePin) {
                                     Icon(
@@ -1530,6 +1547,39 @@ fun FlightDetailsDialog(
                     }
                     if (Edition.play && listOf(flight.statusSource, flight.scheduleSource, flight.dataSource).any { it.orEmpty().contains("AeroDataBox") })
                         item { AeroDataBoxAttribution() }
+                    item(key = "linked_booking") {
+                        val ticketRev by com.skyguard.flight.TicketStore.revision.collectAsState()
+                        val linkedTicket = remember(flight.id, flight.flightNumber, flight.date, ticketRev) {
+                            com.skyguard.flight.matchTicketForFlight(com.skyguard.flight.TicketStore.load(context), flight)
+                        }
+                        if (linkedTicket != null) {
+                            SectionCard(title = com.skyguard.flight.tr("Бронь", "Booking")) {
+                                if (linkedTicket.pnr.isNotBlank()) {
+                                    KeyValueRow("PNR", linkedTicket.pnr)
+                                }
+                                if (linkedTicket.ticketNumber.isNotBlank()) {
+                                    KeyValueRow(com.skyguard.flight.tr("Билет", "Ticket"), linkedTicket.ticketNumber)
+                                }
+                                if (linkedTicket.baggageFare.isNotBlank()) {
+                                    KeyValueRow(stringResource(R.string.ui_baggage), linkedTicket.baggageFare)
+                                }
+                                if (linkedTicket.pnr.isNotBlank()) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("PNR", linkedTicket.pnr))
+                                            android.widget.Toast.makeText(context, com.skyguard.flight.tr("Скопировано", "Copied"), android.widget.Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = MaterialTheme.shapes.small,
+                                    ) {
+                                        Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(com.skyguard.flight.tr("Копировать PNR", "Copy PNR"))
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (flight.hasCompleteLeg) item { com.skyguard.flight.ClientLinks(flight, onBoostFlight = onBoostFlight.takeUnless { archived }, linksEnabled = linksOn) }
                     if (!flight.hasCompleteLeg && !archived) {
                         item { FilledTonalButton(onClick = onRepairRoute, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.ui_repair_route)) } }
