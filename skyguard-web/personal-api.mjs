@@ -18,7 +18,7 @@ export function validKey(provider,key){
   if(provider==='adsb')return key===''
   if(provider==='sky')return !key||/^[A-Za-z0-9._~+/-]{6,8188}={0,2}$/.test(key)
   if(provider==='variflight'){
-    const parts=key.split(',').map(s=>s.trim()).filter(Boolean)
+    const parts=key.split(',').map(s=>s.trim().replace(/^Bearer\s+/i,'')).filter(Boolean)
     return parts.length>=1&&parts.length<=2&&parts.every(p=>/^[-a-zA-Z0-9_+.~]{12,254}={0,2}$/.test(p))
   }
   return ['oag','yandex','rapid'].includes(provider)&&/^[-a-zA-Z0-9_+.~]{5,254}={0,2}$/.test(key)
