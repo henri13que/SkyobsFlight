@@ -124,7 +124,7 @@ internal fun SettingsHub(
     val savedModules by AppModules.observe(context).collectAsState()
     val docs by DocsProfileStore.observe(context).collectAsState()
     var alerts by remember { mutableStateOf(viewModel.getNotifyAirports()) }
-    val current = savedModules + listOfNotNull(AppModule.VISA.takeIf { docs.enabled }, AppModule.ALERTS.takeIf { alerts })
+    val current = (savedModules + listOfNotNull(AppModule.VISA.takeIf { docs.enabled }, AppModule.ALERTS.takeIf { alerts })) intersect com.skyguard.flight.selectableModules().toSet()
     var picks by rememberSaveable(current.map { it.name }.sorted().joinToString()) { mutableStateOf(ArrayList(current)) }
     val agent by AppModules.agent.collectAsState()
     var links by rememberSaveable { mutableStateOf(false) }
@@ -147,7 +147,7 @@ internal fun SettingsHub(
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = SkyTheme.colors.heading)
-                    if (section == HubSection.MODULES) Text(tr("${picks.size} из ${Edition.modules.size}", "${picks.size} of ${Edition.modules.size}"),
+                    if (section == HubSection.MODULES) Text(tr("${picks.count { it in com.skyguard.flight.selectableModules() }} из ${com.skyguard.flight.selectableModules().size}", "${picks.count { it in com.skyguard.flight.selectableModules() }} of ${com.skyguard.flight.selectableModules().size}"),
                         style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, tr("Закрыть", "Close"), tint = SkyTheme.colors.accent) }
                 }
@@ -255,6 +255,7 @@ internal fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect
 
 private data class ModuleText(val title: String, val about: String, val badge: String)
 
+@Composable
 private fun AppModule.text(): ModuleText {
     val noKey = tr("Без ключа", "No key")
     return when (this) {
@@ -265,7 +266,11 @@ private fun AppModule.text(): ModuleText {
         AppModule.YANDEX -> ModuleText(tr("Табло аэропорта", "Airport board"), tr("Вылеты и прилёты на выбранный день по расписанию.", "Scheduled departures and arrivals for a chosen day."), tr("Яндекс · личный ключ", "Yandex · your own key"))
         AppModule.SKY -> ModuleText(tr("Где самолёт", "Aircraft position"), tr("Последняя точка борта, если есть покрытие.", "The aircraft's last position, where coverage exists."), tr("ADSB.lol или OpenSky", "ADSB.lol or OpenSky"))
         AppModule.OAG -> ModuleText(tr("Поиск и табло", "Flight search"), tr("Поиск рейса, статус и обновлённое время.", "Flight search, status and updated times."), "OAG, AeroDataBox, VariFlight")
-        AppModule.VISA -> ModuleText(tr("Визы и документы", "Visas & documents"), tr("Проверка виз, срока паспорта и MRZ без отправки данных.", "Checks visas, passport expiry and MRZ without sending data."), noKey)
+        AppModule.VISA -> ModuleText(
+            stringResource(R.string.visa_scope_title),
+            stringResource(R.string.visa_scope_citizens) + ". " + stringResource(R.string.visa_scope_languages),
+            stringResource(R.string.visa_scope_notice),
+        )
         AppModule.ALERTS -> ModuleText(tr("Уведомления", "Alerts"), tr("Ограничения и погода в аэропортах России.", "Restrictions and weather at Russian airports."), noKey)
     }
 }
@@ -278,42 +283,43 @@ private fun ModulesSection(viewModel: FlightDashboardViewModel, picks: Set<AppMo
     Text(tr("Ручное добавление рейсов, местное время, пересадки и импорт CSV доступны всегда. Выберите, чем дополнить карточку.",
         "Adding flights manually, local time, connections and CSV import are always available. Choose what to add to the card."),
         style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.muted)
-    val preset = ModulePreset.entries.firstOrNull { it.available == picks }
+    val visible = com.skyguard.flight.selectableModules().toSet()
+    val preset = ModulePreset.entries.firstOrNull { it.available.intersect(visible) == picks.intersect(visible) }
     ChoiceRow(listOf(
         ModulePreset.MINIMUM to tr("Минимум", "Minimum"),
         ModulePreset.TRAVEL to tr("В дороге", "Traveling"),
         ModulePreset.ALL to tr("Все модули", "All modules"),
-    ), preset) { choice -> choice?.let { onPicks(it.available) } }
+    ), preset) { choice -> choice?.let { onPicks(it.available.intersect(visible)) } }
     Edition.modules.chunked(2).forEach { pair ->
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pair.forEach { module ->
-                ModuleTile(module.text(), module in picks, Modifier.weight(1f).fillMaxHeight()) { on -> onPicks(if (on) picks + module else picks - module) }
+                ModuleTile(module.text(), module in visible && module in picks, Modifier.weight(1f).fillMaxHeight(), enabled = module in visible) { on -> onPicks(if (on) picks + module else picks - module) }
             }
             if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
-    if (docsOn && AppModule.VISA in picks) DocsProfileSection(showSwitch = false)
+    if (com.skyguard.flight.visaAvailable() && docsOn && AppModule.VISA in picks) DocsProfileSection(showSwitch = false)
     if (!Edition.play) ModuleTile(ModuleText(
         tr("Режим агента", "Agent mode"),
         tr("Свой сервер Docker для VariFlight и OpenSky. Добавляет вкладку «Сервер Docker», пассажиру не нужен.",
             "Your own Docker server for VariFlight and OpenSky. Adds the Docker server tab. Passengers don't need it."),
         tr("Включается сразу", "Takes effect at once"),
-    ), agent, Modifier.fillMaxWidth(), onAgent)
+    ), agent, Modifier.fillMaxWidth(), onChange = onAgent)
 }
 
 @Composable
-private fun ModuleTile(text: ModuleText, on: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
+private fun ModuleTile(text: ModuleText, on: Boolean, modifier: Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val sky = SkyTheme.colors
     Column(
         modifier.clip(MaterialTheme.shapes.medium).background(if (on) sky.infoBg else sky.card)
             .border(if (on) 1.5.dp else 1.dp, if (on) sky.accent else sky.line, MaterialTheme.shapes.medium)
-            .toggleable(on, role = Role.Checkbox, onValueChange = onChange)
+            .toggleable(on, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
             .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text.title, Modifier.weight(1f), fontWeight = FontWeight.Bold, color = if (on) sky.onInfoBg else sky.heading)
-            Checkbox(checked = on, onCheckedChange = null, Modifier.padding(4.dp))
+            Checkbox(checked = on, onCheckedChange = null, modifier = Modifier.padding(4.dp), enabled = enabled)
         }
         Text(text.about, style = MaterialTheme.typography.bodySmall, color = if (on) sky.onInfoBg else sky.body)
         Spacer(Modifier.weight(1f))

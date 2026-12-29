@@ -10,6 +10,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Модули «Мой SkyObs»: тот же набор, что на сайте, кроме календаря, которого в приложении нет. */
+internal fun visaAvailable(lang: String = activeUiLang()) = lang == "ru" || lang == "en"
+internal fun visaScope() = tr("Только для граждан России", "For Russian citizens only")
+internal fun DocsProfile.showVisaHints() = visaAvailable() && enabled && "RU" in citizenships
+internal fun selectableModules() = Edition.modules.filter { it != AppModule.VISA || visaAvailable() }
+
 internal enum class AppModule { MAP, WEATHER, GUEST, LOGOS, YANDEX, SKY, OAG, VISA, ALERTS }
 
 /** Источники, которые можно проверить одним запросом из настроек. */

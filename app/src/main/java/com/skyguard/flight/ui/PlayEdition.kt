@@ -257,7 +257,7 @@ internal data class LicenceEntry(val title: String, val text: String, val links:
 internal fun licences(): List<LicenceEntry> {
     val terms = tr("Условия ↗", "Terms ↗")
     val site = tr("Сайт ↗", "Website ↗")
-    return listOf(
+    return listOfNotNull(
         LicenceEntry("AeroDataBox", tr("Статус, выход и борт по вашему ключу. Бесплатный тариф только для некоммерческого использования.",
             "Status, gate and aircraft with your key. The free plan is for non-commercial use only."),
             listOf(site to "https://aerodatabox.com/", terms to "https://aerodatabox.com/terms")),
@@ -289,7 +289,7 @@ internal fun licences(): List<LicenceEntry> {
         LicenceEntry(tr("Ограничения в аэропортах России", "Restrictions at Russian airports"), tr("Источник: официальный канал Росавиации. SkyObs не представляет Росавиацию или другой государственный орган.",
             "Source: the official Rosaviatsia channel. SkyObs does not represent Rosaviatsia or any other government body."),
             listOf("t.me/favt_info ↗" to "https://t.me/favt_info")),
-        LicenceEntry(tr("Визовые подсказки", "Visa hints"), tr("Справочная информация, а не официальный ответ. SkyObs не представляет государственные органы. Перед поездкой проверьте правила на сайте консульства.",
+        if (!com.skyguard.flight.visaAvailable()) null else LicenceEntry(tr("Визовые подсказки", "Visa hints"), com.skyguard.flight.visaScope() + ". " + tr("Справочная информация, а не официальный ответ. SkyObs не представляет государственные органы. Перед поездкой проверьте правила на сайте консульства.",
             "For reference only, not an official answer. SkyObs does not represent any government body. Check the consulate's website before you travel."), emptyList()),
     )
 }

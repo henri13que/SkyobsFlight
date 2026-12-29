@@ -1,5 +1,6 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.showVisaHints
 import com.skyguard.flight.Edition
 import com.skyguard.flight.isDemo
 
@@ -707,7 +708,7 @@ private fun FlightCardContent(
                 val arrPort = remember(flight.arrival?.iata) { com.skyguard.flight.AviationRegistry.findAirport(flight.arrival?.iata) }
                 if (depPort != null && arrPort != null && !depPort.country.equals(arrPort.country, true)) {
                     val docsProfile by com.skyguard.flight.DocsProfileStore.observe(context).collectAsState()
-                    if (docsProfile.enabled) {
+                    if (docsProfile.showVisaHints()) {
                         val visaCatalog = remember { com.skyguard.flight.VisaRules.load(context) }
                         val visaEval = remember(docsProfile, arrPort.country, flight.date, visaCatalog) {
                             com.skyguard.flight.VisaRules.evaluateDestination(docsProfile, arrPort.country, flight.date, visaCatalog)
@@ -733,7 +734,7 @@ private fun FlightCardContent(
                                 color = bg,
                             ) {
                                 Text(
-                                    text = "${visaEval.badge} (${arrPort.country}) ↗",
+                                    text = "${com.skyguard.flight.visaScope()} · ${visaEval.badge} (${arrPort.country}) ↗",
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -2136,7 +2137,7 @@ private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long, 
         oag?.let { OagConnectionSection(pair, atRisk = mins <= 0 || c.belowMct, expanded, now, it) }
         val ctx = LocalContext.current
         val docsProfile by com.skyguard.flight.DocsProfileStore.observe(ctx).collectAsState()
-        if (docsProfile.enabled) {
+        if (docsProfile.showVisaHints()) {
             val visaCatalog = remember { com.skyguard.flight.VisaRules.load(ctx) }
             val inFrom = remember(pair.inbound.from) { com.skyguard.flight.AviationRegistry.findAirport(pair.inbound.from) }
             val inTo = remember(pair.inbound.to) { com.skyguard.flight.AviationRegistry.findAirport(pair.inbound.to) }
@@ -2166,7 +2167,7 @@ private fun AutoTransferCard(pair: com.skyguard.flight.TransferItem, now: Long, 
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 ) {
                     Text(
-                        "⚠️ ${tw.badge}: ${tw.detail} Timatic ↗",
+                        "⚠️ ${com.skyguard.flight.visaScope()} · ${tw.badge}: ${tw.detail} Timatic ↗",
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         fontSize = 12.sp,
                         color = fg,

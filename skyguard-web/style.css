@@ -51,6 +51,8 @@ input[type=checkbox]{display:inline;width:20px;min-height:20px;vertical-align:mi
 #builder .sticky{position:sticky;bottom:0;background:var(--surface);padding:12px 0;border-top:1px solid var(--line)}
 #sets button{color:var(--muted);background:var(--quiet)}
 #sets button[aria-pressed=true]{background:var(--blue);color:var(--on-accent)}
+#tiles label[data-module-tile="visa"].unavailable{opacity:1;cursor:not-allowed;border-style:dashed;background:var(--tint)}
+#tiles label[data-module-tile="visa"] small{white-space:normal;overflow-wrap:anywhere;color:var(--text)}
 #tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:15px}
 #tiles label{border-radius:var(--form-item);position:relative;display:flex;flex-direction:column;gap:4px;padding:12px;margin:0;background:var(--surface-2);border:1px solid var(--line);cursor:pointer}
 #tiles label:has(:checked){background:var(--tint);border-color:var(--accent)}

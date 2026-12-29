@@ -1,0 +1,6 @@
+<resources>
+    <string name="visa_scope_title">Vize i dokumenti</string>
+    <string name="visa_scope_citizens">Samo za državljane Rusije</string>
+    <string name="visa_scope_languages">Dostupno samo na ruskom i engleskom jeziku.</string>
+    <string name="visa_scope_notice">Podaci su informativni. Pre putovanja proverite pravila u konzulatu.</string>
+</resources>

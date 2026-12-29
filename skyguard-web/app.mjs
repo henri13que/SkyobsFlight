@@ -38,7 +38,7 @@ import {codeFormat,codeSvg} from './pass-code.mjs'
 import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
 import {wmoWeatherPair} from './terms.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
-import {VISA_OPTIONS,visaOptionLabel,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
+import {visaAvailable,visaScope,VISA_OPTIONS,visaOptionLabel,loadDocsProfile,saveDocsProfile,setVisaRules,evaluateDestination,evaluateTransit,getVisaBenefits} from './visa.mjs'
 import {setupJournal} from './journal.mjs'
 import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
@@ -429,7 +429,7 @@ function show(row,passes=[]){
   }
   const destIso=b?.[6]||''
   const srcIso=a?.[6]||''
-  if(active('visa')&&!viewKey&&destIso&&destIso!==srcIso&&!(isRuAirportCode(row.from)&&isRuAirportCode(row.to))){
+  if(active('visa')&&loadDocsProfile().citizenships.includes('RU')&&!viewKey&&destIso&&destIso!==srcIso&&!(isRuAirportCode(row.from)&&isRuAirportCode(row.to))){
     const depDateIso=wall(row.departure,tz(row.from)).slice(0,10)
     const ev=evaluateDestination({profile:loadDocsProfile(),destCountry:destIso,flightDateIso:depDateIso})
     if(ev){
@@ -439,7 +439,7 @@ function show(row,passes=[]){
       vp.target='_blank'
       vp.rel='noreferrer'
       vp.title=ev.detail+(ev.caution?'\n\n'+ev.caution:'')
-      vp.textContent=(ev.level==='ok'?'✓ ':ev.level==='error'?'⚠️ ':'• ')+ev.badge+' ('+destIso+') ↗'
+      vp.textContent=visaScope().citizens+' · '+(ev.level==='ok'?'✓ ':ev.level==='error'?'⚠️ ':'• ')+ev.badge+' ('+destIso+') ↗'
       card.querySelector('progress')?.before(vp)
     }
   }
@@ -763,7 +763,7 @@ function render(){
         if(tv){
           const warn=document.createElement('p')
           warn.className='transferVisa '+tv.level
-          warn.textContent=tv.text+' '
+          warn.textContent=visaScope().citizens+' · '+tv.text+' '
           const link=document.createElement('a')
           link.href=tv.iataUrl;link.target='_blank';link.rel='noreferrer';link.textContent='Timatic ↗'
           warn.append(link)
@@ -883,6 +883,14 @@ if(canPublish&&!viewKey){
 function setupDocsProfile(){
   const fold=$('#docsProfileFold'),sum=$('#docsProfileSummary'),mrzInp=$('#docsMrzInput'),mrzBtn=$('#docsMrzApply'),mrzStatus=$('#docsMrzStatus'),manualFold=$('#docsManualFold'),citWrap=$('#docsCitChips'),typeWrap=$('#docsRuTypeChips'),expVal=$('#docsExpValue'),expToggle=$('#docsExpToggle'),wheelBox=$('#docsWheelBox'),mCol=$('#docsWheelMonth'),yCol=$('#docsWheelYear'),wrap=$('#docsVisasWrap'),btn=$('#saveDocsProfile')
   if(!fold||!citWrap||!typeWrap||!expVal||!expToggle||!wheelBox||!mCol||!yCol||!wrap||!btn)return
+  fold.hidden=!active('visa')
+  if(fold.hidden)fold.open=false
+  if(!visaAvailable())return
+  const scope=visaScope()
+  const notice=fold.querySelector('.scopeNotice')||document.createElement('p')
+  notice.className='scopeNotice'
+  notice.textContent=scope.citizens+'. '+scope.notice
+  fold.querySelector('summary').after(notice)
   const SCHENGEN_ISO2=new Set(['FR','DE','NL','ES','IT','GR','AT','CH','PT','FI','NO','SE','IS','PL','CZ','HU','HR','BG','RO'])
   const MONTHS=monthNames()
   const CITS=[['RU',tr('🇷🇺 РФ','🇷🇺 RU')],['BY','🇧🇾 BY'],['KZ','🇰🇿 KZ'],['AM','🇦🇲 AM'],['GE','🇬🇪 GE'],['RS','🇷🇸 RS'],['IL','🇮🇱 IL'],['TR','🇹🇷 TR'],['DE','🇩🇪 DE'],['FR','🇫🇷 FR'],['US','🇺🇸 US']]
@@ -1242,7 +1250,7 @@ function guest(row){
 }
 const finder=$('#finder'),file=$('#file'),selectProvider=$('#findProvider')
 const client=createPersonalClient()
-const active=k=>enabled.has(({rapid:'oag',adsb:'sky'})[k]||k) || (k==='variflight'&&(enabled.has('variflight')||enabled.has('oag')))
+const active=k=>k==='visa'?visaAvailable()&&enabled.has(k):enabled.has(({rapid:'oag',adsb:'sky'})[k]||k) || (k==='variflight'&&(enabled.has('variflight')||enabled.has('oag')))
 const supported=()=>['oag','rapid','variflight','yandex'].filter(active)
 const routeName=k=>client.mode(k)==='gateway'?tr('через SkyObs','via SkyObs'):tr('напрямую','directly')
 let requestId=0
@@ -1277,7 +1285,7 @@ function configure(){
   render()
   if($('#walletSection')&&!$('#walletSection').hidden)renderWallet()
 }
-setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),canvas=>{
+const refreshVisa=setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),canvas=>{
   if(port('CDG')&&port('HKG'))draw(canvas,localPort(catalog,'CDG',getWebLang()),localPort(catalog,'HKG',getWebLang()),catalog.lines,null,en())
 })
 configure()
@@ -2367,6 +2375,7 @@ function setupSettingsHub(){
 setupSettingsHub()
 window.skyobsApplyLang=(lang=getWebLang())=>{
   applyWebLang(document,lang)
+  refreshVisa()
   document.title=pageTitle(currentTab)
   describeZones()
   notice('')

@@ -8,7 +8,7 @@ import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 import { airlineBrand, createCarrierLogo, resolveBrandCssVars } from './agent.mjs'
 import { wall } from './routes.mjs'
 import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
-import { loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
+import { visaScope, visaAvailable, loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
 import { isRuAirportCode } from './country-info.mjs'
 import {
   airlineByNumericCode,
@@ -1383,7 +1383,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
 
       // Documents & MRZ verification + self-transfer warning right on card (hidden when visa module is OFF)
-      if (visaEnabled) {
+      if (visaEnabled && visaAvailable()) {
         const destCode = view.to || matched?.to || ''
         const destCountry = catalog?.airports?.[destCode]?.[6] || ''
         const docFold = el(card, 'details', '', 'walletDocCheck')
@@ -1408,12 +1408,16 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             el(docOut, 'p', 'MRZ не распознана или не сошлась контрольная сумма (7-3-1). Вставьте 2–3 строки из нижней части паспорта/визы.', 'docLine error')
             return
           }
+          if (mrz.nationalityIso2 !== 'RU') {
+            el(docOut, 'p', visaScope().citizens+'. '+visaScope().notice, 'docLine warn')
+            return
+          }
           const check = verifyDocumentAgainstPass(mrz, view, destCountry, loadDocsProfile())
           el(docOut, 'strong', `${mrz.format} · ${mrz.fullName} · ${mrz.nationality} · №${mrz.number}`)
           el(docOut, 'p', check.name.label, 'docLine ' + check.name.status)
           el(docOut, 'p', check.expiry.label, 'docLine ' + check.expiry.status)
           const visaCls = check.visa.level === 'ok' ? 'ok' : check.visa.level === 'evisa' ? 'warn' : check.visa.level === 'warn' ? 'error' : 'unknown'
-          el(docOut, 'p', `Въезд (${mrz.nationalityIso2 || mrz.nationality} → ${destCountry || '—'}): ${check.visa.text}`, 'docLine ' + visaCls)
+          el(docOut, 'p', visaScope().citizens+' · '+`Въезд (${mrz.nationalityIso2 || mrz.nationality} → ${destCountry || '—'}): ${check.visa.text}`, 'docLine ' + visaCls)
           if (check.visa.caution) el(docOut, 'p', check.visa.caution, 'docLine warn')
           const iata = el(docOut, 'a', 'Официальная проверка IATA Travel Centre ↗', 'fidsOfficial')
           iata.href = check.iataUrl || IATA_TIMATIC_URL; iata.target = '_blank'; iata.rel = 'noreferrer'

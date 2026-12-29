@@ -1,3 +1,4 @@
+import {visaAvailable,visaScope} from './visa.mjs'
 const modules={
   calendar:['В календарь','Сохраните рейс файлом ICS. Изменения не синхронизируются.','Без ключа','Нажмите «В календарь» на сохранённом рейсе. Откройте файл ICS в календаре. Это копия плана без обновлений.'],
   map:['Схема пути','Увидите аэропорты и расстояние между ними. Это не трек самолёта.','Встроено','Схема между аэропортами из локального справочника. Координаты самолёта не запрашиваются.'],
@@ -23,9 +24,9 @@ export function setupBuilder(apply,hosted,hasKey,paint){
   const dialog=$('#builder'),tiles=$('#tiles')
   if(!hosted)enabled.delete('alerts')
   const checks=new Map()
-  const available=keys=>keys.filter(k=>hosted||k!=='alerts')
+  const available=keys=>keys.filter(k=>(hosted||k!=='alerts')&&(k!=='visa'||visaAvailable()))
   const preview=()=>{
-    const picks=[...checks].filter(([,el])=>el.checked).map(([k])=>k)
+    const picks=[...checks].filter(([,el])=>!el.disabled&&el.checked).map(([k])=>k)
     $('#count').textContent=picks.length+' из '+available(Object.keys(modules)).length
     for(const el of $('#sample').querySelectorAll('[data-module]'))el.hidden=!picks.includes(el.dataset.module)
     $('#badges').replaceChildren()
@@ -63,6 +64,7 @@ export function setupBuilder(apply,hosted,hasKey,paint){
     const p=document.createElement('p')
     p.textContent=(key==='alerts'&&!hosted?'На тестовой странице подписки недоступны. ':'')+info
     help.append(heading,p)
+    if(key==='visa')help.dataset.visaHelp=''
     if(url){
       const link=document.createElement('a')
       link.href=url;link.rel='noreferrer';link.target='_blank';link.textContent='Открыть источник ↗'
@@ -70,15 +72,33 @@ export function setupBuilder(apply,hosted,hasKey,paint){
     }
     $('#instructions').append(help)
   }
-  $('#custom').onclick=()=>{checks.get('oag').parentElement.querySelector('small').textContent=hasKey()?'Есть личный ключ · статус в «Мои API»':'JSON · ключ не задан'
+  const refreshVisa=()=>{
+    const box=checks.get('visa'),tile=box.parentElement
+    const {title,citizens,languages,notice}=visaScope()
+    const help=$('#instructions [data-visa-help]')
+    if(box.disabled===visaAvailable())box.checked=visaAvailable()&&enabled.has('visa')
+    box.disabled=!visaAvailable()
+    if(box.disabled)box.checked=false
+    tile.classList.toggle('unavailable',box.disabled)
+    tile.querySelector('strong').textContent=title
+    tile.querySelector('span').textContent=citizens+'. '+languages
+    tile.querySelector('small').textContent=notice
+    help.hidden=box.disabled
+    if(box.disabled)help.open=false
+    preview()
+  }
+  refreshVisa()
+  $('#custom').onclick=()=>{refreshVisa();checks.get('oag').parentElement.querySelector('small').textContent=hasKey()?'Есть личный ключ · статус в «Мои API»':'JSON · ключ не задан'
     paint($('#sample canvas'))
     set([...enabled]);dialog.showModal();dialog.scrollTop=0}
   $('#cancelSetup').onclick=()=>dialog.close()
   $('#saveSetup').onclick=()=>{
-    const keys=[...checks].filter(([,el])=>el.checked).map(([k])=>k)
+    const keys=[...checks].filter(([,el])=>!el.disabled&&el.checked).map(([k])=>k)
+    if(!visaAvailable()&&enabled.has('visa'))keys.push('visa')
     try{localStorage.setItem(storage,JSON.stringify(keys))}
     catch{$('#notice').textContent='Настройки действуют до перезагрузки.'}
     enabled.clear();keys.forEach(k=>enabled.add(k))
     dialog.close();apply()
   }
+  return refreshVisa
 }

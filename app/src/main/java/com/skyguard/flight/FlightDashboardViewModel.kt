@@ -1376,7 +1376,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         AppModules.save(app, modules)
         repo.setNotifyAirports(AppModule.ALERTS in modules)
         val docs = DocsProfileStore.get(app)
-        if (docs.enabled != (AppModule.VISA in modules)) DocsProfileStore.save(app, docs.copy(enabled = AppModule.VISA in modules))
+        if (visaAvailable() && docs.enabled != (AppModule.VISA in modules)) DocsProfileStore.save(app, docs.copy(enabled = AppModule.VISA in modules))
     }
 
     fun saveKeys(keys: ApiKeys, close: Boolean = true) {
