@@ -239,7 +239,7 @@ internal fun PassAccessButton(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (saved) Icon(Icons.Outlined.CheckCircle, null, modifier = Modifier.size(15.dp))
-                    Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, fontWeight = FontWeight.SemiBold)
                 }
                 Text(
                     stringResource(
@@ -251,7 +251,6 @@ internal fun PassAccessButton(
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
                 )
             }
         }
@@ -560,8 +559,6 @@ internal fun BarcodePreviewBox(
                     },
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
-                    maxLines = if (large && scannable) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (scannable && !large) {

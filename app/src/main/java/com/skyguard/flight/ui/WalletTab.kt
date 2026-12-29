@@ -110,7 +110,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -447,7 +446,7 @@ fun WalletTab(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("LoungeKey", "Visa Airport Companion", "Priority Pass").forEach { service ->
-                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, shape = MaterialTheme.shapes.small, label = { Text(service, maxLines = 1) })
+                        FilterChip(selected = selectedLoungeService == service, onClick = { selectedLoungeService = service }, shape = MaterialTheme.shapes.small, label = { Text(service) })
                     }
                 }
                 Button(onClick = {
@@ -726,7 +725,9 @@ fun WalletTab(
                     }
                 }
                 item(key = "wallet_import_actions") {
-                    Row(
+                    FlowRow(
+                        maxItemsInEachRow = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) 1 else 2,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -742,7 +743,7 @@ fun WalletTab(
                                 Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.wallet_file_pdf_screenshot), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.wallet_file_pdf_screenshot))
                         }
                         FilledTonalButton(
                             onClick = onOpenScanner,
@@ -751,7 +752,7 @@ fun WalletTab(
                         ) {
                             Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.ui_scan), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.ui_scan))
                         }
                     }
                 }
@@ -878,7 +879,7 @@ internal fun BoardingPassRoute(
                                 val name = airport.displayName(locale)
                                 Text(city, style = MaterialTheme.typography.labelLarge)
                                 if (name.isNotBlank() && !name.equals(city, ignoreCase = true)) {
-                                    Text(name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(name, style = MaterialTheme.typography.bodySmall)
                                 }
                                 BoardingRouteConditions(
                                     conditions = weather,
@@ -996,7 +997,6 @@ private fun BoardingSunTimes(sun: AirportSunTimes) {
         listOfNotNull(rise?.let { "$it ↑" }, "☀", set?.let { "↓ $it" }).joinToString(" "),
         modifier = Modifier.clearAndSetSemantics { contentDescription = description },
         style = MaterialTheme.typography.labelSmall,
-        maxLines = 1,
     )
 }
 
@@ -1102,9 +1102,9 @@ private fun VisaPdfExportDialog(
                                 },
                             )
                             Column(Modifier.weight(1f)) {
-                                Text(route, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(route, fontWeight = FontWeight.SemiBold)
                                 if (meta.isNotBlank()) {
-                                    Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -1291,7 +1291,7 @@ private fun BoardingPassCard(
                             selected = pass.loungeProvider == profileCode.service && pass.loungeAccessCode == profileCode.rawValue,
                             onClick = { onAttachLoungeFromProfile(profileCode) },
                             shape = MaterialTheme.shapes.small,
-                            label = { Text(profileCode.service, maxLines = 1) },
+                            label = { Text(profileCode.service) },
                         )
                     }
                 }
@@ -1328,8 +1328,6 @@ private fun BoardingPassCard(
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -1358,7 +1356,7 @@ private fun BoardingPassCard(
                         if (isTrackingBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Outlined.FlightTakeoff, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (trackingActive) stringResource(R.string.ui_tracking_active) else stringResource(R.string.ui_tracking_inactive), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (trackingActive) stringResource(R.string.ui_tracking_active) else stringResource(R.string.ui_tracking_inactive))
                     }
                 }
 
@@ -1528,8 +1526,6 @@ internal fun BoardingPassFace(
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Column(horizontalAlignment = Alignment.End) {
                         pass.flightNumber?.let { number ->
@@ -1626,11 +1622,10 @@ private fun BoardingFaceAirport(
 ) {
     Column(modifier, horizontalAlignment = alignment) {
         city?.let {
-            Text(it, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it, style = MaterialTheme.typography.labelMedium)
         }
         code?.let {
-            Text(it, fontSize = 42.sp, lineHeight = 45.sp, fontWeight = FontWeight.Black,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AirportCodeText(it, 42.sp, FontWeight.Black)
         }
         time?.let {
             Text(it, fontSize = if (mainTime) 23.sp else 18.sp,

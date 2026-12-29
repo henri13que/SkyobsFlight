@@ -24,7 +24,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.skyguard.flight.BarcodeCodec
 import com.skyguard.flight.BarcodeDisplayFormat
@@ -100,7 +99,7 @@ internal fun TravelWalletSection() {
             ) {
                 Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.tw_add_btn), maxLines = 1)
+                Text(stringResource(R.string.tw_add_btn))
             }
         }
 
@@ -123,7 +122,7 @@ internal fun TravelWalletSection() {
                     leadingIcon = { Icon(kind.icon(), null, Modifier.size(16.dp)) },
                     label = {
                         val base = stringResource(kind.labelRes)
-                        Text(if (count > 0) "$base · $count" else base, maxLines = 1)
+                        Text(if (count > 0) "$base · $count" else base)
                     },
                     shape = MaterialTheme.shapes.small,
                 )
@@ -239,8 +238,6 @@ private fun TravelWalletCardRow(item: TravelWalletItem, onClick: () -> Unit) {
                     item.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 val meta = listOfNotNull(
                     item.subtitle,
@@ -252,8 +249,6 @@ private fun TravelWalletCardRow(item: TravelWalletItem, onClick: () -> Unit) {
                         meta,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -334,7 +329,7 @@ private fun TravelWalletAddSheet(
                         selected = kind == k,
                         onClick = { kind = k },
                         leadingIcon = { Icon(k.icon(), null, Modifier.size(16.dp)) },
-                        label = { Text(stringResource(k.labelRes), maxLines = 1) },
+                        label = { Text(stringResource(k.labelRes)) },
                         shape = MaterialTheme.shapes.small,
                     )
                 }

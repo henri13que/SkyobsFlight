@@ -132,7 +132,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -547,15 +546,13 @@ private fun FlightCardContent(
                                 fontSize = if (route != null) 17.sp else 21.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = headerFg,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             val sub = listOfNotNull(
                                 uiDate(flight.date, withWeekday = true),
                                 LocalContext.current.localizedAirline(flight),
                             ).joinToString(" · ")
                             if (sub.isNotBlank()) {
-                                Text(sub, fontSize = 12.sp, color = headerSub, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(sub, fontSize = 12.sp, color = headerSub)
                             }
                         }
                         if (!headerLargeFont) {
@@ -876,8 +873,6 @@ private fun FlightCardContent(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         if (ageText != null) {
@@ -984,7 +979,6 @@ private fun FlightSourceLine(label: String, value: String) {
             modifier = Modifier.width(78.dp),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            maxLines = 1,
         )
         Text(
             value,
@@ -992,8 +986,6 @@ private fun FlightSourceLine(label: String, value: String) {
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             textAlign = TextAlign.End,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1025,8 +1017,6 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
                             label,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                             textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
                         )
                     }
@@ -1054,7 +1044,10 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                         )
                     }
-                    Text(code ?: "—", fontSize = 36.sp, fontWeight = FontWeight.Light, letterSpacing = 1.sp)
+                    AirportCodeText(
+                        code ?: "—", 36.sp, FontWeight.Light,
+                        modifier = Modifier.weight(1f, fill = false), letterSpacing = 1.sp,
+                    )
                     if (isDeparture && canOpenAirport) {
                         Icon(
                             Icons.Outlined.Info,
@@ -1138,8 +1131,6 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
                     text = city,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
                 )
             }
@@ -1155,8 +1146,6 @@ private fun RouteRow(flight: TrackedFlight, onOpenAirportInfo: ((FlightEndpoint)
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     textAlign = if (isDeparture) TextAlign.Start else TextAlign.End,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1205,8 +1194,6 @@ private fun RouteAirportCity(
             modifier = Modifier.weight(1f, fill = false),
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         if (canOpen) {
             IconButton(onClick = { onOpenAirportInfo(endpoint) }) {
@@ -1255,8 +1242,6 @@ private fun RouteWeather(weather: AirportWeatherSummary?, now: Long) {
             fontWeight = FontWeight.SemiBold,
             style = androidx.compose.material3.LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         condition?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color) }
     }
@@ -1483,8 +1468,6 @@ fun FlightDetailsDialog(
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             obs?.let { point ->
                                 val isLive = flight.currentPosition(now) != null
@@ -1498,8 +1481,6 @@ fun FlightDetailsDialog(
                                         fontFeatureSettings = "tnum",
                                     ),
                                     textAlign = TextAlign.End,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

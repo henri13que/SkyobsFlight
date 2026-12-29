@@ -390,7 +390,7 @@ private fun BaggageEditDialog(
                         FilterChip(
                             selected = kind == k,
                             onClick = { kind = k },
-                            label = { Text(stringResource(k.labelRes), maxLines = 1) },
+                            label = { Text(stringResource(k.labelRes)) },
                             shape = MaterialTheme.shapes.small,
                         )
                     }
@@ -400,7 +400,7 @@ private fun BaggageEditDialog(
                         FilterChip(
                             selected = status == s,
                             onClick = { status = s },
-                            label = { Text(stringResource(s.labelRes), maxLines = 1) },
+                            label = { Text(stringResource(s.labelRes)) },
                             shape = MaterialTheme.shapes.small,
                         )
                     }

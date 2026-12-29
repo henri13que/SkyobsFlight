@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,7 +112,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -488,7 +488,7 @@ private fun AirportCard(
                 }
             ap.koverDetails?.takeIf { ap.isRussianAirport }?.let {
                 Surface(shape = MaterialTheme.shapes.small, color = SkyTheme.colors.warnBg) {
-                    Text(it, Modifier.padding(10.dp), fontSize = 13.sp, color = SkyTheme.colors.onWarnBg, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    Text(it, Modifier.padding(10.dp), fontSize = 13.sp, color = SkyTheme.colors.onWarnBg)
                 }
             }
         }
@@ -773,7 +773,6 @@ private fun FidsRow(
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 0.5.sp,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
                         )
                     }
                 }
@@ -786,8 +785,6 @@ private fun FidsRow(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 } else if (airlineCode != null) {
                     Text(
@@ -823,7 +820,6 @@ private fun FidsRow(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.5.sp,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
                     )
                 }
                 Text(
@@ -831,8 +827,6 @@ private fun FidsRow(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             val extra = listOfNotNull(
@@ -927,25 +921,26 @@ fun AirportDetailsDialog(
             ) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
+                        val stackActions = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             FilledTonalButton(
                                 onClick = { onOpenFids(airport) },
-                                modifier = Modifier.weight(1f).height(42.dp),
+                                modifier = (if (stackActions) Modifier.fillMaxWidth() else Modifier.weight(1f)).heightIn(min = 42.dp),
                                 shape = MaterialTheme.shapes.small,
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                             ) {
                                 Icon(Icons.Outlined.Schedule, null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.ui_open_flight_board), maxLines = 1)
+                                Text(stringResource(R.string.ui_open_flight_board))
                             }
                             if (onSearchFromAirport != null) {
                                 OutlinedButton(
                                     onClick = { onSearchFromAirport(airport.iata) },
-                                    modifier = Modifier.height(42.dp),
+                                    modifier = Modifier.heightIn(min = 42.dp),
                                     shape = MaterialTheme.shapes.small,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 ) {
@@ -965,7 +960,7 @@ fun AirportDetailsDialog(
                                         mapsFailed = runCatching { context.startActivity(maps) }.isFailure &&
                                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, route)) }.isFailure
                                     },
-                                    modifier = Modifier.height(42.dp),
+                                    modifier = Modifier.heightIn(min = 42.dp),
                                     shape = MaterialTheme.shapes.small,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 ) {
@@ -975,7 +970,7 @@ fun AirportDetailsDialog(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Maps", maxLines = 1)
+                                    Text("Maps")
                                 }
                             }
                         }
@@ -1049,16 +1044,12 @@ fun AirportDetailsDialog(
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.Medium,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
                                                         )
                                                     }
                                                     Text(
                                                         value,
                                                         fontSize = 14.sp,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
                                             }
@@ -1313,7 +1304,7 @@ private fun DaylightTimeline(airport: AirportMonitorState) {
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.text_day_cycle, friendlyTimeZoneLabel(airport.timeZoneId, locale = LocalContext.current.uiLocale()) ?: stringResource(R.string.text_local_time)), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.text_day_cycle, friendlyTimeZoneLabel(airport.timeZoneId, locale = LocalContext.current.uiLocale()) ?: stringResource(R.string.text_local_time)), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             airportNow?.let { Text(stringResource(R.string.text_time_now, it.toLocalTime().toString().take(5)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }

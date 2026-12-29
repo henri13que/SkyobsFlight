@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.skyguard.flight.AviationRegistry
 import com.skyguard.flight.FlightEndpoint
@@ -62,7 +61,7 @@ internal fun TripItineraryCard(
         if (next != null) TripStepRow(next, now, onOpenFlight, onOpenAirport, onOpenPass)
         else Text(stringResource(R.string.trip_itinerary_no_next))
         trip.notes?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(it, style = MaterialTheme.typography.bodySmall)
         }
         if (steps.size > 1) {
             TextButton(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.small) {

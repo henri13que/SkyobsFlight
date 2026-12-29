@@ -805,7 +805,19 @@ test('large-font layout parity: statuses wrap cleanly and chrome labels stay int
  const airports=readApp('ui/AirportsTab.kt')
  assert.ok((airports.match(/FlowRow\(/g)||[]).length>=2,'AirportsTab status badges must use FlowRow')
  const uikit=readApp('ui/UiKit.kt')
- assert.match(uikit,/fun StatusPill[\s\S]*?maxLines = 2/)
+ const pill=uikit.slice(uikit.indexOf('fun StatusPill'),uikit.indexOf('fun AirportCodeText'))
+ assert.match(pill,/Text\(\s*text,/)
+ assert.doesNotMatch(pill,/maxLines\s*=|TextOverflow\.Ellipsis/)
+ assert.match(uikit,/fun InfoTile\([^\n]*lineLimit: Int = Int\.MAX_VALUE/)
+ assert.match(css,/#mainTabs button span\{[^}]*white-space:normal[^}]*overflow-wrap:anywhere/)
+ assert.doesNotMatch(css,/#mainTabs button(?: span)?\{[^}]*text-overflow:ellipsis/)
+ for(const selector of ['.passCarrierName','.passPortCol small','.boardRow .bTitle','.fidsRow .fTitle','.apSunHead strong']){
+   const rule=css.split(selector+'{')[1]?.split('}')[0]
+   assert.match(rule,/overflow-wrap:anywhere/,selector)
+   assert.doesNotMatch(rule,/ellipsis|line-clamp|nowrap/,selector)
+ }
+ assert.match(airports,/ui_open_flight_board\)\)/)
+ assert.match(readApp('ui/WalletTab.kt'),/wallet_import_actions[\s\S]*?maxItemsInEachRow = if \([^\n]*fontScale >= 1\.3f\) 1 else 2/)
  assert.match(uikit,/fun KeyValueRow[\s\S]*?fontScale >= 1\.3f/)
  const dash=readApp('DashboardScreen.kt')
  assert.match(dash,/fontScale\.coerceAtMost\(1\.15f\)/)

@@ -1532,6 +1532,12 @@ window.skyobsTabSync=tab=>{
   document.title=pageTitle(tab)
 }
 if(!viewKey){
+  const tabs=$('#mainTabs')
+  if(tabs&&typeof ResizeObserver!=='undefined'){
+    new ResizeObserver(()=>{
+      document.documentElement.style.setProperty('--tabs-height',tabs.offsetHeight+'px')
+    }).observe(tabs)
+  }
   for(const btn of document.querySelectorAll('#mainTabs [data-tab-btn]')){
     if(btn.id==='flightPage'||btn.id==='stats')continue
     btn.onclick=()=>switchTab(btn.dataset.tabBtn)

@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,7 +52,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.skyguard.flight.AviationRegistry
@@ -245,7 +244,7 @@ fun ScheduleTab(
                 enabled = !state.isLoading &&
                     (if (state.mode == ScheduleSearchMode.ROUTE) routeCanRun else state.flightNumber.isNotBlank()),
                 shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) {
                 if (state.isLoading) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
@@ -362,7 +361,6 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 0.6.sp,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
                         )
                     }
                 }
@@ -378,7 +376,6 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            maxLines = 1,
                         )
                     }
                 }
@@ -388,8 +385,6 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 val tracked = number != null && com.skyguard.flight.flightLegId(number, depDay?.toString(), depCode, arrCode) in trackedIds
                 if (tracked) {
@@ -416,7 +411,6 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                             fontWeight = FontWeight.Black,
                             letterSpacing = 0.8.sp,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
                         )
                         depTerm?.let {
                             Text(
@@ -434,7 +428,7 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                         fontFamily = FontFamily.Monospace,
                     )
                     depCity?.takeIf { it.isNotBlank() && it != depCode }?.let {
-                        Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -461,7 +455,6 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                             fontWeight = FontWeight.Black,
                             letterSpacing = 0.8.sp,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
                         )
                     }
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -478,7 +471,7 @@ private fun SegmentCard(seg: YandexSegmentDto, trackedIds: Set<String>, busy: Bo
                         )
                     }
                     arrCity?.takeIf { it.isNotBlank() && it != arrCode }?.let {
-                        Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

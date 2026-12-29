@@ -197,7 +197,7 @@ internal fun DemoNotice(onClear: (() -> Unit)? = null) {
                     contentColor = androidx.compose.ui.graphics.Color.White,
                 ),
             ) {
-                Text(tr("Очистить пример", "Clear sample"), maxLines = 1)
+                Text(tr("Очистить пример", "Clear sample"))
             }
         }
     }
