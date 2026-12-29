@@ -253,3 +253,22 @@ test('route map and stored airport weather follow the app language',async()=>{
     }
   }
 })
+
+test('airport badges, low cloud, gusts and visibility use the same ten locales as Android',async()=>{
+  const {weatherLabel,airportWarningLabel}=await import('./i18n.mjs')
+  const keys=["Normal weather","Difficult weather","Hazardous weather","wind","Strong wind","Storm-force wind","gusts up to","Wind gusts up to","visibility","Very low visibility","low cloud","Low cloud","m","m/s"]
+  const ru=["Погода в норме","Сложные метеоусловия","Опасные явления","ветер","Сильный ветер","Штормовой ветер","порывы до","Порывы ветра до","видимость","Очень низкая видимость","низкая облачность","Низкая облачность","м","м/с"]
+  for(const lang of ["ru","en","sr","cnr-Cyrl","sr-Latn","cnr-Latn","hr","bs","de","es"]){
+    const pack=lang==='ru'||lang==='en'?null:JSON.parse(source('../app/src/main/resources/i18n/tr-'+lang+'.json'))
+    const t=pack?keys.map(key=>pack[key]):lang==='ru'?ru:keys
+    for(const [i,key] of keys.entries()){
+      assert.equal(airportWarningLabel(key,lang),t[i],lang+' '+key)
+      assert.equal(airportWarningLabel(ru[i],lang),t[i],lang+' '+ru[i])
+    }
+    for(const line of ['wind 4 m/s · low cloud (~183 m) · -2 °C','ветер 4 м/с · низкая облачность (~183 м) · -2 °C']){
+      assert.equal(weatherLabel(line,lang),`${t[3]} 4 ${t[13]} · ${t[10]} (~183 ${t[12]}) · -2 °C`,lang)
+    }
+    assert.equal(weatherLabel('Strong wind 9 m/s, gusts up to 22 m/s · Very low visibility (800 m)',lang),
+      `${t[4]} 9 ${t[13]}, ${t[6]} 22 ${t[13]} · ${t[9]} (800 ${t[12]})`,lang)
+  }
+})

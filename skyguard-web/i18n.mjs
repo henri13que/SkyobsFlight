@@ -806,16 +806,36 @@ export function routeMapLabel(lang = getWebLang()) {
   return (routeTerms[lang] || routeTerms.en)[0]
 }
 
+// Match once, longest phrase first, so "wind" cannot consume part of a longer warning.
+const airportTerms = {
+  'ru': ["Погода в норме", "Сложные метеоусловия", "Опасные явления", "ветер", "Сильный ветер", "Штормовой ветер", "порывы до", "Порывы ветра до", "видимость", "Очень низкая видимость", "низкая облачность", "Низкая облачность", "м", "м/с"],
+  'en': ["Normal weather", "Difficult weather", "Hazardous weather", "wind", "Strong wind", "Storm-force wind", "gusts up to", "Wind gusts up to", "visibility", "Very low visibility", "low cloud", "Low cloud", "m", "m/s"],
+  'de': ["Normale Wetterbedingungen", "Schwierige Wetterbedingungen", "Gefährliche Wetterbedingungen", "Wind", "Starker Wind", "Sturmwind", "Böen bis", "Windböen bis", "Sichtweite", "Sehr geringe Sichtweite", "tiefe Bewölkung", "Tiefe Bewölkung", "m", "m/s"],
+  'es': ["Tiempo normal", "Condiciones meteorológicas adversas", "Fenómenos meteorológicos peligrosos", "viento", "Viento fuerte", "Viento de tormenta", "ráfagas de hasta", "Ráfagas de viento de hasta", "visibilidad", "Visibilidad muy reducida", "nubes bajas", "Nubes bajas", "m", "m/s"],
+  'hr': ["Uobičajeni vremenski uvjeti", "Otežani vremenski uvjeti", "Opasne vremenske pojave", "vjetar", "Jak vjetar", "Olujni vjetar", "udari do", "Udari vjetra do", "vidljivost", "Vrlo slaba vidljivost", "niska naoblaka", "Niska naoblaka", "m", "m/s"],
+  'sr-Latn': ["Uobičajeni vremenski uslovi", "Otežani vremenski uslovi", "Opasne vremenske pojave", "vetar", "Jak vetar", "Olujni vetar", "udari do", "Udari vetra do", "vidljivost", "Veoma slaba vidljivost", "niska oblačnost", "Niska oblačnost", "m", "m/s"],
+  'sr': ["Уобичајени временски услови", "Отежани временски услови", "Опасне временске појаве", "ветар", "Јак ветар", "Олујни ветар", "удари до", "Удари ветра до", "видљивост", "Веома слаба видљивост", "ниска облачност", "Ниска облачност", "м", "м/с"],
+  'cnr-Latn': ["Uobičajeni vremenski uslovi", "Otežani vremenski uslovi", "Opasne vremenske pojave", "vjetar", "Jak vjetar", "Olujni vjetar", "udari do", "Udari vjetra do", "vidljivost", "Veoma slaba vidljivost", "niska oblačnost", "Niska oblačnost", "m", "m/s"],
+  'bs': ["Uobičajeni vremenski uslovi", "Otežani vremenski uslovi", "Opasne vremenske pojave", "vjetar", "Jak vjetar", "Olujni vjetar", "udari do", "Udari vjetra do", "vidljivost", "Veoma slaba vidljivost", "niska oblačnost", "Niska oblačnost", "m", "m/s"],
+  'cnr-Cyrl': ["Уобичајени временски услови", "Отежани временски услови", "Опасне временске појаве", "вјетар", "Јак вјетар", "Олујни вјетар", "удари до", "Удари вјетра до", "видљивост", "Веома слаба видљивост", "ниска облачност", "Ниска облачност", "м", "м/с"],
+}
+const warningKeys = new Map([airportTerms.ru,airportTerms.en].flatMap(row=>row.map((term,i)=>[term,i])))
+const warningPattern = new RegExp('(?<![\\p{L}\\p{N}])('+[...warningKeys.keys()].sort((a,b)=>b.length-a.length).join('|')+')(?![\\p{L}\\p{N}])','gu')
+export function airportWarningLabel(text,lang=getWebLang()){
+  const labels=airportTerms[lang] || airportTerms.en
+  return String(text).replace(warningPattern,term=>labels[warningKeys.get(term)])
+}
+
 export function weatherLabel(text, en = getWebLang() !== 'ru') {
   const raw = String(text || '')
   const lang = resolveLang(en)
   if (!raw) return raw
   const [,arrival,wind] = routeTerms[lang] || routeTerms.en
   const prepared = raw.replace(/(^|[ ·/])(К прилёту|On arrival)(?= ·|$)/gi, (_,sep)=>sep+arrival)
-    .replace(/(^|[ ·/])(ветер|wind)(?= [-+]?\d)/gi, (_,sep)=>sep+wind)
+    .replace(/(^.*% · )(ветер|wind)(?= [-+]?\d)/i, (_,sep)=>sep+wind)
     .replace(/\brain (?=\d+%)/gi, 'осадки ')
-  if (lang === 'ru') return prepared.replace(/\bm\/s\b/g,'м/с')
-  let out = weatherEn(prepared)
+  if (lang === 'ru') return airportWarningLabel(prepared,lang)
+  let out = airportWarningLabel(weatherEn(prepared),lang)
   if (lang === 'en') return out
   const pack = packFor(lang)
   if (!pack) return out

@@ -1,4 +1,4 @@
-import {cityLabel} from './i18n.mjs'
+import {cityLabel,airportWarningLabel} from './i18n.mjs'
 // Shared interactive airport card used in the main app, Telegram Mini App, and client /track pages.
 // Features: live ticking airport clock, interactive OSM terminal map (zoom + drag),
 // live daylight sun arc, rich WuDailyForecast weather + SVG wind compass + AQI + NOAA Aurora,
@@ -390,7 +390,7 @@ export function openRichAirportDialog({ code, catalog, en = false, lang = null, 
       el(mid, 'small', [desc, cur.feelsLike != null ? `${tr('Ощущ.', 'Feels', activeLang)} ${cur.feelsLike > 0 ? '+' : ''}${cur.feelsLike}°` : ''].filter(Boolean).join(' · '))
       if (cur.windMs != null) {
         const wBox = el(hero, 'div', '', 'apWindPill')
-        el(wBox, 'strong', `${cur.windMs}${cur.gustMs != null && cur.gustMs > cur.windMs ? `–${cur.gustMs}` : ''} ${tr('м/с', 'm/s', activeLang)}`)
+        el(wBox, 'strong', airportWarningLabel('wind',activeLang)+' '+`${cur.windMs}${cur.gustMs != null && cur.gustMs > cur.windMs ? `–${cur.gustMs}` : ''} ${tr('м/с', 'm/s', activeLang)}`)
         if (cur.windDir) el(wBox, 'small', windDirLabel(cur.windDir, activeLang))
       }
       const grid = el(wxContent, 'div', '', 'airportTiles')

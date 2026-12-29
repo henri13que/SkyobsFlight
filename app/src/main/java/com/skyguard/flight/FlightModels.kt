@@ -566,7 +566,7 @@ fun formatSevereWeatherNoticeRu(ap: AirportMonitorState): String {
     val details = mutableListOf<String>()
 
     val wxDecoded = decodeMetarPhenomenaRu(ap.phenomena)
-        ?: ap.phenomenaRu?.takeIf { it.isNotBlank() && !it.matches(Regex("""[+\-A-Z0-9\s]{1,12}""")) }
+        ?: WuWeatherUtils.localizeWeatherText(ap.phenomenaRu)?.takeIf { it.isNotBlank() && !it.matches(Regex("""[+\-A-Z0-9\s]{1,12}""")) }
     val wxRaw = ap.phenomena?.uppercase().orEmpty()
     if (!wxDecoded.isNullOrBlank()) {
         hazards += wxDecoded
@@ -578,25 +578,33 @@ fun formatSevereWeatherNoticeRu(ap: AirportMonitorState): String {
 
     val wind = ap.windMs
     val gust = ap.gustMs
+    val speedUnit = tr("м/с", "m/s")
+    val meter = tr("м", "m")
+    val windLabel = tr("ветер", "wind")
+    val gustLabel = tr("порывы до", "gusts up to")
+    fun withGusts(label: String) = "$label $wind $speedUnit, $gustLabel $gust $speedUnit"
     when {
-        gust != null && gust >= 18 -> hazards += if (wind != null && wind > 0) tr("Сильный ветер $wind м/с, порывы до $gust м/с", "Strong wind $wind m/s, gusts up to $gust m/s") else tr("Порывы ветра до $gust м/с", "Wind gusts up to $gust m/s")
-        wind != null && wind >= 18 -> hazards += tr("Штормовой ветер $wind м/с", "Storm-force wind $wind m/s")
-        gust != null && gust >= 12 -> details += if (wind != null && wind > 0) tr("ветер $wind м/с, порывы до $gust м/с", "wind $wind m/s, gusts up to $gust m/s") else tr("порывы до $gust м/с", "gusts up to $gust m/s")
-        wind != null && wind > 0 -> details += tr("ветер $wind м/с", "wind $wind m/s")
+        gust != null && gust >= 18 -> hazards += if (wind != null && wind > 0)
+            withGusts(tr("Сильный ветер", "Strong wind"))
+        else tr("Порывы ветра до", "Wind gusts up to") + " $gust $speedUnit"
+        wind != null && wind >= 18 -> hazards += tr("Штормовой ветер", "Storm-force wind") + " $wind $speedUnit"
+        gust != null && gust >= 12 -> details += if (wind != null && wind > 0)
+            withGusts(windLabel) else "$gustLabel $gust $speedUnit"
+        wind != null && wind > 0 -> details += "$windLabel $wind $speedUnit"
     }
 
     ap.visibilityMeters?.let { vis ->
-        val visText = if (vis >= 1000) "%.1f".format(uiTextLocale(), vis / 1000.0).removeSuffix(",0").removeSuffix(".0") + tr(" км", " km") else tr("$vis м", "$vis m")
+        val visText = if (vis >= 1000) "%.1f".format(uiTextLocale(), vis / 1000.0).removeSuffix(",0").removeSuffix(".0") + tr(" км", " km") else "$vis $meter"
         when {
-            vis < 1000 -> hazards += tr("Очень низкая видимость ($visText)", "Very low visibility ($visText)")
-            vis < 3000 -> details += tr("видимость $visText", "visibility $visText")
+            vis < 1000 -> hazards += tr("Очень низкая видимость", "Very low visibility") + " ($visText)"
+            vis < 3000 -> details += tr("видимость", "visibility") + " $visText"
         }
     }
 
     ap.cloudCeilingMeters?.let { ceil ->
         when {
-            ceil < 100 -> hazards += tr("Низкая облачность (~$ceil м)", "Low cloud (~$ceil m)")
-            ceil < 200 -> details += tr("низкая облачность (~$ceil м)", "low cloud (~$ceil m)")
+            ceil < 100 -> hazards += tr("Низкая облачность", "Low cloud") + " (~$ceil $meter)"
+            ceil < 200 -> details += tr("низкая облачность", "low cloud") + " (~$ceil $meter)"
         }
     }
 
