@@ -262,6 +262,10 @@ test('airport badges, low cloud, gusts and visibility use the same ten locales a
     const pack=lang==='ru'||lang==='en'?null:JSON.parse(source('../app/src/main/resources/i18n/tr-'+lang+'.json'))
     const t=pack?keys.map(key=>pack[key]):lang==='ru'?ru:keys
     for(const [i,key] of keys.entries()){
+      if(key==='m'){
+        assert.equal(airportWarningLabel('m · м · 183 m · 183 м',lang),`m · м · 183 ${t[i]} · 183 ${t[i]}`,lang)
+        continue
+      }
       assert.equal(airportWarningLabel(key,lang),t[i],lang+' '+key)
       assert.equal(airportWarningLabel(ru[i],lang),t[i],lang+' '+ru[i])
     }
@@ -289,5 +293,17 @@ test('saved Moscow route and interactive map labels follow each app language',as
     assert.equal(localPort(data,'VKO',lang)[0],city,lang)
     const labels=mapText(lang)
     if(lang!=='en') assert.doesNotMatch([labels.title,labels.departure,labels.arrival].join(' '),/Interactive map|Departure|Arrival/)
+  }
+})
+
+test('tracking text uses the explicit locale and preserves standalone letters',async()=>{
+  const {ageLabel,airportWarningLabel,weatherLabel,statusLabel}=await import('./i18n.mjs')
+  const {connectionDuration}=await import('./routes.mjs')
+  for(const lang of ["ru","en","sr","cnr-Cyrl","sr-Latn","cnr-Latn","hr","bs","de","es"]){
+    assert.equal(airportWarningLabel('m · м',lang),'m · м')
+    assert.match(connectionDuration(65*60000,lang),/1.*5/)
+    assert.ok(statusLabel('По расписанию',lang))
+    assert.equal(weatherLabel('wind 4 m/s',lang),airportWarningLabel('wind 4 m/s',lang))
+    if(lang!=='en')assert.doesNotMatch(ageLabel('12 лет (первый полёт в 2014 г.)',lang),/years|first flight/)
   }
 })

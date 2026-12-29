@@ -832,7 +832,11 @@ const warningKeys = new Map([airportTerms.ru,airportTerms.en].flatMap(row=>row.m
 const warningPattern = new RegExp('(?<![\\p{L}\\p{N}])('+[...warningKeys.keys()].sort((a,b)=>b.length-a.length).join('|')+')(?![\\p{L}\\p{N}])','gu')
 export function airportWarningLabel(text,lang=getWebLang()){
   const labels=airportTerms[lang] || airportTerms.en
-  return String(text).replace(warningPattern,term=>labels[warningKeys.get(term)])
+  return String(text).replace(warningPattern,(term,match,offset,input)=>{
+    // A standalone M can be a terminal or a name. Only localize metre units after a number.
+    if((term==='m'||term==='м')&&!/\d\s*$/u.test(input.slice(0,offset)))return term
+    return labels[warningKeys.get(term)]
+  })
 }
 
 export function weatherLabel(text, en = getWebLang() !== 'ru') {
@@ -859,8 +863,18 @@ export function weatherLabel(text, en = getWebLang() !== 'ru') {
 
 export function ageLabel(age, en = getWebLang() !== 'ru') {
   const s = String(age || '')
-  const m = en && /^(\d+) (?:год|года|лет) \((первый полёт|выпущен) в (\d{4}) г\.\)$/.exec(s)
+  const lang = resolveLang(en)
+  const m = lang !== 'ru' && /^(\d+) (?:год|года|лет) \((первый полёт|выпущен) в (\d{4}) г\.\)$/.exec(s)
   if (!m) return s
+  if(lang!=='en'){
+    const [age,unit,built,first]={
+      de:['Alter','J.','Baujahr','Erstflug'],es:['Edad',m[1]==='1'?'año':'años','Fabricación','Primer vuelo'],
+      hr:['Starost','god.','Proizvodnja','Prvi let'],bs:['Starost','god.','Proizvodnja','Prvi let'],
+      'sr-Latn':['Starost','god.','Proizvodnja','Prvi let'],'cnr-Latn':['Starost','god.','Proizvodnja','Prvi let'],
+      sr:['Старост','год.','Производња','Први лет'],'cnr-Cyrl':['Старост','год.','Производња','Први лет'],
+    }[lang]
+    return `${age} ${m[1]} ${unit} · ${m[2]==='выпущен'?built:first} ${m[3]}`
+  }
   return `${m[1]} ${m[1] === '1' ? 'year' : 'years'} (${m[2] === 'выпущен' ? 'built' : 'first flight'} in ${m[3]})`
 }
 

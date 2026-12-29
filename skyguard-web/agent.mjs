@@ -1,5 +1,5 @@
 import {cityLabel} from './i18n.mjs'
-import {wall,duration,draw,km,localPort,friendlyTimeZone} from './routes.mjs'
+import {wall,connectionDuration,draw,km,localPort,friendlyTimeZone} from './routes.mjs'
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
 import {openRichAirportDialog,renderFavtBrief} from './airport-card.mjs'
@@ -292,7 +292,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const opCode=r.operatingCarrier?.trim()?.toUpperCase()
   const flightCode=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
   const opName=opCode&&opCode!==flightCode?(catalog?.airlines?.[opCode]||opCode):null
-  const flightDur=!timeUnknown&&arr>dep?duration(arr-dep,en):null
+  const flightDur=!timeUnknown&&arr>dep?connectionDuration(arr-dep,lang):null
   const routeKm=a&&b?km(a,b)+t(' км',' km'):null
   const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline,opName?(en?'Operated by ':'Факт. перевозчик: ')+opName:null].filter(Boolean)
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
@@ -305,7 +305,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000,Boolean(r.approx)]:null
   if(a&&b&&!preview&&opts.map!==false){
     const map=element(card,'canvas');map.width=660;map.height=206
-    draw(map,localPort(catalog,r.from,lang),localPort(catalog,r.to,lang),catalog.lines,point,en)
+    draw(map,localPort(catalog,r.from,lang),localPort(catalog,r.to,lang),catalog.lines,point,lang)
     const ageMin=point?Math.max(0,Math.floor((now-r.signal)/60000)):0
     const ageTxt=ageMin===0?t('<1 мин назад','<1 min ago'):ageMin>=60?Math.floor(ageMin/60)+t(' ч ','h ')+(ageMin%60?ageMin%60+t(' мин назад','m ago'):t('назад','ago')):ageMin+t(' мин назад',' min ago')
     const approxTxt=point&&r.approx?t(' · район приёмника (без GPS)',' · receiver area (no GPS)'):''
@@ -313,7 +313,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     if(point&&(Number.isFinite(r.altitudeM)||Number.isFinite(r.speedKmh)||r.onGround)){
       const parts=[]
       if(r.onGround)parts.push(t('На земле','On ground'))
-      else if(Number.isFinite(r.altitudeM))parts.push(r.altitudeM.toLocaleString(en?'en-GB':'ru')+t(' м',' m'))
+      else if(Number.isFinite(r.altitudeM))parts.push(r.altitudeM.toLocaleString(loc)+t(' м',' m'))
       if(Number.isFinite(r.speedKmh))parts.push(r.speedKmh+t(' км/ч',' km/h'))
       if(Number.isFinite(r.heading))parts.push(Math.round(r.heading)+'°')
       if(parts.length)element(card,'small',parts.join(' · '),'telemetryLine')
@@ -322,7 +322,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   if(timeUnknown){
     element(card,'small',t('Время не указано','Time not specified'),'mapEta')
   }else if(!/отмен|изменён маршрут/i.test(r.status||'')&&arr>dep){
-    const dur=ms=>duration(ms,en)
+    const dur=ms=>connectionDuration(ms,lang)
     const remKm=point&&b&&!r.arrActual?km(point,b):null
     const groundTouchdown=departed&&!landed&&detectLandingTrigger(r,b,now)
     const awaitingDeparture=!departed&&!landed&&now>=dep&&now<arr
@@ -393,8 +393,8 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       const weather=r[side+'Weather']
       if(weather){
         const temp=Number(weather.match(/(-?\d+(?:\.\d+)?)\s*°/)?.[1])
-        const chip=element(route,'div',compactWeather(weatherLabel(weather,Boolean(en))),'wx '+(temp<0?'frost':temp>28?'hot':''))
-        chip.title=weatherLabel(weather,Boolean(en))
+        const chip=element(route,'div',compactWeather(weatherLabel(weather,lang)),'wx '+(temp<0?'frost':temp>28?'hot':''))
+        chip.title=weatherLabel(weather,lang)
       }else element(route,'span','','wxEmpty')
     }
   }
@@ -405,7 +405,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
       else element(route,'span','','wxEmpty')
     }
   }
-  if(!/отмен|cancel/i.test(statusStr))renderFavtBrief(card,{favt:opts.favt,from:r.from,to:r.to,catalog,en:Boolean(en),departed,landed})
+  if(!/отмен|cancel/i.test(statusStr))renderFavtBrief(card,{favt:opts.favt,from:r.from,to:r.to,catalog,lang,departed,landed})
   const factDefs=departed
     ?[['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]
     :[['departureTerminal',t('Терминал вылета','Departure terminal')],['checkIn',t('Стойки регистрации','Check-in')],['gate',t('Выход на посадку','Gate')],['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]
@@ -416,7 +416,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     element(field,'strong',r[k]||'—',r[k]?'':'unknown')
   }
   const aircraftAge=r.age||formatAircraftAge(curatedAircraftInfo(r.registration)?.firstFlight||curatedAircraftInfo(r.registration)?.year)
-  const info=[r.model,r.registration,ageLabel(aircraftAge,Boolean(en))].filter(Boolean).join(' · ')
+  const info=[r.model,r.registration,ageLabel(aircraftAge,lang)].filter(Boolean).join(' · ')
   if(info)element(card,'p',t('Борт · ','Aircraft · ')+info)
   if(r.photo&&r.credit&&!preview){
     const link=element(card,'a','© '+r.credit+(r.license?' · '+r.license:''));link.href=r.photoPage;link.rel='noreferrer';link.target='_blank'
@@ -425,7 +425,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   if(history.length){
     const d=element(card,'details');element(d,'summary',t('Изменения','Changes')+' · '+history.length)
     for(const e of history){
-      const val=v=>typeof v==='number'?stamp(v):statusLabel(v,Boolean(en))
+      const val=v=>typeof v==='number'?stamp(v):statusLabel(v,lang)
       element(d,'p',stamp(e.at)+' · '+({gate:t('Выход','Gate'),status:t('Статус','Status'),depEstimate:t('Вылет','Departure'),arrEstimate:t('Прилёт','Arrival'),departureTerminal:t('Терминал вылета','Departure terminal'),arrivalTerminal:t('Терминал прилёта','Arrival terminal')})[e.field]+' · '+val(e.from)+' → '+val(e.to))
     }
   }
