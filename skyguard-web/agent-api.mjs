@@ -655,7 +655,7 @@ export async function clientBot(request,env){
       await telegramSend(env,id,activeLang==='ru'
         ?'✈️ SkyObs — трекер рейсов, посадочных талонов и статистики полётов\n\n'+
         '• Статус, выходы, стойки, терминалы и багаж\n'+
-        '• Позиция борта, погода и пересадки (MCT)\n'+
+        '• Позиция борта, погода и минимальное время пересадки\n'+
         '• Уникальная статистика по CSV из myFR24 / Flightradar24\n'+
         '• Личные API-ключи (инструкции внутри приложения), без рекламы и подписок\n\n'+
         'Чтобы включить уведомления по рейсу, откройте ссылку отслеживания SkyObs и нажмите «Включить уведомления Telegram».\n\n'+
@@ -664,7 +664,7 @@ export async function clientBot(request,env){
         'Отключить все уведомления — /stop'
         :'✈️ SkyObs — flight tracker, boarding pass wallet & flight stats\n\n'+
         '• Status, gates, check-in desks, terminals and baggage\n'+
-        '• Aircraft position, airport weather & connections (MCT)\n'+
+        '• Aircraft position, airport weather and minimum connection times\n'+
         '• Personal stats from myFR24 / Flightradar24 CSV import\n'+
         '• Personal API keys (guides inside the app), no ads or subscriptions\n\n'+
         'To turn on notifications for a flight, open its SkyObs tracking link and press “Enable Telegram alerts”.\n\n'+

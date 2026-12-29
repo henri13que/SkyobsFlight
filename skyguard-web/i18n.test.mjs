@@ -116,7 +116,7 @@ test('routes, sharing and airport facts have an English form', () => {
   const a = { number: 'SU1', from: 'LED', to: 'SVO', departure: 1000, arrival: 3600000 }
   const b = { number: 'SU2', from: 'SVO', to: 'IST', departure: 3600000 + 1800000, arrival: 3600000 * 5 }
   assert.equal(duration(90060000, true), '1d 1h 1m')
-  assert.equal(connection(a, b, {}, true), 'Below MCT · 30m (MCT ≈ 45 min)')
+  assert.equal(connection(a, b, {}, true), 'Short connection · 30m (Minimum connection time ≈ 45 min)')
   assert.match(connection(a, { ...b, from: 'DME', departure: 36000000, arrival: 40000000 }, {}, true), /^Airport change · SVO → DME · 9h$/)
   assert.ok(!cyrillic.test(JSON.stringify(estimateMct(a, b, {}, true))))
   assert.ok(!cyrillic.test(shareText({ ...a, terminal: 'B' }, 'UTC', true)))

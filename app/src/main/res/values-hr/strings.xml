@@ -284,7 +284,7 @@
     <string name="fl_candidates_n">kandidati %1$d</string>
     <string name="fl_close_track">Zatvori trag</string>
     <string name="fl_conn_airport_change">Presjedanje s promjenom zračne luke</string>
-    <string name="fl_conn_below_mct">Ispod MCT</string>
+    <string name="fl_conn_below_mct">Premalo vremena za presjedanje</string>
     <string name="fl_conn_risk">Rizik propuštanja presjedanja</string>
     <string name="fl_conn_to_dep">Presjedanje</string>
     <string name="fl_conn_to_gate">Do zatvaranja izlaza</string>
@@ -314,7 +314,7 @@
     <string name="fl_manual_prefix">Ručno: %1$s</string>
     <string name="fl_manual_tracker_hint">Dovoljno je jedno polje (ICAO24 ili pozivni znak). Ručni način onemogućuje dvostruku provjeru i prati do slijetanja.</string>
     <string name="fl_manual_tracker_title">Ručno praćenje letova</string>
-    <string name="fl_mct_line">MCT ≈ %1$d min · %2$s (%3$s)</string>
+    <string name="fl_mct_line">Minimalno vrijeme presjedanja ≈ %1$d min · %2$s (%3$s)</string>
     <string name="fl_mins_ago">%1$s · prije %2$d min</string>
     <string name="fl_next_check_after">Sljedeća automatska provjera nakon %1$s</string>
     <string name="fl_no_http_code">Nema koda</string>
@@ -810,7 +810,7 @@
     <string name="to_airport322">%1$d km do zračne luke</string>
     <string name="todo321">Preostali zadaci</string>
     <string name="transfer_empty">Nema nadolazećih presjedanja</string>
-    <string name="transfer_widget_desc">Odbrojavanje do zatvaranja izlaza i rizik presjedanja (MCT).</string>
+    <string name="transfer_widget_desc">Odbrojavanje do zatvaranja izlaza i rizik presjedanja.</string>
     <string name="transfer_widget_name">SkyObs · Presjedanje</string>
     <string name="trip_active">Trenutačno</string>
     <string name="trip_add_flight">Dodaj let</string>

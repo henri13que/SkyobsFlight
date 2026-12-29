@@ -1,4 +1,6 @@
 {
+  "Airport change": "Cambio de aeropuerto",
+  "Terminal change": "Cambio de terminal",
   "\nThe flights are counted. Check the codes in the logbook entries. A line needs both airports.": "\nSe contaron los vuelos. Revisa los códigos en las entradas del registro. Una línea necesita ambos aeropuertos.",
   "\nThe linked card from the import may also stop being tracked.": "\nEs posible que la tarjeta vinculada de la importación también deje de rastrearse.",
   "   Countries incl. transfers · ": "   Países incl. escalas · ",

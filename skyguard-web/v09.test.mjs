@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { estimateMct, connection, friendlyTimeZone } from './routes.mjs'
+import { estimateMct, connection, connectionLabels, friendlyTimeZone } from './routes.mjs'
 import { saveLocalKey, readLocalKeys, removeLocalKey } from './sources.mjs'
 import { calendar } from './model.mjs'
 import { parseIcsFlights } from './ics.mjs'
@@ -28,7 +28,7 @@ test('estimateMct and connection flag risky airport, terminal and international 
     { number: 'VS22', from: 'IAD', to: 'LHR', departure: base + 120 * 60000, arrival: base + 9 * 3600000 },
     catalog.airports,
   )
-  assert.match(airportSwitch, /Ниже MCT/)
+  assert.match(airportSwitch, /Недостаточно времени на пересадку/)
   assert.match(airportSwitch, /150 мин/)
 
   const termSwitch = estimateMct(
@@ -135,4 +135,23 @@ test('calendar times without Z are local at the airport or in the named zone', (
   assert.equal(named.departure, Date.UTC(2027, 1, 10, 7))
   assert.equal(named.arrival, Date.UTC(2027, 1, 10, 18))
   assert.equal(read('DTSTART;TZID=Moscow Time:20270210T100000', 'DTEND:20270210T180000Z').departure, Date.UTC(2027, 1, 10, 7))
+})
+
+test('connection explanations match Android for every supported language',()=>{
+  const a={from:'VKO',to:'IST',arrival:0}, b={from:'IST',to:'CDG',departure:475*60000}
+  for(const [lang,suffix] of Object.entries({"ru":"","en":"-en","sr":"-sr","cnr-Cyrl":"-sr-rME","sr-Latn":"-b+sr+Latn","cnr-Latn":"-bs-rME","hr":"-hr","bs":"-bs","de":"-de","es":"-es"})){
+    const words=connectionLabels(lang)
+    const file=lang==='ru'||lang==='en'?'strings_ui.xml':'strings.xml'
+    const xml=readFileSync(new URL(`../app/src/main/res/values${suffix}/${file}`,import.meta.url),'utf8')
+    assert.ok(xml.includes(`name="fl_mct_line">${words.minimum} ≈`),lang)
+    assert.ok(xml.includes(`name="fl_conn_below_mct">${words.short}</string>`),lang)
+    const estimate=estimateMct(a,b,catalog.airports,lang)
+    assert.equal(estimate.minutes,60)
+    const heading=connection(a,b,catalog.airports,lang)
+    assert.match(heading,/IST.*7.*55/)
+    if(lang==='sr-Latn')assert.equal(heading,'Presedanje · IST · 7 h 55 min')
+    const short=connection(a,{...b,departure:1200000},catalog.airports,lang)
+    assert.ok(short.includes(words.minimum+' ≈ 60'))
+    if(lang!=='en')assert.doesNotMatch([heading,short,...Object.values(words)].join(' '),/MCT|connection|airport change|terminal change|SkyObs estimate/i)
+  }
 })

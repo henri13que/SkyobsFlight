@@ -1,4 +1,4 @@
-import {cityLabel,intlLocale} from './i18n.mjs'
+import {cityLabel,intlLocale,tr} from './i18n.mjs'
 const formats=new Map()
 export function wall(t,z){
   if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat('sv-SE',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))
@@ -77,16 +77,40 @@ export function friendlyTimeZone(zoneId,at=Date.now(),english=false){
   if(!label)label=clean.split('/').pop().replaceAll('_',' ')
   return offset?label+' · '+offset:label
 }
+const transferTexts={
+  'ru': ["Минимальное время пересадки", "Недостаточно времени на пересадку", "Смена аэропорта", "Смена терминала", "международная пересадка", "внутренняя пересадка", "Оценка SkyObs", "Риск пропустить пересадку", "мин"],
+  'en': ["Minimum connection time", "Short connection", "Airport change", "Terminal change", "international connection", "domestic connection", "SkyObs estimate", "Risk of missing the connection", "min"],
+  'hr': ["Minimalno vrijeme presjedanja", "Premalo vremena za presjedanje", "Promjena zračne luke", "Promjena terminala", "međunarodno presjedanje", "domaće presjedanje", "Procjena SkyObsa", "Rizik od propuštanja leta", "min"],
+  'bs': ["Minimalno vrijeme presjedanja", "Premalo vremena za presjedanje", "Promjena aerodroma", "Promjena terminala", "međunarodno presjedanje", "domaće presjedanje", "Procjena SkyObsa", "Rizik od propuštanja leta", "min"],
+  'sr-Latn': ["Minimalno vreme presedanja", "Premalo vremena za presedanje", "Promena aerodroma", "Promena terminala", "međunarodno presedanje", "domaće presedanje", "Procena SkyObs-a", "Rizik od propuštanja leta", "min"],
+  'sr': ["Минимално време преседања", "Премало времена за преседање", "Промена аеродрома", "Промена терминала", "међународно преседање", "домаће преседање", "Процена SkyObs-а", "Ризик од пропуштања лета", "мин"],
+  'cnr-Cyrl': ["Минимално вријеме пресједања", "Премало времена за пресједање", "Промјена аеродрома", "Промјена терминала", "међународно пресједање", "домаће пресједање", "Процјена SkyObs-а", "Ризик од пропуштања лета", "мин"],
+  'de': ["Mindestumsteigezeit", "Zu wenig Zeit zum Umsteigen", "Flughafenwechsel", "Terminalwechsel", "internationaler Anschluss", "Inlandsanschluss", "SkyObs-Schätzung", "Anschluss gefährdet", "Min."],
+  'es': ["Tiempo mínimo de conexión", "Tiempo insuficiente para la conexión", "Cambio de aeropuerto", "Cambio de terminal", "conexión internacional", "conexión nacional", "Estimación de SkyObs", "Riesgo de perder la conexión", "min"],
+  'cnr-Latn': ["Minimalno vrijeme presjedanja", "Premalo vremena za presjedanje", "Promjena aerodroma", "Promjena terminala", "međunarodno presjedanje", "domaće presjedanje", "Procjena SkyObsa", "Rizik od propuštanja leta", "min"],
+}
+const connectionLanguage=lang=>typeof lang==='string'?lang:lang?'en':'ru'
+export function connectionLabels(lang){
+  const [minimum,short,airport,terminal,international,domestic,source,risk,min]=transferTexts[connectionLanguage(lang)]||transferTexts.en
+  return {minimum,short,airport,terminal,international,domestic,source,risk,min}
+}
+export function connectionDuration(ms,lang){
+  const code=connectionLanguage(lang)
+  if(code==='ru'||code==='en')return duration(ms,code==='en')
+  const mins=Math.ceil(Math.abs(ms)/60000)
+  const hour=code==='sr'||code==='cnr-Cyrl'?'ч':code==='de'?'Std.':'h'
+  return [mins>=60?Math.floor(mins/60)+' '+hour:'',mins%60||!mins?mins%60+' '+connectionLabels(lang).min:''].filter(Boolean).join(' ')
+}
 export function estimateMct(a,b,airports={},english=false){
   if(!a||!b)return null
-  const t=(ru,en)=>english?en:ru
-  const source=t('Оценка SkyObs · эвристика','SkyObs estimate · heuristic')
-  if(a.to!==b.from)return{minutes:150,reason:t('смена аэропорта ','airport change ')+a.to+' → '+b.from,source}
+  const words=connectionLabels(english)
+  const source=words.source
+  if(a.to!==b.from)return{minutes:150,reason:words.airport+' '+a.to+' → '+b.from,source}
   const t1=a.arrivalTerminal?.trim()?.toUpperCase(),t2=b.departureTerminal?.trim()?.toUpperCase()
-  if(t1&&t2&&t1!==t2)return{minutes:75,reason:t('смена терминала ','terminal change ')+t1+' → '+t2,source}
+  if(t1&&t2&&t1!==t2)return{minutes:75,reason:words.terminal+' '+t1+' → '+t2,source}
   const cOrigin=airports[a.from]?.[6],cHub=airports[a.to]?.[6],cDest=airports[b.to]?.[6]
   const intl=(cOrigin&&cHub&&cOrigin!==cHub)||(cDest&&cHub&&cDest!==cHub)||(cOrigin&&cDest&&cOrigin!==cDest)
-  return intl?{minutes:60,reason:t('международная стыковка','international connection'),source}:{minutes:45,reason:t('внутренняя стыковка','domestic connection'),source}
+  return intl?{minutes:60,reason:words.international,source}:{minutes:45,reason:words.domestic,source}
 }
 export function connection(a,b,airports={},english=false){
   if(!a||!b||a.demo||b.demo||a.timeUnknown||b.timeUnknown||[a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return ''
@@ -95,15 +119,15 @@ export function connection(a,b,airports={},english=false){
     const p1=airports?.[a.to],p2=airports?.[b.from]
     if(p1&&p2&&km(p1,p2)>150)return ''
   }
-  const t=(ru,en)=>english?en:ru
+  const words=connectionLabels(english)
   const planned=b.departure-a.arrival
   const delta=(b.dep?.time??b.departure)-(a.arr?.time??a.arrival)
   if(!Number.isFinite(delta)||delta>=86400000)return ''
-  if(delta<0)return planned>=0&&planned<86400000?t('Риск пропустить пересадку','Risk of missing the connection')+' · −'+duration(delta,english):''
+  if(delta<0)return planned>=0&&planned<86400000?words.risk+' · −'+connectionDuration(delta,english):''
   const mins=Math.floor(delta/60000)
-  const mct=estimateMct(a,b,airports)
-  if(mct&&mins<mct.minutes)return t('Ниже MCT','Below MCT')+' · '+duration(mins*60000,english)+' (MCT ≈ '+mct.minutes+t(' мин',' min')+')'
-  return (a.to!==b.from?t('Смена аэропорта','Airport change')+' · '+a.to+' → '+b.from:t('Пересадка','Connection')+' · '+a.to)+' · '+duration(mins*60000,english)
+  const mct=estimateMct(a,b,airports,english)
+  if(mct&&mins<mct.minutes)return words.short+' · '+connectionDuration(mins*60000,english)+' ('+words.minimum+' ≈ '+mct.minutes+' '+words.min+')'
+  return (a.to!==b.from?words.airport+' · '+a.to+' → '+b.from:tr('Пересадка','Connection',connectionLanguage(english))+' · '+a.to)+' · '+connectionDuration(mins*60000,english)
 }
 export function chains(rows,now,airports={}){
   const sorted=[...rows].sort((a,b)=>(a.dep?.time??a.departure)-(b.dep?.time??b.departure))

@@ -215,6 +215,21 @@ class AppFlowTest {
         }
     }
 
+    @Test fun visaTileExplainsUnavailableLanguage() {
+        locales.applicationLocales = LocaleList.forLanguageTags("sr-Latn")
+        open()
+        val minimum = text(R.string.fl_mct_line)
+        assertTrue(minimum.startsWith("Minimalno vreme presedanja"))
+        assertEquals("Letovi", text(R.string.legs321))
+        press(hasContentDescription(text(R.string.ui_settings)) and hasClickAction())
+        val tile = hasText(text(R.string.visa_scope_title)) and isToggleable()
+        waitFor(tile)
+        screen.onNode(tile).performScrollTo().assertIsDisplayed().assertIsNotEnabled().assertIsOff()
+            .assert(hasText(text(R.string.visa_scope_citizens), substring = true))
+            .assert(hasText(text(R.string.visa_scope_languages), substring = true))
+            .assert(hasText(text(R.string.visa_scope_notice)))
+    }
+
     @Test fun languageAndThemeAreRemembered() {
         open()
         choose(R.string.theme_dark)

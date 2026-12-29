@@ -284,7 +284,7 @@
     <string name="fl_candidates_n">Kandidaten %1$d</string>
     <string name="fl_close_track">Track schließen</string>
     <string name="fl_conn_airport_change">Umstieg mit Flughafenwechsel</string>
-    <string name="fl_conn_below_mct">Unter MCT</string>
+    <string name="fl_conn_below_mct">Zu wenig Zeit zum Umsteigen</string>
     <string name="fl_conn_risk">Risiko eines verpassten Anschlusses</string>
     <string name="fl_conn_to_dep">Umstieg</string>
     <string name="fl_conn_to_gate">Bis Gate-Schluss</string>
@@ -314,7 +314,7 @@
     <string name="fl_manual_prefix">Manuell: %1$s</string>
     <string name="fl_manual_tracker_hint">Ein Feld (ICAO24 oder Rufzeichen) genügt. Der manuelle Modus deaktiviert die Doppelprüfung und verfolgt bis zur Landung.</string>
     <string name="fl_manual_tracker_title">Manueller Flug-Tracker</string>
-    <string name="fl_mct_line">MCT ≈ %1$d Min. · %2$s (%3$s)</string>
+    <string name="fl_mct_line">Mindestumsteigezeit ≈ %1$d Min. · %2$s (%3$s)</string>
     <string name="fl_mins_ago">%1$s · vor %2$d Min.</string>
     <string name="fl_next_check_after">Nächste Auto-Prüfung nach %1$s</string>
     <string name="fl_no_http_code">Kein Code</string>
@@ -814,7 +814,7 @@
     <string name="to_airport322">%1$d km bis zum Flughafen</string>
     <string name="todo321">Offene Aufgaben</string>
     <string name="transfer_empty">Keine anstehenden Anschlussflüge</string>
-    <string name="transfer_widget_desc">Countdown bis Gate-Schluss und MCT-Umsteigerisiko.</string>
+    <string name="transfer_widget_desc">Countdown bis Gate-Schluss und Umsteigerisiko.</string>
     <string name="transfer_widget_name">SkyObs · Anschluss</string>
     <string name="trip_active">Aktuell</string>
     <string name="trip_add_flight">Flug hinzufügen</string>

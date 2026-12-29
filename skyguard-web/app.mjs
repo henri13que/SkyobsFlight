@@ -44,7 +44,7 @@ import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
-import {identifyLegs,wall,instant,km,duration,connection,draw,localPort,friendlyTimeZone} from './routes.mjs'
+import {identifyLegs,wall,instant,km,duration,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 const $=s=>document.querySelector(s)
@@ -716,7 +716,7 @@ function render(){
       }
       const right=document.createElement('div');right.className='tripGroupRight'
       const meta=document.createElement('span')
-      meta.textContent=tr(group.length+' рейса',group.length+' legs')
+      meta.textContent=tr('Перелёты','Flights')+' · '+group.length
       const splitBtn=document.createElement('button');splitBtn.type='button';splitBtn.className='quiet miniBtn'
       splitBtn.textContent=tr('Разделить','Split')
       splitBtn.onclick=()=>{
@@ -733,11 +733,11 @@ function render(){
       groupHost=wrap
     }
     group.forEach((r,i)=>{
-      const a=group[i-1],msg=connection(a,r,catalog.airports,en())
+      const a=group[i-1],msg=connection(a,r,catalog.airports,getWebLang())
       if(msg){
-        const mct=estimateMct(a,r,catalog.airports,en())
+        const mct=estimateMct(a,r,catalog.airports,getWebLang()),words=connectionLabels(getWebLang())
         const detail=document.createElement('details')
-        detail.className='autoLink'+(/^(?:Ниже MCT|Риск|Below MCT|Risk)/.test(msg)?' risky':'')
+        detail.className='autoLink'+((r.dep?.time??r.departure)-(a.arr?.time??a.arrival)<mct.minutes*60000?' risky':'')
         const heading=document.createElement('summary')
         heading.textContent=msg
         const arrival=a.arr?.time??a.arrival,departure=r.dep?.time??r.departure
@@ -746,15 +746,15 @@ function render(){
           return code+' · '+wall(t,zone).replace('T',' ')+' · '+(!point?tr('план','scheduled'):point.actual?tr('факт','actual'):tr('оценка','estimated'))
         }
         detail.append(heading)
-        const parts=[a.number+' → '+r.number,tr('Прилёт · ','Arrival · ')+value(arrival,a.arr,a.to),
-          tr('Вылет · ','Departure · ')+value(departure,r.dep,r.from)]
-        if(mct)parts.push('MCT ≈ '+mct.minutes+tr(' мин · ',' min · ')+mct.reason+' ('+mct.source+')')
-        if(r.departure>=a.arrival&&r.departure-a.arrival!==departure-arrival)parts.push(tr('По плану · ','Scheduled · ')+duration(r.departure-a.arrival,en()))
+        const parts=[a.number+' → '+r.number,tr('Прилёт','Arrival')+' · '+value(arrival,a.arr,a.to),
+          tr('Вылет','Departure')+' · '+value(departure,r.dep,r.from)]
+        if(mct)parts.push(words.minimum+' ≈ '+mct.minutes+' '+words.min+' · '+mct.reason+' ('+mct.source+')')
+        if(r.departure>=a.arrival&&r.departure-a.arrival!==departure-arrival)parts.push(tr('По плану','Scheduled')+' · '+connectionDuration(r.departure-a.arrival,getWebLang()))
         const sameAp=a.to&&r.from&&a.to===r.from
         const diffTerm=sameAp&&a.arrivalTerminal&&r.departureTerminal&&a.arrivalTerminal!==r.departureTerminal
-        const transferLbl=!sameAp?tr('Пересадка со сменой аэропорта · ','Transfer with airport change · '):diffTerm?tr('Пересадка со сменой терминала · ','Transfer with terminal change · '):tr('Пересадка · ','Transfer · ')
-        if(departure>now&&departure>arrival)parts.push(transferLbl+duration(departure-Math.max(now,arrival),en()))
-        if(r.gate)parts.push(tr('Выход · ','Gate · ')+r.gate)
+        const transferLbl=(!sameAp?words.airport:diffTerm?words.terminal:tr('Пересадка','Transfer'))+' · '
+        if(departure>now&&departure>arrival)parts.push(transferLbl+connectionDuration(departure-Math.max(now,arrival),getWebLang()))
+        if(r.gate)parts.push(tr('Выход','Gate')+' · '+r.gate)
         parts.push(tr('Время на багаж, контроль и дорогу не вычтено.','Time for baggage, security and walking is not deducted.'))
         for(const part of parts){
           const p=document.createElement('p');p.textContent=part;detail.append(p)

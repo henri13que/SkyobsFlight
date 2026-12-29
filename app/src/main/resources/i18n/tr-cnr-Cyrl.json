@@ -1,4 +1,6 @@
 {
+  "Airport change": "Промјена аеродрома",
+  "Terminal change": "Промјена терминала",
   "\nThe flights are counted. Check the codes in the logbook entries. A line needs both airports.": "\nЛетови су пребројани. Провјерите кодове у записима дневника летова. Ред треба оба аеродрома.",
   "\nThe linked card from the import may also stop being tracked.": "\nПовезана картица из увоза такођер се може престати пратити.",
   "   Countries incl. transfers · ": "   Државе укљ. пресједања · ",

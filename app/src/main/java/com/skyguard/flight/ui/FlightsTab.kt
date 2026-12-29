@@ -399,7 +399,7 @@ internal fun FlightsTab(
                                                 listOfNotNull(
                                                     if (group.title != null) routeTitle.takeIf(String::isNotBlank) else null,
                                                     dateLabel.takeIf(String::isNotBlank),
-                                                    com.skyguard.flight.tr("${chain.size} рейса", "${chain.size} legs"),
+                                                    stringResource(R.string.legs321) + " · " + chain.size,
                                                 ).joinToString(" · "),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

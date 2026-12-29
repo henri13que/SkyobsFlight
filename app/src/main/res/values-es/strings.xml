@@ -284,7 +284,7 @@
     <string name="fl_candidates_n">candidatos %1$d</string>
     <string name="fl_close_track">Cerrar ruta</string>
     <string name="fl_conn_airport_change">Conexión con cambio de aeropuerto</string>
-    <string name="fl_conn_below_mct">Por debajo del MCT</string>
+    <string name="fl_conn_below_mct">Tiempo insuficiente para la conexión</string>
     <string name="fl_conn_risk">Riesgo de perder la conexión</string>
     <string name="fl_conn_to_dep">Conexión</string>
     <string name="fl_conn_to_gate">Hasta el cierre de puerta</string>
@@ -314,7 +314,7 @@
     <string name="fl_manual_prefix">Manual: %1$s</string>
     <string name="fl_manual_tracker_hint">Basta un campo (ICAO24 o indicativo). El modo manual desactiva la doble verificación y sigue el vuelo hasta el aterrizaje.</string>
     <string name="fl_manual_tracker_title">Rastreador manual de vuelos</string>
-    <string name="fl_mct_line">MCT ≈ %1$d min · %2$s (%3$s)</string>
+    <string name="fl_mct_line">Tiempo mínimo de conexión ≈ %1$d min · %2$s (%3$s)</string>
     <string name="fl_mins_ago">%1$s · hace %2$d min</string>
     <string name="fl_next_check_after">Próxima comprobación automática tras %1$s</string>
     <string name="fl_no_http_code">Sin código</string>
@@ -814,7 +814,7 @@
     <string name="to_airport322">%1$d km al aeropuerto</string>
     <string name="todo321">Tareas pendientes</string>
     <string name="transfer_empty">Sin conexiones próximas</string>
-    <string name="transfer_widget_desc">Cuenta atrás para el cierre de puerta y riesgo de conexión MCT.</string>
+    <string name="transfer_widget_desc">Cuenta atrás para el cierre de puerta y riesgo de conexión.</string>
     <string name="transfer_widget_name">SkyObs · Conexión</string>
     <string name="trip_active">Actual</string>
     <string name="trip_add_flight">Añadir vuelo</string>

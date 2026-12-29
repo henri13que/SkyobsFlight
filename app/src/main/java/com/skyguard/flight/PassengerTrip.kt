@@ -81,12 +81,12 @@ internal fun estimateConnectionMct(arriving: TripLegView, next: TripLegView): Co
     if (arrAirport == null || depAirport == null) return null
     val heuristic = tr("Оценка SkyObs · эвристика", "SkyObs estimate")
     if (arrAirport != depAirport) {
-        return ConnectionMct(150, tr("смена аэропорта $arrAirport → $depAirport", "airport change $arrAirport → $depAirport"), heuristic)
+        return ConnectionMct(150, tr("Смена аэропорта", "Airport change") + " $arrAirport → $depAirport", heuristic)
     }
     val arrTerm = arriving.flight?.arrival?.displayTerminal?.trim()?.uppercase()?.takeIf(String::isNotBlank)
     val depTerm = next.flight?.departure?.displayTerminal?.trim()?.uppercase()?.takeIf(String::isNotBlank)
     if (arrTerm != null && depTerm != null && arrTerm != depTerm) {
-        return ConnectionMct(75, tr("смена терминала $arrTerm → $depTerm", "terminal change $arrTerm → $depTerm"), heuristic)
+        return ConnectionMct(75, tr("Смена терминала", "Terminal change") + " $arrTerm → $depTerm", heuristic)
     }
     val originCountry = arriving.from?.let { AviationRegistry.findAirport(it, null, null)?.country }
     val hubCountry = AviationRegistry.findAirport(arrAirport, null, null)?.country

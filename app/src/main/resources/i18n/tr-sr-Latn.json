@@ -1,4 +1,6 @@
 {
+  "Airport change": "Promena aerodroma",
+  "Terminal change": "Promena terminala",
   "\nThe flights are counted. Check the codes in the logbook entries. A line needs both airports.": "\nLetovi su izbrojani. Proverite kodove u unosima dnevnika letova. Red zahteva oba aerodroma.",
   "\nThe linked card from the import may also stop being tracked.": "\nPovezana kartica iz uvoza takođe može prestati da se prati.",
   "   Countries incl. transfers · ": "   Države uklj. presedanja · ",
