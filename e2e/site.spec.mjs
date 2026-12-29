@@ -56,8 +56,7 @@ test('посадочный талон добавляется из строки �
   const flight=page.locator('#cards .trackedCard').filter({hasText:'TK414'})
   await expect(flight.locator('.routeMapWrap .clientRoute')).toHaveCount(0)
   await flight.locator('.boardingShortcut button').click()
-  await expect(page.locator('#passViewer')).toBeVisible()
-  await expect(page.locator('#passViewerTitle')).toContainText('TK414')
+  await expect(page.locator('#walletSection .passFace').filter({hasText:'TK414'})).toBeVisible()
 })
 
 test('копия журнала восстанавливается после очистки браузера',async({page})=>{
