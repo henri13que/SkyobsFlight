@@ -1314,6 +1314,12 @@ const [cityNames,cityLetters]=[
 export function cityLabel(catalog,code,lang=getWebLang()){
   const base=catalog?.airports?.[code]?.[0]||'',ru=catalog?.ru?.[code]?.[0]||''
   if(lang==='ru')return ru||base
+  const key=base.trim().toLowerCase()
+  if(['hr','bs','cnr-Latn','sr-Latn'].includes(lang)){
+    return ({moscow:'Moskva',belgrad:'Beograd',belgrade:'Beograd','arnavutköy, istanbul':'Istanbul',istanbul:'Istanbul',paris:'Pariz'})[key]||base||ru
+  }
+  if(lang==='de'&&key==='moscow')return 'Moskau'
+  if(lang==='es')return ({moscow:'Moscú',belgrad:'Belgrado',belgrade:'Belgrado','arnavutköy, istanbul':'Estambul',istanbul:'Estambul',paris:'París'})[key]||base||ru
   if(!['sr','cnr-Cyrl'].includes(lang))return base||ru
   const known=cityNames[base.trim().toLowerCase()]
   if(known)return known

@@ -1,5 +1,6 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.localizedAirportCity
 import com.skyguard.flight.routeObservation
 import com.skyguard.flight.mapAircraft
 import com.skyguard.flight.observedSections
@@ -97,7 +98,7 @@ fun FlightMap(flight: TrackedFlight, modifier: Modifier = Modifier, onVisibility
             factory = { mapView },
             update = { map ->
                 map.applyTheme(sky.dark)
-                render(map, flight, viewport, tick, past, sky)
+                render(map, flight, viewport, tick, past, sky, context)
             },
         )
         Text(
@@ -152,7 +153,7 @@ private class MapViewport {
     var hasLivePulse: Boolean = false
 }
 
-private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, now: Long, past: List<List<com.skyguard.flight.PastPoint>>, sky: SkyColors) {
+private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, now: Long, past: List<List<com.skyguard.flight.PastPoint>>, sky: SkyColors, labelContext: android.content.Context) {
     map.overlays.clear()
     viewport.animatedDash = null
     viewport.hasLivePulse = false
@@ -222,11 +223,11 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
             }
         }
     }
-    dep?.let { endpoint(it, map.context.getString(com.skyguard.flight.R.string.fm_dep_marker, listOfNotNull(flight.departure?.effectiveCity, flight.departure?.iata).joinToString(" ")), true) }
-    arr?.let { endpoint(it, map.context.getString(com.skyguard.flight.R.string.fm_arr_marker, listOfNotNull(flight.arrival?.effectiveCity, flight.arrival?.iata).joinToString(" ")), false) }
+    dep?.let { endpoint(it, labelContext.getString(com.skyguard.flight.R.string.fm_dep_marker, listOfNotNull(labelContext.localizedAirportCity(flight.departure), flight.departure?.iata).joinToString(" ")), true) }
+    arr?.let { endpoint(it, labelContext.getString(com.skyguard.flight.R.string.fm_arr_marker, listOfNotNull(labelContext.localizedAirportCity(flight.arrival), flight.arrival?.iata).joinToString(" ")), false) }
 
     val heading = observation?.headingDeg ?: 0.0
-    if (!current && plane != null) map.overlays += airportMarker(plane, map.context.getString(com.skyguard.flight.R.string.fm_last_pos)).apply {
+    if (!current && plane != null) map.overlays += airportMarker(plane, labelContext.getString(com.skyguard.flight.R.string.fm_last_pos)).apply {
         icon = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
             setColor(0xffc46a00.toInt())

@@ -272,3 +272,14 @@ test('airport badges, low cloud, gusts and visibility use the same ten locales a
       `${t[4]} 9 ${t[13]}, ${t[6]} 22 ${t[13]} · ${t[9]} (800 ${t[12]})`,lang)
   }
 })
+
+test('saved Moscow route and interactive map labels follow each app language',async()=>{
+  const {mapText,localPort}=await import('./routes.mjs')
+  const data=JSON.parse(source('catalog.json'))
+  const names={ru:'Москва',en:'Moscow',de:'Moskau',es:'Moscú',hr:'Moskva',bs:'Moskva','sr-Latn':'Moskva','cnr-Latn':'Moskva',sr:'Москва','cnr-Cyrl':'Москва'}
+  for(const [lang,city] of Object.entries(names)){
+    assert.equal(localPort(data,'VKO',lang)[0],city,lang)
+    const labels=mapText(lang)
+    if(lang!=='en') assert.doesNotMatch([labels.title,labels.departure,labels.arrival].join(' '),/Interactive map|Departure|Arrival/)
+  }
+})

@@ -169,8 +169,25 @@ internal fun AirportEntry.displayName(locale: Locale): String =
 internal fun AirportEntry.displayCity(locale: Locale): String =
     localizedAirportLabel(cityRu, cityEn, locale)
 
-private fun localizedAirportLabel(russian: String, english: String, locale: Locale): String {
-    if (activeUiLang(locale) in setOf("sr", "cnr-Cyrl")) return cyrillicCity(english, russian)
+internal fun localizedAirportLabel(russian: String, english: String, locale: Locale): String {
+    val lang = activeUiLang(locale)
+    if (lang in setOf("sr", "cnr-Cyrl")) return cyrillicCity(english, russian)
+    val key = english.trim().lowercase(Locale.ROOT)
+    when (lang) {
+        "bs", "hr", "sr-Latn", "cnr-Latn" -> when (key) {
+            "moscow" -> return "Moskva"
+            "belgrad", "belgrade" -> return "Beograd"
+            "arnavutköy, istanbul", "istanbul" -> return "Istanbul"
+            "paris" -> return "Pariz"
+        }
+        "de" -> if (key == "moscow") return "Moskau"
+        "es" -> when (key) {
+            "moscow" -> return "Moscú"
+            "belgrad", "belgrade" -> return "Belgrado"
+            "arnavutköy, istanbul", "istanbul" -> return "Estambul"
+            "paris" -> return "París"
+        }
+    }
     val (preferred, alternative) = if (locale.language != "ru") english to russian else russian to english
     return normalizedAirportLabel(preferred) ?: normalizedAirportLabel(alternative).orEmpty()
 }
@@ -219,8 +236,7 @@ internal fun Context.localizedAirportCity(point: FlightEndpoint?): String? =
         } else {
             when (activeUiLang(locale)) {
                 "ru" -> AviationRegistry.russianCity(it.iata) ?: it.city
-                "sr", "cnr-Cyrl" -> cyrillicCity(it.city.orEmpty(), AviationRegistry.russianCity(it.iata).orEmpty())
-                else -> it.city
+                else -> localizedAirportLabel(AviationRegistry.russianCity(it.iata).orEmpty(), it.city.orEmpty(), locale).ifBlank { null }
             }
         }
     }

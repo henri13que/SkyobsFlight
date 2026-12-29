@@ -1,5 +1,6 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.localizedAirportCity
 import com.skyguard.flight.sourceName
 import com.skyguard.flight.tr
 import androidx.compose.ui.res.stringResource
@@ -143,9 +144,9 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RouteCity(Icons.Filled.FlightTakeoff, tr("Вылет", "Departure"), flight.departure?.effectiveCity ?: flight.departure?.iata.orEmpty(),
+        RouteCity(Icons.Filled.FlightTakeoff, tr("Вылет", "Departure"), LocalContext.current.localizedAirportCity(flight.departure) ?: flight.departure?.iata.orEmpty(),
             sky.routeFrom, Modifier.weight(1f), iconFirst = true)
-        RouteCity(Icons.Filled.FlightLand, tr("Прилёт", "Arrival"), flight.arrival?.effectiveCity ?: flight.arrival?.iata.orEmpty(),
+        RouteCity(Icons.Filled.FlightLand, tr("Прилёт", "Arrival"), LocalContext.current.localizedAirportCity(flight.arrival) ?: flight.arrival?.iata.orEmpty(),
             sky.routeTo, Modifier.weight(1f), iconFirst = false)
     }
     val fresh = flight.mapAircraft(now)

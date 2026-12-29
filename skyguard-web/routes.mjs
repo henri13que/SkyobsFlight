@@ -1,4 +1,4 @@
-import {cityLabel,intlLocale,tr} from './i18n.mjs'
+import {cityLabel,intlLocale,tr,getWebLang,resolveLang} from './i18n.mjs'
 const formats=new Map()
 export function wall(t,z){
   if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat('sv-SE',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))
@@ -275,10 +275,22 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   }
 }
 
-export function interactive(parent,a,b,plane,en=false){
+const mapLabels={
+  ru:['Интерактивная карта','Маршрут'],en:['Interactive map','Route'],
+  de:['Interaktive Karte','Route'],es:['Mapa interactivo','Ruta'],
+  hr:['Interaktivna karta','Ruta'],bs:['Interaktivna karta','Ruta'],
+  'sr-Latn':['Interaktivna mapa','Ruta'],'cnr-Latn':['Interaktivna mapa','Ruta'],
+  sr:['Интерактивна мапа','Рута'],'cnr-Cyrl':['Интерактивна мапа','Рута'],
+}
+export function mapText(lang){
+  const [title,route]=mapLabels[lang]||mapLabels.en
+  return {title,route,departure:tr('Вылет','Departure',lang),arrival:tr('Прилёт','Arrival',lang)}
+}
+export function interactive(parent,a,b,plane,en=getWebLang()){
+  const labels=mapText(resolveLang(en))
   const details=document.createElement('details'),title=document.createElement('summary')
   details.className='osmDetails'
-  title.textContent=en?'Interactive map':'Интерактивная карта'
+  title.textContent=labels.title
   details.append(title);parent.append(details)
   details.ontoggle=()=>{
     if(!details.open||details.children.length>1)return
@@ -311,7 +323,7 @@ export function interactive(parent,a,b,plane,en=false){
         marker.style.left=px+'px';marker.style.top=py+'px'
         if(i===2){marker.textContent=plane[6]?'●':'✈︎';marker.style.rotate=((plane[5]??90)-90)+'deg'}
         else{
-          const tag=document.createElement('b');tag.textContent=(i?(en?'To · ':'Прилёт · '):(en?'From · ':'Вылет · '))+(i?b:a)[0]
+          const tag=document.createElement('b');tag.textContent=(i?labels.arrival:labels.departure)+' · '+(i?b:a)[0]
           tag.style.left=(Math.max(80,Math.min(w-80,px))-px)+'px';marker.append(tag)
         }
         layer.append(marker)
@@ -325,7 +337,7 @@ export function interactive(parent,a,b,plane,en=false){
       cx-=(e.clientX-drag[0])/(256*2**z);cy=Math.max(0,Math.min(1,cy-(e.clientY-drag[1])/(256*2**z)))
       layer.style.transform='';drag=null;paint()
     }
-    for(const [name,d] of [['+',1],['−',-1],[en?'Route':'Маршрут',0]]){
+    for(const [name,d] of [['+',1],['−',-1],[labels.route,0]]){
       const button=document.createElement('button');button.type='button';button.textContent=name
       button.onclick=()=>{if(!d)return reset();z=Math.min(15,Math.max(0,z+d));paint()}
       frame.append(button)
