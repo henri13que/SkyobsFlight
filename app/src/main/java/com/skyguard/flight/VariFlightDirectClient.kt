@@ -20,7 +20,8 @@ import java.util.concurrent.atomic.AtomicInteger
 internal const val VARIFLIGHT_DEFAULT_MCP_URL = "https://ai.variflight.com/servers/aviation/mcp"
 internal const val VARIFLIGHT_CN_MCP_URL = "https://c-gw.variflight.com/chat_message/mcp/api"
 
-internal fun isVariFlightBearerKey(key: String): Boolean = key.startsWith("vf_usr_", ignoreCase = true)
+internal fun isVariFlightBearerKey(key: String): Boolean =
+    key.startsWith("vf_usr_", ignoreCase = true) || key.startsWith("sk-user-", ignoreCase = true)
 
 internal data class VariFlightStream(val endpoint: String, val key: String)
 

@@ -77,16 +77,21 @@ test('text answers in Python notation are understood',async()=>{
   assert.equal(r.data.rows[0].gate,'')
 })
 
-test('vf_usr_ keys route to Chinese VariFlight MCP with Bearer auth and getFlightStatus',async()=>{
-  let seenUrl='',seenHeaders=null,seenBody=null
+test('vf_usr_ and sk-user- keys route to Chinese VariFlight MCP with Bearer auth and getFlightStatus',async()=>{
+  const seen=[]
   const fetcher=async(url,init)=>{
-    seenUrl=url;seenHeaders=init.headers;seenBody=JSON.parse(init.body)
+    seen.push({url,headers:init.headers,body:JSON.parse(init.body)})
     return new Response(JSON.stringify({jsonrpc:'2.0',id:1,result:{structuredContent:{data:[{FlightNo:'TK410',FlightDepcode:'VKO',FlightArrcode:'IST',FlightDeptimePlanDate:'2026-12-29 00:35:00',FlightArrtimePlanDate:'2026-12-29 04:50:00',FlightState:'Boarding',BoardGate:'A12'}]}}}),{status:200})
   }
-  const res=await personalRequest('variflight',{number:'TK410',date:'2026-12-29',from:'VKO',to:'IST'},'Bearer vf_usr_7K9M0000000000004Q2A',fetcher)
-  assert.equal(seenUrl,'https://c-gw.variflight.com/chat_message/mcp/api')
-  assert.equal(seenHeaders.Authorization,'Bearer vf_usr_7K9M0000000000004Q2A')
-  assert.equal(seenBody.params.name,'getFlightStatus')
-  assert.equal(res.data.rows[0].status,'Посадка')
-  assert.equal(res.data.rows[0].gate,'A12')
+  for(const k of ['Bearer vf_usr_7K9M0000000000004Q2A','sk-user-demo0000000000001234']){
+    const res=await personalRequest('variflight',{number:'TK410',date:'2026-12-29',from:'VKO',to:'IST'},k,fetcher)
+    assert.equal(res.data.rows[0].status,'Посадка')
+    assert.equal(res.data.rows[0].gate,'A12')
+  }
+  assert.equal(seen[0].url,'https://c-gw.variflight.com/chat_message/mcp/api')
+  assert.equal(seen[0].headers.Authorization,'Bearer vf_usr_7K9M0000000000004Q2A')
+  assert.equal(seen[0].body.params.name,'getFlightStatus')
+  assert.equal(seen[1].url,'https://c-gw.variflight.com/chat_message/mcp/api')
+  assert.equal(seen[1].headers.Authorization,'Bearer sk-user-demo0000000000001234')
+  assert.equal(seen[1].body.params.name,'getFlightStatus')
 })

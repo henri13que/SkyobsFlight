@@ -270,7 +270,7 @@ const code6=v=>short(String(v??''),20).toUpperCase().replace(/[^A-Z0-9-]/g,'').s
 
 export function variFlightTarget(rawKey){
   const clean=String(rawKey||'').trim().replace(/^Bearer\s+/i,'')
-  if(/^vf_usr_/i.test(clean)){
+  if(/^(?:vf_usr_|sk-user-)/i.test(clean)){
     return {url:'https://c-gw.variflight.com/chat_message/mcp/api',authHeader:'Authorization',authValue:'Bearer '+clean,toolName:'getFlightStatus',clean}
   }
   return {url:'https://ai.variflight.com/servers/aviation/mcp',authHeader:'X-API-Key',authValue:clean,toolName:'searchFlightsByNumber',clean}
