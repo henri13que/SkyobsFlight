@@ -131,11 +131,12 @@ internal object FlightLiveNotifications {
     suspend fun sync(context: Context, repository: SkyGuardRepository) = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             val now = System.currentTimeMillis()
-            val savedFlights = repository.getSavedFlights()
+            val liveEnabled = repository.getLiveStatusBarEnabled()
+            val savedFlights = if (liveEnabled) repository.getSavedFlights() else emptyList()
             syncLiveWorkerSchedule(context, savedFlights, now)
             val manager = context.getSystemService(NotificationManager::class.java) ?: return@withLock
             if (!canPostNotifications(context)) return@withLock
-            val windows = savedFlights.mapNotNull { flight -> flight.liveWindow(now)?.let { flight to it } }
+            val windows = if (liveEnabled) savedFlights.mapNotNull { flight -> flight.liveWindow(now)?.let { flight to it } } else emptyList()
             val activeTags = manager.activeNotifications.mapNotNull { it.tag?.takeIf { tag -> tag.startsWith(TAG_PREFIX) } }.toSet()
             if (windows.isEmpty() && activeTags.isEmpty()) {
                 lastSignatureByTag.clear()
@@ -158,17 +159,24 @@ internal object FlightLiveNotifications {
             for ((flight, window) in windows) {
                 val tag = TAG_PREFIX + flight.id
                 val shortcut = if (window.offerPass) flight.livePassShortcut(passes) else null
+                val passSeat = shortcut?.let { sc ->
+                    val rec = passes.firstOrNull { it.id == sc.passId }
+                    (rec?.segments?.getOrNull(sc.segment)?.seat ?: rec?.seat)
+                        ?.trim()?.trimStart('0')?.takeIf { it.isNotBlank() && it != "-" }
+                }
                 val progressPct = (flightProgress(flight, now).fraction * 100).toInt().coerceIn(0, 100)
                 val prePhase = if (flight.hasDeparted(now)) null else flight.preDepartureLiveState(now).phase
                 val sig = listOf(
                     flight.status?.name, flight.statusRaw, progressPct, prePhase?.name,
-                    flight.departure?.displayGate, flight.departure?.displayTerminal, flight.departure?.departureClock(),
+                    flight.departure?.displayGate, flight.departure?.displayTerminal, flight.departure?.checkInDesk,
+                    flight.departure?.departureClock(), flight.departure?.delayMinutes,
                     flight.arrival?.departureClock(), flight.arrival?.displayTerminal, flight.arrival?.baggageBelt,
+                    flight.arrWeather?.tempC, flight.effectiveAircraftModel,
                     flight.departure?.expectedInstant?.epochSecond, flight.arrival?.expectedInstant?.epochSecond,
-                    window.offerPass, window.promote, shortcut?.passId, shortcut?.segment, useMetricStyle,
+                    window.offerPass, window.promote, shortcut?.passId, shortcut?.segment, passSeat, useMetricStyle,
                 ).joinToString("|")
                 if (tag in activeTags && lastSignatureByTag[tag] == sig) continue
-                val notification = build(context, flight, window, shortcut, now, useMetricStyle)
+                val notification = build(context, flight, window, shortcut, passSeat, now, useMetricStyle)
                 if (runCatching { manager.notify(tag, NOTIFICATION_ID, notification) }.isSuccess) {
                     lastSignatureByTag[tag] = sig
                 }
@@ -181,6 +189,7 @@ internal object FlightLiveNotifications {
         flight: TrackedFlight,
         window: FlightLiveWindow,
         pass: FlightPassShortcut?,
+        passSeat: String?,
         now: Long,
         useMetricStyle: Boolean,
     ): Notification {
@@ -196,7 +205,8 @@ internal object FlightLiveNotifications {
         val stageIcon = when {
             arrivingSoon -> R.drawable.ic_stat_landing
             departed -> R.drawable.ic_stat_cruise
-            else -> R.drawable.ic_stat_takeoff
+            preState?.phase == PreDepartureLivePhase.BEFORE_BOARDING -> R.drawable.ic_stat_luggage
+            else -> R.drawable.ic_stat_ticket
         }
         val prePhaseLabel = when (preState?.phase) {
             PreDepartureLivePhase.BEFORE_BOARDING -> tr("До посадки", "Until boarding")
@@ -210,25 +220,43 @@ internal object FlightLiveNotifications {
                 listOfNotNull(flight.arrWeather.weatherGlyph?.takeIf(String::isNotBlank), "${if (temp > 0) "+$temp" else "$temp"}°C").joinToString(" ")
             }
         } else null
+        val delayMin = flight.departure?.delayMinutes?.takeIf { it >= DELAY_THRESHOLD_MIN }
+        val depClockText = flight.departure?.departureClock()?.let { clock ->
+            val base = context.getString(R.string.widget_departure, clock)
+            if (delayMin != null) "$base (+${context.durationText(delayMin)})" else base
+        }
+        val passTag = when {
+            pass != null && !passSeat.isNullOrBlank() -> "\uD83C\uDFAB $passSeat"
+            pass != null -> "\uD83C\uDFAB " + context.getString(R.string.live_open_pass)
+            else -> null
+        }
         val detail = if (departed) {
             listOfNotNull(
                 flight.arrival?.departureClock()?.let { context.getString(R.string.widget_arrival, it) },
                 arrWxShort,
                 remaining?.km?.let { context.getString(if (remaining.estimated) R.string.approx322 else R.string.to_airport322, it) },
-                flight.arrival?.displayTerminal?.takeIf { arrivingSoon }?.let { context.getString(R.string.widget_terminal, it) },
-                flight.arrival?.baggageBelt?.takeIf { arrivingSoon }?.let { context.getString(R.string.w_belt, it) },
+                flight.arrival?.displayTerminal?.let { context.getString(R.string.widget_terminal, it) },
+                flight.arrival?.baggageBelt?.let { context.getString(R.string.w_belt, it) },
                 if (eta == null) context.flightStatus(flight.status, flight.statusRaw) else null,
             ).distinct().joinToString(" · ")
         } else {
             listOfNotNull(
                 prePhaseLabel,
-                flight.departure?.departureClock()?.let { context.getString(R.string.widget_departure, it) },
+                depClockText,
+                flight.departure?.displayTerminal?.let { context.getString(R.string.widget_terminal, it) },
+                flight.departure?.checkInDesk?.takeIf {
+                    preState?.phase == PreDepartureLivePhase.BEFORE_BOARDING && it.isNotBlank()
+                }?.let { tr("Стойки ", "Desks ") + it.trim() },
                 flight.departure?.displayGate?.let {
                     context.getString(R.string.widget_gate, context.airportAssignmentValue(it, flight.departure?.gateEvidence, now))
                 },
-                if (pass != null) "\uD83C\uDFAB " + context.getString(R.string.live_open_pass) else null,
+                passTag,
             ).distinct().joinToString(" · ")
         }
+        val subLine = listOfNotNull(
+            flight.airlineName?.takeIf(String::isNotBlank),
+            flight.effectiveAircraftModel?.takeIf(String::isNotBlank),
+        ).joinToString(" · ").takeIf(String::isNotBlank)
         val displayNum = displayFlightNumber(flight.flightNumber)
         val delayed = flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN
         val disrupted = flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED
@@ -254,7 +282,7 @@ internal object FlightLiveNotifications {
             .setColor(accentColor)
             .setContentTitle(titleText)
             .setContentText(detail)
-            .setSubText(flight.airlineName?.takeIf(String::isNotBlank))
+            .setSubText(subLine)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -270,7 +298,7 @@ internal object FlightLiveNotifications {
         }
         if (pass != null) {
             val action = Notification.Action.Builder(
-                Icon.createWithResource(context, R.drawable.ic_stat_plane),
+                Icon.createWithResource(context, R.drawable.ic_stat_ticket),
                 context.getString(R.string.live_open_pass),
                 flightPendingIntent(context, flight.id, pass),
             )

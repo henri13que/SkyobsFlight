@@ -161,6 +161,17 @@ object FlightChangeDetector {
     }
 }
 
+/** Режим пуш-уведомлений по рейсам. */
+enum class FlightAlertMode(val prefValue: String) {
+    CRITICAL_ONLY("critical"),
+    STATUS_BAR_ONLY("status_bar_only"),
+    ALL("all");
+
+    companion object {
+        fun fromPref(raw: String?): FlightAlertMode = entries.firstOrNull { it.prefValue == raw } ?: CRITICAL_ONLY
+    }
+}
+
 object SkyGuardNotifications {
     internal const val ACTION_OPEN_FLIGHT = "com.skyguard.flight.ACTION_OPEN_FLIGHT"
     internal const val EXTRA_FLIGHT_ID = "flight_id"
@@ -168,10 +179,21 @@ object SkyGuardNotifications {
     internal const val EXTRA_TRIP_ID = "trip_id"
     private const val CHANNEL_REMINDERS = "skyguard_trip_reminders"
     private const val CHANNEL_FLIGHTS = "skyguard_flights"
+    private const val CHANNEL_FLIGHTS_QUIET = "skyguard_flights_quiet"
     private const val CHANNEL_FLIGHTS_INFO = "skyguard_flights_info"
     private const val CHANNEL_AIRPORTS = "skyguard_airports"
+    private const val PREFS_NAME = "skyguard_prefs"
+    internal const val KEY_LIVE_STATUS_BAR = "key_live_status_bar"
+    internal const val KEY_FLIGHT_ALERT_MODE = "key_flight_alert_mode"
+    internal const val KEY_ALERT_VIBRATION = "key_alert_vibration"
 
     private const val LIVE_ALERT_TIMEOUT_MS = 10L * 60_000L
+
+    internal fun alertMode(context: Context): FlightAlertMode =
+        FlightAlertMode.fromPref(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_FLIGHT_ALERT_MODE, null))
+
+    internal fun vibrationEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_ALERT_VIBRATION, true)
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -179,6 +201,17 @@ object SkyGuardNotifications {
             NotificationChannel(CHANNEL_FLIGHTS, context.getString(R.string.channel_flights), NotificationManager.IMPORTANCE_HIGH).apply {
                 description = context.getString(R.string.channel_flights_description)
                 enableVibration(true)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_FLIGHTS_QUIET,
+                context.getString(R.string.channel_flights) + " · " + tr("без вибрации", "no vibration"),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.channel_flights_description)
+                enableVibration(false)
+                vibrationPattern = longArrayOf(0L)
             }
         )
         nm.createNotificationChannel(
@@ -235,10 +268,18 @@ object SkyGuardNotifications {
         else -> false
     }
 
+    internal fun shouldPostChange(change: FlightChange, mode: FlightAlertMode, liveActive: Boolean): Boolean = when (mode) {
+        FlightAlertMode.STATUS_BAR_ONLY -> false
+        FlightAlertMode.ALL -> true
+        FlightAlertMode.CRITICAL_ONLY -> !liveActive || isCriticalWhenLiveActive(change)
+    }
+
     fun notifyFlightChanges(context: Context, changes: List<FlightChange>) {
+        val mode = alertMode(context)
+        if (mode == FlightAlertMode.STATUS_BAR_ONLY) return
         val liveIds = activeLiveFlightIds(context)
         val filtered = changes.filter { change ->
-            change.flightId !in liveIds || isCriticalWhenLiveActive(change)
+            shouldPostChange(change, mode, change.flightId in liveIds)
         }
         flightAlertSummaries(filtered).forEach { (flightId, alert) ->
             val timeout = if (flightId in liveIds) LIVE_ALERT_TIMEOUT_MS else null
@@ -265,7 +306,9 @@ object SkyGuardNotifications {
         if (!canPostNotifications(context)) return false
         val manager = NotificationManagerCompat.from(context)
         ensureChannels(context)
-        if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val vibrate = vibrationEnabled(context)
+        val effectiveChannel = if (channel == CHANNEL_FLIGHTS && !vibrate) CHANNEL_FLIGHTS_QUIET else channel
+        if (manager.getNotificationChannel(effectiveChannel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val destination = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (flightId != null) {
@@ -281,11 +324,11 @@ object SkyGuardNotifications {
             context, id, destination,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val quiet = channel == CHANNEL_FLIGHTS_INFO
-        val builder = NotificationCompat.Builder(context, channel)
+        val quiet = effectiveChannel == CHANNEL_FLIGHTS_INFO
+        val builder = NotificationCompat.Builder(context, effectiveChannel)
             .setSmallIcon(R.drawable.ic_stat_plane)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setGroup(channel)
+            .setGroup(effectiveChannel)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -294,7 +337,8 @@ object SkyGuardNotifications {
             .setContentIntent(intent)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
-        if (!quiet) builder.setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+        if (!quiet && vibrate) builder.setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+        else if (!quiet) builder.setVibrate(longArrayOf(0L))
         if (timeoutMs != null && timeoutMs > 0L) builder.setTimeoutAfter(timeoutMs)
         return runCatching { manager.notify(id, builder.build()) }.isSuccess
     }

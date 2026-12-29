@@ -2587,6 +2587,17 @@ class SkyGuardRepository(context: Context) {
     fun getLiveMetricStyle(): Boolean = prefs.getBoolean(KEY_LIVE_METRIC_STYLE, false)
     fun setLiveMetricStyle(enabled: Boolean) = prefs.edit { putBoolean(KEY_LIVE_METRIC_STYLE, enabled) }
 
+    fun getLiveStatusBarEnabled(): Boolean = prefs.getBoolean(SkyGuardNotifications.KEY_LIVE_STATUS_BAR, true)
+    fun setLiveStatusBarEnabled(enabled: Boolean) = prefs.edit { putBoolean(SkyGuardNotifications.KEY_LIVE_STATUS_BAR, enabled) }
+
+    fun getFlightAlertMode(): FlightAlertMode =
+        FlightAlertMode.fromPref(prefs.getString(SkyGuardNotifications.KEY_FLIGHT_ALERT_MODE, null))
+    fun setFlightAlertMode(mode: FlightAlertMode) =
+        prefs.edit { putString(SkyGuardNotifications.KEY_FLIGHT_ALERT_MODE, mode.prefValue) }
+
+    fun getAlertVibrationEnabled(): Boolean = prefs.getBoolean(SkyGuardNotifications.KEY_ALERT_VIBRATION, true)
+    fun setAlertVibrationEnabled(enabled: Boolean) = prefs.edit { putBoolean(SkyGuardNotifications.KEY_ALERT_VIBRATION, enabled) }
+
     private data class AppBackup(
         val flights: List<TrackedFlight?>?,
         val archivedFlights: List<TrackedFlight?>?,

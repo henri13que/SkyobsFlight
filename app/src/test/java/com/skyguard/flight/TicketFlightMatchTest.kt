@@ -71,5 +71,15 @@ class TicketFlightMatchTest {
         val older = flight.copy(aircraftReg = "RA-73702", aircraftAgeText = "14 yr")
         assertEquals(true, SkyGuardNotifications.aircraftAssignment(young) != null)
         assertEquals(true, SkyGuardNotifications.aircraftAssignment(older) == null)
+
+        // Custom notification modes: STATUS_BAR_ONLY mutes pushes, CRITICAL_ONLY filters when live bar is active, ALL allows all.
+        val gateChange = FlightChange("f1", FlightChange.Kind.GATE, "SU2404 · Gate D9", "SVO → FCO")
+        val routineChange = FlightChange("f1", FlightChange.Kind.STATUS, "SU2404 · Boarding", "SVO → FCO")
+        assertEquals(false, SkyGuardNotifications.shouldPostChange(gateChange, FlightAlertMode.STATUS_BAR_ONLY, liveActive = true))
+        assertEquals(false, SkyGuardNotifications.shouldPostChange(gateChange, FlightAlertMode.STATUS_BAR_ONLY, liveActive = false))
+        assertEquals(true, SkyGuardNotifications.shouldPostChange(gateChange, FlightAlertMode.CRITICAL_ONLY, liveActive = true))
+        assertEquals(false, SkyGuardNotifications.shouldPostChange(routineChange, FlightAlertMode.CRITICAL_ONLY, liveActive = true))
+        assertEquals(true, SkyGuardNotifications.shouldPostChange(routineChange, FlightAlertMode.CRITICAL_ONLY, liveActive = false))
+        assertEquals(true, SkyGuardNotifications.shouldPostChange(routineChange, FlightAlertMode.ALL, liveActive = true))
     }
 }

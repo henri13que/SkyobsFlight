@@ -399,6 +399,80 @@ private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
             }
         }
     }
+    HubCard {
+        Text(tr("Уведомления и статус-бар", "Notifications and status bar"), style = MaterialTheme.typography.titleSmall)
+        var liveBar by rememberSaveable { mutableStateOf(viewModel.getLiveStatusBarEnabled()) }
+        Row(
+            Modifier.fillMaxWidth().clickable { liveBar = !liveBar; viewModel.setLiveStatusBarEnabled(liveBar) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = liveBar, onCheckedChange = { liveBar = it; viewModel.setLiveStatusBarEnabled(it) })
+            Column {
+                Text(tr("Статус-бар рейса (Live)", "Live flight status bar"), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    tr("За 3 ч до вылета: таймер посадки, гейт, быстрый талон и погода прилёта.", "From 3h before departure: boarding timer, gate, quick pass and arrival weather."),
+                    style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
+                )
+            }
+        }
+        var alertMode by remember { mutableStateOf(viewModel.getFlightAlertMode()) }
+        Text(tr("Пуш-уведомления по рейсам", "Flight push alerts"), style = MaterialTheme.typography.titleSmall)
+        ChoiceRow(
+            listOf(
+                com.skyguard.flight.FlightAlertMode.CRITICAL_ONLY to tr("Только важные", "Critical only"),
+                com.skyguard.flight.FlightAlertMode.STATUS_BAR_ONLY to tr("Только статус-бар", "Status bar only"),
+                com.skyguard.flight.FlightAlertMode.ALL to tr("Все события", "All updates"),
+            ),
+            alertMode,
+        ) { chosen ->
+            alertMode = chosen
+            viewModel.setFlightAlertMode(chosen)
+        }
+        Text(
+            when (alertMode) {
+                com.skyguard.flight.FlightAlertMode.CRITICAL_ONLY -> tr(
+                    "Гейт, терминал, задержка > 15 мин, отмена и пересадка. Рутина идёт в статус-бар.",
+                    "Gate, terminal, delay > 15 min, cancellation and connection. Routine states stay in status bar.",
+                )
+                com.skyguard.flight.FlightAlertMode.STATUS_BAR_ONLY -> tr(
+                    "Пуш-уведомления по рейсам отключены — вся информация в статус-баре.",
+                    "Flight push alerts are off — all updates stay in the status bar.",
+                )
+                com.skyguard.flight.FlightAlertMode.ALL -> tr(
+                    "Пуши приходят на любые изменения статуса, включая посадку и вылет.",
+                    "Push alerts fire for all status changes, including boarding and departure.",
+                )
+            },
+            style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
+        )
+        if (alertMode != com.skyguard.flight.FlightAlertMode.STATUS_BAR_ONLY) {
+            var vibrate by rememberSaveable { mutableStateOf(viewModel.getAlertVibrationEnabled()) }
+            Row(
+                Modifier.fillMaxWidth().clickable { vibrate = !vibrate; viewModel.setAlertVibrationEnabled(vibrate) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = vibrate, onCheckedChange = { vibrate = it; viewModel.setAlertVibrationEnabled(it) })
+                Column {
+                    Text(tr("Вибрация для пушей", "Vibrate on alerts"), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        tr("Отключите, если нужны тихие баннеры без вибрации.", "Turn off for quiet banners without vibration."),
+                        style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
+                    )
+                }
+            }
+        }
+        OutlinedButton(
+            onClick = {
+                val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                runCatching { context.startActivity(intent) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Text(tr("Системные каналы Android", "Android notification channels"))
+        }
+    }
 }
 
 @Composable
