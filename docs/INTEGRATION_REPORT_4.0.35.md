@@ -43,10 +43,22 @@
 | Фирменный посадочный из карточки рейса + скрытие неизвестных полей | Да | Да | Да |
 | Клиентские ссылки `/track` и TG-бот `/start` | Да | Исключено (политика Play) | Да |
 
-## 6. Что НЕ запускалось по ограничению ресурсов (ждёт разрешения)
-- `.\gradlew.bat :app:testDebugUnitTest` на объединённой ветке `integrate/4.0.35-ux-localization`.
-- Сборки Pro Debug APK и подписанного Play AAB (`SkyObs-Play` перед сборкой будет синхронизирован с итоговым коммитом `integrate/4.0.35-ux-localization`).
-- Эмулятор, `VisualMatrixTest.kt`, Playwright матрица и установка на Motorola.
+## 6. Результаты тестов и собранные артефакты (выполнено на `1304553`)
+- **Web unit-тесты (`node --test skyguard-web/*.test.mjs`)**: **223 / 223 PASS** (`0 fail, 0 skipped`).
+- **Web упаковка (`pages.py` + `verify-packages.py`)**: **OK (`64 68`)** — `build/skyobs-pages.zip` и `build/SkyObs-Web-1.0.2-local.zip`.
+- **Android unit-тесты (`.\gradlew.bat :app:testDebugUnitTest --no-daemon`)**: **466 / 466 PASS** (`0 failures, 0 errors, 0 skipped`, `BUILD SUCCESSFUL`).
+- **Android Pro Debug APK (`4.0.35 / 435`)**:
+  - Путь: `C:\Users\gena\AndroidStudioProjects\SkyObs-Integrate\app\build\outputs\apk\debug\SkyObs-v4.0.35-debug.apk`
+  - `SHA-256`: `9050D07A3427B0D4344A34CCF1A3E50356083AE097FF681F53584BBDA09A3F5B`
+- **Android Play Signed AAB (`4.0.35 / 435`, собран из чистых объединённых исходников `1304553` с `upload-key.properties` и R8)**:
+  - Путь 1: `C:\Users\gena\AndroidStudioProjects\SkyObs-Play\app\build\outputs\bundle\play\app-play.aab`
+  - Путь 2: `C:\Users\gena\AndroidStudioProjects\SkyObs-Play\docs\play\releases\4.0.35\SkyObs-play-4.0.35.aab`
+  - `SHA-256`: `74981A621F2E1BEFB2BA4F496A3230674BB5B9592C9F1D47CE24A19E12584751`
+  - Сертификат подписи `SHA1`: `7A:AB:34:4D:67:E4:F1:35:CD:1D:D5:ED:C5:00:F5:25:23:1A:92:83` (совпадает с `4.0.32`, `4.0.33`, `4.0.34`).
+
+### Что осталось непроверенным
+- Инструментальный прогон на эмуляторе / `VisualMatrixTest.kt` и полная Playwright-матрица (1120 комбинаций) на объединённом коде.
+- Ручная проверка на реальном устройстве (Motorola) и публикация (не выполнялись до отдельного поручения).
 
 ## 7. План безопасного отката
 - Все изменения изолированы в ветке `integrate/4.0.35-ux-localization`. `main` не тронут.
