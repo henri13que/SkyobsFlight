@@ -564,6 +564,11 @@ export function passesForFlight(passes, row, localDay) {
   })
 }
 
+let pendingFocusPassId = ''
+export function focusWalletPass(passId) {
+  pendingFocusPassId = String(passId || '')
+}
+
 export function renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled = false, onNotice, onOpenPassViewer, onPassAdded, onTrackPass, onOpenFlight }) {
   if (!container) return
   const catalog = getCatalog()
@@ -895,6 +900,19 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const activePasses = passes.filter(p => !isCompletedPass(p))
     const archivedPasses = passes.filter(p => isCompletedPass(p))
     const groups = groupPassesByFlight(activePasses).sort((a, b) => String(a.items[0]?.date || '9999').localeCompare(String(b.items[0]?.date || '9999')))
+    if (pendingFocusPassId) {
+      const targetId = pendingFocusPassId
+      pendingFocusPassId = ''
+      for (const grp of groups) {
+        const idx = grp.items.findIndex(item => item.id === targetId)
+        if (idx >= 0) {
+          activeGroupKey = grp.key
+          activePaxByGroup.set(grp.key, idx)
+          selectPanel('passes')
+          break
+        }
+      }
+    }
     if (!activeGroupKey || !groups.some(g => g.key === activeGroupKey)) activeGroupKey = groups[0]?.key || ''
     const selectedGroup = groups.find(g => g.key === activeGroupKey) || null
     const rearGroups = groups.filter(g => g.key !== activeGroupKey)

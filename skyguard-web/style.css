@@ -1226,7 +1226,7 @@ body[data-tab] .boardCardCode {font-size:24px}
 #cards .clientFacts small {font-size:12px;letter-spacing:0;text-transform:none}
 #cards .clientCard canvas {border-radius:var(--form-panel);overflow:hidden}
 #cards .freshnessBar {border-radius:var(--form-item);margin-block:12px}
-#cards .clientFacts>.pendingFact {display:flex;align-items:center;justify-content:space-between;gap:4px;padding:6px 8px;background:transparent;border-top:1px solid var(--line);border-radius:var(--form-item)}
+#cards .clientFacts>.pendingFact {display:none}
 #cards .pendingFact .unknown {font-size:14px;margin:0}
 #cards .pendingFact small {font-size:12px}
 #cards .trackedCard>.clientCard .routeMapWrap {align-self:center;width:100%}

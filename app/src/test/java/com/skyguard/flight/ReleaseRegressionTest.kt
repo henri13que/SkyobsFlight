@@ -36,10 +36,12 @@ class ReleaseRegressionTest {
     @Test fun aircraftNoticeRequiresRegistrationAndAgeForAnActiveFlight() {
         val flight = TrackedFlight("tk", "TK0001", aircraftReg = "TC-ZZZ", status = FlightStatus.EXPECTED)
         assertNull(SkyGuardNotifications.aircraftAssignment(flight))
-        val known = flight.copy(aircraftReferenceYear = 2015)
-        assertEquals("tk", SkyGuardNotifications.aircraftAssignment(known)?.flightId)
-        assertNull(SkyGuardNotifications.aircraftAssignment(known.copy(aircraftReg = null)))
-        assertNull(SkyGuardNotifications.aircraftAssignment(known.copy(status = FlightStatus.ARRIVED)))
+        val young = flight.copy(aircraftReferenceYear = LocalDate.now().year - 4)
+        assertEquals("tk", SkyGuardNotifications.aircraftAssignment(young)?.flightId)
+        val older = flight.copy(aircraftReferenceYear = LocalDate.now().year - 12)
+        assertNull(SkyGuardNotifications.aircraftAssignment(older))
+        assertNull(SkyGuardNotifications.aircraftAssignment(young.copy(aircraftReg = null)))
+        assertNull(SkyGuardNotifications.aircraftAssignment(young.copy(status = FlightStatus.ARRIVED)))
     }
 
     @Test fun testerKeysRoundTripWithShortPasswordAndKeepPersonalRule() {

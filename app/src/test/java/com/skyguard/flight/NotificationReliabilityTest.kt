@@ -57,9 +57,11 @@ class NotificationReliabilityTest {
     @Test fun smallApiJitterUnderFiveMinutesDoesNotSpamDepartureAlerts() {
         val base = sampleFlight(depOffsetMin = 120, revisedOffsetMin = 120)
         val jitter3m = sampleFlight(depOffsetMin = 120, revisedOffsetMin = 123)
-        val shift5m = sampleFlight(depOffsetMin = 120, revisedOffsetMin = 125)
+        val shift15m = sampleFlight(depOffsetMin = 120, revisedOffsetMin = 135)
+        val shift16m = sampleFlight(depOffsetMin = 120, revisedOffsetMin = 136)
         assertTrue(FlightChangeDetector.detect(base, jitter3m).isEmpty())
-        assertEquals(listOf(FlightChange.Kind.DEPARTURE_TIME), FlightChangeDetector.detect(base, shift5m).map { it.kind })
+        assertTrue(FlightChangeDetector.detect(base, shift15m).isEmpty())
+        assertEquals(listOf(FlightChange.Kind.DELAY), FlightChangeDetector.detect(base, shift16m).map { it.kind })
     }
 
     @Test fun gateAndTerminalFormattingVariantsDoNotTriggerFalseChanges() {

@@ -59,9 +59,13 @@ export function parseFlights(raw,filter={},updated=Date.now()){
 export function mergeFacts(old,row){
   if(!old||old.from!==row.from||old.to!==row.to||old.departure!==row.departure||canonical(old.number)!==canonical(row.number))return row
   const next={...old,...row}
+  const unknownIncoming=!row.status||row.status==='Статус не получен'||row.status==='Статус не передан'
   for(const k of ['arr','dep']){
     if(k==='arr'&&row.status==='Изменён маршрут'){delete next.arr;continue}
-    if(!row[k]||old[k]?.actual&&!row[k]?.actual)next[k]=old[k]
+    const planned=k==='dep'?old.departure:old.arrival
+    const oldDelayed=Boolean(old[k]?.time&&planned&&old[k].time>planned)
+    const keepOldDelay=oldDelayed&&!row[k]?.actual&&(unknownIncoming||!row[k]?.time||row[k].time<=planned&&unknownIncoming)
+    if(!row[k]||old[k]?.actual&&!row[k]?.actual||keepOldDelay)next[k]=old[k]
     const owner=next[k]===old[k]?old:row
     if(next[k])next[k+'Source']=owner[k+'Source']||owner.source
   }

@@ -370,10 +370,12 @@ internal fun FlightsTab(
                         } else {
                             val first = chain.first()
                             val last = chain.last()
-                            val routeTitle = listOfNotNull(
-                                first.departure?.iata?.takeIf(String::isNotBlank),
-                                last.arrival?.iata?.takeIf(String::isNotBlank),
-                            ).joinToString(" → ")
+                            val routeTitle = com.skyguard.flight.tripRouteHeaderLabel(context, chain, group.isRoundTrip)
+                            val displayTitle = if (group.manualGroupId != null && !group.title.isNullOrBlank()) {
+                                group.title
+                            } else {
+                                routeTitle.ifBlank { group.title ?: com.skyguard.flight.tr("Поездка", "Trip") }
+                            }
                             item(key = "trip_${group.key}") {
                                 val dateLabel = uiDate(first.date) ?: first.date.orEmpty()
                                 Column(
@@ -390,14 +392,14 @@ internal fun FlightsTab(
                                     ) {
                                         Column(Modifier.weight(1f)) {
                                             Text(
-                                                group.title ?: if (routeTitle.isNotBlank()) routeTitle else com.skyguard.flight.tr("Поездка", "Trip"),
+                                                displayTitle,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.primary,
                                             )
                                             Text(
                                                 listOfNotNull(
-                                                    if (group.title != null) routeTitle.takeIf(String::isNotBlank) else null,
+                                                    if (group.manualGroupId != null && !group.title.isNullOrBlank()) routeTitle.takeIf(String::isNotBlank) else null,
                                                     dateLabel.takeIf(String::isNotBlank),
                                                     com.skyguard.flight.tr("${chain.size} рейса", "${chain.size} legs"),
                                                 ).joinToString(" · "),

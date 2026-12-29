@@ -3837,7 +3837,16 @@ class SkyGuardRepository(context: Context) {
                     baggageBelt = registrySaved.baggageBelt?.takeIf(String::isNotBlank) ?: merged.baggageBelt,
                     checkInDesk = registrySaved.checkInDesk?.takeIf(String::isNotBlank) ?: merged.checkInDesk,
                 )
-                if (!freshStatusWins) {
+                val incomingStatusUnknown = fresh.status == null || fresh.status == FlightStatus.UNKNOWN
+                val savedWasDelayed = old.status == FlightStatus.DELAYED ||
+                    (registrySaved.delayMinutes ?: 0) > 0 ||
+                    (registrySaved.revisedInstant != null && registrySaved.scheduledInstant != null &&
+                        registrySaved.revisedInstant!!.isAfter(registrySaved.scheduledInstant))
+                val keepSavedDelay = savedWasDelayed &&
+                    registrySaved.revisedInstant != null &&
+                    registryIncoming.actualInstant == null &&
+                    (incomingStatusUnknown || registryIncoming.revisedInstant == null)
+                if (!freshStatusWins || keepSavedDelay) {
                     merged = merged.copy(
                         revised = if (registrySaved.revisedInstant != null) registrySaved.revised else merged.revised,
                         revisedUtc = if (registrySaved.revisedInstant != null) registrySaved.revisedUtc else merged.revisedUtc,

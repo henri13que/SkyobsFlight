@@ -361,6 +361,38 @@ const METRO_GROUPS=[
   ['OSL','TRF'],['EZE','AEP'],['GRU','CGH','VCP'],['GIG','SDU'],
   ['DXB','DWC'],['TPE','TSA'],['KIX','ITM'],['DFW','DAL'],['IAH','HOU'],
 ]
+export function isMultiAirportCity(code,airports={}){
+  const c=String(code||'').trim().toUpperCase()
+  if(!/^[A-Z]{3}$/.test(c))return false
+  if(METRO_GROUPS.some(g=>g.includes(c)))return true
+  const entry=airports?.[c]
+  if(!entry?.[0])return false
+  const cityKey=String(entry[0]).trim().toLowerCase()
+  const country=String(entry[6]||'').trim().toUpperCase()
+  let count=0
+  for(const [k,v] of Object.entries(airports)){
+    if(/^[A-Z]{3}$/.test(k)&&String(v?.[0]||'').trim().toLowerCase()===cityKey&&(!country||String(v?.[6]||'').trim().toUpperCase()===country)){
+      count++
+      if(count>1)return true
+    }
+  }
+  return false
+}
+export function tripEndpointLabel(code,catalog,en=false){
+  const c=String(code||'').trim().toUpperCase()
+  if(!c)return ''
+  const airports=catalog?.airports||{}
+  const city=en?(airports[c]?.[0]||''):(catalog?.ru?.[c]?.[0]||airports[c]?.[0]||'')
+  if(!city)return c
+  return isMultiAirportCity(c,airports)?`${city} (${c})`:city
+}
+export function tripRouteHeaderLabel(legs,catalog,en=false,isRoundTrip=false){
+  if(!Array.isArray(legs)||!legs.length)return ''
+  const first=legs[0],last=legs[legs.length-1]
+  const start=tripEndpointLabel(first.from,catalog,en)
+  const end=tripEndpointLabel(isRoundTrip?first.to:last.to,catalog,en)
+  return [start,end].filter(Boolean).join(isRoundTrip?' ⇄ ':' → ')
+}
 export function sameMetroArea(c1,c2,airports={}){
   const a=String(c1||'').toUpperCase(),b=String(c2||'').toUpperCase()
   if(!a||!b)return false

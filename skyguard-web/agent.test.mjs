@@ -945,3 +945,35 @@ test('user stories: linked booking matches flight by number or route, and Detail
  assert.match(appSrc,/if\(openCardFolds\.has\(extraKey\)\)\{detail\.open=true;renderFlightExtras\(detail,row\)\}/)
  assert.match(appSrc,/const RECENT_SEARCH_KEY='skyobs\.recent_search\.v1'/)
 })
+
+test('UX v2: trip city headers (parens only for multi-airport cities), delay preservation on unknown status, and rich TG subscribe summary',async()=>{
+ const {tripRouteHeaderLabel,isMultiAirportCity}=await import('./routes.mjs')
+ const {mergeFacts}=await import('./normalize.mjs')
+ const {formatSubscriptionSummary}=await import('./agent-api.mjs')
+ const catalog={
+  airports:{DME:['Moscow','Domodedovo','Europe/Moscow',55.4,37.9,'UUDD','RU'],GRV:['Grozny','Grozny','Europe/Moscow',43.3,45.7,'URMG','RU'],TGD:['Podgorica','Podgorica','Europe/Podgorica',42.3,19.2,'LYPG','ME'],LTN:['London','Luton','Europe/London',51.8,-0.3,'EGGW','GB']},
+  ru:{DME:['Москва','Домодедово'],GRV:['Грозный','Грозный'],TGD:['Подгорица','Подгорица'],LTN:['Лондон','Лутон']},
+ }
+ assert.equal(isMultiAirportCity('DME',catalog.airports),true)
+ assert.equal(isMultiAirportCity('GRV',catalog.airports),false)
+ assert.equal(tripRouteHeaderLabel([{from:'DME',to:'GRV'}],catalog,false,false),'Москва (DME) → Грозный')
+ assert.equal(tripRouteHeaderLabel([{from:'TGD',to:'LTN'}],catalog,false,true),'Подгорица ⇄ Лондон (LTN)')
+ assert.equal(tripRouteHeaderLabel([{from:'TGD',to:'LTN'}],catalog,true,true),'Podgorica ⇄ London (LTN)')
+ const t0=Date.parse('2026-12-29T10:00:00Z')
+ const delayed={number:'SU2404',from:'SVO',to:'FCO',departure:t0,arrival:t0+3*3600000,status:'Задержан',dep:{time:t0+45*60000,actual:false}}
+ const unknownEnrich={number:'SU2404',from:'SVO',to:'FCO',departure:t0,arrival:t0+3*3600000,status:'Статус не получен'}
+ const merged=mergeFacts(delayed,unknownEnrich)
+ assert.equal(merged.dep?.time,t0+45*60000)
+ assert.equal(merged.status,'Задержан')
+ const subRu=formatSubscriptionSummary({number:'SU2404',from:'SVO',to:'FCO',departure:t0,arrival:t0+3*3600000,zone:'Europe/Moscow',destinationZone:'Europe/Rome',departureTerminal:'C',gate:'D9'},'ru')
+ assert.match(subRu,/Уведомления включены · SU2404 \(SVO → FCO\)/)
+ assert.match(subRu,/По расписанию/)
+ assert.match(subRu,/Терминал вылета: C · Выход: D9/)
+ const subDe=formatSubscriptionSummary({number:'LH1445',from:'SVO',to:'FRA',departure:t0,arrival:t0+3*3600000,zone:'Europe/Moscow',destinationZone:'Europe/Berlin',model:'Airbus A320neo',registration:'D-AINZ',age:'4 года'},'de')
+ assert.match(subDe,/Benachrichtigungen aktiv · LH1445 \(SVO → FRA\)/)
+ assert.match(subDe,/Planmäßig/)
+ assert.match(subDe,/4 года/)
+ const subOld=formatSubscriptionSummary({number:'SU100',from:'SVO',to:'LED',departure:t0,arrival:t0+2*3600000,model:'Boeing 737-800',registration:'RA-73100',age:'14 лет'},'ru')
+ assert.match(subOld,/Boeing 737-800 · RA-73100/)
+ assert.doesNotMatch(subOld,/14 лет/)
+})

@@ -25,12 +25,12 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 })()
 const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)
 const checksByFlight=new Map()
-import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState} from './routes.mjs'
+import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,tripRouteHeaderLabel} from './routes.mjs'
 import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs,statusPauseMs} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
-import {renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE,loadStoredTickets,matchTicketForFlight} from './wallet.mjs'
+import {renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE,loadStoredTickets,matchTicketForFlight,focusWalletPass} from './wallet.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
@@ -334,7 +334,7 @@ function addBoardingShortcut(host,row,passes) {
     btn.type='button'
     const label=matches.length===1?tr('Показать талон','Show boarding pass'):tr('Пассажир ','Passenger ')+(i+1)
     btn.textContent=[label,pass.seat].filter(Boolean).join(' · ')
-    btn.addEventListener('click',()=>openPassViewer(pass))
+    btn.addEventListener('click',()=>{focusWalletPass(pass.id);switchTab('wallet');window.scrollTo?.({top:0,behavior:'smooth'})})
     picker.append(btn)
   })
   host.before(picker)
@@ -538,11 +538,12 @@ function show(row,passes=[]){
     const map=card.querySelector('.clientCard > .routeMapWrap')
     if(map && route && facts)map.before(route,facts)
     if(facts){
-      for(const field of facts.children) {
-        if(field.querySelector('.unknown'))field.classList.add('pendingFact')
+      for(const field of [...facts.children]) {
+        if(field.querySelector('.unknown'))field.remove()
       }
+      if(!facts.children.length)facts.hidden=true
     }
-    addBoardingShortcut(facts,row,passes)
+    addBoardingShortcut(facts||route,row,passes)
     card.append(detail,actions,meta)
     return
   }
@@ -680,10 +681,11 @@ function render(){
       hdr.className='tripGroupHeader'
       const titleBox=document.createElement('div')
       const title=document.createElement('strong')
-      const routeTxt=(group[0].from||'?')+' → '+(group[group.length-1].to||'?')
-      title.textContent=groupObj.title||routeTxt
+      const routeTxt=tripRouteHeaderLabel(group,catalog,en(),Boolean(groupObj.isRoundTrip))||((group[0].from||'?')+' → '+(group[group.length-1].to||'?'))
+      const isCustomTitle=Boolean(groupObj.manualGroupId&&groupObj.title)
+      title.textContent=isCustomTitle?groupObj.title:routeTxt
       titleBox.append(title)
-      if(groupObj.title){
+      if(isCustomTitle){
         const sub=document.createElement('small');sub.className='muted';sub.textContent=' · '+routeTxt
         titleBox.append(sub)
       }

@@ -195,7 +195,6 @@ internal fun TicketsSection(
                             parsed.ticketNumber?.let { ticketNo = it }
                             parsed.route?.let { route = it }
                             parsed.flightNumber?.let { flightNo = it }
-                            parsed.date?.let { flightDate = it }
                             parsed.baggageFare?.let { baggageFare = it }
                             parsed.price?.let { price = it }
                             notice = tr("Поля заполнены из текста. Проверьте перед сохранением.", "Fields filled from text. Review before saving.")
