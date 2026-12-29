@@ -27,3 +27,18 @@ internal fun cyrillicCity(english: String, russian: String): String {
         }
     }
 }
+
+private val latinCityNames by lazy {
+    val type = object : TypeToken<Map<String, Map<String, String>>>() {}.type
+    checkNotNull(AirportEntry::class.java.getResourceAsStream("/i18n/cities-latn.json"))
+        .bufferedReader().use { Gson().fromJson<Map<String, Map<String, String>>>(it, type) }
+}
+
+internal fun latinCityName(english: String, lang: String): String? {
+    if (lang == "ru" || lang == "en") return null
+    val key = english.trim().lowercase(Locale.ROOT)
+    return latinCityNames[lang]?.get(key) ?: when (lang) {
+        "hr", "bs", "sr-Latn", "cnr-Latn" -> latinCityNames["latin"]?.get(key)
+        else -> null
+    }
+}

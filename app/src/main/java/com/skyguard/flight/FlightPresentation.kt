@@ -172,22 +172,7 @@ internal fun AirportEntry.displayCity(locale: Locale): String =
 internal fun localizedAirportLabel(russian: String, english: String, locale: Locale): String {
     val lang = activeUiLang(locale)
     if (lang in setOf("sr", "cnr-Cyrl")) return cyrillicCity(english, russian)
-    val key = english.trim().lowercase(Locale.ROOT)
-    when (lang) {
-        "bs", "hr", "sr-Latn", "cnr-Latn" -> when (key) {
-            "moscow" -> return "Moskva"
-            "belgrad", "belgrade" -> return "Beograd"
-            "arnavutköy, istanbul", "istanbul" -> return "Istanbul"
-            "paris" -> return "Pariz"
-        }
-        "de" -> if (key == "moscow") return "Moskau"
-        "es" -> when (key) {
-            "moscow" -> return "Moscú"
-            "belgrad", "belgrade" -> return "Belgrado"
-            "arnavutköy, istanbul", "istanbul" -> return "Estambul"
-            "paris" -> return "París"
-        }
-    }
+    latinCityName(english, lang)?.let { return it }
     val (preferred, alternative) = if (locale.language != "ru") english to russian else russian to english
     return normalizedAirportLabel(preferred) ?: normalizedAirportLabel(alternative).orEmpty()
 }

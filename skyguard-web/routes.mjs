@@ -416,19 +416,19 @@ export function isMultiAirportCity(code,airports={}){
   }
   return false
 }
-export function tripEndpointLabel(code,catalog,en=false){
+export function tripEndpointLabel(code,catalog,lang=false){
   const c=String(code||'').trim().toUpperCase()
   if(!c)return ''
   const airports=catalog?.airports||{}
-  const city=en?(airports[c]?.[0]||''):(catalog?.ru?.[c]?.[0]||airports[c]?.[0]||'')
+  const city=cityLabel(catalog,c,resolveLang(lang))
   if(!city)return c
   return isMultiAirportCity(c,airports)?`${city} (${c})`:city
 }
-export function tripRouteHeaderLabel(legs,catalog,en=false,isRoundTrip=false){
+export function tripRouteHeaderLabel(legs,catalog,lang=false,isRoundTrip=false){
   if(!Array.isArray(legs)||!legs.length)return ''
   const first=legs[0],last=legs[legs.length-1]
-  const start=tripEndpointLabel(first.from,catalog,en)
-  const end=tripEndpointLabel(isRoundTrip?first.to:last.to,catalog,en)
+  const start=tripEndpointLabel(first.from,catalog,lang)
+  const end=tripEndpointLabel(isRoundTrip?first.to:last.to,catalog,lang)
   return [start,end].filter(Boolean).join(isRoundTrip?' ⇄ ':' → ')
 }
 export function sameMetroArea(c1,c2,airports={}){
