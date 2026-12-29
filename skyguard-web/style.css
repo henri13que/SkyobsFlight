@@ -1195,6 +1195,10 @@ body[data-tab] :is(.subTabs,.boardFilterRow,.settingsHubTabs) {
 body[data-tab] :is(.subTabs,.boardFilterRow,.settingsHubTabs) button{
   flex:1;min-width:0;min-height:42px;background:transparent;border:0;color:var(--muted);border-radius:var(--form-control);padding:8px;font-weight:700
 }
+/* Let translated settings tabs wrap as whole controls, like Android's FlowRow. */
+body[data-tab] .settingsHubTabs button {
+  flex:1 1 auto;max-width:100%;white-space:normal;overflow-wrap:anywhere
+}
 body[data-tab] :is(.subTabs,.boardFilterRow,.settingsHubTabs) button[aria-pressed=true] {background:var(--tint);color:var(--accent)}
 body[data-tab] :is(.boardCard,.inlineFindForm,.walletTravelSection,.walletFormFold,.walletTextFold,.dataHubCard,.metrics>div,.emptyTab,.favtFeed,#intro,.tripGroup,dialog){
   border-radius:var(--form-panel);background:var(--surface);border:1px solid var(--line)
