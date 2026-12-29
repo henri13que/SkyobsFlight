@@ -1060,6 +1060,85 @@ export function formatBaggageI18n(raw, lang = getWebLang()) {
   return String(raw).trim()
 }
 
+const latinCityNames={
+  "latin": {
+    "moscow": "Moskva",
+    "belgrad": "Beograd",
+    "belgrade": "Beograd",
+    "arnavutköy, istanbul": "Istanbul",
+    "istanbul": "Istanbul",
+    "paris": "Pariz",
+    "vienna": "Beč",
+    "london": "London",
+    "munich": "Minhen",
+    "rome": "Rim",
+    "prague": "Prag",
+    "warsaw": "Varšava",
+    "athens": "Atina",
+    "zurich": "Cirih",
+    "copenhagen": "Kopenhagen",
+    "budapest": "Budimpešta",
+    "st. petersburg": "Sankt Peterburg",
+    "cologne": "Keln",
+    "brussels": "Brisel",
+    "milan": "Milano",
+    "lisbon": "Lisabon"
+  },
+  "de": {
+    "moscow": "Moskau",
+    "belgrad": "Belgrad",
+    "belgrade": "Belgrad",
+    "arnavutköy, istanbul": "Istanbul",
+    "istanbul": "Istanbul",
+    "paris": "Paris",
+    "vienna": "Wien",
+    "london": "London",
+    "munich": "München",
+    "rome": "Rom",
+    "prague": "Prag",
+    "warsaw": "Warschau",
+    "athens": "Athen",
+    "zurich": "Zürich",
+    "copenhagen": "Kopenhagen",
+    "budapest": "Budapest",
+    "st. petersburg": "Sankt Petersburg",
+    "cologne": "Köln",
+    "brussels": "Brüssel",
+    "milan": "Mailand",
+    "lisbon": "Lissabon"
+  },
+  "es": {
+    "moscow": "Moscú",
+    "belgrad": "Belgrado",
+    "belgrade": "Belgrado",
+    "arnavutköy, istanbul": "Estambul",
+    "istanbul": "Estambul",
+    "paris": "París",
+    "vienna": "Viena",
+    "london": "Londres",
+    "munich": "Múnich",
+    "rome": "Roma",
+    "prague": "Praga",
+    "warsaw": "Varsovia",
+    "athens": "Atenas",
+    "zurich": "Zúrich",
+    "copenhagen": "Copenhague",
+    "budapest": "Budapest",
+    "st. petersburg": "San Petersburgo",
+    "cologne": "Colonia",
+    "brussels": "Bruselas",
+    "milan": "Milán",
+    "lisbon": "Lisboa"
+  },
+  "hr": {
+    "athens": "Atena",
+    "munich": "München",
+    "zurich": "Zürich",
+    "cologne": "Köln",
+    "brussels": "Bruxelles",
+    "milan": "Milano"
+  }
+}
 const [cityNames,cityLetters]=[
   {
     "moscow": "Москва",
@@ -1338,12 +1417,13 @@ export function cityLabel(catalog,code,lang=getWebLang()){
   const base=catalog?.airports?.[code]?.[0]||'',ru=catalog?.ru?.[code]?.[0]||''
   if(lang==='ru')return ru||base
   const key=base.trim().toLowerCase()
-  if(['hr','bs','cnr-Latn','sr-Latn'].includes(lang)){
-    return ({moscow:'Moskva',belgrad:'Beograd',belgrade:'Beograd','arnavutköy, istanbul':'Istanbul',istanbul:'Istanbul',paris:'Pariz'})[key]||base||ru
+  if(!['sr','cnr-Cyrl'].includes(lang)){
+    const common=['hr','bs','cnr-Latn','sr-Latn'].includes(lang)?latinCityNames.latin:null
+    const names=latinCityNames[lang]
+    if(names&&Object.hasOwn(names,key))return names[key]
+    if(common&&Object.hasOwn(common,key))return common[key]
+    return base||ru
   }
-  if(lang==='de'&&key==='moscow')return 'Moskau'
-  if(lang==='es')return ({moscow:'Moscú',belgrad:'Belgrado',belgrade:'Belgrado','arnavutköy, istanbul':'Estambul',istanbul:'Estambul',paris:'París'})[key]||base||ru
-  if(!['sr','cnr-Cyrl'].includes(lang))return base||ru
   const known=cityNames[base.trim().toLowerCase()]
   if(known)return known
   const src=/[\u0400-\u04ff]/.test(ru)?ru:base||ru

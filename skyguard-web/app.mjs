@@ -736,7 +736,7 @@ function render(){
       hdr.className='tripGroupHeader'
       const titleBox=document.createElement('div')
       const title=document.createElement('strong')
-      const routeTxt=tripRouteHeaderLabel(group,catalog,en(),Boolean(groupObj.isRoundTrip))||((group[0].from||'?')+' → '+(group[group.length-1].to||'?'))
+      const routeTxt=tripRouteHeaderLabel(group,catalog,getWebLang(),Boolean(groupObj.isRoundTrip))||((group[0].from||'?')+' → '+(group[group.length-1].to||'?'))
       const rawIataTitle=/^[A-Z]{3}\s*(?:→|⇄|->|<->|-)\s*[A-Z]{3}$/
       const isCustomTitle=Boolean(groupObj.manualGroupId&&groupObj.title&&!rawIataTitle.test(String(groupObj.title).trim()))
       title.textContent=isCustomTitle?groupObj.title:routeTxt
