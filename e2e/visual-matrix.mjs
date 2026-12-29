@@ -53,24 +53,25 @@ test('visual profiles',async({page,baseURL})=>{
             (n.matches('input,select,textarea')||[...n.childNodes].some(c=>c.nodeType===3&&c.textContent.trim())))
           const values=nodes.map(n=>[n,parseFloat(getComputedStyle(n).fontSize),n.style.fontSize])
           if(size!==100)for(const [n,v] of values)n.style.fontSize=v*size/100+'px'
+          await new Promise(requestAnimationFrame)
           window.restoreFonts=()=>{for(const [n,,v] of values)n.style.fontSize=v}
         },size)
-        await page.screenshot({path:fileURLToPath(new URL(id+'.jpg',out)),type:'jpeg',quality:76,scale:'css',animations:'disabled'})
+        if(['settings','keys','data','directory'].includes(name)){
+          const overflow=await page.locator('dialog[open] .settingsHubTabs button').evaluateAll(buttons=>
+            buttons.filter(b=>b.scrollWidth>b.clientWidth+1).map(b=>b.innerText))
+          expect.soft(overflow,id).toEqual([])
+        }
+        if(!process.env.SKYOBS_LAYOUT_ONLY) await page.screenshot({path:fileURLToPath(new URL(id+'.jpg',out)),type:'jpeg',quality:76,scale:'css',animations:'disabled'})
         const issues=await page.evaluate(()=>{
           const root=document.querySelector('dialog[open]')||document.body
           const bad=[...root.querySelectorAll('button, label, h1,h2,h3,strong,small,summary, [role=tab]')]
-            .filter(n=>n.clientWidth&&n.getBoundingClientRect().top<innerHeight&&n.getBoundingClientRect().bottom>0&&
+            .filter(n=>n.clientWidth&&!n.closest('.srOnlyLabel,[hidden]')&&
               (n.scrollWidth>n.clientWidth+2||n.scrollHeight>n.clientHeight+2))
             .map(n=>[n.id||n.className||n.tagName,n.innerText.slice(0,50)])
           if(document.documentElement.scrollWidth>innerWidth+1)bad.push(['body','width'])
           window.restoreFonts()
           return bad
         })
-        if(['settings','keys','data','directory'].includes(name)){
-          const overflow=await page.locator('dialog[open] .settingsHubTabs button').evaluateAll(buttons=>
-            buttons.filter(b=>b.scrollWidth>b.clientWidth+1).map(b=>b.innerText))
-          expect.soft(overflow,id).toEqual([])
-        }
         fs.appendFileSync(log,JSON.stringify({id,issues})+'\n')
       }
       for(const [tab,name] of Object.entries({search:'schedule',wallet:'wallet',boards:'airports',stats:'stats',flights:'flights'})){
