@@ -1,5 +1,6 @@
 package com.skyguard.flight
 
+import com.skyguard.flight.ui.computeTransparentTrimBounds
 import com.skyguard.flight.ui.shouldTintCarrierMark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,5 +73,24 @@ class CarrierLogoTest {
         assertEquals("Нью-Йорк", AviationRegistry.withRussianAirportLabels(raw("EWR", "KEWR", "Newark", "Newark", "US")).cityRu)
         assertEquals("Вашингтон", AviationRegistry.withRussianAirportLabels(raw("DCA", "KDCA", "Reagan", "Washington", "US")).cityRu)
         assertEquals("Лондон", AviationRegistry.withRussianAirportLabels(raw("LHR", "EGLL", "Heathrow", "London", "GB")).cityRu)
+    }
+
+    @Test
+    fun trimsTransparentMarginsOnWide200x200WordmarksOnly() {
+        // Wide wordmark inside 200x200 transparent box (e.g. JU / AF / OS)
+        val wide = computeTransparentTrimBounds(200, 200) { x, y ->
+            if (x in 10..189 && y in 85..114) 255 else 0
+        }
+        assertTrue(wide != null)
+        assertEquals(8, wide!!.x)
+        assertEquals(83, wide.y)
+        assertEquals(184, wide.width)
+        assertEquals(34, wide.height)
+
+        // Already filled emblem (e.g. EK) should not be cropped
+        val square = computeTransparentTrimBounds(200, 200) { x, y ->
+            if (x in 4..195 && y in 4..195) 255 else 0
+        }
+        assertEquals(null, square)
     }
 }

@@ -148,6 +148,7 @@ internal fun computeLiveTimeline(
 
     val progress = when {
         now <= startMs -> 0
+        !departed && flight.status == FlightStatus.BOARDING && now < boardMs -> preBoardLen
         !departed && now < boardMs -> {
             val f = (now - startMs).toDouble() / (boardMs - startMs).coerceAtLeast(1L).toDouble()
             (f * preBoardLen).toInt().coerceIn(0, preBoardLen)
@@ -200,9 +201,8 @@ internal fun liveCountdownHeaderLabel(
 internal fun TrackedFlight.liveWindow(now: Long): FlightLiveWindow? {
     if (isDemo || status == FlightStatus.CANCELED || status == FlightStatus.DIVERTED) return null
     if (status == FlightStatus.ARRIVED || hasLandedAtDestination(now)) {
-        val hasPostInfo = !arrival?.baggageBelt.isNullOrBlank() || !arrival?.displayTerminal.isNullOrBlank()
         val landedAt = arrival?.actualInstant?.toEpochMilli() ?: statusUpdatedAt?.takeIf { it > 0L }
-        if (hasPostInfo && landedAt != null) {
+        if (landedAt != null) {
             val postExpiry = landedAt + TimeUnit.MINUTES.toMillis(35)
             if (now in landedAt until postExpiry) {
                 return FlightLiveWindow(offerPass = false, promote = false, expiresAt = postExpiry, postArrival = true)
@@ -235,6 +235,11 @@ internal fun TrackedFlight.livePassShortcut(passes: List<BoardingPass>): FlightP
             if (matchesBoardingPass(pass.forSegment(segment))) FlightPassShortcut(pass.id, segment) else null
         }
     }.take(2).toList().singleOrNull()
+
+internal fun formatLiveSeatBadge(seat: String, aircraftModel: String?): String {
+    val clean = seat.trim().uppercase().trimStart('0').ifBlank { seat.trim() }
+    return if (SeatHint.isConfirmedWindowSeat(clean, aircraftModel)) "\uD83D\uDCBA\uD83E\uDE9F $clean" else "\uD83D\uDCBA $clean"
+}
 
 internal fun formatLiveChipText(gate: String?, depClock: String?, displayNum: String, departed: Boolean): String {
     if (!departed) {
@@ -481,7 +486,7 @@ internal object FlightLiveNotifications {
             if (delayMin != null) "$base (+${context.durationText(delayMin)})" else base
         }
         val passTag = when {
-            pass != null && !passSeat.isNullOrBlank() -> "\uD83C\uDFAB $passSeat"
+            pass != null && !passSeat.isNullOrBlank() -> formatLiveSeatBadge(passSeat, flight.effectiveAircraftModel)
             pass != null -> "\uD83C\uDFAB " + context.getString(R.string.live_open_pass)
             else -> null
         }

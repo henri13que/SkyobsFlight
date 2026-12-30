@@ -21,6 +21,7 @@ import {
   bcbpSourceRu,
   parsePassText,
   describeSeat,
+  isConfirmedWindowSeat,
 
 } from './pass-enrich.mjs'
 import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
@@ -1002,7 +1003,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         el(spineLeft, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
         if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
         else if (rep.date) el(btn, 'small', calendarDate(rep.date))
-        btn.onclick = () => { activeGroupKey = grp.key; paint() }
+        btn.onclick = () => {
+          activeGroupKey = grp.key
+          paint()
+          container.querySelector('article.passFace')?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+        }
       }
     }
     const list = el(container, 'div', '', 'passList')
@@ -1194,7 +1199,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         [t('Терминал', 'Terminal'), matched?.departureTerminal || view.terminal],
         [t('Выход', 'Gate'), matched?.gate || view.gate],
         [t('Группа', 'Group'), view.boardingGroup],
-        [t('Место', 'Seat'), view.seat],
+        [t('Место', 'Seat'), view.seat ? (isConfirmedWindowSeat(view.seat, matched?.model || '') ? `${view.seat} \uD83E\uDE9F` : view.seat) : ''],
       ].filter(([, v]) => Boolean(v))
       if (keyFields.length) {
         const kfRow = el(body, 'div', '', 'passFaceFields')
@@ -1382,7 +1387,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         for (const [kind, label] of badges) el(bRow, 'span', label, 'passMiniBadge ' + kind)
       }
       const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '')
-      if (seatInfo) el(extraFold, 'small', `Место ${view.seat}: ${seatInfo.label}`, 'passHintLine')
+      if (seatInfo) el(extraFold, 'small', `${t('Место', 'Seat')} ${view.seat}: ${seatInfo.label}`, 'passHintLine')
       if (view.docCheckStatus) {
         el(extraFold, 'small', t('Документы', 'Documents') + ': ' + localizedBcbpLabel(bcbpDocCheckStatusRu, view.docCheckStatus, lang), view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')
       }

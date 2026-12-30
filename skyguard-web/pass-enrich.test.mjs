@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { airlineByNumericCode, parsePassText, describeSeat } from './pass-enrich.mjs'
+import { airlineByNumericCode, parsePassText, describeSeat, isConfirmedWindowSeat } from './pass-enrich.mjs'
 
 test('airlineByNumericCode resolves major ticket prefixes', () => {
   assert.equal(airlineByNumericCode('421'), 'S7 Airlines')
@@ -63,4 +63,14 @@ test('parsePassText rejects column headers like TERMINAL GATE and never steals p
   const valid = parsePassText('Terminal: A\nGate: 20\nSeat: 14C', '14C')
   assert.equal(valid.terminal, 'A')
   assert.equal(valid.gate, '20')
+})
+
+test('isConfirmedWindowSeat returns true only when aircraft layout confirms a window seat', () => {
+  assert.equal(isConfirmedWindowSeat('14A', ''), false)
+  assert.equal(isConfirmedWindowSeat('14A', 'Airbus A321'), true)
+  assert.equal(isConfirmedWindowSeat('14F', 'Boeing 737-800'), true)
+  assert.equal(isConfirmedWindowSeat('14C', 'Boeing 737-800'), false)
+  assert.equal(isConfirmedWindowSeat('12D', 'Embraer E195'), true)
+  assert.equal(isConfirmedWindowSeat('12D', 'Airbus A320'), false)
+  assert.equal(isConfirmedWindowSeat('24K', 'Boeing 777-300ER'), true)
 })

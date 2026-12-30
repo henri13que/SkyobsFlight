@@ -27,8 +27,68 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Size
+import coil.transform.Transformation
 import com.skyguard.flight.R
 import com.skyguard.flight.AviationRegistry
+
+internal data class TrimRect(val x: Int, val y: Int, val width: Int, val height: Int)
+
+internal fun computeTransparentTrimBounds(
+    width: Int,
+    height: Int,
+    pad: Int = 2,
+    alphaAt: (Int, Int) -> Int,
+): TrimRect? {
+    if (width <= 0 || height <= 0) return null
+    var minX = width
+    var minY = height
+    var maxX = -1
+    var maxY = -1
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            if (alphaAt(x, y) > 16) {
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+        }
+    }
+    if (maxX <= minX || maxY <= minY) return null
+    val sx = (minX - pad).coerceAtLeast(0)
+    val sy = (minY - pad).coerceAtLeast(0)
+    val sw = (maxX - minX + 1 + pad * 2).coerceAtMost(width - sx)
+    val sh = (maxY - minY + 1 + pad * 2).coerceAtMost(height - sy)
+    // Only crop when transparent margins waste a noticeable share of the canvas (e.g. wide 200x200 wordmarks JU/AF/OS).
+    if (sw >= (width * 0.92f).toInt() && sh >= (height * 0.92f).toInt()) return null
+    return TrimRect(sx, sy, sw, sh)
+}
+
+private object TrimTransparentTransformation : Transformation {
+    override val cacheKey: String = "skyobs_trim_transparent_v1"
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val readable = if (input.config == Bitmap.Config.HARDWARE) {
+            input.copy(Bitmap.Config.ARGB_8888, false)
+        } else input
+        val shouldRecycleReadable = readable !== input
+        return try {
+            val w = readable.width
+            val h = readable.height
+            val pixels = IntArray(w * h)
+            readable.getPixels(pixels, 0, w, 0, 0, w, h)
+            val bounds = computeTransparentTrimBounds(w, h) { x, y ->
+                (pixels[y * w + x] ushr 24) and 0xFF
+            } ?: return input
+            Bitmap.createBitmap(readable, bounds.x, bounds.y, bounds.width, bounds.height)
+        } catch (_: Throwable) {
+            input
+        } finally {
+            if (shouldRecycleReadable) readable.recycle()
+        }
+    }
+}
 
 internal fun shouldTintCarrierMark(width: Int, height: Int, alphaAt: (Int, Int) -> Int): Boolean {
     if (width <= 0 || height <= 0) return false
@@ -124,7 +184,7 @@ internal fun CarrierLogo(
         }
         val useKnockout = onBrand != null && (forceKnockout ?: (tintable == true))
         val tile = when {
-            transparentLightStrip || onBrand != null -> Modifier.height(28.dp).widthIn(max = 56.dp)
+            transparentLightStrip || onBrand != null -> Modifier.height(28.dp).widthIn(max = 96.dp)
             else -> Modifier.size(32.dp).background(Color.White, RoundedCornerShape(6.dp)).padding(2.dp)
         }
         if (missing) {
@@ -137,8 +197,9 @@ internal fun CarrierLogo(
                 ImageRequest.Builder(context)
                     .data(if (local) "file:///android_asset/airline_marks/$iata.png" else "https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/$iata.png")
                     .networkCachePolicy(if (fetch) CachePolicy.ENABLED else CachePolicy.DISABLED)
-                    .allowHardware(onBrand == null)
-                    .size(128).build()
+                    .allowHardware(false)
+                    .transformations(TrimTransparentTransformation)
+                    .size(200).build()
             }
             AsyncImage(
                 model = request,

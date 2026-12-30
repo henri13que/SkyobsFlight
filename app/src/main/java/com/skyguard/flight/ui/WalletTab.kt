@@ -1482,7 +1482,10 @@ internal fun BoardingPassFace(
         (trackedFlight?.departure?.displayTerminal ?: issued?.departureTerminal)?.let { R.string.ui_terminal to it },
         (trackedFlight?.departure?.displayGate ?: issued?.departureGate)?.let { R.string.ui_gate to it },
         issued?.boardingGroup?.let { R.string.wallet_boarding_group to it },
-        pass.seat?.let { R.string.ui_seat to it },
+        pass.seat?.let { seat ->
+            val windowMark = if (com.skyguard.flight.SeatHint.isConfirmedWindowSeat(seat, trackedFlight?.effectiveAircraftModel)) " \uD83E\uDE9F" else ""
+            R.string.ui_seat to (seat + windowMark)
+        },
     )
     val headerBrush = remember(colors) { colors?.headerBrush() }
     val foilSweep = remember(pass.id) { androidx.compose.animation.core.Animatable(-0.5f) }

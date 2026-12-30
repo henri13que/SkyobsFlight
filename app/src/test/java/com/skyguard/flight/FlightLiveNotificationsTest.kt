@@ -129,5 +129,35 @@ class FlightLiveNotificationsTest {
             depMs + TimeUnit.MINUTES.toMillis(75),
         )
         assertTrue("Post-arrival moves into short tail", postArr.progress > postArr.arrivalPoint && postArr.progress < 1000)
+
+        // Early Boarding (>40 min before departure) advances timeline straight into the boarding segment
+        val earlyBoarding = computeLiveTimeline(
+            shortFlight.copy(status = FlightStatus.BOARDING),
+            depMs - TimeUnit.MINUTES.toMillis(55),
+        )
+        assertTrue("Early BOARDING must not stay left of boardingPoint", earlyBoarding.progress >= earlyBoarding.preBoardingLen)
+    }
+
+    @Test
+    fun formatLiveSeatBadge_showsSeatAndConfirmedWindowOnlyWhenAircraftConfirms() {
+        assertEquals("\uD83D\uDCBA 14A", formatLiveSeatBadge("14A", null))
+        assertEquals("\uD83D\uDCBA\uD83E\uDE9F 14A", formatLiveSeatBadge("014A", "Airbus A321"))
+        assertEquals("\uD83D\uDCBA\uD83E\uDE9F 12D", formatLiveSeatBadge("12D", "Embraer E195"))
+        assertEquals("\uD83D\uDCBA 12D", formatLiveSeatBadge("12D", "Airbus A321"))
+        assertEquals("\uD83D\uDCBA\uD83E\uDE9F 24K", formatLiveSeatBadge("24K", "Boeing 777-300ER"))
+        assertEquals("\uD83D\uDCBA 14C", formatLiveSeatBadge("14C", "Boeing 737-800"))
+    }
+
+    @Test
+    fun liveWindow_keepsPostArrivalActiveFor35MinEvenBeforeBeltAppears() {
+        val depMs = 1_800_000_000_000L
+        val arrMs = depMs + TimeUnit.MINUTES.toMillis(95)
+        val landed = sampleFlight(depMs, FlightStatus.ARRIVED).copy(
+            arrival = FlightEndpoint(iata = "IST", actualUtc = Instant.ofEpochMilli(arrMs).toString()),
+        )
+        val win = landed.liveWindow(arrMs + TimeUnit.MINUTES.toMillis(5))
+        assertNotNull("Post-arrival window stays open before belt/terminal arrives", win)
+        assertTrue(win!!.postArrival)
+        assertNull("Post-arrival window closes after 35 min", landed.liveWindow(arrMs + TimeUnit.MINUTES.toMillis(36)))
     }
 }

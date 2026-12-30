@@ -264,9 +264,21 @@ function detectCabinLayout(model) {
   if (!m) return 'unknown'
   if (/\b(E170|E175|E190|E195|E290|E295|E75|E90|E95|ERJ|CRJ|ATR|DH8|Q400|DHC)\b/.test(m) || m.includes('EMBRAER')) return 'regional_2_2'
   if (/\b(A220|BCS|RRJ|SSJ|B717|MD-?8|MD-?9)\b/.test(m) || m.includes('SUPERJET')) return 'regional_2_3'
-  if (/\b(A318|A319|A320|A321|A19N|A20N|A21N|B73[0-9]|73[3-9]|B3[789]M|737|738|739|B75[237]|75[23]|MC-?21|MS-?21|TU-?204|TU-?214)\b/.test(m)) return 'narrow_3_3'
-  if (/\b(A33[02389]|33[02389]|A34[0-9]|A35[09K]|35[09K]|A38[08]|B74[0-9]|74[48]|B76[0-9]|76[234]|B77[0-9W]|77[23W]|B78[0-9X]|78[89X])\b/.test(m)) return 'wide'
+  if (/\b(A318|A319|A320|A321|318|319|320|321|A19N|A20N|A21N|B73[0-9]|73[3-9]|B3[789]M|737|738|739|B75[237]|75[237]|MC-?21|MS-?21|TU-?204|TU-?214)\b/.test(m)) return 'narrow_3_3'
+  if (/\b(A33[02389]|33[02389]|A34[0-9]|34[0-9]|A35[09K]|35[09K]|A38[08]|38[08]|B74[0-9]|74[478]|B76[0-9]|76[2347]|B77[0-9W]|77[237W]|B78[0-9X]|78[789X])\b/.test(m)) return 'wide'
   return 'unknown'
+}
+
+export function isConfirmedWindowSeat(seat, aircraftModel = '') {
+  const s = String(seat || '').trim().toUpperCase().replace(/^0+/, '')
+  const m = /^(\d{1,2})([A-K])$/.exec(s)
+  if (!m) return false
+  const col = m[2]
+  const layout = detectCabinLayout(aircraftModel)
+  if (layout === 'regional_2_2') return col === 'A' || col === 'D'
+  if (layout === 'regional_2_3' || layout === 'narrow_3_3') return col === 'A' || col === 'F'
+  if (layout === 'wide') return col === 'A' || col === 'K'
+  return false
 }
 
 export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, aircraftModel = '', aircraftReg = '') {
