@@ -1051,3 +1051,20 @@ test('4.0.37: detectTakeoffTrigger fires on airborne climb near departure airpor
  // Already has depActual -> false
  assert.equal(detectTakeoffTrigger({...climbing,depActual:t0+5*60000},depPort,t0+11*60000),false)
 })
+
+test('4.0.37: Telegram Inline widget (@SkyObsBot TK410) filters active subscriptions & localizes across all 10 languages',async()=>{
+ const {buildInlineFlightResults}=await import('./agent-api.mjs')
+ const t0=Date.UTC(2026,11,30,10,0,0)
+ const sub={viewer:'v1',rawTok:'a'.repeat(64),card:{number:'TK0410',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:t0,arrival:t0+4*3600000,status:'Посадка',gate:'20'}}
+ const matched=buildInlineFlightResults('tk410',[sub],'ru','https://skyobs.fly',t0-30*60000)
+ assert.equal(matched.length,1)
+ assert.equal(matched[0].title,'✈️ TK410 · VKO → IST')
+ assert.doesNotMatch(matched[0].input_message_content.message_text,/\/stop/)
+ assert.ok(matched[0].reply_markup.inline_keyboard[0][0].url.includes('/track#'))
+ for(const lang of ['ru','en','de','es','hr','bs','sr-Latn','sr','cnr-Latn','cnr-Cyrl']){
+  const fb=buildInlineFlightResults('SU123',[],lang,'https://skyobs.fly',t0)
+  assert.equal(fb.length,1)
+  assert.equal(fb[0].title,'✈️ SU123 · SkyObs')
+  assert.ok(fb[0].description.length>5,lang)
+ }
+})

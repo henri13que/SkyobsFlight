@@ -351,6 +351,14 @@ async function telegramPin(env,id,messageId){
   const res=await fetch('https://api.telegram.org/bot'+env.BOT_TOKEN.trim()+'/pinChatMessage',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:id,message_id:messageId,disable_notification:true})})
   return res.ok
 }
+async function telegramAnswerInline(env,inlineQueryId,results){
+  if(!inlineQueryId)return false
+  const res=await fetch('https://api.telegram.org/bot'+env.BOT_TOKEN.trim()+'/answerInlineQuery',{
+    method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({inline_query_id:inlineQueryId,results,cache_time:20,is_personal:true}),
+  })
+  return res.ok
+}
 function displayNo(n){
   return String(n||'').replace(/\s/g,'').toUpperCase().replace(/^([A-Z]{3}|[A-Z]\d|\d[A-Z]|[A-Z]{2})0+(?=\d)/,'$1')
 }
@@ -599,7 +607,7 @@ function mergeOagIntoLeg(oldLeg,hit,now){
   if(hit.model)next.model=hit.model
   return publicFlight(next,now)
 }
-export function formatLiveCardText(cardOrLegs,lang='ru',now=Date.now()){
+export function formatLiveCardText(cardOrLegs,lang='ru',now=Date.now(),includeStop=true){
   const activeLang=normalizeBotLang(lang)
   const t=(ru,en)=>botTr(ru,en,activeLang)
   const legs=Array.isArray(cardOrLegs)?cardOrLegs:(cardOrLegs?[cardOrLegs,...(Array.isArray(cardOrLegs.legs)?cardOrLegs.legs:[])]:[])
@@ -639,8 +647,58 @@ export function formatLiveCardText(cardOrLegs,lang='ru',now=Date.now()){
     if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+alertWeather(leg.destinationWeather,activeLang))
   }
   const updZone=first.zone||'UTC'
-  lines.push('🔄 '+t('Обновлено ','Updated ')+hm(now,updZone,activeLang)+' · /stop')
+  lines.push('🔄 '+t('Обновлено ','Updated ')+hm(now,updZone,activeLang)+(includeStop?' · /stop':''))
   return lines.join('\n')
+}
+export function buildInlineFlightResults(query,subscribedRows,lang='ru',publicBase=PUBLIC_BASE,now=Date.now()){
+  const activeLang=normalizeBotLang(lang)
+  const t=(ru,en)=>botTr(ru,en,activeLang)
+  const q=String(query||'').trim().toUpperCase().replace(/\s+/g,' ')
+  const qCompact=q.replace(/\s+/g,'').replace(/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])0+(?=\d)/,'$1')
+  const out=[]
+  const seen=new Set()
+  for(const row of (subscribedRows||[])){
+    const card=row?.card
+    if(!card||!card.number||!card.from||!card.to)continue
+    const legs=[card,...(Array.isArray(card.legs)?card.legs:[])]
+    const headNum=legs.map(l=>displayNo(l.number)).join(' → ')
+    const route=legs[0].from+' → '+legs.at(-1).to
+    const hay=(headNum+' '+route+' '+legs.map(l=>displayNo(l.number)+l.from+l.to).join(' ')).toUpperCase()
+    if(qCompact&&!hay.includes(qCompact)&&!q.split(' ').every(tok=>tok&&hay.includes(tok)))continue
+    const id='sub_'+String(row.viewer||out.length).slice(0,48)
+    if(seen.has(id))continue
+    seen.add(id)
+    const first=legs[0]
+    const statusText=first.status?t(first.status,statusEn(first.status)):t('По расписанию','Scheduled')
+    const depZone=first.zone||'UTC'
+    const depT=first.depActual||first.depEstimate||first.departure
+    const desc=[depT?shortDay(depT,depZone,activeLang)+' '+hm(depT,depZone,activeLang):'',statusText,first.gate?t('Выход: ','Gate: ')+first.gate:''].filter(Boolean).join(' · ')
+    const msgText=formatLiveCardText(legs,activeLang,now,false)
+    const markup=buildAlertReplyMarkup(first.number,[first.from,first.to],row.rawTok||null,publicBase,activeLang)
+    const article={
+      type:'article',
+      id,
+      title:'✈️ '+headNum+' · '+route,
+      description:desc,
+      input_message_content:{message_text:msgText},
+    }
+    if(markup)article.reply_markup=markup
+    out.push(article)
+    if(out.length>=10)break
+  }
+  if(!out.length){
+    const numMatch=/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])0*(\d{1,4}[A-Z]?)$/.exec(qCompact)
+    const label=numMatch?numMatch[1]+numMatch[2]:''
+    out.push({
+      type:'article',
+      id:label?'lookup_'+label:'open_skyobs',
+      title:label?'✈️ '+label+' · SkyObs':'✈️ SkyObs',
+      description:label?t('Открыть поиск рейса в SkyObs','Open flight lookup in SkyObs'):t('Открыть SkyObs','Open SkyObs'),
+      input_message_content:{message_text:(label?'✈️ '+label+'\n':'')+publicBase},
+      reply_markup:{inline_keyboard:[[{text:t('Открыть SkyObs','Open SkyObs'),url:publicBase}]]},
+    })
+  }
+  return out
 }
 async function updateLiveCards(db,owner,legs,env,now=Date.now(),editFn=telegramEdit){
   const {results}=await db.prepare('SELECT chat, link_enc, lang, live_msg_id FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL AND live_msg_id IS NOT NULL').bind(owner).all()
@@ -807,6 +865,25 @@ export async function clientBot(request,env){
   if(!env.AGENT_DB)return new Response(null,{status:503})
   let payload
   try{payload=await request.json()}catch{return new Response('ok')}
+  const iq=payload?.inline_query
+  if(iq?.id&&iq.from?.id){
+    const uid=String(iq.from.id),db=env.AGENT_DB,now=Date.now()
+    await viewerSchema(db)
+    const {results:rows}=await db.prepare('SELECT notes.viewer, notes.lang, notes.link_enc, streams.card FROM notes JOIN viewers ON notes.viewer=viewers.id JOIN streams ON viewers.stream=streams.id WHERE notes.chat=? AND streams.expires>? ORDER BY streams.expires ASC LIMIT 10').bind(uid,now).all()
+    const subRows=[]
+    let userLang=botLanguage(iq.from.language_code)
+    for(const r of (rows||[])){
+      if(r.lang)userLang=normalizeBotLang(r.lang)
+      let card=null
+      try{card=r.card?JSON.parse(r.card):null}catch{}
+      if(!card)continue
+      const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
+      subRows.push({viewer:r.viewer,card,rawTok})
+    }
+    const items=buildInlineFlightResults(iq.query,subRows,userLang,PUBLIC_BASE,now)
+    await telegramAnswerInline(env,iq.id,items)
+    return new Response('ok')
+  }
   const m=payload?.message
   if(m?.chat?.type==='private'&&m.from?.id===m.chat.id){
     const id=String(m.chat.id),db=env.AGENT_DB,text=typeof m.text==='string'?m.text.trim():''

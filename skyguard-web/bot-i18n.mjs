@@ -800,3 +800,13 @@ Object.assign(BOT_PACK["es"], {
   "Flight": "Vuelo",
   "Ask the airline for the new arrival airport.": "Consulta el nuevo aeropuerto de llegada con la aerolínea."
 })
+
+// 4.0.37 Telegram Inline widget (@SkyObsBot)
+Object.assign(BOT_PACK["hr"], {"Open flight lookup in SkyObs": "Otvori pretragu leta u SkyObs", "Open SkyObs": "Otvori SkyObs"})
+Object.assign(BOT_PACK["bs"], {"Open flight lookup in SkyObs": "Otvori pretragu leta u SkyObs", "Open SkyObs": "Otvori SkyObs"})
+Object.assign(BOT_PACK["cnr-Latn"], {"Open flight lookup in SkyObs": "Otvori pretragu leta u SkyObs", "Open SkyObs": "Otvori SkyObs"})
+Object.assign(BOT_PACK["cnr-Cyrl"], {"Open flight lookup in SkyObs": "Отвори претрагу лета у SkyObs", "Open SkyObs": "Отвори SkyObs"})
+Object.assign(BOT_PACK["sr-Latn"], {"Open flight lookup in SkyObs": "Otvori pretragu leta u SkyObs", "Open SkyObs": "Otvori SkyObs"})
+Object.assign(BOT_PACK["sr"], {"Open flight lookup in SkyObs": "Отвори претрагу лета у SkyObs", "Open SkyObs": "Отвори SkyObs"})
+Object.assign(BOT_PACK["de"], {"Open flight lookup in SkyObs": "Flugsuche in SkyObs öffnen", "Open SkyObs": "SkyObs öffnen"})
+Object.assign(BOT_PACK["es"], {"Open flight lookup in SkyObs": "Abrir búsqueda de vuelo en SkyObs", "Open SkyObs": "Abrir SkyObs"})
