@@ -1602,15 +1602,15 @@ internal fun BoardingPassFace(
             val startInstant = depInstant.minusSeconds(leadMinutes * 60L)
             "≈" + DateTimeFormatter.ofPattern("HH:mm").format(startInstant.atZone(zone))
         }
+    val confirmedWindowSeat = remember(pass.seat, trackedFlight?.effectiveAircraftModel) {
+        pass.seat?.let { com.skyguard.flight.SeatHint.isConfirmedWindowSeat(it, trackedFlight?.effectiveAircraftModel) } == true
+    }
     val fields = listOfNotNull(
         boardingDisplay?.let { R.string.wallet_boarding_time to it },
         (trackedFlight?.departure?.displayTerminal ?: issued?.departureTerminal)?.let { R.string.ui_terminal to it },
         (trackedFlight?.departure?.displayGate ?: issued?.departureGate)?.let { R.string.ui_gate to it },
         issued?.boardingGroup?.let { R.string.wallet_boarding_group to it },
-        pass.seat?.let { seat ->
-            val windowMark = if (com.skyguard.flight.SeatHint.isConfirmedWindowSeat(seat, trackedFlight?.effectiveAircraftModel)) " \uD83E\uDE9F" else ""
-            R.string.ui_seat to (seat + windowMark)
-        },
+        pass.seat?.let { seat -> R.string.ui_seat to seat },
     )
     val headerBrush = remember(colors) { colors?.headerBrush() }
     val foilSweep = remember(pass.id) { androidx.compose.animation.core.Animatable(-0.5f) }
@@ -1928,7 +1928,27 @@ internal fun BoardingPassFace(
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.6.sp),
                                         color = foreground.copy(alpha = 0.80f),
                                     )
-                                    Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    if (label == R.string.ui_seat && confirmedWindowSeat) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Icon(
+                                                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_seat_porthole),
+                                                contentDescription = com.skyguard.flight.tr("Иллюминатор", "Window seat"),
+                                                tint = foreground.copy(alpha = 0.86f),
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                        Text(
+                                            com.skyguard.flight.tr("иллюминатор", "window"),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = foreground.copy(alpha = 0.78f),
+                                        )
+                                    } else {
+                                        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }

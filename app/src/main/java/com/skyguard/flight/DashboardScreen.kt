@@ -292,9 +292,11 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onSwap = viewModel::swapSchedule,
                 onDate = { viewModel.updateSchedule(date = it) },
                 onSearch = viewModel::searchSchedule,
+                onVariFlightMcp = if (moduleOn(AppModule.VARIFLIGHT) && state.keys.variFlightMcpDirect != null)
+                    ({ viewModel.searchSchedule(true, true) }) else null,
                 onVariFlight = if (moduleOn(AppModule.VARIFLIGHT) &&
-                    (state.keys.variFlightDirect != null || state.keys.variFlightProxy != null))
-                    ({ viewModel.searchSchedule(true) }) else null,
+                    (state.keys.variFlightAviationDirect != null || state.keys.variFlightProxy != null))
+                    ({ viewModel.searchSchedule(true, false) }) else null,
                 onTrackRoute = viewModel::trackFromSchedule,
                 onTrackFlight = { viewModel.track(it) },
                 contentPadding = padding,
@@ -437,7 +439,9 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             onBoostFlight = if (
                 flight.isDemo || (
                     state.keys.rapidApi.isBlank() &&
+                        state.keys.oagKey.isBlank() &&
                         state.keys.variFlightKey.isBlank() &&
+                        state.keys.variFlightMcpKey.isBlank() &&
                         !(state.keys.variFlightUseProxy && state.keys.variFlightProxy != null)
                     )
             ) null else viewModel::boostFlightData,
@@ -514,6 +518,8 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             snackbar = snackbar,
             tracked = state.flights,
             loadPilot = viewModel::pilotBoard,
+            loadVariFlightLive = if (moduleOn(AppModule.VARIFLIGHT) && state.keys.variFlightMcpDirect != null)
+                viewModel::variFlightLiveBoard else null,
             busyKeys = state.busyAdding,
             onDirection = viewModel::selectAirportBoardDirection,
             onDate = viewModel::changeAirportBoardDate,

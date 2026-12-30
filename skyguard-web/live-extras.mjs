@@ -337,7 +337,9 @@ export function statusPauseMs(row, now = Date.now(), returned = false) {
   if (!row || row.demo || FLIGHT_OVER.test(row.status || '') || row.arr?.actual) return null
   const dep = row.dep?.time ?? row.departure
   const arr = row.arr?.time ?? row.arrival
-  if (!dep || !arr || dep - now > 1440 * MIN || now - arr > 180 * MIN) return null
+  if (!dep || !arr || dep - now > 1440 * MIN) return null
+  const departed = Boolean(row.dep?.actual || row.airborne || /в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status || ''))
+  if (now - arr > (departed ? 180 : 30) * MIN) return null
   if (returned) return dep - now <= 120 * MIN ? 10 * MIN : 30 * MIN
   if (row.dep?.actual) return arr - now > 30 * MIN ? 90 * MIN : 15 * MIN
   if (dep - now > 180 * MIN) return 240 * MIN
@@ -349,6 +351,7 @@ export function skyInterval(row,state={},now=Date.now()) {
   const dep=row.dep?.time??row.departure, arr=row.arr?.time??row.arrival
   const departed=row.dep?.actual||row.airborne||/в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status||'')
   if(!departed && !(now>=dep-15*MIN)) return null
+  if(!departed && Number.isFinite(arr) && now>arr+35*MIN) return null
   if(now>(Number.isFinite(arr)?arr+360*MIN:dep+1800*MIN)) return null
   const normal=landingSkyIntervalMs(arr,now)
   if(normal===600000) return normal
@@ -368,10 +371,9 @@ export function isUniversalVariFlightKey(rawKey) {
  * - Outside Russia: prefer VariFlight Universal MCP live board (gates, delays, cancellations), then OAG, then Yandex.
  * - Inside Russia: prefer Yandex Schedules, then VariFlight Universal MCP, then OAG.
  */
-export function chooseBoardProvider(_code, { isRu = false, hasVariFlightUniversal = false, hasYandex = false, hasOag = false } = {}) {
-  const order = isRu
-    ? [['yandex', hasYandex], ['variflight', hasVariFlightUniversal], ['oag', hasOag]]
-    : [['variflight', hasVariFlightUniversal], ['oag', hasOag], ['yandex', hasYandex]]
+export function chooseBoardProvider(_code, { isRu = false, hasVariFlightUniversal = false, hasYandex = false, hasOag = false, isToday = true } = {}) {
+  const vfLive = hasVariFlightUniversal && isToday
+  const order = [['yandex', hasYandex], ['variflight_mcp', vfLive], ['oag', hasOag]]
   const hit = order.find(([, ok]) => ok)
   return hit ? hit[0] : null
 }
@@ -413,6 +415,8 @@ export function trackingStatusBadge(row, state = null, arrPort = null, now = Dat
     return { glyph: '🟠', text, full: '🟠 ' + text }
   }
   const dep = row.dep?.time ?? row.departure
+  const arr = row.arr?.time ?? row.arrival
+  if (Number.isFinite(arr) && now > arr + 35 * MIN) return null
   const departed = Boolean(row.depActual || row.dep?.actual || row.airborne || /в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status || ''))
   if (departed || (Number.isFinite(dep) && now >= dep - 15 * MIN && now <= dep + 6 * 3600000)) {
     const text = tr('Ищем самолёт', 'Looking for the aircraft', lang)

@@ -160,4 +160,43 @@ class FlightLiveNotificationsTest {
         assertTrue(win!!.postArrival)
         assertNull("Post-arrival window closes after 35 min", landed.liveWindow(arrMs + TimeUnit.MINUTES.toMillis(36)))
     }
+
+    @Test
+    fun liveWindow_dropsStuckOverdueBarsWithoutFreshAirborneTelemetry() {
+        val depMs = 1_800_000_000_000L
+        val arrMs = depMs + TimeUnit.MINUTES.toMillis(95)
+        // Schedule-only flight (no departure confirmation): drops promotion at ETA and closes at ETA+15m
+        val schedOnly = sampleFlight(depMs, FlightStatus.EXPECTED)
+        val schedPast = schedOnly.liveWindow(arrMs + TimeUnit.MINUTES.toMillis(5))
+        assertNotNull(schedPast)
+        assertTrue("Schedule-only past ETA must not stay promoted", !schedPast!!.promote)
+        assertNull("Schedule-only expires 15 min after ETA", schedOnly.liveWindow(arrMs + TimeUnit.MINUTES.toMillis(16)))
+
+        // Departed flight without ARRIVED and without fresh ADS-B: drops promotion at ETA and closes at ETA+35m
+        val departedStuck = sampleFlight(depMs, FlightStatus.DEPARTED).copy(
+            statusUpdatedAt = arrMs + TimeUnit.MINUTES.toMillis(30),
+        )
+        val depPast = departedStuck.liveWindow(arrMs + TimeUnit.MINUTES.toMillis(10))
+        assertNotNull(depPast)
+        assertTrue("Overdue departed flight without live airborne fix must not stay promoted", !depPast!!.promote)
+        assertNull("Overdue departed flight must not stick for +2h via statusUpdatedAt", departedStuck.liveWindow(arrMs + TimeUnit.MINUTES.toMillis(40)))
+
+        // Departed flight WITH fresh airborne ADS-B fix (<5m old, onGround=false): stays promoted past ETA
+        val holdingInAir = departedStuck.copy(
+            live = LiveTelemetry(
+                lat = 49.0, lon = 2.5, altitudeM = 3200, speedKmh = 460,
+                headingDeg = 270.0, onGround = false, fetchedAt = arrMs + TimeUnit.MINUTES.toMillis(48),
+                source = "adsb.fi",
+            ),
+        )
+        val holdingWin = holdingInAir.liveWindow(arrMs + TimeUnit.MINUTES.toMillis(50))
+        assertNotNull("Holding aircraft with fresh airborne telemetry stays active", holdingWin)
+        assertTrue("Holding aircraft stays promoted", holdingWin!!.promote)
+
+        // Late ARRIVED received 3h after ETA without actualUtc must NOT resurrect a 35-min live bar
+        val lateArrived = sampleFlight(depMs, FlightStatus.ARRIVED).copy(
+            statusUpdatedAt = arrMs + TimeUnit.HOURS.toMillis(3),
+        )
+        assertNull("Late ARRIVED without actualUtc must not resurrect expired bar", lateArrived.liveWindow(arrMs + TimeUnit.HOURS.toMillis(3) + 60_000L))
+    }
 }

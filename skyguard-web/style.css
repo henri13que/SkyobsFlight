@@ -777,6 +777,8 @@ svg.carrierMark.logoInverted{filter:invert(1)!important}
 .accessQrBlur svg{filter:blur(7px);transition:filter .18s ease}
 .accessQrBlur.revealed svg{filter:none}
 .accessQrBlur small{color:#1e293b;font-size:11px;font-weight:600}
+.portholeIcon{width:14px;height:14px;display:inline-block;vertical-align:-2px;margin-left:3px;opacity:.86;flex-shrink:0}
+.seatWindowSub{display:block;font-size:10px;font-weight:500;opacity:.78;margin-top:1px;letter-spacing:.02em}
 
 /* Прямоугольная форма всех элементов. Здесь только геометрия, цвета берутся из темы. */
 .passCard,.walletSpine,.scannerCard{border-radius:var(--form-panel)!important;box-shadow:var(--card-shadow)}

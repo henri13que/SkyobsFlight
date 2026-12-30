@@ -23,18 +23,38 @@ internal const val VARIFLIGHT_CN_MCP_URL = "https://c-gw.variflight.com/chat_mes
 internal fun isVariFlightBearerKey(key: String): Boolean =
     key.startsWith("vf_usr_", ignoreCase = true) || key.startsWith("sk-user-", ignoreCase = true)
 
-internal data class VariFlightStream(val endpoint: String, val key: String)
+internal data class VariFlightStream(
+    val endpoint: String,
+    val key: String,
+    val isUniversal: Boolean = isVariFlightBearerKey(key) || endpoint.contains("c-gw.variflight.com", ignoreCase = true),
+)
 
 internal data class VariFlightDirectConfig(
     val streams: List<VariFlightStream>,
 ) {
     companion object {
+        private fun parseTokens(rawTokens: String): List<String> = rawTokens
+            .split(',', ';', '\n', '\r')
+            .map { it.trim().replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "") }
+            .filter { it.length >= 16 && !it.any(Char::isWhitespace) }
+            .distinct()
+
+        /** VariFlight Aviation API (ai.variflight.com · X-API-Key · searchFlightsByNumber). */
+        fun aviation(rawTokens: String): VariFlightDirectConfig? {
+            val keys = parseTokens(rawTokens)
+            if (keys.isEmpty()) return null
+            return VariFlightDirectConfig(keys.map { VariFlightStream(VARIFLIGHT_DEFAULT_MCP_URL, it, isUniversal = false) })
+        }
+
+        /** VariFlight Universal MCP (c-gw.variflight.com · Authorization: Bearer · getFlightStatus / getAirportFlightBoard). */
+        fun universal(rawTokens: String): VariFlightDirectConfig? {
+            val keys = parseTokens(rawTokens)
+            if (keys.isEmpty()) return null
+            return VariFlightDirectConfig(keys.map { VariFlightStream(VARIFLIGHT_CN_MCP_URL, it, isUniversal = true) })
+        }
+
         fun from(rawUrl: String, rawTokens: String): VariFlightDirectConfig? {
-            val keys = rawTokens
-                .split(',', ';', '\n', '\r')
-                .map { it.trim().replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "") }
-                .filter { it.length >= 16 && !it.any(Char::isWhitespace) }
-                .distinct()
+            val keys = parseTokens(rawTokens)
             if (keys.isEmpty()) return null
             val rawUrls = rawUrl
                 .split(',', ';', '\n', '\r')
@@ -59,7 +79,7 @@ internal data class VariFlightDirectConfig(
                 } else {
                     VARIFLIGHT_DEFAULT_MCP_URL
                 }
-                VariFlightStream(url, key)
+                VariFlightStream(url, key, isUniversal = isVariFlightBearerKey(key) || url.contains("c-gw.variflight.com", ignoreCase = true))
             }
             return VariFlightDirectConfig(streams)
         }
@@ -80,25 +100,35 @@ internal object VariFlightDirectClient {
     private val mcpSessions = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun hasUniversalStream(config: VariFlightDirectConfig?): Boolean =
-        config?.streams?.any { isVariFlightBearerKey(it.key) || it.endpoint.contains("c-gw.variflight.com", ignoreCase = true) } == true
+        config?.streams?.any { it.isUniversal } == true
+
+    private fun logNet(message: String) {
+        runCatching { android.util.Log.i("SkyGuardNet", message) }
+    }
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(32, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(false)
             .build()
     }
 
     suspend fun checkHealth(config: VariFlightDirectConfig): Int {
+        val started = System.currentTimeMillis()
         val res = callMcp(config, "tools/list", emptyMap())
         val tools = res.value?.getAsJsonArray("tools")
-        val hasSearch = tools?.any { el ->
-            el.isJsonObject && el.asJsonObject.str("name") in setOf("searchFlightsByNumber", "getFlightStatus")
-        } == true
+        val names = tools?.mapNotNull { el -> el.takeIf { it.isJsonObject }?.asJsonObject?.str("name") }.orEmpty().toSet()
+        val universal = hasUniversalStream(config)
+        val hasExpected = if (universal) {
+            "getFlightStatus" in names || "getAirportFlightBoard" in names || "searchFlightsByNumber" in names
+        } else {
+            "searchFlightsByNumber" in names || "getFlightStatus" in names
+        }
+        logNet("VariFlight ${if (universal) "MCP" else "API"} health code=${res.statusCode} tools=${names.size} ms=${System.currentTimeMillis() - started}")
         return when {
-            hasSearch -> R.string.api_variflight_ready
+            hasExpected -> R.string.api_variflight_ready
             res.statusCode == 401 || res.statusCode == 403 -> R.string.api_variflight_rejected
             res.statusCode == 429 -> R.string.api_variflight_rate_limited
             res.statusCode == 503 -> R.string.api_variflight_not_configured
@@ -161,35 +191,44 @@ internal object VariFlightDirectClient {
     }
 
     /**
-     * Запрос ротации борта по его регистрации (китайский VariFlight MCP:
-     * getAircraftRotation с фолбэком на getFlightByAircraftNumber).
+     * Запрос ротации борта по его регистрации (VariFlight Universal MCP:
+     * getFlightByAircraftNumber с параметром aircraftNumber, плюс getAircraftRotation по fnum при наличии).
      */
     suspend fun lookupAircraftRotation(
         config: VariFlightDirectConfig,
         registration: String,
         date: String,
+        flightNumber: String? = null,
     ): VariFlightDirectResult<List<VariFlightSearchFlight>> {
         val reg = registration.trim().uppercase()
-        if (reg.isEmpty()) return VariFlightDirectResult(emptyList(), 400, "Missing registration")
-        val cnStreams = config.streams.filter {
-            isVariFlightBearerKey(it.key) || it.endpoint.contains("c-gw.variflight.com", ignoreCase = true)
-        }
+        if (reg.isEmpty() && flightNumber.isNullOrBlank()) return VariFlightDirectResult(emptyList(), 400, "Missing registration")
+        val cnStreams = config.streams.filter { it.isUniversal }
         if (cnStreams.isEmpty()) return VariFlightDirectResult(null, 204, null)
         val cnConfig = VariFlightDirectConfig(cnStreams)
         val observed = System.currentTimeMillis() / 1_000L
-        for (tool in listOf("getAircraftRotation", "getFlightByAircraftNumber")) {
-            val args = mapOf("anum" to reg, "reg" to reg, "date" to date)
-            val res = callMcp(cnConfig, "tools/call", mapOf("name" to tool, "arguments" to args))
-            val root = res.value ?: continue
-            val flights = mapSearchRows(extractRows(root), "", observed)
-            if (flights.isNotEmpty()) return VariFlightDirectResult(flights, 200, null)
+        if (reg.isNotEmpty()) {
+            val res = callMcp(cnConfig, "tools/call", mapOf("name" to "getFlightByAircraftNumber", "arguments" to mapOf("aircraftNumber" to reg, "date" to date)))
+            val root = res.value
+            if (root != null) {
+                val flights = mapSearchRows(extractRows(root), "", observed)
+                if (flights.isNotEmpty()) return VariFlightDirectResult(flights, 200, null)
+            }
+        }
+        val fnum = flightNumber?.trim()?.uppercase()?.takeIf(String::isNotEmpty)
+        if (fnum != null) {
+            val res = callMcp(cnConfig, "tools/call", mapOf("name" to "getAircraftRotation", "arguments" to mapOf("fnum" to fnum)))
+            val root = res.value
+            if (root != null) {
+                val flights = mapSearchRows(extractRows(root), "", observed)
+                if (flights.isNotEmpty()) return VariFlightDirectResult(flights, 200, null)
+            }
         }
         return VariFlightDirectResult(emptyList(), 204, null)
     }
 
     /**
      * Живое табло аэропорта мира через VariFlight Universal MCP (getAirportFlightBoard).
-     * Возвращает вылеты или прилёты с фактическими статусами, терминалами, гейтами и бортами.
+     * Официальная схема cmcp.variflight.com: local (IATA) + out ("0" вылеты / "1" прилёты).
      */
     suspend fun lookupAirportBoard(
         config: VariFlightDirectConfig,
@@ -199,23 +238,23 @@ internal object VariFlightDirectClient {
     ): VariFlightDirectResult<AirportBoardPage> {
         val station = iata.trim().uppercase()
         if (!AviationRegistry.isValidIata(station)) return VariFlightDirectResult(null, 400, "Invalid IATA")
-        val cnStreams = config.streams.filter {
-            isVariFlightBearerKey(it.key) || it.endpoint.contains("c-gw.variflight.com", ignoreCase = true)
-        }
+        val cnStreams = config.streams.filter { it.isUniversal }
         if (cnStreams.isEmpty()) return VariFlightDirectResult(null, 204, null)
         val cnConfig = VariFlightDirectConfig(cnStreams)
+        val started = System.currentTimeMillis()
+        val outFlag = if (isDeparture) "0" else "1"
         val args = linkedMapOf<String, Any>(
-            "airport" to station,
-            "iata" to station,
-            "date" to date,
-            "type" to if (isDeparture) "departure" else "arrival",
-        ).apply {
-            if (isDeparture) put("dep", station) else put("arr", station)
-        }
+            "local" to station,
+            "out" to outFlag,
+        )
         val res = callMcp(cnConfig, "tools/call", mapOf("name" to "getAirportFlightBoard", "arguments" to args))
-        val root = res.value ?: return VariFlightDirectResult(null, res.statusCode, res.error)
+        val root = res.value ?: run {
+            logNet("VariFlight MCP board $station out=$outFlag failed code=${res.statusCode} err=${res.error} ms=${System.currentTimeMillis() - started}")
+            return VariFlightDirectResult(null, res.statusCode, res.error)
+        }
         val receivedAt = System.currentTimeMillis()
         val items = mapBoardRows(extractRows(root), station, isDeparture, receivedAt)
+        logNet("VariFlight MCP board $station out=$outFlag code=200 rows=${items.size} ms=${receivedAt - started}")
         return VariFlightDirectResult(
             AirportBoardPage(items, nextOffset = null, total = items.size, receivedAt = receivedAt),
             200,
@@ -263,7 +302,7 @@ internal object VariFlightDirectClient {
         )
         val reg = row.str("AircraftNumber") ?: row.str("Registration")
         val hex = (row.str("Icao24") ?: row.str("ModeS")).openSkyHex()
-        val model = row.str("AircraftType") ?: row.str("Generic")
+        val model = row.str("FtypeDetail") ?: row.str("ftype") ?: row.str("AircraftType") ?: row.str("Generic")
         val airlineName = row.str("FlightCompany")
         AdbFidsItemDto(
             number = num,
@@ -316,7 +355,7 @@ internal object VariFlightDirectClient {
             for (offset in streams.indices) {
                 val idx = (start + offset) % streams.size
                 val stream = streams[idx]
-                val attempt = executeSingle(stream.endpoint, stream.key, method, params)
+                val attempt = executeSingle(stream.endpoint, stream.key, stream.isUniversal, method, params)
                 if (attempt.value != null) {
                     if (offset > 0) activeKeyIndex.set(idx)
                     return@withLock attempt
@@ -330,11 +369,11 @@ internal object VariFlightDirectClient {
     private fun executeSingle(
         endpoint: String,
         apiKey: String,
+        isUniversal: Boolean,
         method: String,
         params: Map<String, Any>,
         allowSessionInit: Boolean = true,
     ): VariFlightDirectResult<JsonObject> {
-        val isUniversal = isVariFlightBearerKey(apiKey) || endpoint.contains("c-gw.variflight.com", ignoreCase = true)
         val toolName = if (isUniversal) "getFlightStatus" else "searchFlightsByNumber"
         val effectiveParams = if (method == "tools/call" && params["name"] == "searchFlightsByNumber") {
             params + ("name" to toolName)
@@ -371,7 +410,7 @@ internal object VariFlightDirectClient {
                 ) {
                     mcpSessions.remove(sessionKey)
                     if (initializeMcpSession(endpoint, apiKey, isUniversal, sessionKey)) {
-                        return executeSingle(endpoint, apiKey, method, params, allowSessionInit = false)
+                        return executeSingle(endpoint, apiKey, isUniversal, method, params, allowSessionInit = false)
                     }
                 }
                 if (resp.code != 200) {
@@ -386,7 +425,7 @@ internal object VariFlightDirectClient {
                     ) {
                         mcpSessions.remove(sessionKey)
                         if (initializeMcpSession(endpoint, apiKey, isUniversal, sessionKey)) {
-                            return executeSingle(endpoint, apiKey, method, params, allowSessionInit = false)
+                            return executeSingle(endpoint, apiKey, isUniversal, method, params, allowSessionInit = false)
                         }
                     }
                     return VariFlightDirectResult(null, 502, msg)

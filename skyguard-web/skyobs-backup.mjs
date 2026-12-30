@@ -3,7 +3,7 @@
 // PBKDF2-HMAC-SHA256 with 600,000 iterations.
 const HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4f, 0x62, 0x73, 0x30, 0x31]) // "SkyObs01"
 const KEY_HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4b, 0x65, 0x79, 0x30, 0x31]) // "SkyKey01"
-const ALLOWED_KEY_SOURCES = ['oag', 'rapid', 'yandex', 'sky', 'variflight']
+const ALLOWED_KEY_SOURCES = ['oag', 'rapid', 'yandex', 'sky', 'variflight', 'variflight_mcp']
 const LIMIT = 16777216
 const ITERATIONS = 600000
 
@@ -91,6 +91,11 @@ function validateKeys(keys) {
     if (entry && typeof entry === 'object' && typeof entry.key === 'string' && entry.key.trim()) {
       out[src] = { key: entry.key.trim(), mode: entry.mode === 'direct' ? 'direct' : 'gateway' }
     }
+  }
+  // Backward compatibility: legacy backups may store vf_usr_ / sk-user- under variflight.
+  if (out.variflight && !out.variflight_mcp && /^(?:Bearer\s+)?(?:vf_usr_|sk-user-)/i.test(out.variflight.key)) {
+    out.variflight_mcp = out.variflight
+    delete out.variflight
   }
   if (!Object.keys(out).length) throw Error('empty')
   return out

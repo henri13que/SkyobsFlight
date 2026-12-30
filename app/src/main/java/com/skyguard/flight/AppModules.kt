@@ -18,7 +18,7 @@ internal fun selectableModules() = Edition.modules.filter { it != AppModule.VISA
 internal enum class AppModule { MAP, WEATHER, GUEST, LOGOS, YANDEX, SKY, OAG, VARIFLIGHT, VISA, ALERTS }
 
 /** Источники, которые можно проверить одним запросом из настроек. */
-internal enum class TrialSource { OAG, RAPID, YANDEX, VARIFLIGHT, ADSB }
+internal enum class TrialSource { OAG, RAPID, YANDEX, VARIFLIGHT, VARIFLIGHT_MCP, ADSB }
 
 internal enum class ModulePreset(val modules: Set<AppModule>) {
     MINIMUM(emptySet()),
@@ -36,7 +36,7 @@ internal fun ApiKeys.forModules(on: Set<AppModule>, agent: Boolean): ApiKeys {
     if (AppModule.OAG !in on) result = result.copy(
         rapidApi = "", oagKey = "", oagConnectionsKey = "", oagMasterDataKey = "", oagEnabled = false,
     )
-    if (AppModule.VARIFLIGHT !in on) result = result.copy(variFlightKey = "", variFlightUseProxy = false)
+    if (AppModule.VARIFLIGHT !in on) result = result.copy(variFlightKey = "", variFlightMcpKey = "", variFlightUseProxy = false)
     if (AppModule.SKY !in on) result = result.copy(openSkyLicenseConfirmed = false)
     return result
 }

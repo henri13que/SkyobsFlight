@@ -397,16 +397,33 @@ function addBoardingShortcut(host,row,passes) {
     title.append(span)
     picker.append(title)
   }
+function portholeIconSvg(title=''){
+  const ns='http://www.w3.org/2000/svg'
+  const svg=document.createElementNS(ns,'svg')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('class','portholeIcon')
+  if(title){svg.setAttribute('aria-label',title);const t=document.createElementNS(ns,'title');t.textContent=title;svg.append(t)}
+  else svg.setAttribute('aria-hidden','true')
+  const p1=document.createElementNS(ns,'path')
+  p1.setAttribute('d','M12 2.5C15.8 2.5 18.5 5.2 18.5 9V15C18.5 18.8 15.8 21.5 12 21.5C8.2 21.5 5.5 18.8 5.5 15V9C5.5 5.2 8.2 2.5 12 2.5Z')
+  p1.setAttribute('fill','none');p1.setAttribute('stroke','currentColor');p1.setAttribute('stroke-width','1.8');p1.setAttribute('stroke-linecap','round');p1.setAttribute('stroke-linejoin','round')
+  const p2=document.createElementNS(ns,'path')
+  p2.setAttribute('d','M9.6 6.8H14.4');p2.setAttribute('fill','none');p2.setAttribute('stroke','currentColor');p2.setAttribute('stroke-width','1.4');p2.setAttribute('stroke-linecap','round')
+  const p3=document.createElementNS(ns,'path')
+  p3.setAttribute('d','M6.8 14.8Q12 12.8 17.2 14.8');p3.setAttribute('fill','none');p3.setAttribute('stroke','currentColor');p3.setAttribute('stroke-width','1.4');p3.setAttribute('stroke-linecap','round')
+  svg.append(p1,p2,p3)
+  return svg
+}
   matches.forEach((pass,i)=>{
     const btn=document.createElement('button')
     btn.type='button'
     if(matches.length===1){const qr=miniQrIconSvg();if(qr)btn.append(qr)}
-    const win=pass.seat&&isConfirmedWindowSeat(pass.seat,row.model)?' 🪟':''
-    const seatTxt=pass.seat?pass.seat+win:''
+    const confirmedWin=Boolean(pass.seat&&isConfirmedWindowSeat(pass.seat,row.model))
     const label=matches.length===1?tr('Талон','Pass'):(pass.passenger?passengerLabel(pass.passenger):tr('Пассажир ','Passenger ')+(i+1))
     const txt=document.createElement('span')
-    txt.textContent=[label,seatTxt].filter(Boolean).join(' · ')
+    txt.textContent=[label,pass.seat||''].filter(Boolean).join(' · ')
     btn.append(txt)
+    if(confirmedWin)btn.append(portholeIconSvg(tr('Иллюминатор','Window seat')))
     btn.addEventListener('click',()=>{focusWalletPass(pass.id);switchTab('wallet');window.scrollTo?.({top:0,behavior:'smooth'})})
     picker.append(btn)
   })
@@ -581,7 +598,7 @@ function show(row,passes=[]){
       if(!standalone&&enabled.has('alerts'))btnTo(gShare,tr('Подписаться','Subscribe'),()=>subscribe(row),'quiet')
       const available=enabled.has('oag')||enabled.has('variflight')
       const channel=standalone?tr('Уведомления · только в открытом окне','Notifications · only while the window is open'):enabled.has('alerts')?tr('Подписка · Telegram','Subscription · Telegram'):tr('Подписка выключена','Subscription off')
-      const hasStatusKey=(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&client.has('variflight'))
+      const hasStatusKey=(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&(client.has('variflight_mcp')||client.has('variflight')))
       const reason=!available?tr('Модуль поиска выключен','The search module is off'):!hasStatusKey?tr('Для статуса подключите OAG, AeroDataBox или VariFlight','Connect OAG, AeroDataBox or VariFlight to get the status'):!row.updated?tr('Статус ещё не запрашивался','Status not requested yet'):''
       put('meta',[lastCheckText(row),reason,channel].filter(Boolean).join(' · '))
       if(available)btnTo(gPrimary,tr('Обновить статус','Update status'),()=>update(row),'tonal')
@@ -1329,8 +1346,8 @@ function guest(row){
 }
 const finder=$('#finder'),file=$('#file'),selectProvider=$('#findProvider')
 const client=createPersonalClient()
-const active=k=>k==='visa'?visaAvailable()&&enabled.has(k):enabled.has(({rapid:'oag',adsb:'sky'})[k]||k)
-const supported=()=>['oag','rapid','variflight','yandex'].filter(active)
+const active=k=>k==='visa'?visaAvailable()&&enabled.has(k):enabled.has(({rapid:'oag',adsb:'sky',variflight_mcp:'variflight'})[k]||k)
+const supported=()=>['oag','rapid','variflight_mcp','variflight','yandex'].filter(active)
 const routeName=k=>client.mode(k)==='gateway'?tr('через SkyObs','via SkyObs'):tr('напрямую','directly')
 let requestId=0
 function clearResults(){
@@ -1385,7 +1402,8 @@ function setProvider(){
   $('#findHelp').textContent=({
     oag:tr('Номер рейса, маршрут или аэропорт. Для табло прилёта укажите только «Куда». До 10 участков.','Flight number, route or airport. For an arrivals board fill in only To. Up to 10 legs.'),
     rapid:tr('Укажите номер рейса и дату вылета. Один запрос расходует квоту RapidAPI.','Enter a flight number and departure date. Each request uses your RapidAPI quota.'),
-    variflight:tr('Укажите номер рейса и дату вылета (VariFlight MCP · 1–2 ключа, строго по одному).','Enter a flight number and departure date (VariFlight MCP · 1–2 keys, one at a time).'),
+    variflight_mcp:tr('Укажите номер рейса и дату вылета (VariFlight MCP · c-gw.variflight.com).','Enter a flight number and departure date (VariFlight MCP · c-gw.variflight.com).'),
+    variflight:tr('Укажите номер рейса и дату вылета (VariFlight API · ai.variflight.com · 1–2 ключа).','Enter a flight number and departure date (VariFlight API · ai.variflight.com · 1–2 keys).'),
     yandex:tr('Укажите один аэропорт. «Откуда» — вылеты, «Куда» — прилёты. Это расписание без подтверждения факта.','Enter one airport. From shows departures, To shows arrivals. This is a timetable without confirmed actual times.')
   })[k]
   if(!has)$('#result').textContent=tr('Подключите источник в «Мои API» или введите рейс вручную.','Connect a source in My APIs or enter the flight manually.')
@@ -1493,7 +1511,8 @@ const statusTried=new Map(),statusBlocked=new Map()
 let statusRunning=false
 const statusBlock=k=>{const b=statusBlocked.get(k);return b&&b.key===client.forDevice(k)&&b.until>Date.now()}
 async function autoRefreshStatuses(returned=false){
-  if(statusRunning||viewKey||document.hidden||navigator.onLine===false||!enabled.has('oag')||!client.has('oag')&&!client.has('rapid'))return
+  const hasAutoSource=(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&client.has('variflight_mcp'))
+  if(statusRunning||viewKey||document.hidden||navigator.onLine===false||!hasAutoSource)return
   const now=Date.now()
   const due=rows.filter(r=>{
     if(r.demo)return false
@@ -1505,10 +1524,10 @@ async function autoRefreshStatuses(returned=false){
   try{
     for(const {number,from,to,departure,source} of due){
       const key=checkKey({number,from,to,departure})
-      const preferred=source==='AeroDataBox'?'rapid':'oag'
-      const other=preferred==='rapid'?'oag':'rapid'
-      const k=client.has(preferred)||!client.has(other)?preferred:other
-      if(!client.has(k)||statusBlock(k))continue
+      const preferred=source==='AeroDataBox'?'rapid':source==='VariFlight MCP'?'variflight_mcp':'oag'
+      const order=[preferred,'oag','rapid','variflight_mcp'].filter((x,i,a)=>a.indexOf(x)===i&&active(x)&&client.has(x)&&!statusBlock(x))
+      const k=order[0]
+      if(!k)continue
       const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(departure,tz(from)).slice(0,10)}))
       // The client allows five requests a minute. The rest of the list waits for the next pass.
       if(data.error==='local_limit')continue
@@ -1543,21 +1562,29 @@ async function autoRefreshStatuses(returned=false){
 }
 async function update(row){
   const {number,from,to}=row
-  const preferred=row.source==='AeroDataBox'?'rapid':row.source==='VariFlight'?'variflight':'oag'
-  const order=[preferred,'oag','rapid','variflight'].filter((x,i,a)=>a.indexOf(x)===i&&active(x))
-  const k=order.find(p=>client.has(p))||order[0]||'oag'
+  const preferred=row.source==='AeroDataBox'?'rapid':row.source==='VariFlight MCP'?'variflight_mcp':row.source==='VariFlight'?'variflight':'oag'
+  const order=[preferred,'oag','rapid','variflight_mcp','variflight'].filter((x,i,a)=>a.indexOf(x)===i&&active(x))
+  const ready=order.filter(p=>client.has(p))
+  if(!ready.length){sources.open(order[0]||'oag');return}
+  let used=ready[0],lastErr=null,item=null,fromCache=false
+  for(const k of ready){
+    used=k
+    const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(row.departure,tz(from)).slice(0,10)}))
+    if(data.error){lastErr={k,data,mode:client.mode(k)};continue}
+    const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&(row.timeUnknown||r.departure===row.departure))
+    if(matches.length===1){item=matches[0];fromCache=Boolean(data.cached);break}
+    lastErr={k,nomatch:true}
+  }
   function checked(reason){
     const at=Date.now()
-    checksByFlight.set(checkKey(row),()=>providerLabels[k]+tr(' · проверка ',' · checked ')+format(at)+' · '+reason())
+    checksByFlight.set(checkKey(row),()=>providerLabels[used]+tr(' · проверка ',' · checked ')+format(at)+' · '+reason())
     render()
     notice(reason())
   }
-  if(!client.has(k)){sources.open(k);return}
-  const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(row.departure,tz(from)).slice(0,10)}))
-  if(data.error){const mode=client.mode(k);return checked(()=>explain(k,data,mode))}
-  const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&(row.timeUnknown||r.departure===row.departure))
-  if(matches.length!==1||!rows.includes(row))return checked(()=>tr('Нет однозначного совпадения. Выберите участок через поиск.','No single match. Choose the leg through search.'))
-  const item=matches[0]
+  if(!item||!rows.includes(row)){
+    if(lastErr?.data)return checked(()=>explain(lastErr.k,lastErr.data,lastErr.mode))
+    return checked(()=>tr('Нет однозначного совпадения. Выберите участок через поиск.','No single match. Choose the leg through search.'))
+  }
   const prev=row
   const merged=mergeFacts(row,{...item,imported:false,timeUnknown:false})
   const changes=[]
@@ -1573,7 +1600,7 @@ async function update(row){
     if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})
   }
   if(changes.length)merged.history=[...changes,...(Array.isArray(prev.history)?prev.history:[])].slice(0,20)
-  if(save(rows.map(r=>r===row?merged:r)))checked(()=>(data.cached?tr('Из памяти · ','From cache · '):tr('Обновлено · ','Updated · '))+number+' · '+providerLabels[k])
+  if(save(rows.map(r=>r===row?merged:r)))checked(()=>(fromCache?tr('Из памяти · ','From cache · '):tr('Обновлено · ','Updated · '))+number+' · '+providerLabels[used])
 }
 const relabelJournal=viewKey?null:setupJournal(()=>catalog,()=>rows,save,zone)
 
@@ -2005,7 +2032,8 @@ function renderInlineSearchState(){
     :({
       oag:tr('Номер рейса или маршрут (до 10 участков).','Flight number or route (up to 10 legs).'),
       rapid:tr('Поиск по номеру и дате вылета (AeroDataBox · RapidAPI).','Search by number and departure date (AeroDataBox · RapidAPI).'),
-      variflight:tr('Поиск по номеру и дате вылета (VariFlight MCP · 1–2 ключа).','Search by number and departure date (VariFlight MCP · 1–2 keys).'),
+      variflight_mcp:tr('Поиск по номеру и дате вылета (VariFlight MCP · живой статус).','Search by number and departure date (VariFlight MCP · live status).'),
+      variflight:tr('Поиск по номеру и дате вылета (VariFlight API · 1–2 ключа).','Search by number and departure date (VariFlight API · 1–2 keys).'),
       yandex:tr('Выберите аэропорт и направление табло.','Choose an airport and the board direction.'),
     })[k]||''
   setInlineBoardDir(inlineBoardDir)
@@ -2072,15 +2100,26 @@ function renderFidsRows(){
 function syncFidsHeader(){
   const code=fidsState.code,z=tz(code)||zone
   const city=cityName(code)||code
-  const provLabel=fidsState.provider==='variflight'?tr('VariFlight · Живое табло','VariFlight · Live board'):fidsState.provider==='oag'?'OAG Flight Info':tr('Яндекс.Расписания','Yandex Schedules')
+  const provLabel=fidsState.provider==='variflight_mcp'?tr('VariFlight MCP · Живое табло','VariFlight MCP · Live board'):fidsState.provider==='oag'?'OAG Flight Info':tr('Яндекс.Расписания','Yandex Schedules')
   if($('#fidsTitle'))$('#fidsTitle').textContent=tr('Табло ','Board ')+code
   if($('#fidsSub'))$('#fidsSub').textContent=city+' · '+provLabel
   if($('#fidsDepTab'))$('#fidsDepTab').setAttribute('aria-pressed',String(fidsState.dir==='departure'))
   if($('#fidsArrTab'))$('#fidsArrTab').setAttribute('aria-pressed',String(fidsState.dir==='arrival'))
   if($('#fidsDate'))$('#fidsDate').value=fidsState.date
+  const todayLocal=wall(Date.now(),z).slice(0,10)
   for(const b of document.querySelectorAll('[data-fids-offset]')){
     const target=wall(Date.now()+Number(b.dataset.fidsOffset||0)*86400000,z).slice(0,10)
     b.setAttribute('aria-pressed',String(fidsState.date===target))
+  }
+  const vfBtn=$('#fidsVfLiveBtn')
+  if(vfBtn){
+    const hasVfMcp=active('variflight')&&client.has('variflight_mcp')
+    const hasYandex=active('yandex')&&client.has('yandex')
+    const isToday=fidsState.date===todayLocal
+    vfBtn.hidden=!(hasVfMcp&&(fidsState.forceVfLive||(isToday&&hasYandex)))
+    vfBtn.textContent=fidsState.forceVfLive
+      ?tr('Вернуться к расписанию Яндекса','Back to Yandex schedule')
+      :tr('Живое табло · VariFlight MCP','Live board · VariFlight MCP')
   }
   const off=$('#fidsOfficial'),url=OFFICIAL_BOARD_URLS[code]
   if(off){
@@ -2094,18 +2133,21 @@ async function loadFidsBoard(){
   if(!list||!meta)return
   list.replaceChildren();attribution(credit,null)
   const isRu=isRuAirportCode(fidsState.code)
-  const hasVfUni=active('variflight')&&client.has('variflight')&&isUniversalVariFlightKey(client.forDevice('variflight'))
+  const isToday=fidsState.date===wall(Date.now(),tz(fidsState.code)||zone).slice(0,10)
+  const hasVfUni=active('variflight')&&client.has('variflight_mcp')
   const hasYandex=active('yandex')&&client.has('yandex')
   const hasOag=active('oag')&&client.has('oag')
-  const primary=chooseBoardProvider(fidsState.code,{isRu,hasVariFlightUniversal:hasVfUni,hasYandex,hasOag})
-  const fallbackChain=(isRu?['yandex','variflight','oag']:['variflight','oag','yandex']).filter(p=>
-    p==='variflight'?hasVfUni:p==='yandex'?hasYandex:hasOag
+  const primary=fidsState.forceVfLive&&hasVfUni
+    ?'variflight_mcp'
+    :chooseBoardProvider(fidsState.code,{isRu,hasVariFlightUniversal:hasVfUni,hasYandex,hasOag,isToday})
+  const fallbackChain=['yandex','variflight_mcp','oag'].filter(p=>
+    p==='variflight_mcp'?(hasVfUni&&(isToday||fidsState.forceVfLive)):p==='yandex'?hasYandex:hasOag
   )
-  const candidates=primary?[primary,...fallbackChain.filter(p=>p!==primary)]:(active('yandex')?['yandex']:active('oag')?['oag']:active('variflight')?['variflight']:[])
+  const candidates=primary?[primary,...fallbackChain.filter(p=>p!==primary)]:(active('yandex')?['yandex']:active('variflight')?['variflight_mcp']:active('oag')?['oag']:[])
   if(!candidates.length){
     meta.textContent=tr('Подключите ключ Яндекс.Расписаний, VariFlight MCP или OAG в «Мои API».','Connect a Yandex Schedules, VariFlight MCP or OAG key in My APIs.')
     const btn=document.createElement('button');btn.type='button';btn.textContent=tr('Мои API','My APIs')
-    btn.onclick=()=>sources.open(isRu?'yandex':'variflight')
+    btn.onclick=()=>sources.open(isRu?'yandex':'variflight_mcp')
     list.append(btn);return
   }
   let lastErr=''
@@ -2113,7 +2155,7 @@ async function loadFidsBoard(){
     fidsState.provider=k
     syncFidsHeader()
     meta.textContent=tr('Загружаю табло ','Loading board ')+fidsState.code+' ('+(fidsState.dir==='arrival'?tr('прилёты','arrivals'):tr('вылеты','departures'))+')…'
-    const args=k==='yandex'||k==='variflight'
+    const args=k==='yandex'||k==='variflight_mcp'
       ?{station:fidsState.code,date:fidsState.date,event:fidsState.dir}
       :{date:fidsState.date,from:fidsState.dir==='departure'?fidsState.code:'',to:fidsState.dir==='arrival'?fidsState.code:''}
     try{
@@ -2129,7 +2171,7 @@ async function loadFidsBoard(){
         meta.textContent=tr('Загружено ','Loaded ')+fidsState.rows.length+(fidsState.total>fidsState.rows.length?tr(' из ',' of ')+fidsState.total:'')+' · '+(fidsState.dir==='arrival'?tr('прилёты','arrivals'):tr('вылеты','departures'))+(resp.cached?tr(' · кэш',' · cached'):'')
         attribution(credit,fidsState.rows.length?data:null)
       }else{
-        const tag=k==='variflight'?tr('VariFlight · Живое табло','VariFlight · Live board'):'OAG'
+        const tag=k==='variflight_mcp'?tr('VariFlight MCP · Живое табло','VariFlight MCP · Live board'):'OAG'
         meta.textContent=tr('Найдено ','Found ')+fidsState.rows.length+' · '+tag+(resp.cached?tr(' · кэш',' · cached'):'')
       }
       renderFidsRows()
@@ -2145,15 +2187,17 @@ function openInlineBoard(code,dir='departure'){
   const isRu=isRuAirportCode(clean)
   const initialProv=chooseBoardProvider(clean,{
     isRu,
-    hasVariFlightUniversal:active('variflight')&&client.has('variflight')&&isUniversalVariFlightKey(client.forDevice('variflight')),
+    hasVariFlightUniversal:active('variflight')&&client.has('variflight_mcp'),
     hasYandex:active('yandex')&&client.has('yandex'),
     hasOag:active('oag')&&client.has('oag'),
+    isToday:true,
   })||(active('yandex')?'yandex':'oag')
   fidsState={
     code:clean,
     dir:dir==='arrival'?'arrival':'departure',
     date:wall(Date.now(),tz(clean)||zone).slice(0,10),
     provider:initialProv,
+    forceVfLive:false,
     rows:[],total:0,raw:null,reqId:fidsState.reqId,
   }
   if($('#fidsQuery'))$('#fidsQuery').value=''
@@ -2161,6 +2205,7 @@ function openInlineBoard(code,dir='departure'){
   if(!dlg.open)dlg.showModal()
   loadFidsBoard()
 }
+if($('#fidsVfLiveBtn'))$('#fidsVfLiveBtn').onclick=()=>{fidsState.forceVfLive=!fidsState.forceVfLive;loadFidsBoard()}
 if($('#fidsBack'))$('#fidsBack').onclick=()=>$('#fidsDialog')?.close()
 if($('#fidsRefresh'))$('#fidsRefresh').onclick=()=>loadFidsBoard()
 if($('#fidsDepTab'))$('#fidsDepTab').onclick=()=>{fidsState.dir='departure';loadFidsBoard()}
@@ -2288,9 +2333,10 @@ if($('#inlineSmartForm'))$('#inlineSmartForm').onsubmit=e=>{
     f.station.value=single
     const autoProv=chooseBoardProvider(single,{
       isRu:isRuAirportCode(single),
-      hasVariFlightUniversal:active('variflight')&&client.has('variflight')&&isUniversalVariFlightKey(client.forDevice('variflight')),
+      hasVariFlightUniversal:active('variflight')&&client.has('variflight_mcp'),
       hasYandex:active('yandex')&&client.has('yandex'),
       hasOag:active('oag')&&client.has('oag'),
+      isToday:true,
     })
     if(autoProv&&$('#inlineProvider'))$('#inlineProvider').value=autoProv
     $('#inlineFind').requestSubmit()
@@ -2326,14 +2372,7 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   if(isBoard){
     const station=input.station||input.from||input.to
     if(!station||!/^[A-Z0-9]{3,4}$/.test(station)){resEl.textContent=tr('Укажите трёхбуквенный код аэропорта (например SVO, DME, IST).','Enter a three-letter airport code (for example SVO, DME, IST).');return}
-    // Automatically prefer VariFlight Universal MCP live board outside Russia when Yandex was default
-    const isRu=isRuAirportCode(station)
-    const hasVfUni=active('variflight')&&client.has('variflight')&&isUniversalVariFlightKey(client.forDevice('variflight'))
-    if(!isRu&&k==='yandex'&&hasVfUni){
-      k='variflight'
-      if($('#inlineProvider'))$('#inlineProvider').value='variflight'
-    }
-    args=k==='yandex'||k==='variflight'
+    args=k==='yandex'||k==='variflight_mcp'
       ?{station,date:input.date,event:inlineBoardDir}
       :{date:input.date,from:inlineBoardDir==='departure'?station:'',to:inlineBoardDir==='arrival'?station:''}
   }else{

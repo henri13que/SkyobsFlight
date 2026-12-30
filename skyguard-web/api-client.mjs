@@ -3,7 +3,7 @@ import {personalRequest,personalVersion,requestFor,validKey,endpointNames} from 
 import {flight} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
 
-export const providerLabels={oag:'OAG Flight Info',rapid:'AeroDataBox',get yandex(){return tr('Яндекс Расписания','Yandex Schedules')},sky:'OpenSky',adsb:'ADSB.lol',variflight:'VariFlight MCP'}
+export const providerLabels={oag:'OAG Flight Info',rapid:'AeroDataBox',get yandex(){return tr('Яндекс Расписания','Yandex Schedules')},sky:'OpenSky',adsb:'ADSB.lol',variflight:'VariFlight API',variflight_mcp:'VariFlight MCP'}
 const viaLabel=mode=>mode==='direct'?tr('напрямую','directly'):tr('через SkyObs','via SkyObs')
 const session=()=>({key:'',mode:'gateway',items:new Map(),last:null,calls:[],retry:0})
 const unavailable=(status,error)=>({status,error})
@@ -17,7 +17,8 @@ function validateResult(provider,payload){
   if(provider==='yandex')return Array.isArray(data.list)&&data.list.every(x=>typeof x?.number==='string'&&typeof x.time==='string')
   if(!Array.isArray(data.rows))return false
   try{
-    return data.rows.every(row=>row.source===(provider==='rapid'?'AeroDataBox':provider==='variflight'?'VariFlight':'OAG')&&
+    const expectedSources=provider==='rapid'?['AeroDataBox']:provider==='variflight'||provider==='variflight_mcp'?['VariFlight','VariFlight MCP','VariFlight API']:['OAG']
+    return data.rows.every(row=>expectedSources.includes(row.source)&&
       typeof row.status==='string'&&flight(row).number===row.number)
   }catch{return false}
 }

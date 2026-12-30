@@ -55,6 +55,7 @@ internal fun VariFlightSearchFlight.toTrackedFlight(
     expectedFlightNumber: String,
     requestedDate: String,
     receivedAt: Long? = null,
+    sourceLabel: String = "VariFlight",
 ): TrackedFlight? {
     val expectedNumber = FlightIdentity.normalize(expectedFlightNumber).takeIf(String::isNotBlank)
         ?: return null
@@ -79,15 +80,15 @@ internal fun VariFlightSearchFlight.toTrackedFlight(
         arrival = arrival,
         aircraftReg = aircraftReg?.trim()?.takeIf(String::isNotEmpty),
         aircraftModeS = aircraftModeS.openSkyHex(),
-        dataSource = "VariFlight",
+        dataSource = sourceLabel,
         lastUpdated = updatedAt,
         scheduleUpdatedAt = updatedAt,
-        scheduleSource = "VariFlight",
-        identityHistory = listOf(FlightIdentity.resolve(expectedFlightNumber, source = "VariFlight search").evidence),
+        scheduleSource = sourceLabel,
+        identityHistory = listOf(FlightIdentity.resolve(expectedFlightNumber, source = "$sourceLabel search").evidence),
     )
     return VariFlightObservation(observed, departureScheduled, status, departureTerminal,
         departureGate, checkInDesk, arrivalTerminal, departureEstimated, departureActual,
-        arrivalEstimated, arrivalActual).applyTo(flight)
+        arrivalEstimated, arrivalActual).applyTo(flight, sourceLabel)
 }
 
 /** Местное время аэропорта. Пустые значения вида «0000-00-00» отбрасываются. */
@@ -158,7 +159,7 @@ internal data class VariFlightObservation(
     val aircraftReg: String? = null,
     val aircraftModeS: String? = null,
 ) {
-    fun applyTo(flight: TrackedFlight): TrackedFlight {
+    fun applyTo(flight: TrackedFlight, sourceLabel: String = "VariFlight"): TrackedFlight {
         val dep = flight.departure ?: return flight
         val scheduledLocal = dep.effectiveTimeZoneId?.let { zone ->
             dep.scheduledInstant?.atZone(ZoneId.of(zone))?.toLocalDateTime()?.truncatedTo(ChronoUnit.MINUTES)
@@ -168,7 +169,7 @@ internal data class VariFlightObservation(
         val at = Instant.ofEpochSecond(observedAt).toEpochMilli()
         val scheduleChanged = scheduledLocal != null && reported.truncatedTo(ChronoUnit.MINUTES) != scheduledLocal
         val state = variFlightStatus(status)
-        val ownsTimes = flight.statusSource == "VariFlight"
+        val ownsTimes = flight.statusSource.orEmpty().startsWith("VariFlight", ignoreCase = true)
         /** Прогноз и факт дополняют рейс, но не заменяют время другого источника. */
         fun FlightEndpoint.withTimes(estimate: String?, fact: String?): FlightEndpoint {
             val expected = variFlightTime(estimate)?.takeIf { revisedInstant == null || ownsTimes }
@@ -178,7 +179,7 @@ internal data class VariFlightObservation(
                 actual = happened?.toString() ?: actual, actualUtc = if (happened != null) null else actualUtc,
             )
         }
-        val departure = (if (scheduleChanged && (dep.revisedInstant == null || flight.statusSource == "VariFlight")) {
+        val departure = (if (scheduleChanged && (dep.revisedInstant == null || ownsTimes)) {
             dep.copy(revised = reported.toString(), revisedUtc = null)
         } else dep).withTimes(estimated, actual)
         val reachesDestination = state != FlightStatus.DIVERTED && state != FlightStatus.CANCELED
@@ -208,9 +209,9 @@ internal data class VariFlightObservation(
         )
         if ((flight.statusUpdatedAt ?: 0L) > at) return enriched
         if (state == null) return enriched
-        if (flight.hasRecognizedStatus && flight.statusSource != "VariFlight" &&
+        if (flight.hasRecognizedStatus && !ownsTimes &&
             (state == FlightStatus.EXPECTED || at <= (flight.statusUpdatedAt ?: 0L))) return enriched
-        return enriched.copy(status = state, statusRaw = status, statusSource = "VariFlight", statusUpdatedAt = at)
+        return enriched.copy(status = state, statusRaw = status, statusSource = sourceLabel, statusUpdatedAt = at)
     }
 
     fun hasMaterialChanges(flight: TrackedFlight): Boolean {

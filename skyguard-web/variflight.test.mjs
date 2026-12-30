@@ -96,16 +96,16 @@ test('vf_usr_ and sk-user- keys route to Chinese VariFlight MCP with Bearer auth
   assert.equal(seen[1].body.params.name,'getFlightStatus')
 })
 
-test('VariFlight aircraft rotation query calls getAircraftRotation with reg/anum on CN MCP',async()=>{
+test('VariFlight aircraft rotation query calls getFlightByAircraftNumber with aircraftNumber on Universal MCP',async()=>{
   const seen=[]
   const fetcher=async(url,init)=>{
     seen.push({url,headers:init.headers,body:JSON.parse(init.body)})
     return new Response(JSON.stringify({jsonrpc:'2.0',id:1,result:{structuredContent:{data:[{FlightNo:'TK409',FlightDepcode:'IST',FlightArrcode:'VKO',FlightDeptimePlanDate:'2026-12-28 20:00:00',FlightArrtimePlanDate:'2026-12-28 23:30:00',FlightState:'Arrived',AircraftNumber:'TC-JSK'}]}}}),{status:200})
   }
-  const res=await personalRequest('variflight',{reg:'TC-JSK',date:'2026-12-28'},'vf_usr_7K9M0000000000004Q2A',fetcher)
+  const res=await personalRequest('variflight_mcp',{reg:'TC-JSK',date:'2026-12-28'},'vf_usr_7K9M0000000000004Q2A',fetcher)
   assert.equal(res.status,200)
   assert.equal(res.data.rows[0].number,'TK409')
   assert.equal(seen[0].url,'https://c-gw.variflight.com/chat_message/mcp/api')
-  assert.equal(seen[0].body.params.name,'getAircraftRotation')
-  assert.equal(seen[0].body.params.arguments.anum,'TC-JSK')
+  assert.equal(seen[0].body.params.name,'getFlightByAircraftNumber')
+  assert.equal(seen[0].body.params.arguments.aircraftNumber,'TC-JSK')
 })

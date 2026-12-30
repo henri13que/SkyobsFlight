@@ -201,7 +201,11 @@ internal fun liveCountdownHeaderLabel(
 internal fun TrackedFlight.liveWindow(now: Long): FlightLiveWindow? {
     if (isDemo || status == FlightStatus.CANCELED || status == FlightStatus.DIVERTED) return null
     if (status == FlightStatus.ARRIVED || hasLandedAtDestination(now)) {
-        val landedAt = arrival?.actualInstant?.toEpochMilli() ?: statusUpdatedAt?.takeIf { it > 0L }
+        val expectedArr = arrival?.expectedInstant?.toEpochMilli()
+        val landedAt = arrival?.actualInstant?.toEpochMilli()
+            ?: statusUpdatedAt?.takeIf { it > 0L }?.let { updated ->
+                if (expectedArr != null) minOf(updated, expectedArr + TimeUnit.MINUTES.toMillis(30)) else updated
+            }
         if (landedAt != null) {
             val postExpiry = landedAt + TimeUnit.MINUTES.toMillis(35)
             if (now in landedAt until postExpiry) {
@@ -216,15 +220,25 @@ internal fun TrackedFlight.liveWindow(now: Long): FlightLiveWindow? {
     if (!departed && (expected == null || now < expected - TimeUnit.HOURS.toMillis(3))) return null
     val start = departure?.actualInstant?.toEpochMilli() ?: expected
     val end = arrival?.expectedInstant?.toEpochMilli() ?: start?.plus(TimeUnit.HOURS.toMillis(12))
-    val latest = maxOf(end ?: 0L, start ?: 0L, statusUpdatedAt.takeIf { departed } ?: 0L)
-        .takeIf { it > 0 } ?: return null
-    val expiresAt = latest + TimeUnit.HOURS.toMillis(2)
+    val anchor = maxOf(end ?: 0L, start ?: 0L).takeIf { it > 0 } ?: return null
+    val freshAirborne = live?.let {
+        !it.receiverArea && it.onGround == false && now - it.fetchedAt in 0..TimeUnit.MINUTES.toMillis(5)
+    } == true
+    val graceMs = when {
+        freshAirborne -> TimeUnit.HOURS.toMillis(2)
+        departed -> TimeUnit.MINUTES.toMillis(35)
+        else -> TimeUnit.MINUTES.toMillis(15)
+    }
+    val expiresAt = anchor + graceMs
     if (now >= expiresAt) return null
+    val pastExpectedArrival = end != null && now >= end
+    val promote = !pastExpectedArrival || freshAirborne
     val waiting = status == FlightStatus.CHECK_IN || status == FlightStatus.BOARDING ||
         status == FlightStatus.GATE_CLOSED || status == FlightStatus.DELAYED
     val offerPass = !departed && expected != null && (now < expected || waiting)
-    // Promote live status bar across the entire 3-hour pre-departure window and flight.
-    return FlightLiveWindow(offerPass, true, expiresAt)
+    // Promote live status bar across the 3-hour pre-departure window and active flight;
+    // drop promotion once expected arrival has passed without fresh airborne telemetry.
+    return FlightLiveWindow(offerPass, promote, expiresAt)
 }
 
 internal data class FlightPassShortcut(val passId: String, val segment: Int)
@@ -411,12 +425,12 @@ internal object FlightLiveNotifications {
                     lastSignatureByTag[tag] = sig
                 }
             }
-            val nextBoundaryMs = windows.mapNotNull { (flight, _) ->
-                if (flight.hasDeparted(now)) {
-                    flight.arrival?.expectedInstant?.toEpochMilli()?.takeIf { it > now }
-                } else {
-                    flight.preDepartureLiveState(now).countdownTargetMs?.takeIf { it > now }
-                }
+            val nextBoundaryMs = windows.flatMap { (flight, window) ->
+                listOfNotNull(
+                    window.expiresAt.takeIf { it > now },
+                    flight.arrival?.expectedInstant?.toEpochMilli()?.takeIf { it > now },
+                    if (!flight.hasDeparted(now)) flight.preDepartureLiveState(now).countdownTargetMs?.takeIf { it > now } else null,
+                )
             }.minOrNull()
             schedulePhaseBoundaryAlarm(context, nextBoundaryMs)
         }
@@ -577,8 +591,8 @@ internal object FlightLiveNotifications {
             .setContentTitle(titleText)
             .setContentText(detail)
             .setSubText(subLine)
-            .setOngoing(!window.postArrival)
-            .setAutoCancel(window.postArrival)
+            .setOngoing(!window.postArrival && window.promote)
+            .setAutoCancel(window.postArrival || !window.promote)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setLocalOnly(true)

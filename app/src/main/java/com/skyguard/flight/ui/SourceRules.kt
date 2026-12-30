@@ -21,7 +21,7 @@ import com.skyguard.flight.ui.theme.SkyTheme
 internal data class SourceRules(val name: String, val access: String, val rules: List<String>, val terms: String)
 
 /** Источники, которым нужен ключ или аккаунт самого пользователя. */
-internal val keyedSources = listOf(ApiSource.RAPID, ApiSource.YANDEX, ApiSource.OAG, ApiSource.VARIFLIGHT, ApiSource.OPENSKY)
+internal val keyedSources = listOf(ApiSource.RAPID, ApiSource.YANDEX, ApiSource.OAG, ApiSource.VARIFLIGHT_MCP, ApiSource.VARIFLIGHT, ApiSource.OPENSKY)
 
 internal fun sourceRules(source: ApiSource): SourceRules? = when (source) {
     ApiSource.RAPID -> SourceRules("AeroDataBox", tr("ключ RapidAPI", "RapidAPI key"), listOf(
@@ -39,7 +39,11 @@ internal fun sourceRules(source: ApiSource): SourceRules? = when (source) {
         tr("Аккаунт личный, доступ к нему нельзя передавать.", "The account is personal, and you can't share access to it."),
         tr("Данные нельзя перепродавать и передавать другим.", "You can't resell the data or pass it on."),
     ), "https://developers.oag.com/terms-and-conditions")
-    ApiSource.VARIFLIGHT -> SourceRules("VariFlight", tr("ключ API", "API key"), listOf(
+    ApiSource.VARIFLIGHT_MCP -> SourceRules("VariFlight MCP", tr("Bearer-токен Universal MCP", "Universal MCP Bearer token"), listOf(
+        tr("Данные нельзя публиковать, перепродавать и раздавать без письменного разрешения.", "You can't publish, resell or redistribute the data without written permission."),
+        tr("Токен нужно беречь: запросы с ним считаются вашими, и платите за них вы.", "Keep the token safe: requests made with it count as yours, and you pay for them."),
+    ), "https://cmcp.variflight.com/en/")
+    ApiSource.VARIFLIGHT -> SourceRules("VariFlight API", tr("ключ API", "API key"), listOf(
         tr("Данные нельзя публиковать, перепродавать и раздавать без письменного разрешения.", "You can't publish, resell or redistribute the data without written permission."),
         tr("Ключ нужно беречь: запросы с ним считаются вашими, и платите за них вы.", "Keep the key safe: requests made with it count as yours, and you pay for them."),
     ), "https://ai.variflight.com/terms")

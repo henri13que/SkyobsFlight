@@ -1185,6 +1185,10 @@ test('4.0.39 Wave 1A: multicolor tail logos stay original with clash badge and d
  assert.equal(vs.light,false)
  assert.equal(vs.foreground,'#ffffff')
  assert.equal(vs.knockout,false)
+ // UA, AS, FJ use clean monochrome knockout (no white pill); QF/VS keep multicolor tail with white pill
+ assert.equal(airlineBrand('UA10','United Airlines',cat).knockout,true)
+ assert.equal(airlineBrand('AS22','Alaska Airlines',cat).knockout,true)
+ assert.equal(airlineBrand('FJ810','Fiji Airways',cat).knockout,true)
  const aa=airlineBrand('AA100','American Airlines',cat)
  assert.equal(aa.light,false)
  assert.equal(aa.foreground,'#ffffff')

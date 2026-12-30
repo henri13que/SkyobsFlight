@@ -74,6 +74,7 @@ internal object ApiKeysBackup {
         keys.rapidApi.trim().takeIf(String::isNotEmpty)?.let { put("rapid", KeyEntry(it)) }
         keys.yandex.trim().takeIf(String::isNotEmpty)?.let { put("yandex", KeyEntry(it)) }
         keys.variFlightKey.trim().takeIf(String::isNotEmpty)?.let { put("variflight", KeyEntry(it)) }
+        keys.variFlightMcpKey.trim().takeIf(String::isNotEmpty)?.let { put("variflight_mcp", KeyEntry(it)) }
     }
 
     fun applyImported(base: ApiKeys, imported: Map<String, KeyEntry>): ApiKeys {
@@ -81,8 +82,21 @@ internal object ApiKeysBackup {
         imported["oag"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(oagKey = it, oagEnabled = true) }
         imported["rapid"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(rapidApi = it) }
         imported["yandex"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(yandex = it) }
-        imported["variflight"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let {
-            out = out.copy(variFlightKey = it, variFlightUseProxy = false)
+        val importedMcp = imported["variflight_mcp"]?.key?.trim()?.takeIf(String::isNotEmpty)
+        val importedApi = imported["variflight"]?.key?.trim()?.takeIf(String::isNotEmpty)
+        if (importedMcp != null) {
+            out = out.copy(variFlightMcpKey = importedMcp)
+        }
+        if (importedApi != null) {
+            val parts = importedApi.split(',', ';', '\n', '\r').map { it.trim() }.filter(String::isNotEmpty)
+            val mcpParts = parts.filter { isVariFlightBearerKey(it.replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")) }
+            val apiParts = parts.filterNot { isVariFlightBearerKey(it.replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")) }
+            if (importedMcp == null && mcpParts.isNotEmpty()) {
+                out = out.copy(variFlightMcpKey = mcpParts.joinToString(","))
+            }
+            if (apiParts.isNotEmpty()) {
+                out = out.copy(variFlightKey = apiParts.joinToString(","), variFlightUseProxy = false)
+            }
         }
         return out
     }
@@ -109,7 +123,7 @@ internal object ApiKeysBackup {
 
     private fun encodeMap(map: Map<String, KeyEntry>, password: String, minPasswordLength: Int): ByteArray {
         val clean = buildMap {
-            listOf("oag", "rapid", "yandex", "variflight").forEach { id ->
+            listOf("oag", "rapid", "yandex", "variflight", "variflight_mcp").forEach { id ->
                 map[id]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { put(id, KeyEntry(it, map[id]?.mode ?: "gateway")) }
             }
         }
@@ -154,6 +168,8 @@ internal object ApiKeysBackup {
                 "oag" -> "OAG"
                 "rapid" -> "AeroDataBox"
                 "yandex" -> tr("Яндекс", "Yandex")
+                "variflight" -> "VariFlight API"
+                "variflight_mcp" -> "VariFlight MCP"
                 else -> it.uppercase()
             }
         }

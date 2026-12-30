@@ -44,7 +44,7 @@ internal fun decideStatus(old: TrackedFlight, fresh: TrackedFlight): StatusDecis
     val statusObservations = observationsBySource.values.toList()
     fun statusPriority(source: String): Int = when (source.trim().lowercase()) {
         "oag flight info" -> 50
-        "variflight" -> 40
+        "variflight", "variflight mcp", "variflight api" -> 40
         "aerodatabox" -> 30
         "aviationstack" -> 20
         "yandex.расписания", "yandex" -> 10

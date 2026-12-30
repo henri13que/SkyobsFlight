@@ -6,7 +6,7 @@ import {airportZone} from './airport-zones.mjs'
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
 export const siteVersion='1.0.2'
 export const personalVersion='0.7.5'
-export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight'])
+export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp'])
 const iata=/^[A-Z]{3}$/
 const dayOK=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s
 const short=(v,n=60)=>typeof v==='string'?v.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n):''
@@ -17,7 +17,7 @@ export function validKey(provider,key){
   if(typeof key!=='string')return false
   if(provider==='adsb')return key===''
   if(provider==='sky')return !key||/^[A-Za-z0-9._~+/-]{6,8188}={0,2}$/.test(key)
-  if(provider==='variflight'){
+  if(provider==='variflight'||provider==='variflight_mcp'){
     const parts=key.split(',').map(s=>s.trim().replace(/^Bearer\s+/i,'')).filter(Boolean)
     return parts.length>=1&&parts.length<=2&&parts.every(p=>/^[-a-zA-Z0-9_+.~]{12,254}={0,2}$/.test(p))
   }
@@ -27,7 +27,7 @@ export function validKey(provider,key){
 export function requestFor(provider,args,key){
   if(!endpointNames.includes(provider))return fail(404,'endpoint')
   if(!args||typeof args!=='object'||Array.isArray(args))return fail(400,'input')
-  const keys=provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:provider==='variflight'?['number','date','from','to','reg','station','event']:['number','date','from','to']
+  const keys=provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:provider==='variflight_mcp'?['number','date','from','to','reg','station','event']:provider==='variflight'?['number','date','from','to','reg','station','event']:['number','date','from','to']
   if(Object.keys(args).some(k=>!keys.includes(k)||typeof args[k]!=='string'||args[k].length>16))return fail(400,'input')
   if(!validKey(provider,key))return fail(key?400:401,key?'credential':'missing_key')
   if(provider==='sky'||provider==='adsb'){
@@ -46,19 +46,20 @@ export function requestFor(provider,args,key){
     return {url:'https://api.rasp.yandex-net.ru/v3.0/schedule/?'+params,headers:{Authorization:key},event,station}
   }
   const q={date:args.date,from:args.from?.trim().toUpperCase()||'',to:args.to?.trim().toUpperCase()||'',number:canonical(args.number)}
-  if(provider==='variflight'){
+  if(provider==='variflight'||provider==='variflight_mcp'){
+    const isMcp=provider==='variflight_mcp'
     const station=typeof args.station==='string'?args.station.trim().toUpperCase():''
     const event=typeof args.event==='string'?args.event.trim().toLowerCase():''
     if(station){
       if(!iata.test(station)||!['departure','arrival'].includes(event))return fail(400,'station')
       const keys=key.split(',').map(s=>s.trim()).filter(Boolean)
-      return {url:'https://c-gw.variflight.com/chat_message/mcp/api',headers:{},keys,q:{date:args.date,station,event,from:event==='departure'?station:'',to:event==='arrival'?station:'',board:true}}
+      return {url:'https://c-gw.variflight.com/chat_message/mcp/api',headers:{},keys,isMcp:true,q:{date:args.date,station,event,from:event==='departure'?station:'',to:event==='arrival'?station:'',board:true}}
     }
     const reg=typeof args.reg==='string'?args.reg.trim().toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,12):''
     if(!q.number&&!reg)return fail(400,'number')
     if(q.from&&q.from===q.to)return fail(400,'flight')
     const keys=key.split(',').map(s=>s.trim()).filter(Boolean)
-    return {url:'https://ai.variflight.com/servers/aviation/mcp',headers:{},keys,q:{...q,reg}}
+    return {url:isMcp?'https://c-gw.variflight.com/chat_message/mcp/api':'https://ai.variflight.com/servers/aviation/mcp',headers:{},keys,isMcp,q:{...q,reg}}
   }
   const params=oagQuery(q)
   if(!params||q.from&&q.from===q.to)return fail(400,'flight')
@@ -234,7 +235,7 @@ export function airportLocalTime(text,code,providerOffset){
   return ref-(valid.length>1&&valid.includes(offset)?offset:valid[0]??around[0])
 }
 
-function mapVariFlightRows(rawRows,q){
+function mapVariFlightRows(rawRows,q,sourceName='VariFlight'){
   const out=[]
   // A diverted flight also comes as extra legs (LegFlag 1 and 2) next to the planned one.
   const plannedLegs=rawRows.filter(r=>!['1','2'].includes(String(r.LegFlag??'')))
@@ -275,7 +276,7 @@ function mapVariFlightRows(rawRows,q){
       registration:short(r.AircraftNumber||r.Registration,14),
       hex:short(r.Icao24||r.ModeS,8).toLowerCase().replace(/[^0-9a-f]/g,'').slice(0,6)||undefined,
       status,
-      source:'VariFlight',
+      source:sourceName,
       updated:Date.now(),
     })
   }
@@ -284,9 +285,10 @@ function mapVariFlightRows(rawRows,q){
 // The flight card accepts only short terminal codes, any other text would reject the whole answer.
 const code6=v=>short(String(v??''),20).toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,6)
 
-export function variFlightTarget(rawKey){
+export function variFlightTarget(rawKey,forceUniversal=null){
   const clean=String(rawKey||'').trim().replace(/^Bearer\s+/i,'')
-  if(/^(?:vf_usr_|sk-user-)/i.test(clean)){
+  const universal=forceUniversal===true||(forceUniversal===null&&/^(?:vf_usr_|sk-user-)/i.test(clean))
+  if(universal){
     return {url:'https://c-gw.variflight.com/chat_message/mcp/api',authHeader:'Authorization',authValue:'Bearer '+clean,toolName:'getFlightStatus',universal:true,clean}
   }
   return {url:'https://ai.variflight.com/servers/aviation/mcp',authHeader:'X-API-Key',authValue:clean,toolName:'searchFlightsByNumber',universal:false,clean}
@@ -323,15 +325,15 @@ async function runVariFlightRequest(req,fetcher){
     const isBoard=Boolean(req.q.board&&req.q.station)
     const isRotation=Boolean(!isBoard&&req.q.reg&&!req.q.number)
     const args=isBoard
-      ?{airport:req.q.station,iata:req.q.station,date:req.q.date,type:req.q.event,...(req.q.event==='departure'?{dep:req.q.station}:{arr:req.q.station})}
-      :isRotation?{anum:req.q.reg,reg:req.q.reg,date:req.q.date}
+      ?{local:req.q.station,out:req.q.event==='arrival'?'1':'0'}
+      :isRotation?{aircraftNumber:req.q.reg,date:req.q.date}
         :{fnum:req.q.number,date:req.q.date,...(req.q.from&&req.q.to?{dep:req.q.from,arr:req.q.to}:{})}
     let lastErr=fail(502,'network')
     for(let off=0;off<keys.length;off++){
       const idx=(start+off)%keys.length
-      const target=variFlightTarget(keys[idx])
+      const target=variFlightTarget(keys[idx],req.isMcp===true?true:null)
       if((isBoard||isRotation)&&!target.universal){lastErr=fail(400,'endpoint');continue}
-      const toolName=isBoard?'getAirportFlightBoard':isRotation?'getAircraftRotation':target.toolName
+      const toolName=isBoard?'getAirportFlightBoard':isRotation?'getFlightByAircraftNumber':target.toolName
       const body=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:toolName,arguments:args}})
       const controller=new AbortController()
       const timer=setTimeout(()=>controller.abort(),25000)
@@ -368,7 +370,7 @@ async function runVariFlightRequest(req,fetcher){
         if(out.err){lastErr=out.err;continue}
         if(off>0)variFlightActiveKeyIdx=idx
         const found=collectVariFlightRows(out.result)
-        return success({rows:mapVariFlightRows(found,req.q),count:found.length})
+        return success({rows:mapVariFlightRows(found,req.q,target.universal?'VariFlight MCP':'VariFlight'),count:found.length})
       }catch{
         lastErr=controller.signal.aborted?fail(504,'timeout'):fail(502,'network')
       }finally{clearTimeout(timer)}
@@ -383,7 +385,7 @@ async function runVariFlightRequest(req,fetcher){
 export async function personalRequest(provider,args,key='',fetcher=fetch){
   const req=requestFor(provider,args,key)
   if(req.error)return req
-  if(provider==='variflight'){
+  if(provider==='variflight'||provider==='variflight_mcp'){
     const result=await runVariFlightRequest(req,fetcher)
     if(key&&JSON.stringify(result).includes(key.split(',')[0].trim()))return fail(502,'format')
     return result

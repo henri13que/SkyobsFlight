@@ -902,7 +902,9 @@ export function shouldPollVariFlightBoarding(leg,vfPolls=0,now=Date.now()){
 }
 export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=telegramSend){
   const key=env?.OAG_KEY?.trim()
-  const vfKey=env?.VARIFLIGHT_KEY?.trim()
+  const vfMcpKey=env?.VARIFLIGHT_MCP_KEY?.trim()
+  const vfKey=vfMcpKey||env?.VARIFLIGHT_KEY?.trim()
+  const vfProv=vfMcpKey||/^(?:Bearer\s+)?(?:vf_usr_|sk-user-)/i.test(vfKey||'')?'variflight_mcp':'variflight'
   if(!db||(!key&&!vfKey))return {ok:false,reason:'unconfigured',polled:0,notified:0}
   await viewerSchema(db)
   const day=new Date(now).toISOString().slice(0,10)
@@ -971,7 +973,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
         vfPolled++;if(!key){polled++;usedToday++}
         await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls,vf_polls) VALUES(?,?,?,0,1,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,vf_polls=coalesce(vf_polls,0)+1').bind(s.id,i,now).run()
         try{
-          const vfRes=await personalRequest('variflight',{number:leg.number,date:dateIso,from:leg.from,to:leg.to},vfKey,fetcher)
+          const vfRes=await personalRequest(vfProv,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},vfKey,fetcher)
           const rows=Array.isArray(vfRes?.data?.rows)?vfRes.data.rows:[]
           const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
             .sort((a,b)=>Math.abs(a.departure-leg.departure)-Math.abs(b.departure-leg.departure))[0]

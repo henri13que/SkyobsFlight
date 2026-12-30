@@ -100,12 +100,10 @@ internal fun PassengerShortcuts(
     val onlyPass = options.singleOrNull()?.let { opt ->
         passes.firstOrNull { it.id == opt.passId }?.forSegment(opt.segment)
     }
-    val seatBadge = onlyPass?.seat?.takeIf(String::isNotBlank)?.let { seat ->
-        val win = if (com.skyguard.flight.SeatHint.isConfirmedWindowSeat(seat, flight.effectiveAircraftModel)) " \uD83E\uDE9F" else ""
-        seat + win
-    }
+    val seatRaw = onlyPass?.seat?.takeIf(String::isNotBlank)
+    val seatConfirmedWindow = seatRaw != null && com.skyguard.flight.SeatHint.isConfirmedWindowSeat(seatRaw, flight.effectiveAircraftModel)
     val label = if (options.size == 1) {
-        listOfNotNull(tr("Талон", "Pass"), seatBadge).joinToString(" · ")
+        listOfNotNull(tr("Талон", "Pass"), seatRaw).joinToString(" · ")
     } else {
         stringResource(R.string.sg_pick_pass) + " · ×${options.size}"
     }
@@ -135,6 +133,14 @@ internal fun PassengerShortcuts(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (seatConfirmedWindow) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_seat_porthole),
+                        contentDescription = tr("Иллюминатор", "Window seat"),
+                        tint = pillInk.copy(alpha = 0.85f),
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
             }
         }
         DropdownMenu(choose, onDismissRequest = { choose = false }) {

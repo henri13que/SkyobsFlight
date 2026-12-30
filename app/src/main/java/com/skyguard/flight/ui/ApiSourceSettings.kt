@@ -71,6 +71,7 @@ internal enum class ApiSource(val module: AppModule, val trial: TrialSource?) {
     OAG(AppModule.OAG, TrialSource.OAG),
     RAPID(AppModule.OAG, TrialSource.RAPID),
     YANDEX(AppModule.YANDEX, TrialSource.YANDEX),
+    VARIFLIGHT_MCP(AppModule.VARIFLIGHT, TrialSource.VARIFLIGHT_MCP),
     VARIFLIGHT(AppModule.VARIFLIGHT, TrialSource.VARIFLIGHT),
     ADSB(AppModule.SKY, TrialSource.ADSB),
     OPENSKY(AppModule.SKY, null),
@@ -86,7 +87,8 @@ internal enum class ApiSource(val module: AppModule, val trial: TrialSource?) {
         OAG -> "OAG Flight Info"
         RAPID -> "AeroDataBox · RapidAPI"
         YANDEX -> tr("Яндекс Расписания", "Yandex Schedules")
-        VARIFLIGHT -> "VariFlight"
+        VARIFLIGHT_MCP -> "VariFlight MCP"
+        VARIFLIGHT -> "VariFlight API"
         ADSB -> tr("ADSB.lol · без ключа", "ADSB.lol · no key")
         OPENSKY -> "OpenSky Network"
         EXTRAS -> "OAG Connections · Master Data"
@@ -96,6 +98,7 @@ internal enum class ApiSource(val module: AppModule, val trial: TrialSource?) {
         OAG -> keys.oagKey
         RAPID -> keys.rapidApi
         YANDEX -> keys.yandex
+        VARIFLIGHT_MCP -> keys.variFlightMcpKey
         VARIFLIGHT -> keys.variFlightKey
         ADSB -> ""
         OPENSKY -> keys.openSkyClientSecret
@@ -106,6 +109,7 @@ internal enum class ApiSource(val module: AppModule, val trial: TrialSource?) {
         OAG -> keys.copy(oagKey = "")
         RAPID -> keys.copy(rapidApi = "")
         YANDEX -> keys.copy(yandex = "")
+        VARIFLIGHT_MCP -> keys.copy(variFlightMcpKey = "")
         VARIFLIGHT -> keys.copy(variFlightKey = "")
         ADSB -> keys
         OPENSKY -> keys.copy(openSkyClientId = "", openSkyClientSecret = "")
@@ -184,7 +188,8 @@ internal fun ApiSourceSettings(
                 KeyField("OAG Master Data · Subscription Key", draft.oagMasterDataKey) { onChange(draft.copy(oagMasterDataKey = it)) }
                 CheckKey(draft.oagMasterDataKey, onCheckMaster)
             }
-            ApiSource.VARIFLIGHT -> VariFlightSourceSettings(draft, onChange, onCheckVariFlight)
+            ApiSource.VARIFLIGHT_MCP -> VariFlightMcpSourceSettings(draft, onChange, onCheckVariFlight)
+            ApiSource.VARIFLIGHT -> VariFlightApiSourceSettings(draft, onChange, onCheckVariFlight)
             ApiSource.OPENSKY -> OpenSkySourceSettings(draft, onChange, onCheckOpenSky)
             ApiSource.ADSB -> Unit
         }
@@ -235,8 +240,14 @@ private fun TrialSearch(
     val scope = rememberCoroutineScope()
     val hex = trial == TrialSource.ADSB
     val yandex = trial == TrialSource.YANDEX
+    val vfMcp = trial == TrialSource.VARIFLIGHT_MCP
     var advanced by rememberSaveable(source) { mutableStateOf(false) }
-    var input by rememberSaveable(source) { mutableStateOf(if (hex) "406531" else if (yandex) "SVO-LED" else "TK2") }
+    var input by rememberSaveable(source) { mutableStateOf(when {
+        hex -> "406531"
+        yandex -> "SVO-LED"
+        vfMcp -> "TGD"
+        else -> "TK2"
+    }) }
     var date by rememberSaveable { mutableStateOf(today()) }
     var result by remember(source, draft, input, date) { mutableStateOf<com.skyguard.flight.TrialFeedback?>(null) }
     var running by remember(source) { mutableStateOf(false) }
@@ -246,6 +257,7 @@ private fun TrialSearch(
             when {
                 hex -> tr("Поиск по адресу борта, а не по номеру рейса.", "Searches by aircraft address, not by flight number.")
                 yandex -> tr("Яндекс ищет по расписанию аэропортов: введите маршрут (SVO-LED) или номер рейса от хаба. Один запрос расходует квоту.", "Yandex searches airport schedules: enter a route (SVO-LED) or a flight number departing a hub. One request uses quota.")
+                vfMcp -> tr("Введите код аэропорта IATA (TGD, IST) для проверки живого табло или номер рейса (TK2). Один запрос расходует лимит VariFlight MCP.", "Enter an airport IATA code (TGD, IST) to test the live board, or a flight number (TK2). One request uses VariFlight MCP quota.")
                 else -> tr("Один запрос расходует квоту вашего тарифа. Рейс в список не добавляется.", "One request uses your plan's quota. The flight is not added to your list.")
             },
             style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
@@ -257,6 +269,7 @@ private fun TrialSearch(
                 Text(when {
                     hex -> "ICAO24 · 406531"
                     yandex -> tr("Маршрут или рейс · SVO-LED / SU18", "Route or flight · SVO-LED / SU18")
+                    vfMcp -> tr("Аэропорт или рейс · TGD / TK2", "Airport or flight · TGD / TK2")
                     else -> tr("Номер рейса · TK2", "Flight number · TK2")
                 })
             },
@@ -298,27 +311,39 @@ private fun KeyField(label: String, value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun VariFlightSourceSettings(draft: ApiKeys, onChange: (ApiKeys) -> Unit, onCheck: suspend (ApiKeys) -> Int) {
-    KeyField(tr("VariFlight MCP · API-ключ (vf_usr_… или ключ)", "VariFlight MCP · API key (vf_usr_… or key)"), draft.variFlightKey) {
+private fun VariFlightMcpSourceSettings(draft: ApiKeys, onChange: (ApiKeys) -> Unit, onCheck: suspend (ApiKeys) -> Int) {
+    KeyField(tr("VariFlight MCP · Bearer-токен (vf_usr_…)", "VariFlight MCP · Bearer token (vf_usr_…)"), draft.variFlightMcpKey) {
+        onChange(draft.copy(variFlightMcpKey = it))
+    }
+    val probeDraft = draft.copy(variFlightKey = "", variFlightUseProxy = false)
+    val cfg = probeDraft.variFlightMcpDirect
+    Text(
+        tr(
+            "Узел: c-gw.variflight.com · обогащение рейсов, «Усилить данные», ротация борта и живое табло по кнопке.",
+            "Endpoint: c-gw.variflight.com · flight enrichment, Boost data, aircraft rotation and on-demand live boards.",
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = SkyTheme.colors.accent,
+    )
+    CheckConnection(draft.variFlightMcpKey, enabled = cfg != null) { onCheck(probeDraft) }
+}
+
+@Composable
+private fun VariFlightApiSourceSettings(draft: ApiKeys, onChange: (ApiKeys) -> Unit, onCheck: suspend (ApiKeys) -> Int) {
+    KeyField(tr("VariFlight API · ключ (ai.variflight.com)", "VariFlight API · key (ai.variflight.com)"), draft.variFlightKey) {
         onChange(draft.copy(variFlightKey = it))
     }
-    val direct = draft.copy(variFlightUseProxy = false)
-    val cfg = direct.variFlightDirect
-    if (cfg != null) {
-        val universal = com.skyguard.flight.VariFlightDirectClient.hasUniversalStream(cfg)
-        Text(
-            if (universal) tr(
-                "Режим: Universal MCP (c-gw.variflight.com) · живые табло мира приоритетно за пределами РФ",
-                "Mode: Universal MCP (c-gw.variflight.com) · live airport boards outside Russia automatically",
-            ) else tr(
-                "Режим: Aviation MCP (ai.variflight.com)",
-                "Mode: Aviation MCP (ai.variflight.com)",
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = SkyTheme.colors.accent,
-        )
-    }
-    CheckConnection(draft.variFlightKey, enabled = cfg != null) { onCheck(direct) }
+    val probeDraft = draft.copy(variFlightMcpKey = "", variFlightUseProxy = false)
+    val cfg = probeDraft.variFlightAviationDirect
+    Text(
+        tr(
+            "Узел: ai.variflight.com · X-API-Key · поиск и резерв в «Усилить данные» (1–2 ключа через запятую).",
+            "Endpoint: ai.variflight.com · X-API-Key · search and fallback in Boost data (1–2 keys separated by comma).",
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = SkyTheme.colors.muted,
+    )
+    CheckConnection(draft.variFlightKey, enabled = cfg != null) { onCheck(probeDraft) }
 }
 
 @Composable

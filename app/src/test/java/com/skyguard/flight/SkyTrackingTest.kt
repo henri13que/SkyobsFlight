@@ -110,13 +110,13 @@ class SkyTrackingTest {
         }
     }
 
-    @Test fun automaticAirportBoardRoutingPrefersVariFlightOutsideRussia() {
-        assertEquals(AirportBoardRoute.VARIFLIGHT_LIVE, chooseAirportBoardSource("IST", "TR", hasVariFlightUniversal = true, hasYandex = true))
-        assertEquals(AirportBoardRoute.VARIFLIGHT_LIVE, chooseAirportBoardSource("CDG", "FR", hasVariFlightUniversal = true, hasYandex = true))
-        assertEquals(AirportBoardRoute.YANDEX, chooseAirportBoardSource("IST", "TR", hasVariFlightUniversal = false, hasYandex = true))
-        assertEquals(AirportBoardRoute.YANDEX, chooseAirportBoardSource("SVO", "RU", hasVariFlightUniversal = true, hasYandex = true))
-        assertEquals(AirportBoardRoute.VARIFLIGHT_LIVE, chooseAirportBoardSource("SVO", "RU", hasVariFlightUniversal = true, hasYandex = false))
-        assertEquals(AirportBoardRoute.NONE, chooseAirportBoardSource("DXB", "AE", hasVariFlightUniversal = false, hasYandex = false))
+    @Test fun automaticAirportBoardRoutingPrefersYandexAndFallsBackToVariFlightMcpToday() {
+        assertEquals(AirportBoardRoute.YANDEX, chooseAirportBoardSource("IST", "TR", hasVariFlightUniversal = true, hasYandex = true, isToday = true))
+        assertEquals(AirportBoardRoute.VARIFLIGHT_LIVE, chooseAirportBoardSource("IST", "TR", hasVariFlightUniversal = true, hasYandex = false, isToday = true))
+        assertEquals(AirportBoardRoute.NONE, chooseAirportBoardSource("IST", "TR", hasVariFlightUniversal = true, hasYandex = false, isToday = false))
+        assertEquals(AirportBoardRoute.YANDEX, chooseAirportBoardSource("SVO", "RU", hasVariFlightUniversal = true, hasYandex = true, isToday = true))
+        assertEquals(AirportBoardRoute.VARIFLIGHT_LIVE, chooseAirportBoardSource("SVO", "RU", hasVariFlightUniversal = true, hasYandex = false, isToday = true))
+        assertEquals(AirportBoardRoute.NONE, chooseAirportBoardSource("DXB", "AE", hasVariFlightUniversal = false, hasYandex = false, isToday = true))
     }
 
     @Test fun variFlightObservationSuppliesAircraftRegHexAndBaggageAndBoardMapsLiveFields() {
@@ -158,15 +158,27 @@ class SkyTrackingTest {
         assertEquals("4bb1c3", item.aircraft?.modeS)
     }
 
-    @Test fun apiKeysBackupPreservesVariFlightUniversalKeyRoundTrip() {
-        val rawKey = "vf_usr_testkey_1234567890"
-        val keys = ApiKeys(oagKey = "", rapidApi = "", yandex = "", variFlightKey = rawKey)
+    @Test fun apiKeysBackupPreservesSeparateVariFlightApiAndMcpKeysPlusLegacyMigration() {
+        val apiKey = "sk_api_testkey_1234567890"
+        val mcpKey = "vf_usr_testkey_1234567890"
+        val keys = ApiKeys(oagKey = "", rapidApi = "", yandex = "", variFlightKey = apiKey, variFlightMcpKey = mcpKey)
         val bytes = ApiKeysBackup.encode(keys, "skyobs-key-backup-test-2027")
         val decoded = ApiKeysBackup.decode(bytes, "skyobs-key-backup-test-2027")
-        assertEquals(rawKey, decoded["variflight"]?.key)
+        assertEquals(apiKey, decoded["variflight"]?.key)
+        assertEquals(mcpKey, decoded["variflight_mcp"]?.key)
         val applied = ApiKeysBackup.applyImported(ApiKeys("", ""), decoded)
-        assertEquals(rawKey, applied.variFlightKey)
+        assertEquals(apiKey, applied.variFlightKey)
+        assertEquals(mcpKey, applied.variFlightMcpKey)
         assertFalse(applied.variFlightUseProxy)
-        assertTrue(VariFlightDirectClient.hasUniversalStream(applied.variFlightDirect))
+        assertTrue(VariFlightDirectClient.hasUniversalStream(applied.variFlightMcpDirect))
+        assertFalse(VariFlightDirectClient.hasUniversalStream(applied.variFlightAviationDirect))
+
+        // Legacy backup that stored vf_usr_ under variflight auto-routes to variFlightMcpKey
+        val legacyApplied = ApiKeysBackup.applyImported(
+            ApiKeys("", ""),
+            mapOf("variflight" to ApiKeysBackup.KeyEntry("vf_usr_legacy_1234567890")),
+        )
+        assertEquals("vf_usr_legacy_1234567890", legacyApplied.variFlightMcpKey)
+        assertEquals("", legacyApplied.variFlightKey)
     }
 }

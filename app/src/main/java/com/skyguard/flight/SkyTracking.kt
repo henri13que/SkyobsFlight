@@ -111,29 +111,21 @@ internal enum class AirportBoardRoute { VARIFLIGHT_LIVE, YANDEX, NONE }
 
 /**
  * Automatic airport board source routing without manual switching:
- * - Outside Russia: prefer VariFlight Universal MCP live board (gates, delays, cancellations) with Yandex fallback.
- * - Inside Russia: prefer Yandex Schedules with VariFlight live board fallback if Yandex key is not configured.
+ * - Primary: Yandex Schedules (free, generous quota, global timetable) whenever configured.
+ * - Fallback: VariFlight Universal MCP live board (today) when Yandex key is not configured.
+ * Users can also switch to VariFlight MCP Live Board in one tap inside the board dialog.
  */
 internal fun chooseAirportBoardSource(
     iata: String?,
     countryCode: String?,
     hasVariFlightUniversal: Boolean,
     hasYandex: Boolean,
+    isToday: Boolean = true,
 ): AirportBoardRoute {
-    val resolvedCountry = countryCode?.trim()?.uppercase()?.takeIf { it.length == 2 }
-        ?: iata?.let { AviationRegistry.findAirport(it)?.country?.trim()?.uppercase() }
-    val isRussia = resolvedCountry == "RU"
-    return if (isRussia) {
-        when {
-            hasYandex -> AirportBoardRoute.YANDEX
-            hasVariFlightUniversal -> AirportBoardRoute.VARIFLIGHT_LIVE
-            else -> AirportBoardRoute.NONE
-        }
-    } else {
-        when {
-            hasVariFlightUniversal -> AirportBoardRoute.VARIFLIGHT_LIVE
-            hasYandex -> AirportBoardRoute.YANDEX
-            else -> AirportBoardRoute.NONE
-        }
+    val vfLive = hasVariFlightUniversal && isToday
+    return when {
+        hasYandex -> AirportBoardRoute.YANDEX
+        vfLive -> AirportBoardRoute.VARIFLIGHT_LIVE
+        else -> AirportBoardRoute.NONE
     }
 }

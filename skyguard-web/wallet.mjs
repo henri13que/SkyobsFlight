@@ -1245,19 +1245,37 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
 
       // Exactly 5 clean key boarding fields inside the pass (APK parity)
+      const confirmedWinSeat = Boolean(view.seat && isConfirmedWindowSeat(view.seat, matched?.model || ''))
       const keyFields = [
-        [t('Посадка', 'Boarding'), boardingTile],
-        [t('Терминал', 'Terminal'), matched?.departureTerminal || view.terminal],
-        [t('Выход', 'Gate'), matched?.gate || view.gate],
-        [t('Группа', 'Group'), view.boardingGroup],
-        [t('Место', 'Seat'), view.seat ? (isConfirmedWindowSeat(view.seat, matched?.model || '') ? `${view.seat} \uD83E\uDE9F` : view.seat) : ''],
+        [t('Посадка', 'Boarding'), boardingTile, false],
+        [t('Терминал', 'Terminal'), matched?.departureTerminal || view.terminal, false],
+        [t('Выход', 'Gate'), matched?.gate || view.gate, false],
+        [t('Группа', 'Group'), view.boardingGroup, false],
+        [t('Место', 'Seat'), view.seat || '', confirmedWinSeat],
       ].filter(([, v]) => Boolean(v))
       if (keyFields.length) {
         const kfRow = el(body, 'div', '', 'passFaceFields')
-        for (const [lbl, val] of keyFields) {
+        for (const [lbl, val, isWin] of keyFields) {
           const f = el(kfRow, 'div', '', 'passFaceField')
           el(f, 'small', lbl)
-          el(f, 'strong', val)
+          const st = el(f, 'strong', val)
+          if (isWin && typeof document.createElementNS === 'function') {
+            const ns = 'http://www.w3.org/2000/svg'
+            const svg = document.createElementNS(ns, 'svg')
+            svg.setAttribute('viewBox', '0 0 24 24')
+            svg.setAttribute('class', 'portholeIcon')
+            svg.setAttribute('aria-label', t('Иллюминатор', 'Window seat'))
+            const p1 = document.createElementNS(ns, 'path')
+            p1.setAttribute('d', 'M12 2.5C15.8 2.5 18.5 5.2 18.5 9V15C18.5 18.8 15.8 21.5 12 21.5C8.2 21.5 5.5 18.8 5.5 15V9C5.5 5.2 8.2 2.5 12 2.5Z')
+            p1.setAttribute('fill', 'none'); p1.setAttribute('stroke', 'currentColor'); p1.setAttribute('stroke-width', '1.8'); p1.setAttribute('stroke-linecap', 'round'); p1.setAttribute('stroke-linejoin', 'round')
+            const p2 = document.createElementNS(ns, 'path')
+            p2.setAttribute('d', 'M9.6 6.8H14.4'); p2.setAttribute('fill', 'none'); p2.setAttribute('stroke', 'currentColor'); p2.setAttribute('stroke-width', '1.4'); p2.setAttribute('stroke-linecap', 'round')
+            const p3 = document.createElementNS(ns, 'path')
+            p3.setAttribute('d', 'M6.8 14.8Q12 12.8 17.2 14.8'); p3.setAttribute('fill', 'none'); p3.setAttribute('stroke', 'currentColor'); p3.setAttribute('stroke-width', '1.4'); p3.setAttribute('stroke-linecap', 'round')
+            svg.append(p1, p2, p3)
+            st.append(' ', svg)
+            el(f, 'span', t('иллюминатор', 'window'), 'seatWindowSub')
+          }
         }
       }
       if (view.securityScreening) el(body, 'small', view.securityScreening, 'passFaceSec')

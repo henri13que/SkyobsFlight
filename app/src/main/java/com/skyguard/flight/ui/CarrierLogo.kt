@@ -177,7 +177,7 @@ internal fun carrierMarkNeedsLightBadge(analysis: CarrierMarkAnalysis, headerPri
     val dr = ((dom ushr 16) and 0xFF) - ((bg ushr 16) and 0xFF)
     val dg = ((dom ushr 8) and 0xFF) - ((bg ushr 8) and 0xFF)
     val db = (dom and 0xFF) - (bg and 0xFF)
-    return dr * dr + dg * dg + db * db < 110 * 110
+    return dr * dr + dg * dg + db * db < 130 * 130
 }
 
 internal fun shouldTintCarrierMark(width: Int, height: Int, alphaAt: (Int, Int) -> Int): Boolean {
@@ -281,6 +281,7 @@ internal fun CarrierLogo(
             onBrand == null -> false
             isWatermark -> detected?.hasOpaqueCorners != true
             forceKnockout == false -> false
+            forceKnockout == true -> detected?.tintable != false
             else -> detected?.tintable == true
         }
         val headerPrimaryArgb = brandBg?.let {

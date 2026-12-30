@@ -99,7 +99,7 @@ export function carrierMarkNeedsLightBadge(analysis,headerPrimaryHex){
   const dom=analysis.dominantRgb,bg=parseHexRgb(headerPrimaryHex)
   if(!dom||!bg)return false
   const dr=dom[0]-bg[0],dg=dom[1]-bg[1],db=dom[2]-bg[2]
-  return dr*dr+dg*dg+db*db<110*110
+  return dr*dr+dg*dg+db*db<130*130
 }
 function analyzeLogoImg(img,key){
   if(logoTintCache.has(key))return logoTintCache.get(key)

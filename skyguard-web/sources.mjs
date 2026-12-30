@@ -1,7 +1,7 @@
 import {uiFormat} from './i18n.mjs'
 import {encodeApiKeys,decodeApiKeys} from './skyobs-backup.mjs'
 const LOCAL_KEYS_STORE='skyobs_keys_v1'
-const PERSIST_SOURCES=['oag','rapid','yandex','sky','variflight']
+const PERSIST_SOURCES=['oag','rapid','yandex','sky','variflight','variflight_mcp']
 export function readLocalKeys(storage=globalThis.localStorage){
   try{
     const raw=JSON.parse(storage?.getItem(LOCAL_KEYS_STORE)||'{}')
@@ -12,6 +12,12 @@ export function readLocalKeys(storage=globalThis.localStorage){
       if(entry&&typeof entry==='object'&&typeof entry.key==='string'&&validKey(k,entry.key)){
         out[k]={key:entry.key,mode:entry.mode==='direct'?'direct':'gateway'}
       }
+    }
+    // One-time split migration: move vf_usr_ / sk-user- from variflight into variflight_mcp.
+    if(out.variflight&&!out.variflight_mcp&&/^(?:Bearer\s+)?(?:vf_usr_|sk-user-)/i.test(out.variflight.key)){
+      out.variflight_mcp=out.variflight
+      delete out.variflight
+      try{storage?.setItem(LOCAL_KEYS_STORE,JSON.stringify(out))}catch{}
     }
     return out
   }catch{return {}}
@@ -37,7 +43,7 @@ export function removeLocalKey(source,storage=globalThis.localStorage){
 export function deviceStore(tg){
   if(!tg?.initData||!tg.isVersionAtLeast?.('9.0')||!tg.SecureStorage)return null
   return (method,source,value)=>new Promise((resolve,reject)=>{
-    if(!['oag','rapid','yandex','sky','variflight'].includes(source))return reject(Error('source'))
+    if(!['oag','rapid','yandex','sky','variflight','variflight_mcp'].includes(source))return reject(Error('source'))
     const id='skyobs_v1_'+source
     const timer=setTimeout(()=>reject(Error('timeout')),8000)
     const done=(error,result)=>{
@@ -107,8 +113,8 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   let generation=0
   let pending=false
   const show=msg=>{state.textContent=msg}
-  const isFlight=k=>k==='oag'||k==='rapid'||k==='variflight'
-  const shortNames={oag:'OAG',rapid:'AeroDataBox',variflight:'VariFlight',yandex:'Яндекс Расписания',adsb:'ADSB.lol',sky:'OpenSky'}
+  const isFlight=k=>k==='oag'||k==='rapid'||k==='variflight'||k==='variflight_mcp'
+  const shortNames={oag:'OAG',rapid:'AeroDataBox',variflight_mcp:'VariFlight MCP',variflight:'VariFlight API',yandex:'Яндекс Расписания',adsb:'ADSB.lol',sky:'OpenSky'}
   function renderSourceChips(){
     const host=$('#sourceChips')
     if(!host)return
@@ -168,19 +174,20 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     $('#customProbe').open=false
     $('#quickProbe').textContent=tr('Проверить подключение','Test connection')+' · '+probeExample(k)
     $('#probeCode').maxLength=position?6:isFlight(k)?9:9
-    $('#probeCode').placeholder=position?'ICAO24 · 406531':isFlight(k)?'Номер рейса · TK2':'IATA или маршрут · LED / SVO-LED'
+    $('#probeCode').placeholder=position?'ICAO24 · 406531':k==='variflight_mcp'?tr('Аэропорт IATA или рейс · TGD / TK2','Airport IATA or flight · TGD / TK2'):isFlight(k)?'Номер рейса · TK2':'IATA или маршрут · LED / SVO-LED'
     $('#probeDate').hidden=position
     $('#probeDate').value=today()
-    $('#checkSource').textContent=isFlight(k)?'Проверить и найти рейс':position?'Проверить HEX':'Проверить вылеты'
-    $('#cost').textContent=isFlight(k)?'Один поиск расходует квоту вашего тарифа.':k==='yandex'?'Яндекс ищет по расписанию аэропортов (например, LED или SVO-LED). При наличии рейсов запрашивается баннер Яндекса.':'Поиск по бортовому адресу, а не по номеру рейса.'
+    $('#checkSource').textContent=k==='variflight_mcp'?tr('Проверить табло или рейс','Check board or flight'):isFlight(k)?'Проверить и найти рейс':position?'Проверить HEX':'Проверить вылеты'
+    $('#cost').textContent=k==='variflight_mcp'?tr('Один запрос расходует лимит VariFlight MCP. Введите IATA аэропорта (TGD) для живого табло или номер рейса (TK2).','One request uses VariFlight MCP quota. Enter an airport IATA (TGD) for the live board or a flight number (TK2).'):isFlight(k)?'Один поиск расходует квоту вашего тарифа.':k==='yandex'?'Яндекс ищет по расписанию аэропортов (например, LED или SVO-LED). При наличии рейсов запрашивается баннер Яндекса.':'Поиск по бортовому адресу, а не по номеру рейса.'
     renderSourceChips()
-    const guide=$('#guide-'+(k==='variflight'?'var':k)).cloneNode(true)
+    const guideId=k==='variflight_mcp'?'varmcp':k==='variflight'?'var':k
+    const guide=$('#guide-'+guideId).cloneNode(true)
     guide.removeAttribute('id')
     guide.querySelector('summary').textContent='Как подключить и проверить'
     $('#selectedGuide').replaceChildren(guide)
     $('#credentialFields').hidden=k==='adsb'
     $('#device').hidden=!store()||k==='adsb'
-    $('#credential').textContent=({oag:'OAG · Subscription Key',rapid:'AeroDataBox · X-RapidAPI-Key',variflight:tr('VariFlight MCP · API-ключ (vf_usr_… или ключ)','VariFlight MCP · API key (vf_usr_… or key)'),sky:'OpenSky · временный access_token',yandex:'Яндекс Расписания · API-ключ'})[k]||''
+    $('#credential').textContent=({oag:'OAG · Subscription Key',rapid:'AeroDataBox · X-RapidAPI-Key',variflight_mcp:tr('VariFlight MCP · Bearer-токен (vf_usr_…)','VariFlight MCP · Bearer token (vf_usr_…)'),variflight:tr('VariFlight API · X-API-Key (ai.variflight.com)','VariFlight API · X-API-Key (ai.variflight.com)'),sky:'OpenSky · временный access_token',yandex:'Яндекс Расписания · API-ключ'})[k]||''
     $('#skyTerms').hidden=k!=='sky';$('#skyRights').checked=false
     $('#adsbCredit').hidden=k!=='adsb'
     attribution($('#probeCredit'),null)
@@ -397,13 +404,20 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     const id=quick?probeExample(k):$('#probeCode').value.trim().toUpperCase(),date=quick?today():$('#probeDate').value
     if(!id)return report(isFlight(k)?'Укажите номер рейса.':k==='yandex'?'Введите код аэропорта (LED) или маршрут (SVO-LED).':'Введите шестизначный HEX.')
     report('Проверяю '+providerLabels[k]+'…')
+    const isMcpStation=k==='variflight_mcp'&&/^[A-Z]{3}$/.test(id)
     const routeMatch=k==='yandex'?id.match(/^([A-Z]{3})\s*[-–—/\s→>]+\s*([A-Z]{3})$/):null
     const yandexStation=routeMatch?routeMatch[1]:id
-    const args=isFlight(k)?{date,number:id}:k==='yandex'?{station:yandexStation,date,event:'departure'}:{hex:id.toLowerCase()}
+    const args=isMcpStation?{station:id,date,event:'departure'}:isFlight(k)?{date,number:id}:k==='yandex'?{station:yandexStation,date,event:'departure'}:{hex:id.toLowerCase()}
     const result=await client.run(k,args)
     if(!valid())return
     if(result.error)return report(explain(k,result,client.mode(k)))
     const data=result.data
+    if(isMcpStation){
+      const count=(data.rows||[]).length
+      if(!count)return report(tr('VariFlight MCP ответил. На живом табло ','VariFlight MCP responded. The live board for ')+id+tr(' сейчас нет вылетов.',' has no departures right now.'))
+      const sample=(data.rows||[]).slice(0,5).map(r=>[r.number,r.from+' → '+r.to,r.status].filter(Boolean).join(' · ')).join('\n')
+      return report(tr('VariFlight MCP · живое табло ','VariFlight MCP · live board ')+id+' ('+count+')\n'+sample)
+    }
     if(isFlight(k)){
       if(quick)return report(tr('Источник ответил. Подключение работает.','Source responded. Connection verified.'))
       if(!data.rows.length)return report('Доступ подтверждён. На эту дату совпадений нет.')
@@ -450,5 +464,6 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
 
 export function probeExample(k){
   if(k==='adsb'||k==='sky')return '406531'
+  if(k==='variflight_mcp')return 'TGD'
   return k==='yandex'?'LED':'TK2'
 }

@@ -52,10 +52,15 @@ private fun allSourceGuides(play: Boolean): List<GuideEntry> {
             tr("Заполните заявку и скопируйте ключ из кабинета.", "Complete the application and copy the key from the console."),
             tr("Вставьте ключ и нажмите «Применить». Расписание показывает план и не подтверждает вылет.", "Paste the key and tap Apply. The schedule shows planned times and doesn't confirm departure."),
         ), listOf(access to "https://yandex.ru/dev/rasp/doc/ru/concepts/access", tr("Кабинет ↗", "Console ↗") to "https://developer.tech.yandex.ru/")),
-        GuideEntry(ApiSource.VARIFLIGHT, tr("Ручное уточнение · VariFlight", "Manual check · VariFlight"), tr("Личный ключ", "Your own key"), listOf(
-            tr("Вставьте API-ключ из кабинета VariFlight и нажмите «Применить».", "Paste the API key from your VariFlight account and tap Apply."),
+        GuideEntry(ApiSource.VARIFLIGHT_MCP, tr("Обогащение и живое табло · VariFlight MCP", "Enrichment & live board · VariFlight MCP"), tr("Bearer-токен (vf_usr_…)", "Bearer token (vf_usr_…)"), listOf(
+            tr("Создайте Universal MCP токен (vf_usr_…) в консоли cmcp.variflight.com и нажмите «Применить».", "Create a Universal MCP token (vf_usr_…) in the cmcp.variflight.com console and tap Apply."),
+            tr("«Проверить подключение» проверяет tools/list на c-gw.variflight.com. Пробный поиск принимает код аэропорта (TGD) или номер рейса (TK2).", "Check connection verifies tools/list on c-gw.variflight.com. Trial search accepts an airport code (TGD) or flight number (TK2)."),
+            tr("Участвует в цепочке обогащения рейсов, кнопке «Усилить данные» и живом табло аэропортов по кнопке.", "Participates in flight enrichment, Boost data, and on-demand live airport boards."),
+        ), listOf(access to "https://cmcp.variflight.com/en/")),
+        GuideEntry(ApiSource.VARIFLIGHT, tr("Ручное уточнение · VariFlight API", "Manual check · VariFlight API"), tr("Личный ключ (ai.variflight.com)", "Personal key (ai.variflight.com)"), listOf(
+            tr("Вставьте X-API-Key из кабинета ai.variflight.com и нажмите «Применить».", "Paste your X-API-Key from ai.variflight.com and tap Apply."),
             tr("«Проверить подключение» проверяет ключ. Пробный поиск запрашивает настоящий рейс и расходует один вызов.", "Check connection tests the key. The trial search looks up a real flight and uses one call."),
-            tr("Положение самолёта обновляется без VariFlight. Ручной поиск и уточнение данных расходуют лимит VariFlight.", "Position updates do not use VariFlight. Manual searches and detail checks use your VariFlight quota."),
+            tr("Используется в ручном поиске и как резерв в «Усилить данные». Положение самолёта обновляется без VariFlight.", "Used for manual search and as fallback in Boost data. Position updates do not use VariFlight."),
         ), listOf(access to "https://ai.variflight.com/docs/aviation")),
         GuideEntry(ApiSource.ADSB, tr("Позиция по адресу борта · ADSB.lol", "Position by aircraft address · ADSB.lol"), tr("Без ключа · публичная квота", "No key · public quota"), listOf(
             tr("Введите адрес ICAO24 из шести знаков. Отсутствие точки не доказывает посадку.", "Enter a six-character ICAO24 address. A missing position doesn't prove that the aircraft has landed."),

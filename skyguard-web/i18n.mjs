@@ -210,6 +210,7 @@ export const RU_TO_EN_EXACT = {
   'Прогноз на 5 дней': '5-day forecast',
   'Карточка аэропорта': 'Airport card',
   'Официальное табло ↗': 'Official board ↗',
+  'Живое табло · VariFlight MCP': 'Live board · VariFlight MCP',
   'Открыть табло': 'Open board',
   'Маршрут': 'Directions',
   'Обзор': 'Overview',
@@ -682,6 +683,7 @@ export const STATIC_EN = {
   'Вылеты': 'Departures',
   'Прилёты': 'Arrivals',
   'Другая дата': 'Another date',
+  'Живое табло · VariFlight MCP': 'Live board · VariFlight MCP',
   'Номер рейса, город или аэропорт': 'Flight number, city or airport',
   // Search
   'Поиск и табло': 'Search & boards',

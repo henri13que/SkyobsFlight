@@ -503,6 +503,7 @@ private fun AirportCard(
 @Composable
 fun FidsDialog(
     loadPilot: suspend (String, String, Boolean) -> com.skyguard.flight.FidsDirectionState,
+    loadVariFlightLive: (suspend (String, String, Boolean) -> com.skyguard.flight.FidsDirectionState)? = null,
     state: FidsState,
     tracked: List<com.skyguard.flight.TrackedFlight>,
     snackbar: androidx.compose.material3.SnackbarHostState,
@@ -518,11 +519,22 @@ fun FidsDialog(
     var pilot by remember(airport.iata, state.date, state.isDeparture) {
         mutableStateOf<com.skyguard.flight.FidsDirectionState?>(null)
     }
+    var vfLive by remember(airport.iata, state.date, state.isDeparture) {
+        mutableStateOf<com.skyguard.flight.FidsDirectionState?>(null)
+    }
     LaunchedEffect(airport.iata, state.date, state.isDeparture, pilot?.isLoading) {
         if (pilot?.isLoading == true) pilot = loadPilot(airport.iata, state.date, state.isDeparture)
     }
-    val direction = pilot?.takeIf { it.rows.isNotEmpty() } ?: state.selected
-    val usingPilot = direction !== state.selected
+    LaunchedEffect(airport.iata, state.date, state.isDeparture, vfLive?.isLoading) {
+        if (vfLive?.isLoading == true && loadVariFlightLive != null) {
+            vfLive = loadVariFlightLive(airport.iata, state.date, state.isDeparture)
+        }
+    }
+    val direction = vfLive?.takeIf { it.rows.isNotEmpty() }
+        ?: pilot?.takeIf { it.rows.isNotEmpty() }
+        ?: state.selected
+    val usingVfLive = vfLive != null && direction === vfLive
+    val usingPilot = pilot != null && direction === pilot
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val officialBoard = officialAirportBoardUrl(airport.iata, state.isDeparture)
@@ -575,9 +587,37 @@ fun FidsDialog(
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 DateSelector(state.date, onDate, Modifier.padding(horizontal = 16.dp), zone)
-                if (usingPilot || com.skyguard.flight.pilotDay(airport.iata, System.currentTimeMillis(), zone) == state.date) {
+                val isBoardToday = remember(airport.iata, state.date, zone) {
+                    (com.skyguard.flight.AirportSunCalculator.localNowForAirport(zone)?.toLocalDate()?.toString() ?: com.skyguard.flight.today()) == state.date
+                }
+                if (loadVariFlightLive != null && (usingVfLive || (isBoardToday && state.selected.sourceLabel == null))) {
                     TextButton(
-                        onClick = { pilot = if (usingPilot) null else com.skyguard.flight.FidsDirectionState(isLoading = true) },
+                        onClick = {
+                            if (usingVfLive) {
+                                vfLive = null
+                            } else {
+                                pilot = null
+                                vfLive = com.skyguard.flight.FidsDirectionState(isLoading = true)
+                            }
+                        },
+                        enabled = vfLive?.isLoading != true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Text(when {
+                            usingVfLive -> com.skyguard.flight.tr("Вернуться к расписанию Яндекса", "Back to Yandex schedule")
+                            vfLive?.isLoading == true -> com.skyguard.flight.tr("Загружаем живое табло VariFlight MCP…", "Loading VariFlight MCP live board…")
+                            else -> com.skyguard.flight.tr("Живое табло · VariFlight MCP", "Live board · VariFlight MCP")
+                        })
+                    }
+                    vfLive?.error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
+                }
+                if (usingPilot || (!usingVfLive && com.skyguard.flight.pilotDay(airport.iata, System.currentTimeMillis(), zone) == state.date)) {
+                    TextButton(
+                        onClick = {
+                            vfLive = null
+                            pilot = if (usingPilot) null else com.skyguard.flight.FidsDirectionState(isLoading = true)
+                        },
                         enabled = pilot?.isLoading != true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.small,
@@ -632,7 +672,15 @@ fun FidsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!usingPilot && direction.sourceLabel == null && direction.rows.isNotEmpty()) {
+                    direction.fallbackNote?.let { note ->
+                        Text(
+                            note,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SkyTheme.colors.accent,
+                        )
+                    }
+                    if (!usingPilot && !usingVfLive && direction.sourceLabel == null && direction.rows.isNotEmpty()) {
                         YandexAttribution(direction.yandexCopyright, Modifier.padding(horizontal = 16.dp))
                     }
                 }

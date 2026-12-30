@@ -64,21 +64,21 @@ test('adaptive timing, recovery cap and automatic stop',()=>{
   assert.equal(sky.skyInterval({...flight,arr:{actual:true}},{},t),null)
 })
 
-test('automatic board routing prioritizes VariFlight Universal MCP outside Russia and Yandex inside Russia',()=>{
+test('automatic board routing prioritizes Yandex Schedules and falls back to VariFlight Universal MCP on today',()=>{
   assert.equal(sky.isUniversalVariFlightKey('vf_usr_abc1234567890'),true)
   assert.equal(sky.isUniversalVariFlightKey('legacy_key_1234567890'),false)
-  assert.equal(sky.chooseBoardProvider('IST',{isRu:false,hasVariFlightUniversal:true,hasYandex:true,hasOag:true}),'variflight')
-  assert.equal(sky.chooseBoardProvider('IST',{isRu:false,hasVariFlightUniversal:false,hasYandex:true,hasOag:true}),'oag')
-  assert.equal(sky.chooseBoardProvider('IST',{isRu:false,hasVariFlightUniversal:false,hasYandex:true,hasOag:false}),'yandex')
-  assert.equal(sky.chooseBoardProvider('SVO',{isRu:true,hasVariFlightUniversal:true,hasYandex:true,hasOag:true}),'yandex')
-  assert.equal(sky.chooseBoardProvider('SVO',{isRu:true,hasVariFlightUniversal:true,hasYandex:false,hasOag:true}),'variflight')
+  assert.equal(sky.chooseBoardProvider('IST',{isRu:false,hasVariFlightUniversal:true,hasYandex:true,hasOag:true,isToday:true}),'yandex')
+  assert.equal(sky.chooseBoardProvider('IST',{isRu:false,hasVariFlightUniversal:true,hasYandex:false,hasOag:true,isToday:true}),'variflight_mcp')
+  assert.equal(sky.chooseBoardProvider('IST',{isRu:false,hasVariFlightUniversal:true,hasYandex:false,hasOag:true,isToday:false}),'oag')
+  assert.equal(sky.chooseBoardProvider('SVO',{isRu:true,hasVariFlightUniversal:true,hasYandex:true,hasOag:true,isToday:true}),'yandex')
+  assert.equal(sky.chooseBoardProvider('SVO',{isRu:true,hasVariFlightUniversal:true,hasYandex:false,hasOag:true,isToday:true}),'variflight_mcp')
 })
 
-test('VariFlight Universal MCP getAirportFlightBoard supports MCP initialize session handshake and live fields',async()=>{
+test('VariFlight Universal MCP getAirportFlightBoard sends local/out and supports MCP initialize session handshake',async()=>{
   const seen=[]
   const fetcher=async(url,init)=>{
     const body=JSON.parse(init.body)
-    seen.push({url,method:body.method,tool:body.params?.name,auth:init.headers.Authorization,sid:init.headers['Mcp-Session-Id']})
+    seen.push({url,method:body.method,tool:body.params?.name,args:body.params?.arguments,auth:init.headers.Authorization,sid:init.headers['Mcp-Session-Id']})
     if(body.method==='tools/call'&&!init.headers['Mcp-Session-Id']){
       return new Response('Missing Mcp-Session-Id: initialize required',{status:400})
     }
@@ -93,22 +93,41 @@ test('VariFlight Universal MCP getAirportFlightBoard supports MCP initialize ses
       FlightHTerminal:'I',BoardGate:'F4',AircraftNumber:'TC-LNC',Icao24:'4bb1c3',FlightCompany:'Turkish Airlines'
     }]}}})
   }
-  const res=await personalRequest('variflight',{station:'IST',date:'2026-12-30',event:'departure'},'vf_usr_testkey_1234567890',fetcher)
+  const res=await personalRequest('variflight_mcp',{station:'IST',date:'2026-12-30',event:'departure'},'vf_usr_testkey_1234567890',fetcher)
   assert.equal(res.status,200)
   assert.equal(res.data.rows.length,1)
   assert.equal(res.data.rows[0].number,'TK1825')
   assert.equal(res.data.rows[0].gate,'F4')
   assert.equal(res.data.rows[0].registration,'TC-LNC')
   assert.equal(res.data.rows[0].hex,'4bb1c3')
-  assert.equal(res.data.rows[0].source,'VariFlight')
+  assert.equal(res.data.rows[0].source,'VariFlight MCP')
   assert.ok(seen.some(s=>s.method==='initialize'&&s.url.includes('c-gw.variflight.com')))
-  assert.ok(seen.some(s=>s.tool==='getAirportFlightBoard'&&s.sid==='sess-vf-42'))
+  const boardCall=seen.find(s=>s.tool==='getAirportFlightBoard'&&s.sid==='sess-vf-42')
+  assert.ok(boardCall)
+  assert.equal(boardCall.args.local,'IST')
+  assert.equal(boardCall.args.out,'0')
 })
 
-test('.skyobs-keys backup round-trips variflight Universal MCP key',async()=>{
-  const bytes=await encodeApiKeys({variflight:{key:'vf_usr_testkey_1234567890',mode:'gateway'}},'skyobs-key-backup-test-2027')
+test('.skyobs-keys backup round-trips separate variflight API and variflight_mcp keys plus legacy migration',async()=>{
+  const bytes=await encodeApiKeys({
+    variflight:{key:'sk_api_testkey_1234567890',mode:'gateway'},
+    variflight_mcp:{key:'vf_usr_testkey_1234567890',mode:'gateway'},
+  },'skyobs-key-backup-test-2027')
   const back=await decodeApiKeys(bytes,'skyobs-key-backup-test-2027')
-  assert.equal(back.variflight.key,'vf_usr_testkey_1234567890')
+  assert.equal(back.variflight.key,'sk_api_testkey_1234567890')
+  assert.equal(back.variflight_mcp.key,'vf_usr_testkey_1234567890')
+  // Legacy backup storing vf_usr_ under variflight auto-migrates to variflight_mcp
+  const legacyBytes=await encodeApiKeys({variflight:{key:'vf_usr_legacy_1234567890',mode:'gateway'}},'skyobs-key-backup-test-2027')
+  const legacyBack=await decodeApiKeys(legacyBytes,'skyobs-key-backup-test-2027')
+  assert.equal(legacyBack.variflight_mcp.key,'vf_usr_legacy_1234567890')
+})
+
+test('overdue schedule-only and unconfirmed past-arrival flights stop badge and polling after grace window',()=>{
+  const eta=t-45*60000
+  const schedOnly={number:'SU1586',departure:t-180*60000,arrival:eta,status:'По расписанию'}
+  assert.equal(sky.statusPauseMs(schedOnly,t),null)
+  assert.equal(sky.skyInterval(schedOnly,{},t),null)
+  assert.equal(sky.trackingStatusBadge(schedOnly,{misses:0},null,t,'ru'),null)
 })
 
 test('trackingStatusBadge localizes all tracking states across all 10 languages',()=>{
