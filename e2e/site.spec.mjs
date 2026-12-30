@@ -194,7 +194,7 @@ test('booking entry opens the correct wallet panel even without passes',async({p
 test('interface shape updates dialogs, buttons and stats panels and survives a reload',async({page})=>{
   await page.goto('/')
   const theme=await page.locator('html').getAttribute('data-theme')
-  for (const [mode,button,panel,dialog] of [['clean','3px','5px','6px'],['soft','22px','22px','28px']]) {
+  for (const [mode,button,panel,dialog] of [['clean','3px','5px','6px'],['soft','14px','18px','22px']]) {
     await page.locator('#custom').click()
     const option=page.locator('[data-form-mode="'+mode+'"]')
     await option.click()
