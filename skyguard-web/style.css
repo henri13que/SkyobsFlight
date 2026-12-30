@@ -820,10 +820,7 @@ article:first-child{border-top-color:var(--blue)}
 .themePick>div{display:grid;grid-template-columns:repeat(3,auto);gap:6px;margin-left:auto}
 .themePick button{min-height:38px;padding:6px 12px;font-size:13px;font-weight:600;background:transparent;color:var(--text);border:1px solid var(--line-strong)}
 .themePick button[aria-checked=true]{background:var(--blue);color:var(--on-accent);border-color:var(--blue)}
-.iconPick>div{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
-.iconPick button{display:inline-flex;flex-direction:column;align-items:center;gap:4px;min-width:60px;padding:7px 8px;font-size:11.5px;border-radius:10px}
-.iconPick button img{width:28px;height:28px;border-radius:7px;display:block}
-@media(max-width:430px){.themePick>div{width:100%;margin:0;grid-template-columns:repeat(3,1fr)}.iconPick>div{grid-template-columns:none}}
+@media(max-width:430px){.themePick>div{width:100%;margin:0;grid-template-columns:repeat(3,1fr)}}
 
 .passCard small.docLine{display:block}
 ::placeholder{color:var(--muted);opacity:1}
@@ -1116,8 +1113,8 @@ article.passFace.branded.hasAccent{
 article.passFace.branded > :not(.passWatermarkLogo){position:relative;z-index:1}
 article.passFace .passWatermarkLogo{
   position:absolute;
-  width:260px!important;
-  height:165px!important;
+  width:210px!important;
+  height:130px!important;
   max-width:none!important;
   max-height:none!important;
   object-fit:contain;
@@ -1127,10 +1124,11 @@ article.passFace .passWatermarkLogo{
   pointer-events:none;
   z-index:0;
 }
-article.passFace .passWatermarkLogo.wmPos0{top:8px;right:-36px}
-article.passFace .passWatermarkLogo.wmPos1{top:118px;left:-38px}
-article.passFace .passWatermarkLogo.wmPos2{bottom:18px;right:-32px}
-article.passFace .passWatermarkLogo.wmPos3{bottom:26px;left:-34px}
+/* Strictly lower QR-flanking safe zones: never behind IATA route headers or passenger name */
+article.passFace .passWatermarkLogo.wmPos0{bottom:12px;right:-34px}
+article.passFace .passWatermarkLogo.wmPos1{bottom:12px;left:-34px}
+article.passFace .passWatermarkLogo.wmPos2{bottom:76px;right:-40px}
+article.passFace .passWatermarkLogo.wmPos3{bottom:76px;left:-40px}
 article.passFace .passWatermarkLogo.isLightPass{
   filter:brightness(0)!important;
   opacity:.08;

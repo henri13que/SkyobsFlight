@@ -28,9 +28,8 @@ internal fun SkyGuardBrandMark(screenTitle: String? = null, subtitle: String? = 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val iconStyle = com.skyguard.flight.ui.theme.LocalAppIconStyle.current
         Image(
-            painter = painterResource(iconStyle.markDrawable),
+            painter = painterResource(R.drawable.ic_skyobs_mark),
             contentDescription = null,
             modifier = Modifier.size(28.dp),
         )

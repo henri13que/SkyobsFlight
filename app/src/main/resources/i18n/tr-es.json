@@ -1156,11 +1156,5 @@
   "✓ Ticket saved to Wallet, flight %1$s added to Flights": "✓ Billete guardado en la cartera, vuelo %1$s añadido",
   "✓ Ticket saved to Wallet. Flight not added — specify flight number, route and date.": "✓ Billete guardado en la cartera. No se añadió el vuelo. Indica número de vuelo, ruta y fecha.",
   "FLIGHT PASSPORT": "PASAPORTE DE VUELOS",
-  "to the Moon": "hasta la Luna",
-  "App icon": "Icono de la app",
-  "Classic": "Clásico",
-  "Graphite": "Grafito",
-  "Delta": "Delta",
-  "Teget": "Teget",
-  "Swiss": "Swiss"
+  "to the Moon": "hasta la Luna"
 }

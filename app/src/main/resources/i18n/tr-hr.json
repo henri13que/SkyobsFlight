@@ -1157,11 +1157,5 @@
   "✓ Ticket saved to Wallet, flight %1$s added to Flights": "✓ Karta je spremljena u novčaniku, let %1$s je dodat",
   "✓ Ticket saved to Wallet. Flight not added — specify flight number, route and date.": "✓ Karta je spremljena u novčaniku. Let nije dodan. Unesite broj leta, rutu i datum.",
   "FLIGHT PASSPORT": "PUTOVNICA LETOVA",
-  "to the Moon": "do Mjeseca",
-  "App icon": "Ikona aplikacije",
-  "Classic": "Klasika",
-  "Graphite": "Grafit",
-  "Delta": "Delta",
-  "Teget": "Teget",
-  "Swiss": "Swiss"
+  "to the Moon": "do Mjeseca"
 }
