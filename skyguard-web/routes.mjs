@@ -321,7 +321,7 @@ export function interactive(parent,a,b,plane,en=getWebLang()){
         const marker=document.createElement('span'),px=w/2+wrap(lon-cx)*n*256,py=h/2+(lat-cy)*n*256
         marker.className='pin pin'+i
         marker.style.left=px+'px';marker.style.top=py+'px'
-        if(i===2){marker.textContent=plane[6]?'●':'✈︎';marker.style.rotate=((plane[5]??90)-90)+'deg'}
+        if(i===2){marker.textContent=plane[6]?'●':'✈︎';marker.style.rotate=((plane[5]??90)-90)+'deg';if(plane[8])marker.title=String(plane[8])}
         else{
           const tag=document.createElement('b');tag.textContent=(i?labels.arrival:labels.departure)+' · '+(i?b:a)[0]
           tag.style.left=(Math.max(80,Math.min(w-80,px))-px)+'px';marker.append(tag)

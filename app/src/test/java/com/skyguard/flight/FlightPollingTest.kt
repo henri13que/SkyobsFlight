@@ -201,4 +201,38 @@ class FlightPollingTest {
         assertEquals(3600_000L, RequestBackoff.delayMillis(429, "3600", 1, now))
         assertEquals(3600_000L, RequestBackoff.delayMillis(429, "Sun, 6 Dec 2026 13:00:00 GMT", 1, now))
     }
+
+    @Test fun takeoffTriggerAndHonestInboundMapLabel() {
+        val depScheduled = Instant.ofEpochMilli(now - 5 * 60_000L).toString()
+        val climbingObs = LiveTelemetry(
+            lat = 55.45, lon = 37.05, altitudeM = 950, speedKmh = 360,
+            onGround = false, source = "ADSB.lol", fetchedAt = now - 30_000L,
+            openSky = OpenSkyDetails(
+                icao24 = "4ba94b", callsign = "THY409", originCountry = "Turkey",
+                lastContact = now / 1000, barometricMeters = 950.0, geometricMeters = 980.0,
+                verticalRate = 8.0, spi = false, positionSource = 0, category = 0,
+                sensors = null, snapshotAt = now / 1000,
+            ),
+        )
+        val preDep = TrackedFlight(
+            id = "tk410", flightNumber = "TK0410", status = FlightStatus.EXPECTED,
+            departure = FlightEndpoint(iata = "VKO", lat = 55.5915, lon = 37.2615, scheduledUtc = depScheduled),
+            arrival = FlightEndpoint(iata = "IST", lat = 41.2753, lon = 28.7519),
+            aircraftReg = "TC-JSK",
+            live = climbingObs,
+        )
+        assertTrue(FlightPolling.detectTakeoffTrigger(preDep, now))
+        assertFalse(FlightPolling.detectTakeoffTrigger(preDep.copy(live = climbingObs.copy(onGround = true, altitudeM = 0, speedKmh = 20)), now))
+        // Pre-departure map label must NEVER call inbound THY409 as TK0410
+        assertEquals(
+            "Inbound aircraft · THY409",
+            com.skyguard.flight.ui.mapAircraftTitle(preDep, climbingObs, now, "Inbound aircraft"),
+        )
+        // Once departed, label switches to our flight number
+        val departed = preDep.copy(status = FlightStatus.EN_ROUTE)
+        assertEquals(
+            "TK0410",
+            com.skyguard.flight.ui.mapAircraftTitle(departed, climbingObs, now, "Inbound aircraft"),
+        )
+    }
 }

@@ -329,14 +329,16 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     if(emblem)h.prepend(emblem)
   }
   if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')
-  const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000,Boolean(r.approx)]:null
+  const planeLabel=departed?displayNumber(r.number):[t('Прилетающий борт','Inbound aircraft'),r.registration].filter(Boolean).join(' · ')
+  const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000,Boolean(r.approx),planeLabel]:null
   if(a&&b&&!preview&&opts.map!==false){
     const map=element(card,'canvas');map.width=660;map.height=206
     draw(map,localPort(catalog,r.from,lang),localPort(catalog,r.to,lang),catalog.lines,point,lang)
     const ageMin=point?Math.max(0,Math.floor((now-r.signal)/60000)):0
     const ageTxt=ageMin===0?t('<1 мин назад','<1 min ago'):ageMin>=60?Math.floor(ageMin/60)+t(' ч ','h ')+(ageMin%60?ageMin%60+t(' мин назад','m ago'):t('назад','ago')):ageMin+t(' мин назад',' min ago')
     const approxTxt=point&&r.approx?t(' · район приёмника (без GPS)',' · receiver area (no GPS)'):''
-    element(card,'small',(point?(now-r.signal>300000?t('Местоположение получено · ','Location received · '):t('Сигнал · ','Signal · '))+ageTxt+approxTxt:t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
+    const inboundPrefix=point&&!departed?t('Прилетающий борт','Inbound aircraft')+' · ':''
+    element(card,'small',(point?inboundPrefix+(now-r.signal>300000?t('Местоположение получено · ','Location received · '):t('Сигнал · ','Signal · '))+ageTxt+approxTxt:t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
     if(point&&(Number.isFinite(r.altitudeM)||Number.isFinite(r.speedKmh)||r.onGround)){
       const parts=[]
       if(r.onGround)parts.push(t('На земле','On ground'))

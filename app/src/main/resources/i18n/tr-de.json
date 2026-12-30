@@ -488,6 +488,7 @@
   "In Save quota mode a flight is checked once a day until 24 hours before departure, then more often closer to departure and landing. The last quarter of the AeroDataBox quota is kept for your next flight.": "Im Modus „Kontingent sparen“ wird ein Flug bis 24 Stunden vor Abflug einmal täglich geprüft, näher an Abflug und Landung häufiger. Das letzte Viertel des AeroDataBox-Kontingents bleibt für deinen nächsten Flug reserviert.",
   "In the air · ": "In der Luft · ",
   "In this case the VariFlight key is stored on the server, and only the access token goes into the app.": "In diesem Fall wird der VariFlight-Schlüssel auf dem Server gespeichert, und nur das Zugriffstoken gelangt in die App.",
+  "Inbound aircraft": "Ankommendes Flugzeug",
   "Instructions and access ↗": "Anleitung und Zugang ↗",
   "Instructions copied": "Anleitung kopiert",
   "Interface shape": "Form der Oberfläche",

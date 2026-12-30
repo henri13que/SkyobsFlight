@@ -107,6 +107,7 @@ internal object FlightPolling {
             return TimeUnit.MINUTES.toMillis(if (arrival != null && arrival - now <= TimeUnit.HOURS.toMillis(1)) 10 else 30)
         }
         if (isDistant(flight, now)) return DISTANT_INTERVAL
+        if (detectTakeoffTrigger(flight, now)) return LANDING_TRIGGER_COOLDOWN
         return when {
             toDeparture == null -> TimeUnit.MINUTES.toMillis(30)
             toDeparture > TimeUnit.HOURS.toMillis(4) -> TimeUnit.HOURS.toMillis(2)
@@ -124,6 +125,7 @@ internal object FlightPolling {
             else -> TimeUnit.HOURS.toMillis(1)
         }
         if (isDistant(flight, now)) return TimeUnit.HOURS.toMillis(24)
+        if (detectTakeoffTrigger(flight, now)) return TimeUnit.MINUTES.toMillis(10)
         return when {
             toDeparture == null -> TimeUnit.HOURS.toMillis(2)
             toDeparture > TimeUnit.HOURS.toMillis(6) -> TimeUnit.HOURS.toMillis(6)
@@ -198,6 +200,28 @@ internal object FlightPolling {
             remaining <= TimeUnit.HOURS.toMillis(1) -> APPROACH_SKY_INTERVAL
             else -> OPEN_SKY_INTERVAL
         }
+    }
+
+    /**
+     * Двухступенчатый триггер взлёта (OFF): бесплатный ADS-B замечает набор высоты
+     * рядом с аэропортом вылета в окне вылета и ускоряет подтверждающий вызов к OAG/AeroDataBox.
+     */
+    fun detectTakeoffTrigger(flight: TrackedFlight, now: Long): Boolean {
+        if (flight.hasDeparted(now) || flight.status?.isFinal == true) return false
+        val depLat = flight.departure?.effectiveLat ?: return false
+        val depLon = flight.departure?.effectiveLon ?: return false
+        val depMs = flight.departure?.expectedInstant?.toEpochMilli() ?: return false
+        if (now !in (depMs - TimeUnit.MINUTES.toMillis(30))..(depMs + TimeUnit.HOURS.toMillis(3))) return false
+        val obs = flight.routeObservation(now) ?: return false
+        if (now - obs.fetchedAt > 300_000L) return false
+        if (obs.source.contains("район приёмника", ignoreCase = true)) return false
+        if (obs.onGround == true) return false
+        val distKm = haversineKm(obs.lat, obs.lon, depLat, depLon)
+        if (distKm !in 4.0..140.0) return false
+        val fieldElevationM = flight.departure?.resolvedAirport?.elevationMeters ?: 0
+        val agl = obs.altitudeM?.let { it - fieldElevationM }
+        val speed = obs.speedKmh
+        return agl != null && agl >= 150 && speed != null && speed >= 180
     }
 
     /**

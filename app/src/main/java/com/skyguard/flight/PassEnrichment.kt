@@ -171,18 +171,20 @@ object PassTextExtractor {
     private val validGateRe = Regex("""^[A-Z]?\d{1,3}[A-Z]?$""")
 
     fun sanitizeTerminal(raw: String?): String? {
-        val clean = raw?.trim()?.uppercase()?.takeIf(String::isNotEmpty) ?: return null
+        val trimmed = raw?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val clean = trimmed.uppercase()
         if (clean in fieldStopWords) return null
-        return clean.takeIf { validTerminalRe.matches(it) }
+        return trimmed.takeIf { validTerminalRe.matches(clean) }
     }
 
     fun sanitizeGate(raw: String?, seat: String? = null): String? {
-        val clean = raw?.trim()?.uppercase()?.takeIf(String::isNotEmpty) ?: return null
+        val trimmed = raw?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val clean = trimmed.uppercase()
         if (clean in fieldStopWords) return null
         if (!validGateRe.matches(clean)) return null
         val normSeat = seat?.trim()?.uppercase()?.trimStart('0')
         if (!normSeat.isNullOrBlank() && clean.trimStart('0') == normSeat) return null
-        return clean
+        return trimmed
     }
 
     fun extract(rawText: String?, knownSeat: String? = null): ExtractedPassDetails? {

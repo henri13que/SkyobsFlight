@@ -74,7 +74,7 @@ internal object AirlineLiveryRegistry {
         "FD" to AirlineLiverySpec(0xFF3B1066, 0xFFD48CFF, listOf(0xFF3B1066, 0xFF641C9C, 0xFF22083D), false, false),
         "FI" to AirlineLiverySpec(0xFF00245D, 0xFFFFD000, listOf(0xFF00245D, 0xFF004599, 0xFF0073CC), true, false),
         "FJ" to AirlineLiverySpec(0xFF1A1412, 0xFFD49E54, listOf(0xFF1A1412, 0xFF3D291E, 0xFF6B4228), false, false),
-        "FR" to AirlineLiverySpec(0xFF072A7D, 0xFFFFD426, listOf(0xFF072A7D, 0xFF0B47C7, 0xFF1A6EFF), false, false),
+        "FR" to AirlineLiverySpec(0xFF072A7D, 0xFFF1C933, listOf(0xFF072A7D, 0xFF0B47C7, 0xFF1A6EFF), false, false),
         "FV" to AirlineLiverySpec(0xFFC8102E, 0xFFFFFFFF, listOf(0xFFC8102E, 0xFF990B22, 0xFF4A0616), true, false),
         "FZ" to AirlineLiverySpec(0xFF004B93, 0xFFFF8A26, listOf(0xFF004B93, 0xFF0072C6, 0xFFF26522), true, true),
         "G3" to AirlineLiverySpec(0xFFFF6B00, 0xFFFFFFFF, listOf(0xFFFF6B00, 0xFFE04A00, 0xFF992900), true, false),

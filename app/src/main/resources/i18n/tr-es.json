@@ -484,6 +484,7 @@
   "In Save quota mode a flight is checked once a day until 24 hours before departure, then more often closer to departure and landing. The last quarter of the AeroDataBox quota is kept for your next flight.": "En el modo Ahorrar cuota, un vuelo se comprueba una vez al día hasta 24 horas antes de la salida y con más frecuencia al acercarse la salida y el aterrizaje. El último cuarto de la cuota de AeroDataBox se reserva para tu próximo vuelo.",
   "In the air · ": "En el aire · ",
   "In this case the VariFlight key is stored on the server, and only the access token goes into the app.": "En este caso, la clave de VariFlight se guarda en el servidor y solo el token de acceso llega a la app.",
+  "Inbound aircraft": "Aeronave entrante",
   "Instructions and access ↗": "Instrucciones y acceso ↗",
   "Instructions copied": "Instrucciones copiadas",
   "Interface shape": "Forma de la interfaz",

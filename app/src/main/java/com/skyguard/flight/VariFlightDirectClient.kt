@@ -149,11 +149,44 @@ internal object VariFlightDirectClient {
         val res = callMcp(config, "tools/call", mapOf("name" to "searchFlightsByNumber", "arguments" to args))
         val root = res.value ?: return VariFlightDirectResult(null, res.statusCode, res.error)
         val observed = System.currentTimeMillis() / 1_000L
-        val flights = extractRows(root).mapNotNull { row ->
+        val flights = mapSearchRows(extractRows(root), number, observed)
+        return VariFlightDirectResult(flights, 200, null)
+    }
+
+    /**
+     * Запрос ротации борта по его регистрации (китайский VariFlight MCP:
+     * getAircraftRotation с фолбэком на getFlightByAircraftNumber).
+     */
+    suspend fun lookupAircraftRotation(
+        config: VariFlightDirectConfig,
+        registration: String,
+        date: String,
+    ): VariFlightDirectResult<List<VariFlightSearchFlight>> {
+        val reg = registration.trim().uppercase()
+        if (reg.isEmpty()) return VariFlightDirectResult(emptyList(), 400, "Missing registration")
+        val cnStreams = config.streams.filter {
+            isVariFlightBearerKey(it.key) || it.endpoint.contains("c-gw.variflight.com", ignoreCase = true)
+        }
+        if (cnStreams.isEmpty()) return VariFlightDirectResult(null, 204, null)
+        val cnConfig = VariFlightDirectConfig(cnStreams)
+        val observed = System.currentTimeMillis() / 1_000L
+        for (tool in listOf("getAircraftRotation", "getFlightByAircraftNumber")) {
+            val args = mapOf("anum" to reg, "reg" to reg, "date" to date)
+            val res = callMcp(cnConfig, "tools/call", mapOf("name" to tool, "arguments" to args))
+            val root = res.value ?: continue
+            val flights = mapSearchRows(extractRows(root), "", observed)
+            if (flights.isNotEmpty()) return VariFlightDirectResult(flights, 200, null)
+        }
+        return VariFlightDirectResult(emptyList(), 204, null)
+    }
+
+    private fun mapSearchRows(rows: List<JsonObject>, fallbackNumber: String, observed: Long): List<VariFlightSearchFlight> =
+        rows.mapNotNull { row ->
             val depCode = row.str("FlightDepcode") ?: return@mapNotNull null
             val arrCode = row.str("FlightArrcode") ?: return@mapNotNull null
+            val num = row.str("FlightNo") ?: fallbackNumber.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             VariFlightSearchFlight(
-                flightNumber = row.str("FlightNo") ?: number,
+                flightNumber = num,
                 departureIata = depCode,
                 arrivalIata = arrCode,
                 departureScheduled = row.str("FlightDeptimePlanDate"),
@@ -172,8 +205,6 @@ internal object VariFlightDirectClient {
                 observedAt = observed,
             )
         }
-        return VariFlightDirectResult(flights, 200, null)
-    }
 
     /** Strictly serialized (1 request at a time) + sequential failover from Key 1 to Key 2. */
     private suspend fun callMcp(

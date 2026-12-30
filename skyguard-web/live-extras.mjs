@@ -302,6 +302,19 @@ export function statusPauseMs(row, now = Date.now(), returned = false) {
   return dep - now > 60 * MIN ? 30 * MIN : 15 * MIN
 }
 
+export function detectTakeoffTrigger(flight, departurePort, now = Date.now()) {
+  if (!flight || flight.depActual || flight.arrActual || flight.approx || /район приёмника/i.test(flight.source || '') || !departurePort) return false
+  const depMs = flight.dep?.time ?? flight.departure
+  if (!Number.isFinite(depMs) || now < depMs - 30 * MIN || now > depMs + 180 * MIN) return false
+  if (!Number.isFinite(flight.lat) || !Number.isFinite(flight.lon)) return false
+  if (!Number.isFinite(departurePort[3]) || !Number.isFinite(departurePort[4])) return false
+  if (Number.isFinite(flight.signal) && now - flight.signal > 300000) return false
+  if (flight.onGround === true) return false
+  const distKm = km([null, null, null, flight.lat, flight.lon], departurePort)
+  if (distKm < 4 || distKm > 140) return false
+  return Number.isFinite(flight.altitudeM) && flight.altitudeM >= 150 && Number.isFinite(flight.speedKmh) && flight.speedKmh >= 180
+}
+
 export function detectLandingTrigger(flight, arrivalPort, now = Date.now()) {
   if (!flight || flight.arrActual || flight.approx || /район приёмника/i.test(flight.source || '') || !arrivalPort) return false
   if (!Number.isFinite(flight.lat) || !Number.isFinite(flight.lon)) return false

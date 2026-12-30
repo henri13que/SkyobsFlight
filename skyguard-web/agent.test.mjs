@@ -1038,3 +1038,16 @@ test('4.0.37: 205 airline liveries parity between Web LIVERIES_205 and Android A
   assert.equal(b.knockout,expectKo,num)
  }
 })
+
+test('4.0.37: detectTakeoffTrigger fires on airborne climb near departure airport',async()=>{
+ const {detectTakeoffTrigger}=await import('./live-extras.mjs')
+ const depPort=['VKO','Vnukovo','Europe/Moscow',55.5915,37.2615]
+ const t0=Date.UTC(2026,11,30,10,0,0)
+ // ~22 km south-west of VKO, climbing at 900 m and 360 km/h
+ const climbing={departure:t0,lat:55.45,lon:37.05,altitudeM:900,speedKmh:360,onGround:false,signal:t0+10*60000}
+ assert.equal(detectTakeoffTrigger(climbing,depPort,t0+11*60000),true)
+ // On ground at airport -> false
+ assert.equal(detectTakeoffTrigger({...climbing,onGround:true,altitudeM:0,speedKmh:25},depPort,t0+11*60000),false)
+ // Already has depActual -> false
+ assert.equal(detectTakeoffTrigger({...climbing,depActual:t0+5*60000},depPort,t0+11*60000),false)
+})

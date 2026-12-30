@@ -485,6 +485,7 @@
   "In Save quota mode a flight is checked once a day until 24 hours before departure, then more often closer to departure and landing. The last quarter of the AeroDataBox quota is kept for your next flight.": "U načinu Štednja kvote let se provjerava jednom dnevno do 24 sata prije polaska, a zatim češće kako se bliže polazak i slijetanje. Posljednja četvrtina kvote za AeroDataBox čuva se za vaš sljedeći let.",
   "In the air · ": "U zraku · ",
   "In this case the VariFlight key is stored on the server, and only the access token goes into the app.": "U tom je slučaju ključ za VariFlight pohranjen na poslužitelju, a u aplikaciju ide samo pristupni token.",
+  "Inbound aircraft": "Dolazni zrakoplov",
   "Instructions and access ↗": "Upute i pristup ↗",
   "Instructions copied": "Upute kopirane",
   "Interface shape": "Oblik sučelja",

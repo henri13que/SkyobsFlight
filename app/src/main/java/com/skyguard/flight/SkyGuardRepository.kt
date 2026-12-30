@@ -2164,9 +2164,16 @@ class SkyGuardRepository(context: Context) {
                         call("AeroDataBox") { aeroApi.flightsByRegistration(registration, query.firstDay, query.lastDay) }
                     } else null
                     val providerMatches = primary?.value.orEmpty().filterNotNull().map { it.toTracked(query.firstDay) }
-                    val inbound = openSkyLeg ?: selectInboundAircraftLeg(flight, providerMatches, localSource = false)
+                    val primaryInbound = openSkyLeg ?: selectInboundAircraftLeg(flight, providerMatches, localSource = false)
+                    val vfRotation = if (primaryInbound == null) query.registration?.let { registration ->
+                        settings.variFlightDirect?.let { cfg ->
+                            VariFlightDirectClient.lookupAircraftRotation(cfg, registration, query.firstDay)
+                        }
+                    } else null
+                    val vfMatches = vfRotation?.value.orEmpty().mapNotNull { it.toTrackedFlight(it.flightNumber.orEmpty(), query.firstDay) }
+                    val inbound = primaryInbound ?: selectInboundAircraftLeg(flight, vfMatches, localSource = false)
                     val completed = inbound != null || openSky?.completedInboundLookup() == true ||
-                        primary?.completedInboundLookup() == true
+                        primary?.completedInboundLookup() == true || vfRotation?.statusCode in setOf(200, 204)
                     if (completed) {
                         val fetchedAt = System.currentTimeMillis()
                         checkedAt = fetchedAt

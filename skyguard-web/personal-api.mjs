@@ -27,7 +27,7 @@ export function validKey(provider,key){
 export function requestFor(provider,args,key){
   if(!endpointNames.includes(provider))return fail(404,'endpoint')
   if(!args||typeof args!=='object'||Array.isArray(args))return fail(400,'input')
-  const keys=provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:['number','date','from','to']
+  const keys=provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:provider==='variflight'?['number','date','from','to','reg']:['number','date','from','to']
   if(Object.keys(args).some(k=>!keys.includes(k)||typeof args[k]!=='string'||args[k].length>16))return fail(400,'input')
   if(!validKey(provider,key))return fail(key?400:401,key?'credential':'missing_key')
   if(provider==='sky'||provider==='adsb'){
@@ -46,17 +46,19 @@ export function requestFor(provider,args,key){
     return {url:'https://api.rasp.yandex-net.ru/v3.0/schedule/?'+params,headers:{Authorization:key},event,station}
   }
   const q={date:args.date,from:args.from?.trim().toUpperCase()||'',to:args.to?.trim().toUpperCase()||'',number:canonical(args.number)}
+  if(provider==='variflight'){
+    const reg=typeof args.reg==='string'?args.reg.trim().toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,12):''
+    if(!q.number&&!reg)return fail(400,'number')
+    if(q.from&&q.from===q.to)return fail(400,'flight')
+    const keys=key.split(',').map(s=>s.trim()).filter(Boolean)
+    return {url:'https://ai.variflight.com/servers/aviation/mcp',headers:{},keys,q:{...q,reg}}
+  }
   const params=oagQuery(q)
   if(!params||q.from&&q.from===q.to)return fail(400,'flight')
   if(provider==='rapid'){
     if(!q.number)return fail(400,'number')
     return {url:'https://aerodatabox.p.rapidapi.com/flights/number/'+q.number+'/'+q.date,
       headers:{'X-RapidAPI-Host':'aerodatabox.p.rapidapi.com','X-RapidAPI-Key':key},q}
-  }
-  if(provider==='variflight'){
-    if(!q.number)return fail(400,'number')
-    const keys=key.split(',').map(s=>s.trim()).filter(Boolean)
-    return {url:'https://ai.variflight.com/servers/aviation/mcp',headers:{},keys,q}
   }
   // Match the Android Flight Info request. Arrival-only boards use the arrival day.
   params.set('Limit','10')
@@ -281,13 +283,15 @@ async function runVariFlightRequest(req,fetcher){
     const keys=req.keys||[]
     if(!keys.length)return fail(401,'missing_key')
     const start=Math.min(variFlightActiveKeyIdx,keys.length-1)
-    const args={fnum:req.q.number,date:req.q.date}
-    if(req.q.from&&req.q.to){args.dep=req.q.from;args.arr=req.q.to}
+    const isRotation=Boolean(req.q.reg&&!req.q.number)
+    const args=isRotation?{anum:req.q.reg,reg:req.q.reg,date:req.q.date}:{fnum:req.q.number,date:req.q.date}
+    if(!isRotation&&req.q.from&&req.q.to){args.dep=req.q.from;args.arr=req.q.to}
     let lastErr=fail(502,'network')
     for(let off=0;off<keys.length;off++){
       const idx=(start+off)%keys.length
       const target=variFlightTarget(keys[idx])
-      const body=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:target.toolName,arguments:args}})
+      const toolName=isRotation?'getAircraftRotation':target.toolName
+      const body=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:toolName,arguments:args}})
       const controller=new AbortController()
       const timer=setTimeout(()=>controller.abort(),25000)
       try{
