@@ -820,7 +820,10 @@ article:first-child{border-top-color:var(--blue)}
 .themePick>div{display:grid;grid-template-columns:repeat(3,auto);gap:6px;margin-left:auto}
 .themePick button{min-height:38px;padding:6px 12px;font-size:13px;font-weight:600;background:transparent;color:var(--text);border:1px solid var(--line-strong)}
 .themePick button[aria-checked=true]{background:var(--blue);color:var(--on-accent);border-color:var(--blue)}
-@media(max-width:430px){.themePick>div{width:100%;margin:0;grid-template-columns:repeat(3,1fr)}}
+.iconPick>div{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.iconPick button{display:inline-flex;flex-direction:column;align-items:center;gap:4px;min-width:60px;padding:7px 8px;font-size:11.5px;border-radius:10px}
+.iconPick button img{width:28px;height:28px;border-radius:7px;display:block}
+@media(max-width:430px){.themePick>div{width:100%;margin:0;grid-template-columns:repeat(3,1fr)}.iconPick>div{grid-template-columns:none}}
 
 .passCard small.docLine{display:block}
 ::placeholder{color:var(--muted);opacity:1}

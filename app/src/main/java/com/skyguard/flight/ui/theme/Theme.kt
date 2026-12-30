@@ -53,6 +53,8 @@ private val LightScheme = LightSky.scheme()
 private val DarkScheme = DarkSky.scheme()
 internal val LocalSoftForms = androidx.compose.runtime.compositionLocalOf { true }
 internal val LocalSetSoftForms = androidx.compose.runtime.staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+internal val LocalAppIconStyle = androidx.compose.runtime.compositionLocalOf { com.skyguard.flight.AppIconStyle.CLASSIC }
+internal val LocalSetAppIconStyle = androidx.compose.runtime.staticCompositionLocalOf<(com.skyguard.flight.AppIconStyle) -> Unit> { {} }
 
 private val CrispShapes = Shapes(
     extraSmall = RoundedCornerShape(2.dp),
@@ -85,10 +87,21 @@ fun SkyGuardFlightTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composa
             prefs.edit().putBoolean("soft_forms", value).apply()
         }
     }
+    val iconStyle = androidx.compose.runtime.remember(context) {
+        androidx.compose.runtime.mutableStateOf(com.skyguard.flight.AppIconStyle.load(context))
+    }
+    val updateIcon = androidx.compose.runtime.remember(context) {
+        { value: com.skyguard.flight.AppIconStyle ->
+            iconStyle.value = value
+            com.skyguard.flight.AppIconStyle.apply(context, value)
+        }
+    }
     CompositionLocalProvider(
         LocalSkyColors provides if (dark) DarkSky else LightSky,
         LocalSoftForms provides soft.value,
         LocalSetSoftForms provides update,
+        LocalAppIconStyle provides iconStyle.value,
+        LocalSetAppIconStyle provides updateIcon,
     ) {
         MaterialTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,

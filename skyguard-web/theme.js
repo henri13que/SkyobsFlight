@@ -5,6 +5,31 @@
   const system = window.matchMedia?.('(prefers-color-scheme: dark)')
   const read = () => { try { const v = localStorage.getItem(KEY); return MODES.includes(v) ? v : 'auto' } catch { return 'auto' } }
   const shapeKey = 'skyobs-shape'
+  const iconKey = 'skyobs-icon'
+  const svgUri = body => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">${body}</svg>`)
+  const ICONS = {
+    classic: '/icon.svg',
+    graphite: svgUri('<rect width="108" height="108" rx="24" fill="#0B0C0E"/><circle cx="54" cy="54" r="36" fill="none" stroke="#3A404C" stroke-width="2.2"/><circle cx="54" cy="54" r="26" fill="none" stroke="#D6DBE3" stroke-width="2.2"/><rect x="30" y="57" width="48" height="3" rx="1.5" fill="#F5C86E"/><path fill="#F2F4F7" d="M54 32l3.5 13L72 52v3.5L57.5 52v11l5.5 4v3l-9-2.5-9 2.5v-3l5.5-4V52L36 55.5V52l14.5-7z"/>'),
+    delta: svgUri('<rect width="108" height="108" rx="24" fill="#0B1F3B"/><rect width="108" height="8" fill="#C8102E"/><circle cx="54" cy="54" r="32" fill="none" stroke="#FFFFFF" stroke-width="2.2"/><path fill="#FFFFFF" d="M54 32l18 36-18-8-18 8z"/><path fill="#C8102E" d="M54 60l18 8-18 6-18-6z"/>'),
+    teget: svgUri('<rect width="108" height="108" rx="24" fill="#0E1B2E"/><circle cx="54" cy="54" r="34" fill="none" stroke="#E5C484" stroke-width="2.4"/><circle cx="54" cy="54" r="22" fill="none" stroke="#4B5668" stroke-width="1.5"/><path fill="#F5C86E" d="M54 26l6 22 22 6-22 6-6 22-6-22-22-6 22-6z"/>'),
+    swiss: svgUri('<rect width="108" height="108" rx="24" fill="#F7F8FA"/><circle cx="54" cy="54" r="34" fill="none" stroke="#0B1F3B" stroke-width="3.2"/><path fill="none" stroke="#0B1F3B" stroke-width="4.2" stroke-linecap="round" d="M48 42c0-4-12-4-12 2s12 5 12 12-12 6-12 1"/><ellipse cx="65" cy="50" rx="9" ry="11" fill="none" stroke="#0B1F3B" stroke-width="4.2"/><rect x="34" y="69" width="40" height="4" rx="2" fill="#C8102E"/>'),
+  }
+  function readIcon() {
+    try { const v = localStorage.getItem(iconKey); return v && Object.hasOwn(ICONS, v) ? v : 'classic' } catch { return 'classic' }
+  }
+  function setIcon(value, persist = true) {
+    const key = Object.hasOwn(ICONS, value) ? value : 'classic'
+    root.dataset.icon = key
+    if (persist) try { localStorage.setItem(iconKey, key) } catch {}
+    const src = ICONS[key]
+    const hdr = document.querySelector('header img')
+    if (hdr) hdr.src = src
+    const fav = document.querySelector('link[rel="icon"]')
+    if (fav) fav.href = src
+    for (const b of document.querySelectorAll('[data-icon-mode]')) {
+      b.setAttribute('aria-checked', String(b.dataset.iconMode === key))
+    }
+  }
   function readShape() {
     try { return localStorage.getItem(shapeKey) === 'clean' ? 'clean' : 'soft' } catch { return 'soft' }
   }
@@ -29,7 +54,7 @@
   function apply() {
     const next = resolve(), changed = root.dataset.theme !== next
     root.dataset.theme = next
-    const color = next === 'dark' ? '#0B1221' : '#F2F5FA'
+    const color = next === 'dark' ? '#0B0C0E' : '#F7F8FA'
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', color)
     paintTelegram(color)
     syncPickers()
@@ -72,12 +97,39 @@
       options.append(b)
     }
     forms.append(title, options)
+    const icons = document.createElement('div'), iconTitle = document.createElement('span')
+    const iconOpts = document.createElement('div')
+    icons.className = 'themePick iconPick'
+    iconTitle.textContent = t('Иконка приложения', 'App icon')
+    iconOpts.setAttribute('role', 'radiogroup')
+    iconOpts.setAttribute('aria-label', iconTitle.textContent)
+    for (const [id, text] of [
+      ['classic', t('Классика', 'Classic')],
+      ['graphite', t('Графит', 'Graphite')],
+      ['delta', t('Delta', 'Delta')],
+      ['teget', t('Тегет', 'Teget')],
+      ['swiss', t('Swiss', 'Swiss')],
+    ]) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.dataset.iconMode = id
+      b.setAttribute('role', 'radio')
+      b.setAttribute('aria-checked', String(id === (root.dataset.icon || readIcon())))
+      const im = document.createElement('img')
+      im.src = ICONS[id]; im.alt = ''; im.width = 28; im.height = 28
+      const sp = document.createElement('span')
+      sp.textContent = text
+      b.append(im, sp)
+      b.onclick = () => setIcon(id)
+      iconOpts.append(b)
+    }
+    icons.append(iconTitle, iconOpts)
     const wrap = document.createElement('div')
-    wrap.append(row, forms)
+    wrap.append(row, forms, icons)
     return wrap
   }
   window.skyobsTheme = {
-    set, picker, setShape,
+    set, picker, setShape, setIcon,
     get mode() { return mode },
     get current() { return resolve() },
     useTelegram(tg) {
@@ -86,7 +138,12 @@
       take()
     },
   }
-  window.addEventListener('storage', e => { if (e.key === shapeKey || e.key === null) setShape(readShape(), false) })
+  window.addEventListener('storage', e => {
+    if (e.key === shapeKey || e.key === null) setShape(readShape(), false)
+    if (e.key === iconKey || e.key === null) setIcon(readIcon(), false)
+  })
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setIcon(readIcon(), false))
+  else setIcon(readIcon(), false)
   apply()
   system?.addEventListener?.('change', apply)
   window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) { mode = read(); apply() } })

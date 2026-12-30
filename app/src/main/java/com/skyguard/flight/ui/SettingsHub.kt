@@ -1,5 +1,7 @@
 package com.skyguard.flight.ui
 
+import androidx.compose.foundation.layout.size
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -394,6 +396,40 @@ private fun AppearanceBlock(viewModel: FlightDashboardViewModel) {
             if (choice != theme) {
                 theme = choice
                 viewModel.selectTheme(choice)
+            }
+        }
+        val currentIcon = com.skyguard.flight.ui.theme.LocalAppIconStyle.current
+        val setIcon = com.skyguard.flight.ui.theme.LocalSetAppIconStyle.current
+        Text(tr("Иконка приложения", "App icon"), style = MaterialTheme.typography.titleSmall)
+        androidx.compose.foundation.layout.FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            com.skyguard.flight.AppIconStyle.entries.forEach { opt ->
+                val on = opt == currentIcon
+                val sky = SkyTheme.colors
+                Column(
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .background(if (on) sky.accentSoft else sky.card)
+                        .border(1.dp, if (on) sky.accent else sky.outline, MaterialTheme.shapes.small)
+                        .selectable(on, role = Role.RadioButton) { setIcon(opt) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(opt.markDrawable),
+                        contentDescription = opt.title(),
+                        modifier = Modifier.size(34.dp).clip(MaterialTheme.shapes.small),
+                    )
+                    Text(
+                        opt.title(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (on) sky.accent else sky.body,
+                    )
+                }
             }
         }
         if (android.os.Build.VERSION.SDK_INT >= 37) {
