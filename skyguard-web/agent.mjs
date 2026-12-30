@@ -64,7 +64,44 @@ function isLightHex(hex){
   const n=parseInt(m[1],16),r=(n>>16)&255,g=(n>>8)&255,b=n&255
   return (0.299*r+0.587*g+0.114*b)>145
 }
-function isTintableImg(img,key){
+function parseHexRgb(hex){
+  const m=/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex||'').trim())
+  return m?[parseInt(m[1],16),parseInt(m[2],16),parseInt(m[3],16)]:null
+}
+export function analyzeCarrierLogoPixels(w,h,rgbaAt){
+  if(!w||!h)return {tintable:false,hasOpaqueCorners:false,dominantRgb:null}
+  const corners=[rgbaAt(0,0)[3],rgbaAt(w-1,0)[3],rgbaAt(0,h-1)[3],rgbaAt(w-1,h-1)[3]]
+  const hasOpaqueCorners=corners.filter(a=>a>100).length>=2
+  const stepX=Math.max(1,Math.floor(w/16)),stepY=Math.max(1,Math.floor(h/16))
+  let total=0,opaque=0,whiteInterior=0,coloredOrDark=0,sumR=0,sumG=0,sumB=0,coloredSamples=0
+  for(let y=0;y<h;y+=stepY){
+    for(let x=0;x<w;x+=stepX){
+      total++
+      const [r,g,b,a]=rgbaAt(x,y)
+      if(a>200){
+        opaque++
+        const mx=Math.max(r,g,b),mn=Math.min(r,g,b)
+        if(mn>=210)whiteInterior++
+        if((mx-mn)>=50||mx<=130){coloredOrDark++;sumR+=r;sumG+=g;sumB+=b;coloredSamples++}
+      }
+    }
+  }
+  const dominantRgb=coloredSamples?[Math.round(sumR/coloredSamples),Math.round(sumG/coloredSamples),Math.round(sumB/coloredSamples)]:null
+  if(hasOpaqueCorners||!total||!opaque||opaque/total>0.85){
+    return {tintable:false,hasOpaqueCorners,dominantRgb}
+  }
+  const hasWhiteInterior=(whiteInterior/opaque)>=0.06&&(coloredOrDark/opaque)>=0.25
+  return {tintable:!hasWhiteInterior,hasOpaqueCorners:false,dominantRgb}
+}
+export function carrierMarkNeedsLightBadge(analysis,headerPrimaryHex){
+  if(!analysis||analysis.tintable)return false
+  if(analysis.hasOpaqueCorners)return true
+  const dom=analysis.dominantRgb,bg=parseHexRgb(headerPrimaryHex)
+  if(!dom||!bg)return false
+  const dr=dom[0]-bg[0],dg=dom[1]-bg[1],db=dom[2]-bg[2]
+  return dr*dr+dg*dg+db*db<110*110
+}
+function analyzeLogoImg(img,key){
   if(logoTintCache.has(key))return logoTintCache.get(key)
   try{
     const w=32,h=32
@@ -72,13 +109,8 @@ function isTintableImg(img,key){
     const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)return null
     ctx.drawImage(img,0,0,w,h)
     const d=ctx.getImageData(0,0,w,h).data
-    const alpha=(x,y)=>d[(y*w+x)*4+3]
-    const corners=[alpha(0,0),alpha(w-1,0),alpha(0,h-1),alpha(w-1,h-1)]
-    if(corners.filter(a=>a>100).length>=2){logoTintCache.set(key,false);return false}
-    let total=0,opaque=0
-    for(let y=0;y<h;y+=3)for(let x=0;x<w;x+=3){total++;if(alpha(x,y)>200)opaque++}
-    const ok=total>0&&opaque/total<=0.85
-    logoTintCache.set(key,ok);return ok
+    const res=analyzeCarrierLogoPixels(w,h,(x,y)=>{const o=(y*w+x)*4;return [d[o],d[o+1],d[o+2],d[o+3]]})
+    logoTintCache.set(key,res);return res
   }catch{return null}
 }
 const logoTrimCache=new Map()
@@ -151,15 +183,18 @@ export function createCarrierLogo(rawCode,brand,catalog,className='carrierLogo',
       if(trimmed){img.dataset.trimmed='1';img.src=trimmed;return}
     }
     if(!onBrand)return
-    img.classList.remove('logoTintLight','logoTintDark','logoFramed','logoOriginal')
-    if(typeof brand?.knockout==='boolean'){
-      if(brand.knockout)img.classList.add(isLightHex(fg)?'logoTintLight':'logoTintDark')
-      else img.classList.add('logoOriginal')
-      return
+    img.classList.remove('logoTintLight','logoTintDark','logoFramed','logoOriginal','logoBadgeLight')
+    const analysis=analyzeLogoImg(img,code+(img.dataset.fb?'_fb':''))
+    const allowKnockout=typeof brand?.knockout==='boolean'
+      ?(brand.knockout&&analysis?.tintable!==false)
+      :(analysis?.tintable===true)
+    if(allowKnockout){
+      img.classList.add(isLightHex(fg)?'logoTintLight':'logoTintDark')
+    }else if(carrierMarkNeedsLightBadge(analysis,brand?.primary)){
+      img.classList.add('logoBadgeLight')
+    }else{
+      img.classList.add('logoOriginal')
     }
-    const tintable=isTintableImg(img,code+(img.dataset.fb?'_fb':''))
-    if(tintable===true)img.classList.add(isLightHex(fg)?'logoTintLight':'logoTintDark')
-    else img.classList.add('logoOriginal')
   }
   img.onload=applyContrast
   img.onerror=()=>{
@@ -235,14 +270,15 @@ export function airlineBrand(number,airlineName,catalog){
   const liv=LIVERIES_205[canonical]
   if(liv){
     const [s0,s1,s2,stripe,ko,wm]=liv
-    const light=colorLuminance(s0)>0.179
+    const effLum=0.35*colorLuminance(s0)+0.45*colorLuminance(s1)+0.20*colorLuminance(s2)
+    const light=effLum>0.28
     const gradient=`linear-gradient(135deg,${s0} 0%,${s1} 52%,${s2} 100%)`
     const mark=catalog?.brands?.[code]?.[2]||catalog?.brands?.[canonical]?.[2]||null
     return {primary:s0,gradient,background:gradient,accent:stripe||null,mark,foreground:light?'#0c1b2c':'#ffffff',light,knockout:Boolean(ko),wordmark:Boolean(wm)}
   }
   const pair=catalog?.brands?.[code]
   if(!pair?.length||!/^#[0-9a-f]{6}$/i.test(pair[0]))return null
-  const light=colorLuminance(pair[0])>0.179
+  const light=colorLuminance(pair[0])>0.28
   const gradient=BRAND_GRADIENTS[code]||null
   return {primary:pair[0],gradient,background:gradient||pair[0],accent:pair[1]||null,mark:pair[2]||null,foreground:light?'#0c1b2c':'#ffffff',light}
 }

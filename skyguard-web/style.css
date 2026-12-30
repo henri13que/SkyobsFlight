@@ -703,6 +703,7 @@ body[data-tab="stats"] #journal{display:block!important}
 img.logoTintLight{filter:brightness(0) invert(1)!important;background:transparent!important;padding:0!important;box-shadow:none!important}
 img.logoTintDark{filter:brightness(0)!important;background:transparent!important;padding:0!important;box-shadow:none!important}
 img.logoOriginal{filter:none!important;background:transparent!important;padding:0!important;border:none!important;box-shadow:none!important}
+img.logoBadgeLight{filter:none!important;background:rgba(255,255,255,.94)!important;border-radius:7px!important;padding:2px 5px!important;border:none!important;box-shadow:0 1px 4px rgba(0,0,0,.18)!important;box-sizing:border-box}
 img.logoFramed{background:transparent!important;padding:0!important;border:none!important;filter:none!important}
 svg.carrierMark.logoInverted{filter:invert(1)!important}
 .walletSpineLeft{display:inline-flex;align-items:center;gap:8px;min-width:0}

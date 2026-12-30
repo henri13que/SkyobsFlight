@@ -1,7 +1,11 @@
 package com.skyguard.flight
 
+import com.skyguard.flight.ui.analyzeCarrierMarkArgb
+import com.skyguard.flight.ui.carrierMarkNeedsLightBadge
 import com.skyguard.flight.ui.computeTransparentTrimBounds
 import com.skyguard.flight.ui.shouldTintCarrierMark
+import com.skyguard.flight.ui.shouldTintCarrierMarkArgb
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -92,5 +96,48 @@ class CarrierLogoTest {
             if (x in 4..195 && y in 4..195) 255 else 0
         }
         assertEquals(null, square)
+    }
+
+    @Test
+    fun multicolorFilledTailLogosAreNeverFlattenedAndRedHeadersKeepWhiteText() {
+        // Simulated Qantas / Virgin tail: red filled triangle with white interior graphic on transparent canvas
+        val qfAnalysis = analyzeCarrierMarkArgb(64, 64) { x, y ->
+            when {
+                x !in 14..50 || y !in 12..52 -> 0x00000000
+                x in 24..36 && y in 24..36 -> 0xFFFFFFFF.toInt() // white kangaroo / script interior
+                else -> 0xFFD41322.toInt() // red tail fill
+            }
+        }
+        assertFalse("White-on-red tail must not be monochrome-tinted", qfAnalysis.tintable)
+        assertFalse(shouldTintCarrierMarkArgb(64, 64) { x, y ->
+            when {
+                x !in 14..50 || y !in 12..52 -> 0x00000000
+                x in 24..36 && y in 24..36 -> 0xFFFFFFFF.toInt()
+                else -> 0xFFD41322.toInt()
+            }
+        })
+        assertTrue("Red tail on red Qantas header needs frosted porcelain badge", carrierMarkNeedsLightBadge(qfAnalysis, 0xD41322))
+        assertFalse("Red tail on dark navy header does not clash", carrierMarkNeedsLightBadge(qfAnalysis, 0x06245E))
+
+        // Uniform dark monochrome wordmark on transparent canvas remains tintable
+        assertTrue(shouldTintCarrierMarkArgb(64, 64) { x, y ->
+            if (x in 12..52 && y in 24..40) 0xFF05164D.toInt() else 0x00000000
+        })
+
+        // QF408 / LX / AA dark-red & metallic headers must use crisp white text; U2 orange & S7 lime keep dark ink
+        val qfFlight = TrackedFlight("qf", "QF408", airlineName = "Qantas")
+        val qfStyle = qfFlight.brandStyle(emptyMap())!!
+        assertEquals(Color.White, qfStyle.foreground)
+        assertEquals(false, qfStyle.knockoutLogo)
+
+        val vsStyle = TrackedFlight("vs", "VS22", airlineName = "Virgin Atlantic").brandStyle(emptyMap())!!
+        assertEquals(Color.White, vsStyle.foreground)
+        assertEquals(false, vsStyle.knockoutLogo)
+
+        val aaStyle = TrackedFlight("aa", "AA100", airlineName = "American Airlines").brandStyle(emptyMap())!!
+        assertEquals(Color.White, aaStyle.foreground)
+
+        val u2Style = TrackedFlight("u2", "U28501", airlineName = "easyJet").brandStyle(emptyMap())!!
+        assertEquals(Color(0xFF0C1B2C), u2Style.foreground)
     }
 }

@@ -1454,7 +1454,7 @@ internal fun BoardingPassFace(
     val scheme = MaterialTheme.colorScheme
     val background = brand ?: scheme.primaryContainer
     val foreground = if (brand == null) scheme.onPrimaryContainer
-        else if (background.luminance() > 0.179f) Color.Black else Color.White
+        else if (com.skyguard.flight.isLightBrandSurface(background, colors?.gradient?.map(::Color).orEmpty())) Color(0xFF0C1B2C) else Color.White
     val accent = colors?.let { Color(it.accent) }
     val numberBackground = accent?.takeIf { brandCode == "W6" }
     val heading = accent?.takeIf {
@@ -1591,6 +1591,7 @@ internal fun BoardingPassFace(
                     foreground,
                     onBrand = foreground,
                     forceKnockout = true,
+                    isWatermark = true,
                 )
             }
             Column(Modifier.fillMaxWidth()) {
@@ -1612,6 +1613,7 @@ internal fun BoardingPassFace(
                         logoOnBrand,
                         onBrand = logoOnBrand,
                         forceKnockout = effectiveKnockout,
+                        brandBg = background,
                     )
                     Text(
                         carrier ?: pass.pkPassTitle ?: carrierCode ?: stringResource(R.string.ui_boarding_pass),

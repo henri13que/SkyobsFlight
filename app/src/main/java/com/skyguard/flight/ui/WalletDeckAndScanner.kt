@@ -284,7 +284,7 @@ internal fun resolvePassBrandColors(
     val scheme = MaterialTheme.colorScheme
     val background = brand ?: scheme.primaryContainer
     val foreground = if (brand == null) scheme.onPrimaryContainer
-    else if (background.luminance() > 0.179f) Color.Black else Color.White
+    else if (com.skyguard.flight.isLightBrandSurface(background, colors?.gradient?.map(::Color).orEmpty())) Color(0xFF0C1B2C) else Color.White
     return Triple(background, foreground, brandCode)
 }
 
@@ -311,7 +311,8 @@ internal fun NextFlightQuickTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            CarrierLogo(brandCode, carrierPalette(brandCode, matched?.airlineName)?.mark, fg)
+            val palette = carrierPalette(brandCode, matched?.airlineName)
+            CarrierLogo(brandCode, palette?.mark, fg, onBrand = fg, forceKnockout = palette?.knockoutLogo, brandBg = bg)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     if (totalOthers > 1) stringResource(R.string.wallet_more_flights, totalOthers) else (pass.flightNumber ?: stringResource(R.string.wallet_next_flight)),

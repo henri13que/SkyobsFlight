@@ -256,7 +256,7 @@ private fun RearPassCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            CarrierLogo(brandCode, palette?.mark, ink, onBrand = ink, forceKnockout = palette?.knockoutLogo)
+            CarrierLogo(brandCode, palette?.mark, ink, onBrand = ink, forceKnockout = palette?.knockoutLogo, brandBg = background)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, color = ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 val details = listOfNotNull(

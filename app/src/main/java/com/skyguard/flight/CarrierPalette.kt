@@ -24,8 +24,20 @@ internal data class FlightBrandStyle(
     val foreground: Color,
     val accent: Color?,
     val gradient: List<Color> = emptyList(),
+    val knockoutLogo: Boolean? = null,
 ) {
     fun headerBrush(): Brush? = gradient.takeIf { it.size >= 2 }?.let { Brush.linearGradient(it) }
+}
+
+internal fun isLightBrandSurface(primary: Color, gradient: List<Color> = emptyList()): Boolean {
+    val effLum = if (gradient.size >= 3) {
+        0.35f * gradient[0].luminance() + 0.45f * gradient[1].luminance() + 0.20f * gradient[2].luminance()
+    } else if (gradient.size == 2) {
+        0.5f * gradient[0].luminance() + 0.5f * gradient[1].luminance()
+    } else {
+        primary.luminance()
+    }
+    return effLum > 0.28f
 }
 
 private val wizz = CarrierPalette(
@@ -127,8 +139,8 @@ internal fun TrackedFlight.brandStyle(accents: Map<String, AirlineBrandAccent>):
     val primary = colors?.primary ?: AviationRegistry.airlineBrandColor(brandCode, accents)?.takeUnless { ambiguous }
         ?: return null
     val bg = Color(primary)
-    val fg = if (bg.luminance() > 0.179f) Color(0xFF0C1B2C) else Color.White
-    val accent = colors?.let { Color(it.accent) }?.takeUnless { it == bg }
     val gradient = colors?.gradient?.map(::Color).orEmpty()
-    return FlightBrandStyle(brandCode, colors?.mark, bg, fg, accent, gradient)
+    val fg = if (isLightBrandSurface(bg, gradient)) Color(0xFF0C1B2C) else Color.White
+    val accent = colors?.let { Color(it.accent) }?.takeUnless { it == bg }
+    return FlightBrandStyle(brandCode, colors?.mark, bg, fg, accent, gradient, colors?.knockoutLogo)
 }

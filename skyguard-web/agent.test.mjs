@@ -1170,3 +1170,34 @@ test('4.0.38: incomplete source never regresses lifecycle, delayed flight honors
  assert.equal(waSent.length,2)
  assert.match(waSent[1].body.text.body,/отключены|are off/i)
 })
+
+test('4.0.39 Wave 1A: multicolor tail logos stay original with clash badge and dark-red headers keep white text',async()=>{
+ const {airlineBrand,analyzeCarrierLogoPixels,carrierMarkNeedsLightBadge}=await import('./agent.mjs')
+ const fs=await import('node:fs')
+ const cat=JSON.parse(fs.readFileSync(new URL('./catalog.json',import.meta.url),'utf8'))
+ // QF408 red header & AA graphite header get crisp white foreground; VS is no longer knockout
+ const qf=airlineBrand('QF408','Qantas',cat)
+ assert.equal(qf.light,false)
+ assert.equal(qf.foreground,'#ffffff')
+ assert.equal(qf.knockout,false)
+ const vs=airlineBrand('VS22','Virgin Atlantic',cat)
+ assert.equal(vs.light,false)
+ assert.equal(vs.foreground,'#ffffff')
+ assert.equal(vs.knockout,false)
+ const aa=airlineBrand('AA100','American Airlines',cat)
+ assert.equal(aa.light,false)
+ assert.equal(aa.foreground,'#ffffff')
+ // White kangaroo inside red Qantas tail -> not tintable, needs light badge on red header
+ const qfPx=analyzeCarrierLogoPixels(64,64,(x,y)=>{
+  if(x<14||x>50||y<12||y>52)return [0,0,0,0]
+  if(x>=24&&x<=36&&y>=24&&y<=36)return [255,255,255,255]
+  return [212,19,34,255]
+ })
+ assert.equal(qfPx.tintable,false)
+ assert.equal(carrierMarkNeedsLightBadge(qfPx,qf.primary),true)
+ assert.equal(carrierMarkNeedsLightBadge(qfPx,'#06245E'),false)
+ // Monochrome navy logo on transparent canvas stays tintable
+ const lhPx=analyzeCarrierLogoPixels(64,64,(x,y)=>x>=12&&x<=52&&y>=24&&y<=40?[5,22,77,255]:[0,0,0,0])
+ assert.equal(lhPx.tintable,true)
+ assert.equal(carrierMarkNeedsLightBadge(lhPx,'#05164D'),false)
+})

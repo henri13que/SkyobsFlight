@@ -145,6 +145,8 @@ internal fun CompactFlight(
                         tint = headerFg,
                         onBrand = if (brand != null) headerFg else null,
                         transparentLightStrip = brand == null,
+                        forceKnockout = brand?.knockoutLogo,
+                        brandBg = brand?.background,
                     )
                     Text(
                         listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),

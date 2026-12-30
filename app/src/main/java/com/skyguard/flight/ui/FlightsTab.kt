@@ -540,6 +540,8 @@ private fun FlightCardContent(
                             tint = headerFg,
                             onBrand = if (brand != null) headerFg else null,
                             transparentLightStrip = brand == null,
+                            forceKnockout = brand?.knockoutLogo,
+                            brandBg = brand?.background,
                         )
                         Column(Modifier.weight(1f)) {
                             val number = displayFlightNumber(flight.flightNumber)
