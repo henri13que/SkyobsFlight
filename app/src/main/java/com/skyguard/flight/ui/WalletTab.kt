@@ -876,33 +876,84 @@ internal fun BoardingPassRoute(
     val locale = LocalContext.current.uiLocale()
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (flight != null && (flight.arrWeather != null || flight.depWeather != null || !flight.arrivalOutlook.isNullOrEmpty())) {
+        if (flight != null && (flight.arrWeather != null || !flight.arrivalOutlook.isNullOrEmpty())) {
             FlightWeatherCard(flight = flight, now = sourceClock(), onOpenAirport = onOpenAirport)
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(Triple(pass.fromIata, from, departureWeather), Triple(pass.toIata, to, arrivalWeather))
-                    .forEachIndexed { index, (code, airport, weather) ->
-                        if (code != null && airport != null) {
-                            Card(onClick = { onOpenAirport(airport) }, modifier = Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-                                Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                                    Text(stringResource(if (index == 0) R.string.ui_from_upper else R.string.ui_to_upper),
-                                        style = MaterialTheme.typography.labelSmall)
-                                    val city = airport.displayCity(locale)
-                                    val name = airport.displayName(locale)
-                                    Text(city, style = MaterialTheme.typography.labelLarge)
-                                    if (name.isNotBlank() && !name.equals(city, ignoreCase = true)) {
-                                        Text(name, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    BoardingRouteConditions(
-                                        conditions = weather,
-                                        sun = if (index == 0) departureSun else arrivalSun,
-                                    )
-                                }
-                            }
+        } else if (to != null) {
+            // Unified arrival weather card with 5-hour temperature/precip curve, daylight bar,
+            // and a single compact departure summary row right inside the card (no 2-column text table).
+            val arrPoints = remember(arrivalWeather, arrivalDate, departureDate, localArrival) {
+                buildArrivalHourlyPoints(arrivalWeather?.hourly, arrivalDate ?: departureDate, localArrival?.hour)
+            }
+            val arrCity = to.displayCity(locale)
+            val arrTemp = arrivalWeather?.current?.temperature?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() }
+                ?: arrivalWeather?.forecast?.tempMax
+            val arrTempText = arrTemp?.let { "${if (it > 0) "+$it" else "$it"}°" }
+                ?: arrivalWeather?.forecast?.let { f ->
+                    listOfNotNull(f.tempMin?.let { "$it°" }, f.tempMax?.let { "$it°" }).joinToString("…").ifBlank { "—" }
+                } ?: "—"
+            val arrCode = arrivalWeather?.current?.weatherCode ?: arrivalWeather?.forecast?.weatherCode
+            val arrGlyph = arrCode?.let(com.skyguard.flight.WuWeatherUtils::weatherCodeToGlyph)
+                ?: arrivalWeather?.forecast?.glyph?.takeIf { it != "—" }
+            val arrDesc = arrCode?.let(com.skyguard.flight.WuWeatherUtils::weatherCodeLabel)
+                ?: arrivalWeather?.forecast?.description
+            val arrWind = arrivalWeather?.current?.windSpeed?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() }
+                ?: arrivalWeather?.forecast?.gustMs
+
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenAirport(to) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = listOfNotNull(arrCity.takeIf(String::isNotBlank), to.iata).joinToString(" · "),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SkyTheme.colors.heading,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = listOfNotNull(
+                                com.skyguard.flight.tr("Погода прилёта", "Arrival weather"),
+                                localArrival?.toLocalTime()?.toString()?.take(5),
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SkyTheme.colors.muted,
+                        )
+                    }
+                    TextButton(onClick = { onOpenAirport(to) }, shape = MaterialTheme.shapes.small) {
+                        Text(com.skyguard.flight.tr("Детали", "Details") + " ›")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(arrTempText, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = SkyTheme.colors.heading)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (!arrDesc.isNullOrBlank()) {
+                            Text(arrDesc, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = SkyTheme.colors.heading)
+                        }
+                        val meta = listOfNotNull(
+                            arrivalWeather?.forecast?.let { f ->
+                                if (f.tempMin != null && f.tempMax != null) "${f.tempMin}° / ${f.tempMax}°" else null
+                            },
+                            arrWind?.let { stringResource(R.string.wind321, it) },
+                            arrivalWeather?.forecast?.precipChance?.takeIf { it > 0 }?.let { "$it%" },
+                        ).joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(meta, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
                         }
                     }
-            }
-            if (to != null) {
+                    if (!arrGlyph.isNullOrBlank()) Text(arrGlyph, fontSize = 28.sp)
+                }
+                if (arrPoints.size >= 2) {
+                    HourlyOutlookStrip(arrPoints)
+                    OutlookCurveChart(arrPoints)
+                }
                 DaylightTimelineBar(
                     iata = to.iata,
                     timeZoneId = arrivalZoneId,
@@ -911,6 +962,45 @@ internal fun BoardingPassRoute(
                     highlightTime = localArrival?.toLocalTime(),
                     highlightLabel = localArrival?.toLocalTime()?.toString()?.take(5),
                 )
+                if (from != null) {
+                    val depTemp = departureWeather?.current?.temperature?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() }
+                        ?: departureWeather?.forecast?.tempMax
+                    val depCode = departureWeather?.current?.weatherCode ?: departureWeather?.forecast?.weatherCode
+                    val depGlyph = depCode?.let(com.skyguard.flight.WuWeatherUtils::weatherCodeToGlyph)
+                        ?: departureWeather?.forecast?.glyph?.takeIf { it != "—" }
+                    val depDesc = depCode?.let(com.skyguard.flight.WuWeatherUtils::weatherCodeLabel)
+                        ?: departureWeather?.forecast?.description
+                    val depSummary = listOfNotNull(
+                        depGlyph,
+                        depTemp?.let { "${if (it > 0) "+$it" else "$it"}°C" },
+                        depDesc,
+                    ).joinToString(" · ")
+                    Surface(
+                        onClick = { onOpenAirport(from) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = listOfNotNull(
+                                    com.skyguard.flight.tr("Вылет", "Departure") + " · " + from.iata,
+                                    depSummary.ifBlank { null },
+                                ).joinToString(": "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SkyTheme.colors.heading,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text("›", style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+                        }
+                    }
+                }
             }
         }
         if (departureDaylight != null && arrivalDaylight != null) {

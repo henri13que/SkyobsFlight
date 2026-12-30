@@ -1245,9 +1245,40 @@ body[data-tab] h1 {font-size:clamp(28px,5vw,38px);line-height:1.22;letter-spacin
 body[data-tab] :where(button,.fileBtn,select,input,textarea,.quiet):not(.walletSpine):not(.passFaceChip):not(.codeBtn){
   border-radius:var(--form-control);
 }
-body[data-tab] :is(#add,.walletHead button,#inlineSubmit,.passFullBtn,.boardingShortcut button){
+body[data-tab] :is(#add,.walletHead button,#inlineSubmit,.passFullBtn){
   min-height:48px;font-weight:700;padding-inline:18px;background:var(--accent-fill);color:var(--on-accent);border:0
 }
+/* Variant B (approved 2026): Livery-tinted translucent glass boarding-pass pill with blurred mini-QR */
+.boardingShortcut.variantB{margin:8px 0 6px}
+.boardingShortcut.variantB button,.boardingShortcut.variantB>summary{
+  display:flex;align-items:center;gap:9px;width:100%;min-height:42px;padding:8px 13px;
+  border-radius:14px!important;font-weight:600;font-size:13.5px;cursor:pointer;list-style:none;
+  background:color-mix(in srgb,var(--pass-tint,var(--accent)) 14%,transparent)!important;
+  border:1px solid color-mix(in srgb,var(--pass-tint,var(--accent)) 34%,transparent)!important;
+  color:var(--text)!important;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  transition:transform .16s ease,background-color .16s ease
+}
+:root[data-theme=dark] .boardingShortcut.variantB button,:root[data-theme=dark] .boardingShortcut.variantB>summary{
+  background:color-mix(in srgb,var(--pass-tint,var(--accent)) 22%,transparent)!important;
+  border-color:color-mix(in srgb,var(--pass-tint,var(--accent)) 44%,transparent)!important;
+  color:#f6f7f9!important
+}
+.boardingShortcut.variantB>summary::-webkit-details-marker{display:none}
+.boardingShortcut.variantB[open] button{margin-top:6px;font-weight:500}
+.boardingShortcut.variantB button:active,.boardingShortcut.variantB>summary:active{transform:scale(.985)}
+.passMiniQr{flex:none;padding:3px;border-radius:6px;background:color-mix(in srgb,var(--pass-tint,var(--accent)) 18%,transparent);box-sizing:content-box}
+/* Unified compact arrival weather card inside Wallet */
+.passWxCard{margin-top:8px;padding:12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);display:grid;gap:8px}
+.passWxHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.passWxTitle{display:grid;gap:1px}
+.passWxTitle strong{font-size:14px;color:var(--text)}
+.passWxTitle small{font-size:11.5px;color:var(--muted)}
+.passWxHero{display:flex;align-items:center;gap:12px}
+.passWxTemp{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--text)}
+.passWxMeta{flex:1;display:grid;gap:2px;font-size:13px;color:var(--text-soft)}
+.passWxMeta small{font-size:11.5px;color:var(--muted)}
+.passWxGlyph{font-size:26px}
+.passWxDepRow{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;border-radius:10px!important;background:var(--surface);border:1px solid var(--line);color:var(--text-soft);font-size:12.5px;text-align:left;cursor:pointer}
 body[data-tab] :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea){
   border:1px solid var(--line-strong);background:var(--field);border-radius:var(--form-control);min-height:46px
 }

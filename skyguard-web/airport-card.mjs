@@ -536,3 +536,128 @@ export function airportDecimal(value,lang){
   const locale=intlLocale(lang)
   return new Intl.NumberFormat(locale,{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:false}).format(value)
 }
+
+function buildCompactDailyChart(container, days) {
+  if (!days || days.length < 2) return
+  const all = days.flatMap(d => [d.max, d.min]).filter(v => v != null)
+  if (!all.length) return
+  const W = 340, H = 88, padT = 18, padB = 18, plotH = H - padT - padB
+  const hi = Math.max(...all), lo = Math.min(...all), span = Math.max(3, hi - lo)
+  const colW = W / days.length
+  const yFor = t => padT + (1 - (t - lo) / span) * plotH
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
+  svg.setAttribute('class', 'apForecastChart')
+  svg.style.width = '100%'
+  svg.style.height = '88px'
+  svg.style.marginTop = '6px'
+  const add = (tag, attrs, text) => {
+    const n = document.createElementNS(ns, tag)
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v))
+    if (text != null) n.textContent = text
+    svg.appendChild(n)
+    return n
+  }
+  const maxWater = Math.max(4, ...days.map(d => (d.rainMm || 0) + (d.snowCm || 0) * 1.2))
+  const barW = Math.max(8, Math.min(20, colW * 0.34))
+  days.forEach((d, idx) => {
+    const pct = Math.max(0, Math.min(100, d.precip || 0))
+    const water = (d.rainMm || 0) + (d.snowCm || 0) * 1.2
+    if (pct > 0 || water >= 0.2) {
+      const share = Math.max((pct / 100) * 0.65, Math.min(1, water / maxWater) * 0.85)
+      const bh = Math.max(4, share * plotH * 0.72)
+      const cx = (idx + 0.5) * colW
+      const isSnow = (d.snowCm || 0) >= 0.2
+      add('rect', { x: cx - barW / 2, y: H - padB - bh, width: barW, height: bh, rx: 3, fill: isSnow ? '#9ec5fe' : 'var(--accent)', opacity: 0.42 })
+      if (pct >= 15) add('text', { x: cx, y: H - 4, 'text-anchor': 'middle', 'font-size': 9.5, fill: 'var(--accent)' }, `${pct}%`)
+    }
+  })
+  const smoothD = pts => {
+    if (!pts.length) return ''
+    let d = `M ${pts[0].x} ${pts[0].y}`
+    for (let i = 0; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) / 2
+      d += ` C ${mx} ${pts[i].y}, ${mx} ${pts[i + 1].y}, ${pts[i + 1].x} ${pts[i + 1].y}`
+    }
+    return d
+  }
+  const hiPts = days.map((d, i) => d.max != null ? { i, t: d.max, x: (i + 0.5) * colW, y: yFor(d.max) } : null).filter(Boolean)
+  const loPts = days.map((d, i) => d.min != null ? { i, t: d.min, x: (i + 0.5) * colW, y: yFor(d.min) } : null).filter(Boolean)
+  if (hiPts.length >= 2) add('path', { d: smoothD(hiPts), fill: 'none', stroke: 'var(--warn)', 'stroke-width': 2.4, 'stroke-linecap': 'round' })
+  if (loPts.length >= 2) add('path', { d: smoothD(loPts), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-linecap': 'round' })
+  hiPts.forEach(p => add('circle', { cx: p.x, cy: p.y, r: 2.8, fill: 'var(--warn)' }))
+  loPts.forEach(p => add('circle', { cx: p.x, cy: p.y, r: 2.4, fill: 'var(--accent)' }))
+  const hiMax = hiPts.reduce((a, b) => (b.t > a.t ? b : a), hiPts[0])
+  const loMin = loPts.reduce((a, b) => (b.t < a.t ? b : a), loPts[0])
+  if (hiMax) add('text', { x: Math.max(16, Math.min(W - 16, hiMax.x)), y: Math.max(11, hiMax.y - 6), 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'var(--warn)' }, `${hiMax.t > 0 ? '+' : ''}${hiMax.t}°`)
+  if (loMin) add('text', { x: Math.max(16, Math.min(W - 16, loMin.x)), y: Math.min(H - 3, loMin.y + 13), 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'var(--accent)' }, `${loMin.t > 0 ? '+' : ''}${loMin.t}°`)
+  container.appendChild(svg)
+}
+
+/** Unified compact arrival weather card for Wallet boarding passes: arrival hero + 5-day temp/precip chart + daylight bar + single departure summary line. */
+export function renderPassArrivalWeather(container, { fromCode, fromCity, fromPort, toCode, toCity, toPort, lang = 'ru', onOpenAirport } = {}) {
+  if (!container || !toCode || !toPort) return
+  const activeLang = resolveLang(lang)
+  const card = el(container, 'div', '', 'passWxCard')
+  const head = el(card, 'div', '', 'passWxHead')
+  const titleWrap = el(head, 'div', '', 'passWxTitle')
+  el(titleWrap, 'strong', [toCity, toCode].filter(Boolean).join(' · '))
+  el(titleWrap, 'small', tr('Погода прилёта', 'Arrival weather', activeLang))
+  if (typeof onOpenAirport === 'function') {
+    const btn = el(head, 'button', `${tr('Детали', 'Details', activeLang)} ›`, 'quiet miniBtn')
+    btn.type = 'button'
+    btn.onclick = () => onOpenAirport(toCode)
+  }
+  const body = el(card, 'div', '', 'passWxBody')
+  el(body, 'small', tr('Загрузка погоды…', 'Loading weather…', activeLang), 'muted')
+
+  const loadPort = (code, port) => {
+    if (!code || !port || !Number.isFinite(port[3]) || !Number.isFinite(port[4])) return Promise.resolve(null)
+    const hit = airportWxCache.get(code)
+    if (hit?.until > Date.now() && hit.days) return Promise.resolve(hit.days)
+    return fetchAirportForecast(port[3], port[4]).then(days => {
+      if (days) airportWxCache.set(code, { ...(hit || {}), days, until: Date.now() + 1800000 })
+      return days
+    }).catch(() => null)
+  }
+
+  Promise.all([loadPort(toCode, toPort), loadPort(fromCode, fromPort)]).then(([toDays, fromDays]) => {
+    body.replaceChildren()
+    if (!toDays?.length && !toDays?.current) {
+      el(body, 'small', tr('Погода временно недоступна.', 'Weather unavailable right now.', activeLang), 'muted')
+      return
+    }
+    const cur = toDays.current
+    const first = toDays[0]
+    const [glyph, desc] = wmoInfo(cur?.code ?? first?.code, activeLang)
+    const tempVal = cur?.temp != null ? cur.temp : first?.max
+    const hero = el(body, 'div', '', 'passWxHero')
+    el(hero, 'strong', tempVal != null ? `${tempVal > 0 ? '+' : ''}${tempVal}°` : '—', 'passWxTemp')
+    const meta = el(hero, 'div', '', 'passWxMeta')
+    el(meta, 'span', desc)
+    const subParts = []
+    if (first?.min != null && first?.max != null) subParts.push(`${first.min}° / ${first.max}°`)
+    if (cur?.windMs != null) subParts.push(`${cur.windMs} ${tr('м/с', 'm/s', activeLang)}`)
+    if (first?.precip != null && first.precip > 0) subParts.push(`${first.precip}%`)
+    if (subParts.length) el(meta, 'small', subParts.join(' · '))
+    el(hero, 'span', glyph, 'passWxGlyph')
+
+    if (toDays.length >= 2) buildCompactDailyChart(body, toDays)
+    if (first?.sunrise && first?.sunset) {
+      buildDaylightArc(body, first.sunrise, first.sunset, toPort[2] || 'UTC', activeLang)
+    }
+    if (fromCode) {
+      const fCur = fromDays?.current
+      const fDay = fromDays?.[0]
+      const [fg, fd] = wmoInfo(fCur?.code ?? fDay?.code, activeLang)
+      const ft = fCur?.temp != null ? fCur.temp : fDay?.max
+      const depRow = el(body, 'button', '', 'passWxDepRow')
+      depRow.type = 'button'
+      const depSummary = [fg, ft != null ? `${ft > 0 ? '+' : ''}${ft}°C` : null, fd].filter(Boolean).join(' · ')
+      el(depRow, 'span', `${tr('Вылет', 'Departure', activeLang)} · ${fromCode}${depSummary ? ': ' + depSummary : ''}`)
+      el(depRow, 'span', '›', 'muted')
+      if (typeof onOpenAirport === 'function') depRow.onclick = () => onOpenAirport(fromCode)
+    }
+  })
+}

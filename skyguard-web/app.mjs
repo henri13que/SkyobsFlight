@@ -47,6 +47,7 @@ import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
 import {passengerLabel,renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE,loadStoredTickets,matchTicketForFlight,focusWalletPass} from './wallet.mjs'
+import {isConfirmedWindowSeat} from './pass-enrich.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
@@ -369,22 +370,41 @@ function renderFlightExtras(container,row){
     container.append(cp)
   }
 }
+function miniQrIconSvg(){
+  const ns='http://www.w3.org/2000/svg'
+  if(typeof document.createElementNS!=='function')return null
+  const svg=document.createElementNS(ns,'svg')
+  svg.setAttribute('viewBox','0 0 20 20');svg.setAttribute('width','20');svg.setAttribute('height','20')
+  svg.setAttribute('class','passMiniQr');svg.setAttribute('aria-hidden','true')
+  svg.innerHTML='<rect x="2" y="2" width="6" height="6" rx="1.4" fill="currentColor" opacity=".82"/><rect x="12" y="2" width="6" height="6" rx="1.4" fill="currentColor" opacity=".82"/><rect x="2" y="12" width="6" height="6" rx="1.4" fill="currentColor" opacity=".82"/><rect x="10.5" y="10.5" width="3.2" height="3.2" rx=".8" fill="currentColor" opacity=".46"/><rect x="14.5" y="14.2" width="3.5" height="3.8" rx=".8" fill="currentColor" opacity=".52"/>'
+  return svg
+}
 function addBoardingShortcut(host,row,passes) {
   if (!host || !passes.length || (row.arr?.time ?? row.arrival) <= Date.now()) return
   const matches=passesForFlight(passes,row,wall(row.departure,tz(row.from)).slice(0,10))
   if (!matches.length) return
+  const brand=airlineBrand(row.number,catalog?.airlines?.[row.number?.slice(0,2)],catalog)
   const picker=document.createElement(matches.length===1?'div':'details')
-  picker.className='boardingShortcut'
+  picker.className='boardingShortcut variantB'
+  if(brand?.primary)picker.style.setProperty('--pass-tint',brand.primary)
   if(matches.length>1){
     const title=document.createElement('summary')
-    title.textContent=tr('Выбрать талон','Choose a pass')
+    const qr=miniQrIconSvg();if(qr)title.append(qr)
+    const span=document.createElement('span')
+    span.textContent=`${tr('Выбрать талон','Choose a pass')} · ×${matches.length}`
+    title.append(span)
     picker.append(title)
   }
   matches.forEach((pass,i)=>{
     const btn=document.createElement('button')
     btn.type='button'
-    const label=matches.length===1?tr('Показать талон','Show boarding pass'):tr('Пассажир ','Passenger ')+(i+1)
-    btn.textContent=[label,pass.seat].filter(Boolean).join(' · ')
+    if(matches.length===1){const qr=miniQrIconSvg();if(qr)btn.append(qr)}
+    const win=pass.seat&&isConfirmedWindowSeat(pass.seat,row.model)?' 🪟':''
+    const seatTxt=pass.seat?pass.seat+win:''
+    const label=matches.length===1?tr('Талон','Pass'):(pass.passenger?passengerLabel(pass.passenger):tr('Пассажир ','Passenger ')+(i+1))
+    const txt=document.createElement('span')
+    txt.textContent=[label,seatTxt].filter(Boolean).join(' · ')
+    btn.append(txt)
     btn.addEventListener('click',()=>{focusWalletPass(pass.id);switchTab('wallet');window.scrollTo?.({top:0,behavior:'smooth'})})
     picker.append(btn)
   })

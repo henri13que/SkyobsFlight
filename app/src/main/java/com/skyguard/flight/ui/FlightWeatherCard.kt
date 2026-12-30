@@ -271,8 +271,47 @@ private fun WeatherTabPill(label: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
+internal fun buildArrivalHourlyPoints(
+    hourly: com.skyguard.flight.OpenMeteoHourly?,
+    targetDate: String?,
+    arrivalHour: Int?,
+): List<OutlookPoint> {
+    val times = hourly?.time.orEmpty()
+    if (times.isEmpty()) return emptyList()
+    val temps = hourly?.temperature.orEmpty()
+    val precips = hourly?.precipitationProbability.orEmpty()
+    val winds = hourly?.windSpeed.orEmpty()
+    data class Row(val idx: Int, val date: String, val hour: Int, val clock: String)
+    val rows = times.mapIndexedNotNull { idx, iso ->
+        val tIdx = iso.indexOf('T')
+        if (tIdx < 10 || iso.length < tIdx + 6) return@mapIndexedNotNull null
+        val d = iso.substring(0, 10)
+        val clk = iso.substring(tIdx + 1, tIdx + 6)
+        val h = clk.substring(0, 2).toIntOrNull() ?: return@mapIndexedNotNull null
+        Row(idx, d, h, clk)
+    }
+    if (rows.isEmpty()) return emptyList()
+    val dayRows = targetDate?.let { d -> rows.filter { it.date == d } }.orEmpty().ifEmpty { rows.take(24) }
+    val selected = if (arrivalHour != null) {
+        val center = dayRows.minByOrNull { kotlin.math.abs(it.hour - arrivalHour) }
+        val cPos = dayRows.indexOf(center).coerceAtLeast(0)
+        val start = (cPos - 2).coerceIn(0, (dayRows.size - 5).coerceAtLeast(0))
+        dayRows.subList(start, (start + 5).coerceAtMost(dayRows.size))
+    } else {
+        val step = (dayRows.size / 5).coerceAtLeast(1)
+        dayRows.filterIndexed { i, _ -> i % step == 0 }.take(5)
+    }
+    return selected.mapNotNull { r ->
+        val temp = temps.getOrNull(r.idx)?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() } ?: return@mapNotNull null
+        val precip = precips.getOrNull(r.idx)?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt().coerceIn(0, 100) } ?: 0
+        val wind = winds.getOrNull(r.idx)?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() }
+        val isArr = arrivalHour != null && kotlin.math.abs(r.hour - arrivalHour) == selected.minOf { kotlin.math.abs(it.hour - arrivalHour) }
+        OutlookPoint(r.clock, temp, precip, wind, isArr, "${r.clock} ${if (temp > 0) "+$temp" else "$temp"}°C")
+    }
+}
+
 @Composable
-private fun HourlyOutlookStrip(points: List<OutlookPoint>) {
+internal fun HourlyOutlookStrip(points: List<OutlookPoint>) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -324,7 +363,7 @@ private fun HourlyOutlookStrip(points: List<OutlookPoint>) {
 }
 
 @Composable
-private fun OutlookCurveChart(points: List<OutlookPoint>) {
+internal fun OutlookCurveChart(points: List<OutlookPoint>) {
     val lineColor = SkyTheme.colors.warn
     val barColor = SkyTheme.colors.accent.copy(alpha = 0.45f)
     val arrivalDot = MaterialTheme.colorScheme.primary

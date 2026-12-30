@@ -7,6 +7,7 @@ import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 // and local ICAO 9303 MRZ + visa/self-transfer verification.
 
 import { airlineBrand, createCarrierLogo, resolveBrandCssVars } from './agent.mjs'
+import { openRichAirportDialog, renderPassArrivalWeather } from './airport-card.mjs'
 import { wall } from './routes.mjs'
 import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
 import { visaScope, visaAvailable, loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
@@ -1344,8 +1345,43 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             el(routeFold, 'small', `⚠️ Росавиация · ${matched.from}: ${favt.state === 'approval' ? 'рейсы по согласованию' : 'действуют ограничения'}${favt.text ? ' — ' + String(favt.text).slice(0, 120) : ''}`, 'docLine error')
           }
         }
-        const wt = getWeatherText?.(matched)
-        if (wt) el(routeFold, 'small', wt, 'passHintLine')
+        const wxSlot = el(routeFold, 'div', '', 'passWxSlot')
+        let wxMounted = false
+        const mountPassWx = () => {
+          if (wxMounted) return
+          wxMounted = true
+          if (toCode && toPort && typeof document !== 'undefined') {
+            renderPassArrivalWeather(wxSlot, {
+              fromCode, fromCity, fromPort,
+              toCode, toCity, toPort,
+              lang,
+              onOpenAirport: code => {
+                const port = catalog?.airports?.[code]
+                if (port) openRichAirportDialog(code, port, favtState, catalog)
+              },
+            })
+          } else {
+            const wt = getWeatherText?.(matched)
+            if (wt) el(wxSlot, 'small', wt, 'passHintLine')
+          }
+        }
+        routeFold.addEventListener('toggle', () => { if (routeFold.open) mountPassWx() })
+      } else if (toCode && toPort && typeof document !== 'undefined') {
+        const wxSlot = el(routeFold, 'div', '', 'passWxSlot')
+        let wxMounted = false
+        routeFold.addEventListener('toggle', () => {
+          if (!routeFold.open || wxMounted) return
+          wxMounted = true
+          renderPassArrivalWeather(wxSlot, {
+            fromCode, fromCity, fromPort,
+            toCode, toCity, toPort,
+            lang,
+            onOpenAirport: code => {
+              const port = catalog?.airports?.[code]
+              if (port) openRichAirportDialog(code, port, favtState, catalog)
+            },
+          })
+        })
       }
 
       // Fold 2: Fast Track & Lounge access (MetroFold parity)
