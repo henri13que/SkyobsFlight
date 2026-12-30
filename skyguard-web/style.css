@@ -1342,7 +1342,7 @@ body[data-tab] .boardCardCode {font-size:24px}
 
 
 /* Shape choice is independent of colour theme. Keep carrier artwork and codes intact. */
-:root {--form-control:22px;--form-panel:22px;--form-item:14px;--form-dialog:28px;--form-bar:6px}
+:root {--form-control:14px;--form-panel:18px;--form-item:12px;--form-dialog:22px;--form-bar:6px}
 :root[data-shape=clean] {--form-control:3px;--form-panel:5px;--form-item:3px;--form-dialog:6px;--form-bar:2px}
 .formPick>div {grid-template-columns:repeat(2,minmax(0,1fr))}
 .formPick button {white-space:normal;line-height:1.25}

@@ -42,7 +42,7 @@ internal fun MetroFold(title: String, open: Boolean, detail: String? = null,
             Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
         }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
             Text(title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium)
             if (!detail.isNullOrBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -52,7 +52,7 @@ internal fun MetroFold(title: String, open: Boolean, detail: String? = null,
 
 @Composable
 internal fun MetroStat(label: String, value: String, modifier: Modifier, color: Color) {
-    Column(modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
+    Column(modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 14.dp, vertical = 12.dp)) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
         Text(value, color = color, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
     }
