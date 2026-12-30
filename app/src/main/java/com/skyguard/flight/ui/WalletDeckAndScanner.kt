@@ -284,7 +284,7 @@ internal fun resolvePassBrandColors(
     val scheme = MaterialTheme.colorScheme
     val background = brand ?: scheme.primaryContainer
     val foreground = if (brand == null) scheme.onPrimaryContainer
-    else if (com.skyguard.flight.isLightBrandSurface(background, colors?.gradient?.map(::Color).orEmpty())) Color(0xFF0C1B2C) else Color.White
+    else if (com.skyguard.flight.isLightBrandSurface(background, colors?.gradient?.map(::Color).orEmpty())) com.skyguard.flight.BrandDarkInk else Color.White
     return Triple(background, foreground, brandCode)
 }
 

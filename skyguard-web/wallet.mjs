@@ -1039,8 +1039,18 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
       const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
       const arrMs = matched ? (matched.arr?.time ?? matched.arrival) : NaN
-      const depClock = (matched && Number.isFinite(depMs)) ? wall(depMs, fromPort?.[2] || 'UTC').slice(11, 16) : (view.departureTime || '')
-      const arrClock = (matched && Number.isFinite(arrMs)) ? wall(arrMs, toPort?.[2] || 'UTC').slice(11, 16) : (view.arrivalTime || '')
+      const depWallStr = (matched && Number.isFinite(depMs)) ? wall(depMs, fromPort?.[2] || 'UTC') : ''
+      const arrWallStr = (matched && Number.isFinite(arrMs)) ? wall(arrMs, toPort?.[2] || 'UTC') : ''
+      const depClock = depWallStr ? depWallStr.slice(11, 16) : (view.departureTime || '')
+      const arrClock = arrWallStr ? arrWallStr.slice(11, 16) : (view.arrivalTime || '')
+      let arrDayMark = ''
+      if (depWallStr && arrWallStr) {
+        const d0 = Date.parse(depWallStr.slice(0, 10) + 'T00:00:00Z')
+        const d1 = Date.parse(arrWallStr.slice(0, 10) + 'T00:00:00Z')
+        const diffDays = Math.round((d1 - d0) / 86400000)
+        if (diffDays > 0) arrDayMark = `+${diffDays}`
+        else if (diffDays < 0) arrDayMark = `${diffDays}`
+      }
       const distKm = fromPort && toPort ? haversineKm(fromPort[3], fromPort[4], toPort[3], toPort[4]) : 0
       const isDomestic = Boolean(fromPort?.[6] && toPort?.[6] && fromPort[6] === toPort[6])
       const deadlines = computeBoardingDeadlines({
@@ -1066,13 +1076,43 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         face.style.setProperty('--brand-fg', faceVars.fg)
         face.style.setProperty('--brand-heading', faceVars.heading)
         face.style.setProperty('--brand-badge-fg', faceVars.badgeFg)
-        if (faceVars.accent) {
+        if (faceVars.accent && faceVars.accent.toLowerCase() !== (faceVars.fg || '').toLowerCase()) {
           face.style.setProperty('--brand-accent', faceVars.accent)
-          if (!isWizz) face.classList.add('hasAccent')
+          if (!isWizz) {
+            face.classList.add('hasAccent')
+            const stripeEl = el(face, 'span', '', 'passAccentStripe')
+            stripeEl.setAttribute('aria-hidden', 'true')
+          }
         }
       }
-      // Authentic halftone watermark: real airline logo, large, upright (no rotation), varied placement per airline
-      if (faceVars && typeof document !== 'undefined') {
+      // Flagship livery vector patterns (Penpot renders_205 fidelity: BA, AA, EY, AF + aerodynamic speedlines for wordmark carriers)
+      const isWordmarkCarrier = Boolean(brand?.wordmark)
+      if (faceVars && typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
+        const patCode = passLogoCode.slice(0, 2)
+        const patMarkup =
+          patCode === 'BA'
+            ? '<g opacity=".12"><line x1="200" y1="150" x2="380" y2="270" stroke="#fff" stroke-width="18"/><line x1="200" y1="270" x2="380" y2="150" stroke="#fff" stroke-width="18"/><line x1="200" y1="150" x2="380" y2="270" stroke="#EF3340" stroke-width="6"/><line x1="200" y1="270" x2="380" y2="150" stroke="#EF3340" stroke-width="6"/><line x1="200" y1="210" x2="380" y2="210" stroke="#fff" stroke-width="20"/><line x1="290" y1="120" x2="290" y2="300" stroke="#fff" stroke-width="20"/><line x1="200" y1="210" x2="380" y2="210" stroke="#EF3340" stroke-width="8"/><line x1="290" y1="120" x2="290" y2="300" stroke="#EF3340" stroke-width="8"/></g>'
+            : patCode === 'AA'
+              ? '<g opacity=".18"><line x1="215" y1="300" x2="365" y2="155" stroke="#0078D2" stroke-width="12"/><line x1="236" y1="300" x2="386" y2="155" stroke="#E2E8F0" stroke-width="12"/><line x1="257" y1="300" x2="407" y2="155" stroke="#C8102E" stroke-width="12"/></g>'
+              : patCode === 'EY'
+                ? '<g opacity=".13"><polygon points="260,175 305,195 275,230" fill="#fff"/><polygon points="305,195 350,175 325,235" fill="#7A4B06"/><polygon points="220,215 265,235 235,275" fill="#7A4B06"/><polygon points="275,230 325,235 295,280" fill="#fff"/></g>'
+                : patCode === 'AF'
+                  ? '<g opacity=".16"><line x1="235" y1="300" x2="365" y2="165" stroke="#1D52B3" stroke-width="10"/><line x1="253" y1="300" x2="383" y2="165" stroke="#fff" stroke-width="10"/><line x1="271" y1="300" x2="401" y2="165" stroke="#ED1B24" stroke-width="10"/></g>'
+                  : isWordmarkCarrier
+                    ? '<g opacity=".14" stroke="currentColor" stroke-linecap="round"><line x1="210" y1="278" x2="352" y2="242" stroke-width="3.5"/><line x1="226" y1="260" x2="352" y2="226" stroke-width="2.6"/><line x1="244" y1="242" x2="352" y2="210" stroke-width="1.8"/></g>'
+                    : ''
+        if (patMarkup) {
+          const patSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+          patSvg.setAttribute('viewBox', '0 0 360 300')
+          patSvg.setAttribute('preserveAspectRatio', 'xMaxYMax slice')
+          patSvg.setAttribute('class', 'passLiveryPattern')
+          patSvg.setAttribute('aria-hidden', 'true')
+          patSvg.innerHTML = patMarkup
+          face.append(patSvg)
+        }
+      }
+      // Authentic halftone watermark: real airline logo, large, upright (no rotation), varied placement per airline (skipped for wordmark carriers using speedlines)
+      if (faceVars && typeof document !== 'undefined' && !isWordmarkCarrier) {
         const wmEl = pass.passLogo
           ? Object.assign(document.createElement('img'), { src: pass.passLogo, alt: '', className: 'passWatermarkLogo' })
           : createCarrierLogo(passLogoCode, brand, catalog, 'passWatermarkLogo', faceVars.heading)
@@ -1144,7 +1184,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const arrCol = el(route, 'div', '', 'passPortCol arr')
       if (toCity) el(arrCol, 'small', toCity)
       el(arrCol, 'b', toCode || '—')
-      if (arrClock) el(arrCol, 'span', arrClock, 'passTimeSub')
+      if (arrClock) {
+        const arrTimeEl = el(arrCol, 'span', arrClock, 'passTimeSub')
+        if (arrDayMark) el(arrTimeEl, 'sup', arrDayMark, 'passDayMark')
+      }
 
       // Geometric ticket cutout spacer (measured dynamically to punch real CSS mask notches)
       let tearNode = null

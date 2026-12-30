@@ -1454,7 +1454,10 @@ internal fun BoardingPassFace(
     val scheme = MaterialTheme.colorScheme
     val background = brand ?: scheme.primaryContainer
     val foreground = if (brand == null) scheme.onPrimaryContainer
-        else if (com.skyguard.flight.isLightBrandSurface(background, colors?.gradient?.map(::Color).orEmpty())) Color(0xFF0C1B2C) else Color.White
+        else if (com.skyguard.flight.isLightBrandSurface(background, colors?.gradient?.map(::Color).orEmpty())) com.skyguard.flight.BrandDarkInk else Color.White
+    val liveryPattern = remember(brandCode, colors?.wordmark, foreground) {
+        com.skyguard.flight.liveryPatternFor(brandCode, colors?.wordmark == true, foreground)
+    }
     val accent = colors?.let { Color(it.accent) }
     val numberBackground = accent?.takeIf { brandCode == "W6" }
     val heading = accent?.takeIf {
@@ -1531,9 +1534,83 @@ internal fun BoardingPassFace(
                             radius = size.width * 0.85f,
                         ),
                     )
-                    // 2. Left signature livery accent bar (5dp, matching renders_205)
-                    if (numberBackground == null && accent != null) {
-                        drawRect(accent, size = Size(5.dp.toPx(), size.height))
+                    // 1b. Flagship livery vector patterns (Penpot renders_205 fidelity, lower safe zone)
+                    when (liveryPattern.kind) {
+                        com.skyguard.flight.LiveryPatternKind.BA_UNION_JACK -> {
+                            val cx = size.width * 0.78f
+                            val cy = size.height * 0.78f
+                            val r = size.width * 0.42f
+                            drawLine(liveryPattern.c1.copy(alpha = 0.09f), Offset(cx - r, cy - r * 0.6f), Offset(cx + r, cy + r * 0.6f), strokeWidth = 14.dp.toPx())
+                            drawLine(liveryPattern.c1.copy(alpha = 0.09f), Offset(cx - r, cy + r * 0.6f), Offset(cx + r, cy - r * 0.6f), strokeWidth = 14.dp.toPx())
+                            drawLine(liveryPattern.c2.copy(alpha = 0.13f), Offset(cx - r, cy - r * 0.6f), Offset(cx + r, cy + r * 0.6f), strokeWidth = 5.dp.toPx())
+                            drawLine(liveryPattern.c2.copy(alpha = 0.13f), Offset(cx - r, cy + r * 0.6f), Offset(cx + r, cy - r * 0.6f), strokeWidth = 5.dp.toPx())
+                            drawLine(liveryPattern.c1.copy(alpha = 0.10f), Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = 16.dp.toPx())
+                            drawLine(liveryPattern.c1.copy(alpha = 0.10f), Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = 16.dp.toPx())
+                            drawLine(liveryPattern.c2.copy(alpha = 0.14f), Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = 7.dp.toPx())
+                            drawLine(liveryPattern.c2.copy(alpha = 0.14f), Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = 7.dp.toPx())
+                        }
+                        com.skyguard.flight.LiveryPatternKind.AA_STRIPES -> {
+                            val stripes = listOf(liveryPattern.c1 to 0f, liveryPattern.c2 to 18.dp.toPx(), liveryPattern.c3 to 36.dp.toPx())
+                            stripes.forEach { (col, shift) ->
+                                drawLine(
+                                    col.copy(alpha = 0.18f),
+                                    Offset(size.width * 0.56f + shift, size.height),
+                                    Offset(size.width + shift, size.height * 0.52f),
+                                    strokeWidth = 11.dp.toPx(),
+                                )
+                            }
+                        }
+                        com.skyguard.flight.LiveryPatternKind.EY_FACETS -> {
+                            val step = 36.dp.toPx()
+                            val startY = size.height * 0.56f
+                            for (i in 0..4) {
+                                val x0 = size.width - (i + 1) * step
+                                val y0 = startY + (i % 2) * step * 0.65f
+                                val tri = Path().apply {
+                                    moveTo(x0, y0)
+                                    lineTo(x0 + step, y0 + step * 0.45f)
+                                    lineTo(x0 + step * 0.35f, y0 + step * 1.15f)
+                                    close()
+                                }
+                                drawPath(tri, (if (i % 2 == 0) liveryPattern.c1 else liveryPattern.c2).copy(alpha = 0.12f))
+                            }
+                        }
+                        com.skyguard.flight.LiveryPatternKind.AF_TRICOLOR -> {
+                            val ribbons = listOf(liveryPattern.c1 to 0f, liveryPattern.c2 to 15.dp.toPx(), liveryPattern.c3 to 30.dp.toPx())
+                            ribbons.forEach { (col, shift) ->
+                                drawLine(
+                                    col.copy(alpha = 0.16f),
+                                    Offset(size.width * 0.62f + shift, size.height),
+                                    Offset(size.width + shift * 0.8f, size.height * 0.55f),
+                                    strokeWidth = 9.dp.toPx(),
+                                )
+                            }
+                        }
+                        com.skyguard.flight.LiveryPatternKind.WORDMARK_SPEEDLINES -> {
+                            val baseAlpha = if (foreground.luminance() > 0.5f) 0.14f else 0.10f
+                            for (idx in 0..2) {
+                                val yStart = size.height - (22 + idx * 18).dp.toPx()
+                                val yEnd = yStart - 34.dp.toPx()
+                                drawLine(
+                                    foreground.copy(alpha = baseAlpha * (1f - idx * 0.18f)),
+                                    Offset(size.width * 0.55f, yStart),
+                                    Offset(size.width - 10.dp.toPx(), yEnd),
+                                    strokeWidth = (3.5f - idx * 0.7f).dp.toPx(),
+                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                )
+                            }
+                        }
+                        com.skyguard.flight.LiveryPatternKind.NONE -> Unit
+                    }
+                    // 2. Left signature livery accent bar (4dp rounded, inset cleanly from 18dp card corners)
+                    if (numberBackground == null && accent != null && accent != foreground) {
+                        val insetY = 16.dp.toPx()
+                        drawRoundRect(
+                            color = accent,
+                            topLeft = Offset(3.dp.toPx(), insetY),
+                            size = Size(4.dp.toPx(), (size.height - insetY * 2f).coerceAtLeast(0f)),
+                            cornerRadius = CornerRadius(2.dp.toPx()),
+                        )
                     }
                     // 3. Subtle accented dashed tear line at notchY
                     notchY?.let { ny ->
@@ -1571,6 +1648,7 @@ internal fun BoardingPassFace(
                 0, 2 -> Alignment.BottomEnd
                 else -> Alignment.BottomStart
             }
+            if (liveryPattern.kind != com.skyguard.flight.LiveryPatternKind.WORDMARK_SPEEDLINES) {
             Box(
                 Modifier.align(wmAlign)
                     .padding(
@@ -1593,6 +1671,7 @@ internal fun BoardingPassFace(
                     forceKnockout = true,
                     isWatermark = true,
                 )
+            }
             }
             Column(Modifier.fillMaxWidth()) {
             Column(
@@ -1645,9 +1724,15 @@ internal fun BoardingPassFace(
                             Modifier.weight(1f), Alignment.Start, mainTime = true,
                         )
                         Icon(Icons.Outlined.FlightTakeoff, null, modifier = Modifier.size(22.dp))
+                        val depIso = trackedFlight?.departure?.scheduledDate ?: pass.flightDateIso
+                        val arrClockFace = trackedFlight?.arrival?.scheduledClock() ?: issued?.arrivalTime
+                        val arrRawFace = trackedFlight?.arrival?.let { arr ->
+                            com.skyguard.flight.airportDisplayTime(arr.actual ?: arr.revised ?: arr.scheduled, arr.bestInstant, arr.effectiveTimeZoneId)
+                        }
+                        val arrFaceDisplay = arrClockFace?.let { it + com.skyguard.flight.dayMark(arrRawFace, depIso) }
                         BoardingFaceAirport(
                             pass.toIata, to?.displayCity(locale) ?: issued?.arrivalCity,
-                            uiScheduledArrival(trackedFlight?.departure, trackedFlight?.arrival) ?: issued?.arrivalTime,
+                            arrFaceDisplay,
                             Modifier.weight(1f), Alignment.End,
                         )
                     }
@@ -1692,7 +1777,11 @@ internal fun BoardingPassFace(
                     ) {
                         fields.forEach { (label, value) ->
                             Column(Modifier.widthIn(min = 44.dp).weight(1f)) {
-                                Text(stringResource(label), style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    stringResource(label).uppercase(locale),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.6.sp),
+                                    color = foreground.copy(alpha = 0.80f),
+                                )
                                 Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
                         }

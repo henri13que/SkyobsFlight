@@ -5,12 +5,41 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 
+internal val BrandDarkInk = Color(0xFF0C1B2C)
+
+internal enum class LiveryPatternKind {
+    NONE,
+    BA_UNION_JACK,
+    AA_STRIPES,
+    EY_FACETS,
+    AF_TRICOLOR,
+    WORDMARK_SPEEDLINES,
+}
+
+internal data class LiveryPatternPalette(
+    val kind: LiveryPatternKind,
+    val c1: Color,
+    val c2: Color,
+    val c3: Color,
+)
+
+internal fun liveryPatternFor(brandCode: String?, wordmark: Boolean, foreground: Color): LiveryPatternPalette =
+    when (brandCode?.uppercase()) {
+        "BA", "BAW" -> LiveryPatternPalette(LiveryPatternKind.BA_UNION_JACK, Color.White, Color(0xFFEF3340), Color(0xFF1D52B3))
+        "AA", "AAL" -> LiveryPatternPalette(LiveryPatternKind.AA_STRIPES, Color(0xFF0078D2), Color(0xFFE2E8F0), Color(0xFFC8102E))
+        "EY", "ETD" -> LiveryPatternPalette(LiveryPatternKind.EY_FACETS, Color.White, Color(0xFF7A4B06), Color(0xFF1F1608))
+        "AF", "AFR" -> LiveryPatternPalette(LiveryPatternKind.AF_TRICOLOR, Color(0xFF1D52B3), Color.White, Color(0xFFED1B24))
+        else -> if (wordmark) LiveryPatternPalette(LiveryPatternKind.WORDMARK_SPEEDLINES, foreground, foreground, foreground)
+        else LiveryPatternPalette(LiveryPatternKind.NONE, foreground, foreground, foreground)
+    }
+
 internal data class CarrierPalette(
     val primary: Long,
     val accent: Long,
     @param:DrawableRes val mark: Int? = null,
     val gradient: List<Long> = emptyList(),
     val knockoutLogo: Boolean = false,
+    val wordmark: Boolean = false,
 ) {
     fun headerBrush(): Brush? = gradient.takeIf { it.size >= 2 }?.let { stops ->
         Brush.linearGradient(stops.map(::Color))
@@ -45,6 +74,7 @@ private val wizz = CarrierPalette(
     accent = 0xFF312782,
     mark = carrierMark("wizzair"),
     gradient = listOf(0xFFC6007E, 0xFF87117F, 0xFF312782),
+    wordmark = true,
 )
 private val ryanair = CarrierPalette(
     primary = 0xFF073590,
@@ -111,6 +141,7 @@ internal fun carrierPalette(code: String?, name: String?): CarrierPalette? {
             mark = liveryVectorMark(iata),
             gradient = spec.gradient,
             knockoutLogo = spec.knockoutLogo,
+            wordmark = spec.wordmark,
         )
     }
     return when (id) {
@@ -140,7 +171,7 @@ internal fun TrackedFlight.brandStyle(accents: Map<String, AirlineBrandAccent>):
         ?: return null
     val bg = Color(primary)
     val gradient = colors?.gradient?.map(::Color).orEmpty()
-    val fg = if (isLightBrandSurface(bg, gradient)) Color(0xFF0C1B2C) else Color.White
+    val fg = if (isLightBrandSurface(bg, gradient)) BrandDarkInk else Color.White
     val accent = colors?.let { Color(it.accent) }?.takeUnless { it == bg }
     return FlightBrandStyle(brandCode, colors?.mark, bg, fg, accent, gradient, colors?.knockoutLogo)
 }
