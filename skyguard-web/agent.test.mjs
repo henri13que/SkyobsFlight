@@ -275,16 +275,18 @@ test('airlineBrand resolves boarding-pass colors, contrast and skips ambiguous 4
  const w9=airlineBrand('W95800','Wizz Air UK',catalog)
  assert.deepEqual(w9,{
    primary:'#C6007E',
-   gradient:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
-   background:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
-   accent:'#312782',
+   gradient:'linear-gradient(135deg,#C6007E 0%,#85128C 52%,#1E196E 100%)',
+   background:'linear-gradient(135deg,#C6007E 0%,#85128C 52%,#1E196E 100%)',
+   accent:'#FF70C0',
    mark:'wizzair',
    foreground:'#ffffff',
-   light:false
+   light:false,
+   knockout:true,
+   wordmark:true
  })
  const tk=airlineBrand('TK415','Turkish Airlines',catalog)
- assert.equal(tk.gradient,null)
- assert.equal(tk.background,'#C70A0C')
+ assert.match(tk.gradient,/^linear-gradient\(135deg,/)
+ assert.equal(tk.primary,'#E61923')
  const u2=airlineBrand('U28501','easyJet',catalog)
  assert.equal(u2.light,true)
  assert.equal(u2.foreground,'#0c1b2c')
@@ -1018,4 +1020,21 @@ test('4.0.37: Telegram live pinned card formats all 10 languages with progress b
  assert.equal(shouldPollVariFlightBoarding(preDep,0,t0-10*60000),false)
  assert.equal(shouldPollVariFlightBoarding({...preDep,status:'Посадка'},0,t0-30*60000),false)
  assert.equal(shouldPollVariFlightBoarding({...preDep,depActual:t0-5*60000},0,t0-30*60000),false)
+})
+
+test('4.0.37: 205 airline liveries parity between Web LIVERIES_205 and Android AirlineLiveryRegistry.kt',async()=>{
+ const fs=await import('node:fs')
+ const {airlineBrand}=await import('./agent.mjs')
+ const {LIVERIES_205}=await import('./liveries-205.mjs')
+ const codes=Object.keys(LIVERIES_205)
+ assert.equal(codes.length,205)
+ const kt=fs.readFileSync(new URL('../app/src/main/java/com/skyguard/flight/AirlineLiveryRegistry.kt',import.meta.url),'utf8')
+ const ktCodes=[...kt.matchAll(/"([A-Z0-9]{2})" to AirlineLiverySpec\(/g)].map(m=>m[1])
+ assert.deepEqual([...codes].sort(),[...ktCodes].sort(),'Android and Web 205-livery code sets must match 1:1')
+ const cat=JSON.parse(fs.readFileSync(new URL('./catalog.json',import.meta.url),'utf8'))
+ for(const [num,expectKo] of [['W62041',true],['SU123',true],['LH1444',true],['QR338',true],['BA117',false],['AA100',false],['S7101',false],['U6205',false]]){
+  const b=airlineBrand(num,'',cat)
+  assert.ok(b&&b.gradient&&b.gradient.startsWith('linear-gradient(135deg,'),num)
+  assert.equal(b.knockout,expectKo,num)
+ }
 })

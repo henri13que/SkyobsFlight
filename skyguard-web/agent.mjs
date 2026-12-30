@@ -1,4 +1,5 @@
 import {cityLabel} from './i18n.mjs'
+import {LIVERIES_205} from './liveries-205.mjs'
 import {wall,connectionDuration,draw,km,localPort,friendlyTimeZone} from './routes.mjs'
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
@@ -113,10 +114,15 @@ export function createCarrierLogo(rawCode,brand,catalog,className='carrierLogo',
   const fg=fgOverride||brand?.foreground||'#ffffff'
   const applyContrast=()=>{
     if(!onBrand)return
+    img.classList.remove('logoTintLight','logoTintDark','logoFramed','logoOriginal')
+    if(typeof brand?.knockout==='boolean'){
+      if(brand.knockout)img.classList.add(isLightHex(fg)?'logoTintLight':'logoTintDark')
+      else img.classList.add('logoOriginal')
+      return
+    }
     const tintable=isTintableImg(img,code+(img.dataset.fb?'_fb':''))
-    img.classList.remove('logoTintLight','logoTintDark','logoFramed')
     if(tintable===true)img.classList.add(isLightHex(fg)?'logoTintLight':'logoTintDark')
-    else img.classList.add('logoFramed')
+    else img.classList.add('logoOriginal')
   }
   img.onload=applyContrast
   img.onerror=()=>{
@@ -172,11 +178,32 @@ const BRAND_GRADIENTS={
   '4O':'linear-gradient(115deg,#1C1D4A 0%,#2A2C6E 58%,#393C8A 100%)',
   MNE:'linear-gradient(115deg,#1C1D4A 0%,#2A2C6E 58%,#393C8A 100%)',
 }
+const LIVERY_ALIAS={
+  W4:'W6',W9:'W6','5W':'W6',WZZ:'W6',WMT:'W6',WUK:'W6',WAZ:'W6',
+  RK:'FR',RYR:'FR',RUK:'FR',
+  EC:'U2',DS:'U2',EZY:'U2',EJU:'U2',EZS:'U2',
+  D8:'DY',NAX:'DY',NSZ:'DY',
+  TRA:'HV',TVF:'HV',
+  THY:'TK',DLH:'LH',QTR:'QR',AFL:'SU',UAE:'EK',ASL:'JU',BAW:'BA',SBI:'S7',
+}
 export function airlineBrand(number,airlineName,catalog){
   const code=/^[A-Z]{3}(?=\d)/.exec(number||'')?.[0]||number?.slice(0,2)?.toUpperCase()
   if(!code)return null
   if((code==='4O'||code==='MNE')&&!/air montenegro/i.test(airlineName||''))return null
-  const pair=(code==='4O'||code==='MNE')?['#25265E','#FFFFFF']:catalog?.brands?.[code]
+  if(code==='4O'||code==='MNE'){
+    const gradient=BRAND_GRADIENTS['4O']
+    return {primary:'#25265E',gradient,background:gradient,accent:'#FFFFFF',mark:null,foreground:'#ffffff',light:false,knockout:true}
+  }
+  const canonical=LIVERY_ALIAS[code]||code
+  const liv=LIVERIES_205[canonical]
+  if(liv){
+    const [s0,s1,s2,stripe,ko,wm]=liv
+    const light=colorLuminance(s0)>0.179
+    const gradient=`linear-gradient(135deg,${s0} 0%,${s1} 52%,${s2} 100%)`
+    const mark=catalog?.brands?.[code]?.[2]||catalog?.brands?.[canonical]?.[2]||null
+    return {primary:s0,gradient,background:gradient,accent:stripe||null,mark,foreground:light?'#0c1b2c':'#ffffff',light,knockout:Boolean(ko),wordmark:Boolean(wm)}
+  }
+  const pair=catalog?.brands?.[code]
   if(!pair?.length||!/^#[0-9a-f]{6}$/i.test(pair[0]))return null
   const light=colorLuminance(pair[0])>0.179
   const gradient=BRAND_GRADIENTS[code]||null

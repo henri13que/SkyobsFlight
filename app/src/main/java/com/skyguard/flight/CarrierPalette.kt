@@ -10,6 +10,7 @@ internal data class CarrierPalette(
     val accent: Long,
     @param:DrawableRes val mark: Int? = null,
     val gradient: List<Long> = emptyList(),
+    val knockoutLogo: Boolean = false,
 ) {
     fun headerBrush(): Brush? = gradient.takeIf { it.size >= 2 }?.let { stops ->
         Brush.linearGradient(stops.map(::Color))
@@ -58,23 +59,58 @@ internal fun boardingBrand(code: String?, name: String?): String? {
     }
 }
 
+private fun liveryVectorMark(iata: String?): Int? = when (iata) {
+    "W6" -> carrierMark("wizzair")
+    "FR" -> carrierMark("ryanair")
+    "TK", "THY" -> carrierMark("turkishairlines")
+    "LH", "DLH" -> carrierMark("lufthansa")
+    "U2" -> carrierMark("easyjet")
+    "QR", "QTR" -> carrierMark("qatarairways")
+    "SU", "AFL" -> carrierMark("aeroflot")
+    "EK", "UAE" -> carrierMark("emirates")
+    else -> null
+}
+
+private fun canonicalLiveryIata(id: String?): String? = when (id) {
+    "THY" -> "TK"
+    "DLH" -> "LH"
+    "QTR" -> "QR"
+    "AFL" -> "SU"
+    "UAE" -> "EK"
+    "ASL" -> "JU"
+    "BAW" -> "BA"
+    "SBI" -> "S7"
+    else -> if (id != null && id.length == 3) AviationRegistry.findAirline(id)?.iata ?: id else id
+}
+
 internal fun carrierPalette(code: String?, name: String?): CarrierPalette? {
     val id = boardingBrand(code, name)
     if (id == "4O" || id == "MNE") {
         if (name?.contains("Interjet", true) == true) return null
         if (id != "MNE" && name?.contains("Air Montenegro", true) != true) return null
-        return CarrierPalette(0xFF25265E, 0xFFFFFFFF, gradient = listOf(0xFF1C1D4A, 0xFF2A2C6E, 0xFF393C8A))
+        return CarrierPalette(0xFF25265E, 0xFFFFFFFF, gradient = listOf(0xFF1C1D4A, 0xFF2A2C6E, 0xFF393C8A), knockoutLogo = true)
+    }
+    val iata = canonicalLiveryIata(id)
+    val spec = iata?.let { AirlineLiveryRegistry.byCode[it] }
+    if (spec != null) {
+        return CarrierPalette(
+            primary = spec.primary,
+            accent = spec.accent,
+            mark = liveryVectorMark(iata),
+            gradient = spec.gradient,
+            knockoutLogo = spec.knockoutLogo,
+        )
     }
     return when (id) {
         "W6" -> wizz
         "FR" -> ryanair
         "TK", "THY" -> CarrierPalette(0xFFC70A0C, 0xFFFFFFFF, carrierMark("turkishairlines"))
-        "LH", "DLH" -> CarrierPalette(0xFF05164D, 0xFFFFAD00, carrierMark("lufthansa"), gradient = listOf(0xFF05164D, 0xFF0B236E, 0xFF13328A))
+        "LH", "DLH" -> CarrierPalette(0xFF05164D, 0xFFFFAD00, carrierMark("lufthansa"), gradient = listOf(0xFF05164D, 0xFF0B236E, 0xFF13328A), knockoutLogo = true)
         "U2" -> CarrierPalette(0xFFFF6600, 0xFFFFFFFF, carrierMark("easyjet"), gradient = listOf(0xFFFF7700, 0xFFFF5E00, 0xFFDC4200))
-        "QR", "QTR" -> CarrierPalette(0xFF5C0D34, 0xFFD5D5D5, carrierMark("qatarairways"), gradient = listOf(0xFF4A092A, 0xFF6B113E, 0xFF82194D))
-        "SU", "AFL" -> CarrierPalette(0xFF02458D, 0xFFFF8200, carrierMark("aeroflot"), gradient = listOf(0xFF013570, 0xFF044E9E, 0xFF1562B5))
-        "EK", "UAE" -> CarrierPalette(0xFFD71921, 0xFFFFFFFF, carrierMark("emirates"))
-        "JU", "ASL" -> CarrierPalette(0xFF002E5D, 0xFFE3001F, gradient = listOf(0xFF00234A, 0xFF063A73, 0xFF144B8A))
+        "QR", "QTR" -> CarrierPalette(0xFF5C0D34, 0xFFD5D5D5, carrierMark("qatarairways"), gradient = listOf(0xFF4A092A, 0xFF6B113E, 0xFF82194D), knockoutLogo = true)
+        "SU", "AFL" -> CarrierPalette(0xFF02458D, 0xFFFF8200, carrierMark("aeroflot"), gradient = listOf(0xFF013570, 0xFF044E9E, 0xFF1562B5), knockoutLogo = true)
+        "EK", "UAE" -> CarrierPalette(0xFFD71921, 0xFFFFFFFF, carrierMark("emirates"), knockoutLogo = true)
+        "JU", "ASL" -> CarrierPalette(0xFF002E5D, 0xFFE3001F, gradient = listOf(0xFF00234A, 0xFF063A73, 0xFF144B8A), knockoutLogo = true)
         "BA", "BAW" -> CarrierPalette(0xFF153D75, 0xFFEB2226, gradient = listOf(0xFF0F2B57, 0xFF194787, 0xFF2359A3))
         "S7", "SBI" -> CarrierPalette(0xFF99CA3C, 0xFF242B1E, gradient = listOf(0xFFA8D941, 0xFF86BC32, 0xFF5C9829))
         else -> null

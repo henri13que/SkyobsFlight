@@ -1079,6 +1079,22 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const logo = createCarrierLogo(passLogoCode, brand, catalog, 'passPkLogo', faceVars ? faceVars.heading : '')
         if (logo) left.append(logo)
       }
+      left.ondblclick = () => {
+        const img = left.querySelector('img.passPkLogo')
+        if (img) {
+          const isTinted = img.classList.contains('logoTintLight') || img.classList.contains('logoTintDark')
+          img.classList.remove('logoTintLight', 'logoTintDark', 'logoFramed', 'logoOriginal')
+          if (isTinted) {
+            img.classList.add('logoOriginal')
+          } else {
+            const fgHex = faceVars?.heading || faceVars?.fg || '#ffffff'
+            img.classList.add(/^#(?:f|e|d|c|b|a|9|8)/i.test(fgHex) ? 'logoTintLight' : 'logoTintDark')
+          }
+          return
+        }
+        const svg = left.querySelector('svg.passPkLogo.carrierMark')
+        if (svg) svg.classList.toggle('logoInverted')
+      }
       el(left, 'strong', airlineName || passLogoCode || t('Посадочный талон', 'Boarding pass'), 'passCarrierName')
       const right = el(top, 'div', '', 'passDate')
       el(right, 'strong', view.number, 'passFlightNum' + (isWizz && faceVars?.accent ? ' isAccentPill' : ''))

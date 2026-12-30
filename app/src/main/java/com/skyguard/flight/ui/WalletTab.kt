@@ -8,9 +8,11 @@ import com.skyguard.flight.ui.theme.SkyTheme
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.launch
@@ -1424,7 +1426,7 @@ private class TicketShape(private val notchY: Float?) : Shape {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun BoardingPassFace(
     passengerIndex: Int, passengerCount: Int, changePassenger: (Int) -> Unit,
@@ -1501,7 +1503,13 @@ internal fun BoardingPassFace(
         }
     }
     var notchY by remember { mutableStateOf<Float?>(null) }
+    var invertLogo by rememberSaveable(pass.id) { mutableStateOf(false) }
     val passShape = remember(notchY) { TicketShape(notchY) }
+    val defaultKnockout = colors?.knockoutLogo ?: false
+    val effectiveKnockout = if (invertLogo) !defaultKnockout else defaultKnockout
+    val logoOnBrand = if (invertLogo && colors?.mark != null) {
+        if (heading.luminance() > 0.5f) Color.Black else Color.White
+    } else heading
     CompositionLocalProvider(LocalContentColor provides foreground) {
         Column(
             Modifier.fillMaxWidth()
@@ -1533,11 +1541,20 @@ internal fun BoardingPassFace(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().combinedClickable(
+                        onClick = {},
+                        onDoubleClick = { invertLogo = !invertLogo },
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CarrierLogo(brandCode, colors?.mark, heading)
+                    CarrierLogo(
+                        brandCode,
+                        colors?.mark,
+                        logoOnBrand,
+                        onBrand = logoOnBrand,
+                        forceKnockout = effectiveKnockout,
+                    )
                     Text(
                         carrier ?: pass.pkPassTitle ?: carrierCode ?: stringResource(R.string.ui_boarding_pass),
                         color = heading,

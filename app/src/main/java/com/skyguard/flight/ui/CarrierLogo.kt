@@ -88,7 +88,14 @@ private fun isTintableLocalAsset(context: android.content.Context, iata: String)
     }.getOrNull()
 
 @Composable
-internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Color? = null, transparentLightStrip: Boolean = false) {
+internal fun CarrierLogo(
+    code: String?,
+    vector: Int?,
+    tint: Color,
+    onBrand: Color? = null,
+    transparentLightStrip: Boolean = false,
+    forceKnockout: Boolean? = null,
+) {
     if (!com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.LOGOS)) return
     if (!com.skyguard.flight.PlayConfig.allowed(LocalContext.current, "logos")) return
     if (vector != null) {
@@ -106,8 +113,8 @@ internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Colo
         var fetch by remember { mutableStateOf(false) }
         val cacheKey = "$iata|$local"
         var tintable by remember(cacheKey) { mutableStateOf(tintableMarkCache[cacheKey]) }
-        LaunchedEffect(cacheKey, onBrand != null) {
-            if (onBrand != null && local && tintable == null) {
+        LaunchedEffect(cacheKey, onBrand != null, forceKnockout) {
+            if (onBrand != null && forceKnockout == null && local && tintable == null) {
                 val detected = withContext(Dispatchers.IO) { isTintableLocalAsset(context, iata) }
                 if (detected != null) {
                     tintableMarkCache[cacheKey] = detected
@@ -115,12 +122,10 @@ internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Colo
                 }
             }
         }
+        val useKnockout = onBrand != null && (forceKnockout ?: (tintable == true))
         val tile = when {
-            transparentLightStrip -> Modifier.height(28.dp).widthIn(max = 56.dp)
-            onBrand == null -> Modifier.size(32.dp).background(Color.White, RoundedCornerShape(6.dp)).padding(2.dp)
-            tintable == false -> Modifier.size(28.dp).clip(RoundedCornerShape(6.dp))
-                .border(0.75.dp, onBrand.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
-            else -> Modifier.height(28.dp).widthIn(max = 52.dp)
+            transparentLightStrip || onBrand != null -> Modifier.height(28.dp).widthIn(max = 56.dp)
+            else -> Modifier.size(32.dp).background(Color.White, RoundedCornerShape(6.dp)).padding(2.dp)
         }
         if (missing) {
             // Недостающий логотип личная версия предлагает скачать, публичная просто не показывает.
@@ -140,9 +145,9 @@ internal fun CarrierLogo(code: String?, vector: Int?, tint: Color, onBrand: Colo
                 contentDescription = null,
                 modifier = tile,
                 contentScale = ContentScale.Fit,
-                colorFilter = if (onBrand != null && tintable == true) ColorFilter.tint(onBrand) else null,
+                colorFilter = if (useKnockout) ColorFilter.tint(onBrand!!) else null,
                 onSuccess = { state ->
-                    if (onBrand != null) {
+                    if (onBrand != null && forceKnockout == null) {
                         val detected = isTintableMark(state.result.drawable)
                         tintableMarkCache[cacheKey] = detected
                         tintable = detected

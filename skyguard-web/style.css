@@ -699,7 +699,9 @@ body[data-tab="stats"] #journal{display:block!important}
 .cardCarrierLogo.carrierCircle,.passPkLogo.carrierCircle{width:28px;height:28px}
 img.logoTintLight{filter:brightness(0) invert(1)!important;background:transparent!important;padding:0!important;box-shadow:none!important}
 img.logoTintDark{filter:brightness(0)!important;background:transparent!important;padding:0!important;box-shadow:none!important}
-img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!important;border:1px solid rgba(255,255,255,.3)!important;filter:none!important}
+img.logoOriginal{filter:none!important;background:transparent!important;padding:0!important;border:none!important;box-shadow:none!important}
+img.logoFramed{background:transparent!important;padding:0!important;border:none!important;filter:none!important}
+svg.carrierMark.logoInverted{filter:invert(1)!important}
 .walletSpineLeft{display:inline-flex;align-items:center;gap:8px;min-width:0}
 .walletSpineLogo{height:20px;width:auto;max-width:44px;object-fit:contain;flex-shrink:0}
 .passSegBar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
