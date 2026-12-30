@@ -104,8 +104,11 @@ export function filterChangesForTelegram(changes,oldLegs,newLegs,history=[],now=
       const alreadySent=Boolean(oldLeg?.arrActual)||history.some(h=>h.i===e.i&&h.field==='arrActual')
       return !alreadySent
     }
-    // Once arrival is recorded, suppress everything else for that leg.
-    if(oldLeg?.arrActual)return false
+    // Once arrival is recorded, suppress everything else except the first baggage belt appearance.
+    if(oldLeg?.arrActual){
+      if(e.field==='baggage'&&e.to&&!oldLeg.baggage&&!history.some(h=>h.i===e.i&&h.field==='baggage'))return true
+      return false
+    }
     // Also allow the single landed status event if arrActual is not yet present and not already sent.
     if(e.field==='status'&&/прибыл|приземлился|arrived|landed/i.test(String(e.to||''))){
       const alreadySent=Boolean(oldLeg?.arrActual)||history.some(h=>h.i===e.i&&(h.field==='arrActual'||(h.field==='status'&&/прибыл|приземлился|arrived|landed/i.test(String(h.to||'')))))
@@ -113,11 +116,26 @@ export function filterChangesForTelegram(changes,oldLegs,newLegs,history=[],now=
     }
     // Once takeoff is already recorded, suppress all mid-flight updates (only arrival will notify once).
     if(oldLeg?.depActual)return false
+    // Suppress minor departure time jitter (< 15 min) to avoid notification fatigue; pinned card still updates silently.
+    if(e.field==='depEstimate'&&Number.isFinite(e.from)&&Number.isFinite(e.to)&&Math.abs(e.to-e.from)<15*60000)return false
     // Before takeoff: send ONLY primary departure updates inside the [T-3h .. actual takeoff] window.
     if(!PRE_DEP_TG_FIELDS.has(e.field))return false
     const start=preDepWindowStart(leg)
     return start>0&&now>=start
   })
+}
+/** Loud alerts only for actionable events (cancellation, diversion, boarding, >=15m delay, gate/terminal swap, landing). */
+export function isSilentAlert(changes){
+  for(const e of (changes||[])){
+    if(e.field==='arrActual')return false
+    if(e.field==='status'){
+      if(criticalStatus(e.to)||criticalStatus(e.from))return false
+      if(/посадка|boarding|задерж|delay|прибыл|приземлился|arrived|landed/i.test(String(e.to||'')))return false
+    }
+    if((e.field==='gate'||e.field==='departureTerminal')&&e.from)return false
+    if(e.field==='depEstimate'&&Number.isFinite(e.from)&&Number.isFinite(e.to)&&Math.abs(e.to-e.from)>=15*60000)return false
+  }
+  return true
 }
 export async function agentDigest(value){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
@@ -350,17 +368,18 @@ export function buildAlertReplyMarkup(flightNumber,airports,viewerToken,baseUrl=
 function botReady(env){
   return !!(env.BOT_TOKEN?.trim()&&env.HOOK_SECRET?.trim()&&/^[A-Za-z0-9_]{5,32}$/.test(env.BOT_USERNAME?.trim()||''))
 }
-async function telegramSendWithId(env,id,text,replyMarkup){
+async function telegramSendWithId(env,id,text,replyMarkup,silent=false){
   const payload={chat_id:id,text}
   if(replyMarkup)payload.reply_markup=replyMarkup
+  if(silent)payload.disable_notification=true
   const res=await fetch('https://api.telegram.org/bot'+env.BOT_TOKEN.trim()+'/sendMessage',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
   if(res.type==='opaqueredirect'||res.status>=300&&res.status<400||!res.ok)return {ok:false,messageId:null}
   const data=await res.json().catch(()=>null)
   const mid=Number(data?.result?.message_id)
   return {ok:true,messageId:Number.isSafeInteger(mid)&&mid>0?mid:null}
 }
-async function telegramSend(env,id,text,replyMarkup){
-  return (await telegramSendWithId(env,id,text,replyMarkup)).ok
+async function telegramSend(env,id,text,replyMarkup,silent=false){
+  return (await telegramSendWithId(env,id,text,replyMarkup,silent)).ok
 }
 async function telegramEdit(env,id,messageId,text,replyMarkup){
   if(!messageId)return false
@@ -589,10 +608,11 @@ async function notifyChats(db,owner,changes,legs,env,sendFn=telegramSend){
   const airports=leg?(landed||takeoff?[leg.to]:[leg.from,leg.to]):[]
   const uniqueByChat=new Map()
   for(const r of results||[])if(!uniqueByChat.has(r.chat)||r.link_enc)uniqueByChat.set(r.chat,r)
+  const silent=isSilentAlert(changes)
   const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async r=>{
     const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
     const markup=leg?buildAlertReplyMarkup(leg.number,airports,rawTok,PUBLIC_BASE,r.lang):undefined
-    return sendFn(env,r.chat,formatAlertText(changes,legs,r.lang),markup)
+    return sendFn(env,r.chat,formatAlertText(changes,legs,r.lang),markup,silent)
   }))
   return outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
 }
@@ -621,6 +641,7 @@ export function formatPre5hBriefText(leg,lang='ru'){
   if(acLine)lines.push('🛩 '+t('Борт: ','Aircraft: ')+acLine)
   if(leg.originWeather)lines.push(t('Погода в ','Weather in ')+leg.from+': '+alertWeather(leg.originWeather,activeLang))
   if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+alertWeather(leg.destinationWeather,activeLang))
+  lines.push(t('Слежу за рейсом — закреплённая карточка обновляется сама, напишу при важных изменениях.','Tracking your flight — the pinned card updates automatically, I will message you on important changes.'))
   return lines.join('\n')
 }
 export async function sendPre5hBriefIfDue(db,owner,legs,env,now=Date.now(),sendFn=telegramSend){
@@ -642,7 +663,7 @@ export async function sendPre5hBriefIfDue(db,owner,legs,env,now=Date.now(),sendF
     const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async r=>{
       const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
       const markup=buildAlertReplyMarkup(leg.number,[leg.from,leg.to],rawTok,PUBLIC_BASE,r.lang)
-      return sendFn(env,r.chat,formatPre5hBriefText(leg,r.lang),markup)
+      return sendFn(env,r.chat,formatPre5hBriefText(leg,r.lang),markup,true)
     }))
     totalSent+=outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
   }

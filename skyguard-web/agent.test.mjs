@@ -374,12 +374,12 @@ test('3-hour TG window suppresses early/mid-flight alerts and sends arrival exac
   {i:0,field:'arrActual',from:null,to:leg.arrival+300000},
  ],[airborne],[{...airborne,arrActual:leg.arrival+300000}],[],base+3*3600000)
  assert.deepEqual(mid.map(x=>x.field),['arrActual'])
- // After arrActual already recorded: suppress duplicates and baggage changes
- const landed={...airborne,arrActual:leg.arrival+300000}
+ // After arrActual already recorded: suppress duplicate arrActual and subsequent baggage changes (first belt appearance is allowed once)
+ const landed={...airborne,arrActual:leg.arrival+300000,baggage:'7'}
  assert.equal(filterChangesForTelegram([
   {i:0,field:'arrActual',from:null,to:leg.arrival+300000},
-  {i:0,field:'baggage',from:null,to:'7'},
- ],[landed],[{...landed,baggage:'7'}],[],base+4.5*3600000).length,0)
+  {i:0,field:'baggage',from:'7',to:'8'},
+ ],[landed],[{...landed,baggage:'8'}],[],base+4.5*3600000).length,0)
 })
 
 test('Rosaviatsia long closure fires immediately when T-3h window opens',async()=>{
@@ -1087,4 +1087,17 @@ test('4.0.37: T-5h pre-departure summary fires once & T-3h sends first gate + ai
  const ch=[{i:0,field:'gate',from:null,to:'20',at:t0-2*3600000},{i:0,field:'registration',from:null,to:'TC-JSK',at:t0-2*3600000}]
  assert.equal(filterChangesForTelegram(ch,[{...leg,gate:undefined,registration:undefined}],[leg],[],t0-4*3600000).length,0)
  assert.equal(filterChangesForTelegram(ch,[{...leg,gate:undefined,registration:undefined}],[leg],[],t0-2*3600000).length,2)
+ // Calm alerts: silent vs loud, >=15m delay threshold, and post-arrival baggage belt once
+ const {isSilentAlert}=await import('./agent-api.mjs')
+ assert.equal(isSilentAlert(ch),true)
+ assert.equal(isSilentAlert([{i:0,field:'gate',from:'20',to:'24'}]),false)
+ assert.equal(isSilentAlert([{i:0,field:'status',from:'По расписанию',to:'Посадка'}]),false)
+ // Jitter < 15m suppressed, >= 15m sent loudly
+ assert.equal(filterChangesForTelegram([{i:0,field:'depEstimate',from:t0,to:t0+10*60000}],[leg],[leg],[],t0-2*3600000).length,0)
+ assert.equal(filterChangesForTelegram([{i:0,field:'depEstimate',from:t0,to:t0+20*60000}],[leg],[leg],[],t0-2*3600000).length,1)
+ // Post-arrival first baggage belt passes once silently
+ const landedOld={...leg,arrActual:t0+4*3600000,baggage:undefined}
+ const landedNew={...landedOld,baggage:'7'}
+ assert.equal(filterChangesForTelegram([{i:0,field:'baggage',from:null,to:'7'}],[landedOld],[landedNew],[],t0+4*3600000+300000).length,1)
+ assert.equal(isSilentAlert([{i:0,field:'baggage',from:null,to:'7'}]),true)
 })
