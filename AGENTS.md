@@ -77,3 +77,5 @@ python skyguard-web/pages.py && python skyguard-web/verify-packages.py
 - Подписанный Play-бандл (когда запрошена сборка релиза) всегда напоминать с обоими путями:
   - `C:\Users\gena\AndroidStudioProjects\SkyObs-Play\app\build\outputs\bundle\play\app-play.aab`
   - `C:\Users\gena\AndroidStudioProjects\SkyObs-Play\docs\play\releases\<version>\SkyObs-play-<version>.aab`
+- Собранный Web-бандл `skyobs-pages.zip` после `python skyguard-web/pages.py` всегда дополнительно копировать в:
+  - `C:\Users\gena\AndroidStudioProjects\SkyGuardFlight\build\skyobs-pages.zip`

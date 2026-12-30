@@ -58,6 +58,129 @@ internal fun TrackedFlight.preDepartureLiveState(now: Long): PreDepartureLiveSta
     }
 }
 
+internal data class LiveTimelineGeometry(
+    val preBoardingLen: Int,
+    val boardingLen: Int,
+    val flightLen: Int,
+    val postArrivalLen: Int,
+    val boardingPoint: Int?,
+    val departurePoint: Int,
+    val arrivalPoint: Int,
+    val progress: Int,
+    val total: Int,
+    val zoomedPreDeparture: Boolean,
+)
+
+/**
+ * Chronological, flight-duration-proportional timeline for Android Live Updates (`Notification.ProgressStyle`).
+ *
+ * - Before boarding: suitcase icon moves steadily right from `0` to `boardingPoint` as boarding approaches.
+ * - Boarding window: ticket micro-symbol crosses `boardingPoint -> departurePoint`.
+ * - In flight: aircraft crosses `departurePoint -> arrivalPoint` proportional to real flight duration.
+ * - Post-arrival (35 min): short tail `arrivalPoint -> total` for baggage collection.
+ *
+ * On short flights (e.g. 1h), the 3h airport phase is naturally longer than the flight.
+ * On long-haul flights (e.g. 12h), before departure we gently zoom into the airport phase so the moving
+ * suitcase and boarding tick remain clearly legible; once airborne, true chronological proportions apply
+ * and the boarding tick is omitted if it would crowd the departure tick.
+ */
+internal fun computeLiveTimeline(
+    flight: TrackedFlight,
+    now: Long,
+    preWindowMinutes: Long = 180L,
+    postArrivalMinutes: Long = 35L,
+): LiveTimelineGeometry {
+    val totalUnits = 1000
+    val depMs = flight.departure?.expectedInstant?.toEpochMilli()
+    val arrMs = flight.arrival?.expectedInstant?.toEpochMilli()
+    if (depMs == null || arrMs == null || arrMs <= depMs) {
+        val pct = (flightProgress(flight, now).fraction * totalUnits).toInt().coerceIn(0, totalUnits)
+        return LiveTimelineGeometry(
+            preBoardingLen = 150,
+            boardingLen = 50,
+            flightLen = 700,
+            postArrivalLen = 100,
+            boardingPoint = 150,
+            departurePoint = 200,
+            arrivalPoint = 900,
+            progress = pct,
+            total = totalUnits,
+            zoomedPreDeparture = false,
+        )
+    }
+
+    val departed = flight.hasDeparted(now) || flight.status == FlightStatus.ARRIVED || flight.status == FlightStatus.EN_ROUTE
+    val preMin = preWindowMinutes.coerceAtLeast(60L)
+    val preState = flight.preDepartureLiveState(now)
+    val rawBoardMs = if (preState.phase == PreDepartureLivePhase.BEFORE_BOARDING) {
+        preState.countdownTargetMs ?: (depMs - TimeUnit.MINUTES.toMillis(40))
+    } else {
+        depMs - TimeUnit.MINUTES.toMillis(40)
+    }
+    val boardingLeadMin = ((depMs - rawBoardMs) / 60_000L).coerceIn(15L, (preMin - 15L).coerceAtLeast(20L))
+    val preBoardMin = (preMin - boardingLeadMin).coerceAtLeast(15L)
+    val actualFlightMin = ((arrMs - depMs) / 60_000L).coerceAtLeast(30L)
+    val postMin = postArrivalMinutes.coerceAtLeast(15L)
+
+    // Before departure on long-haul (>5h), zoom the airport portion by capping displayed flight weight to 240 min
+    // so the suitcase glide and boarding tick stay readable; once airborne, show full chronological proportions.
+    val zoomed = !departed && actualFlightMin > 300L
+    val displayFlightMin = if (zoomed) 240L else actualFlightMin
+    val totalMin = (preBoardMin + boardingLeadMin + displayFlightMin + postMin).toDouble()
+
+    var preBoardLen = ((preBoardMin / totalMin) * totalUnits).toInt().coerceAtLeast(10)
+    var boardLen = ((boardingLeadMin / totalMin) * totalUnits).toInt().coerceAtLeast(10)
+    var postLen = ((postMin / totalMin) * totalUnits).toInt().coerceAtLeast(15)
+    var flightLen = (totalUnits - preBoardLen - boardLen - postLen).coerceAtLeast(40)
+    // Normalize exact sum == totalUnits
+    val diff = totalUnits - (preBoardLen + boardLen + flightLen + postLen)
+    flightLen += diff
+
+    val depPoint = preBoardLen + boardLen
+    val arrPoint = depPoint + flightLen
+    // Omit boarding tick if boarding segment is too narrow (< 55 / 1000 = 5.5%) to avoid crowding departure tick
+    val showBoardingTick = boardLen >= 55
+    val boardingPoint = if (showBoardingTick) preBoardLen else null
+
+    val startMs = depMs - TimeUnit.MINUTES.toMillis(preMin)
+    val boardMs = depMs - TimeUnit.MINUTES.toMillis(boardingLeadMin)
+    val endMs = arrMs + TimeUnit.MINUTES.toMillis(postMin)
+
+    val progress = when {
+        now <= startMs -> 0
+        !departed && now < boardMs -> {
+            val f = (now - startMs).toDouble() / (boardMs - startMs).coerceAtLeast(1L).toDouble()
+            (f * preBoardLen).toInt().coerceIn(0, preBoardLen)
+        }
+        !departed -> {
+            val f = (now - boardMs).toDouble() / (depMs - boardMs).coerceAtLeast(1L).toDouble()
+            (preBoardLen + (f * boardLen).toInt()).coerceIn(preBoardLen, depPoint)
+        }
+        now < arrMs -> {
+            val f = flightProgress(flight, now).fraction.toDouble().coerceIn(0.0, 1.0)
+            (depPoint + (f * flightLen).toInt()).coerceIn(depPoint, arrPoint)
+        }
+        now < endMs -> {
+            val f = (now - arrMs).toDouble() / (endMs - arrMs).coerceAtLeast(1L).toDouble()
+            (arrPoint + (f * postLen).toInt()).coerceIn(arrPoint, totalUnits)
+        }
+        else -> totalUnits
+    }
+
+    return LiveTimelineGeometry(
+        preBoardingLen = preBoardLen,
+        boardingLen = boardLen,
+        flightLen = flightLen,
+        postArrivalLen = postLen,
+        boardingPoint = boardingPoint,
+        departurePoint = depPoint,
+        arrivalPoint = arrPoint,
+        progress = progress,
+        total = totalUnits,
+        zoomedPreDeparture = zoomed,
+    )
+}
+
 internal fun liveCountdownHeaderLabel(
     departed: Boolean,
     hasEta: Boolean,
@@ -258,7 +381,8 @@ internal object FlightLiveNotifications {
                     (rec?.segments?.getOrNull(sc.segment)?.seat ?: rec?.seat)
                         ?.trim()?.trimStart('0')?.takeIf { it.isNotBlank() && it != "-" }
                 }
-                val progressPct = (flightProgress(flight, now).fraction * 100).toInt().coerceIn(0, 100)
+                val timeline = computeLiveTimeline(flight, now)
+                val progressBucket = timeline.progress / 10
                 val prePhase = if (flight.hasDeparted(now)) null else flight.preDepartureLiveState(now).phase
                 val nextConn = if (flight.hasDeparted(now)) findNextConnection(flight, savedFlights) else null
                 val depFavt = if (!flight.hasDeparted(now)) repository.cachedFavtRestriction(flight.departure.airportKey()) else null
@@ -267,7 +391,7 @@ internal object FlightLiveNotifications {
                     incomingAircraftDelayLabel(flight, repository.cachedInboundAircraftLeg(flight, now))
                 } else null
                 val sig = listOf(
-                    flight.status?.name, flight.statusRaw, progressPct, prePhase?.name,
+                    flight.status?.name, flight.statusRaw, progressBucket, prePhase?.name,
                     flight.departure?.displayGate, flight.departure?.displayTerminal, flight.departure?.checkInDesk,
                     flight.departure?.departureClock(), flight.departure?.delayMinutes,
                     flight.arrival?.departureClock(), flight.arrival?.displayTerminal, flight.arrival?.baggageBelt,
@@ -326,7 +450,7 @@ internal object FlightLiveNotifications {
         val route = listOfNotNull(flight.departure.airportKey(), flight.arrival.airportKey()).joinToString(" → ")
         val progress = flightProgress(flight, now)
         val percentage = (progress.fraction * 100).toInt().coerceIn(0, 100)
-        val departed = flight.hasDeparted(now)
+        val departed = flight.hasDeparted(now) || flight.status == FlightStatus.ARRIVED || flight.status == FlightStatus.EN_ROUTE
         val remaining = flight.journeyRemaining(now)
         val preState = if (departed) null else flight.preDepartureLiveState(now)
         val eta = flight.arrival?.expectedInstant?.toEpochMilli()?.takeIf { departed && it > now }
@@ -493,7 +617,7 @@ internal object FlightLiveNotifications {
                 false
             }
             if (!appliedMetric) {
-                applyProgressStyle(builder, context, flight, percentage, departed, arrivingSoon, stageIcon)
+                applyProgressStyle(builder, context, flight, departed, arrivingSoon, stageIcon, now)
             }
             if (window.promote) {
                 if (eta == null) {
@@ -508,7 +632,8 @@ internal object FlightLiveNotifications {
                 builder.setRequestPromotedOngoing(true)
             }
         } else {
-            builder.setProgress(100, percentage, false)
+            val timeline = computeLiveTimeline(flight, now)
+            builder.setProgress(timeline.total, timeline.progress, false)
         }
         return builder.build()
     }
@@ -517,36 +642,43 @@ internal object FlightLiveNotifications {
         builder: Notification.Builder,
         context: Context,
         flight: TrackedFlight,
-        percentage: Int,
         departed: Boolean,
         arrivingSoon: Boolean,
         stageIcon: Int,
+        now: Long,
     ) {
         if (Build.VERSION.SDK_INT < 36) return
         val delayed = flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN
         val disrupted = flight.status == FlightStatus.CANCELED || flight.status == FlightStatus.DIVERTED
-        val preFlight = Notification.ProgressStyle.Segment(20)
-        val cruise = Notification.ProgressStyle.Segment(65)
-        val approach = Notification.ProgressStyle.Segment(15)
-        val depPoint = Notification.ProgressStyle.Point(20)
-        val appPoint = Notification.ProgressStyle.Point(85)
+        val tl = computeLiveTimeline(flight, now)
+        val preBoarding = Notification.ProgressStyle.Segment(tl.preBoardingLen)
+        val boardingSeg = Notification.ProgressStyle.Segment(tl.boardingLen)
+        val cruiseSeg = Notification.ProgressStyle.Segment(tl.flightLen)
+        val postSeg = Notification.ProgressStyle.Segment(tl.postArrivalLen)
+        val boardingPt = tl.boardingPoint?.let { Notification.ProgressStyle.Point(it) }
+        val depPoint = Notification.ProgressStyle.Point(tl.departurePoint)
+        val arrPoint = Notification.ProgressStyle.Point(tl.arrivalPoint)
         if (Build.VERSION.SDK_INT >= 37) {
             val activeTone = when {
                 disrupted -> Notification.SEMANTIC_STYLE_DANGER
                 delayed || flight.status == FlightStatus.GATE_CLOSED -> Notification.SEMANTIC_STYLE_CAUTION
                 else -> Notification.SEMANTIC_STYLE_INFO
             }
-            preFlight.setSemanticStyle(if (departed) Notification.SEMANTIC_STYLE_SAFE else activeTone)
-            cruise.setSemanticStyle(if (arrivingSoon) Notification.SEMANTIC_STYLE_SAFE else activeTone)
-            approach.setSemanticStyle(if (arrivingSoon) Notification.SEMANTIC_STYLE_INFO else Notification.SEMANTIC_STYLE_UNSPECIFIED)
+            val inBoarding = !departed && tl.progress >= tl.preBoardingLen
+            preBoarding.setSemanticStyle(if (departed || inBoarding) Notification.SEMANTIC_STYLE_SAFE else activeTone)
+            boardingSeg.setSemanticStyle(if (departed) Notification.SEMANTIC_STYLE_SAFE else activeTone)
+            cruiseSeg.setSemanticStyle(if (arrivingSoon) Notification.SEMANTIC_STYLE_SAFE else activeTone)
+            postSeg.setSemanticStyle(if (tl.progress >= tl.arrivalPoint) Notification.SEMANTIC_STYLE_INFO else Notification.SEMANTIC_STYLE_UNSPECIFIED)
+            boardingPt?.setSemanticStyle(if (departed || inBoarding) Notification.SEMANTIC_STYLE_SAFE else activeTone)
             depPoint.setSemanticStyle(if (departed) Notification.SEMANTIC_STYLE_SAFE else activeTone)
-            appPoint.setSemanticStyle(if (arrivingSoon) Notification.SEMANTIC_STYLE_INFO else Notification.SEMANTIC_STYLE_UNSPECIFIED)
+            arrPoint.setSemanticStyle(if (arrivingSoon || tl.progress >= tl.arrivalPoint) Notification.SEMANTIC_STYLE_INFO else Notification.SEMANTIC_STYLE_UNSPECIFIED)
         }
         val dotIcon = Icon.createWithResource(context, R.drawable.ic_stat_dot)
+        val points = listOfNotNull(boardingPt, depPoint, arrPoint)
         val style = Notification.ProgressStyle()
-            .setProgressSegments(listOf(preFlight, cruise, approach))
-            .setProgressPoints(listOf(depPoint, appPoint))
-            .setProgress(percentage)
+            .setProgressSegments(listOf(preBoarding, boardingSeg, cruiseSeg, postSeg))
+            .setProgressPoints(points)
+            .setProgress(tl.progress)
             .setStyledByProgress(true)
             .setProgressStartIcon(dotIcon)
             .setProgressEndIcon(dotIcon)

@@ -84,4 +84,50 @@ class FlightLiveNotificationsTest {
             appLanguageLocale = prev
         }
     }
+
+    @Test
+    fun computeLiveTimeline_movesSuitcaseRightBeforeBoarding_andScalesProportionally() {
+        val depMs = 1_800_000_000_000L
+        // 1-hour short flight: 3h airport phase is longer than the 1h flight itself
+        val shortFlight = sampleFlight(depMs).copy(
+            arrival = FlightEndpoint(
+                iata = "IST",
+                scheduledUtc = Instant.ofEpochMilli(depMs + TimeUnit.MINUTES.toMillis(60)).toString(),
+            ),
+        )
+        val t150 = computeLiveTimeline(shortFlight, depMs - TimeUnit.MINUTES.toMillis(150))
+        val t90 = computeLiveTimeline(shortFlight, depMs - TimeUnit.MINUTES.toMillis(90))
+        val t45 = computeLiveTimeline(shortFlight, depMs - TimeUnit.MINUTES.toMillis(45))
+        assertEquals(1000, t150.preBoardingLen + t150.boardingLen + t150.flightLen + t150.postArrivalLen)
+        assertTrue("Short flight airport wait must exceed 1h flight", t150.preBoardingLen + t150.boardingLen > t150.flightLen)
+        assertNotNull("Short flight shows boarding tick", t150.boardingPoint)
+        assertTrue("Suitcase moves right as boarding approaches", t150.progress < t90.progress && t90.progress < t45.progress)
+        assertTrue("Before boarding stays left of boarding tick", t45.progress <= t45.boardingPoint!!)
+
+        // 12-hour long-haul flight: zoomed before departure, true chronological once airborne (no crowded boarding tick)
+        val longFlight = sampleFlight(depMs).copy(
+            arrival = FlightEndpoint(
+                iata = "JFK",
+                scheduledUtc = Instant.ofEpochMilli(depMs + TimeUnit.HOURS.toMillis(12)).toString(),
+            ),
+        )
+        val longPre = computeLiveTimeline(longFlight, depMs - TimeUnit.MINUTES.toMillis(90))
+        assertTrue("Long-haul zooms pre-departure runway", longPre.zoomedPreDeparture)
+        assertNotNull("Zoomed pre-departure keeps boarding tick visible", longPre.boardingPoint)
+
+        val longAirborne = computeLiveTimeline(
+            longFlight.copy(status = FlightStatus.EN_ROUTE),
+            depMs + TimeUnit.HOURS.toMillis(4),
+        )
+        assertTrue("Airborne uses full chronological scale", !longAirborne.zoomedPreDeparture)
+        assertTrue("12h flight dominates chronological bar", longAirborne.flightLen > 700)
+        assertNull("12h airborne omits crowded boarding tick", longAirborne.boardingPoint)
+
+        // Post-arrival tail advances from arrivalPoint toward 1000
+        val postArr = computeLiveTimeline(
+            shortFlight.copy(status = FlightStatus.ARRIVED),
+            depMs + TimeUnit.MINUTES.toMillis(75),
+        )
+        assertTrue("Post-arrival moves into short tail", postArr.progress > postArr.arrivalPoint && postArr.progress < 1000)
+    }
 }
