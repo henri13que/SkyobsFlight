@@ -1079,8 +1079,13 @@ dialog{max-width:calc(100vw - 12px);max-height:calc(100dvh - 16px);overflow-y:au
   z-index:3;
   filter:drop-shadow(0 10px 16px rgba(12,24,41,.22));
 }
-.walletSpines + .passFaceShadow{
-  margin-top:-26px;
+.walletDeckSpines + .passList{
+  margin-top:-18px!important;
+  position:relative;
+  z-index:3;
+}
+.walletDeckSpines .walletSpine{
+  border-bottom:0!important;
 }
 article.passFace{
   padding:0!important;
