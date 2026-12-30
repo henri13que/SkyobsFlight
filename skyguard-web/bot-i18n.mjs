@@ -830,3 +830,13 @@ Object.assign(BOT_PACK["sr-Latn"], {"Tracking your flight — the pinned card up
 Object.assign(BOT_PACK["sr"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Пратим ваш лет — закачена картица се ажурира сама, јавићу се при важним променама."})
 Object.assign(BOT_PACK["de"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Ich verfolge deinen Flug — die angepinnte Karte aktualisiert sich automatisch, bei wichtigen Änderungen melde ich mich."})
 Object.assign(BOT_PACK["es"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Sigo tu vuelo — la tarjeta fijada se actualiza sola, te avisaré si hay cambios importantes."})
+
+// 4.0.37 Rosaviatsia arrival closure alert
+Object.assign(BOT_PACK["hr"], {"Arriving flight: ": "Dolazni let: "})
+Object.assign(BOT_PACK["bs"], {"Arriving flight: ": "Dolazni let: "})
+Object.assign(BOT_PACK["cnr-Latn"], {"Arriving flight: ": "Dolazni let: "})
+Object.assign(BOT_PACK["cnr-Cyrl"], {"Arriving flight: ": "Долазни лет: "})
+Object.assign(BOT_PACK["sr-Latn"], {"Arriving flight: ": "Dolazni let: "})
+Object.assign(BOT_PACK["sr"], {"Arriving flight: ": "Долазни лет: "})
+Object.assign(BOT_PACK["de"], {"Arriving flight: ": "Ankommender Flug: "})
+Object.assign(BOT_PACK["es"], {"Arriving flight: ": "Vuelo de llegada: "})

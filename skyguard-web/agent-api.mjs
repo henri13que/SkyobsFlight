@@ -529,7 +529,7 @@ function formatAlertText(changes,legs,lang=false){
   }
   return blocks.join('\n\n')
 }
-export function formatFavtDepartureAlert(flightNumber,airport,notice,lang=false){
+export function formatFavtDepartureAlert(flightNumber,airport,notice,lang=false,isArrival=false){
   const activeLang=normalizeBotLang(lang)
   const nonRu=activeLang!=='ru'
   const t=(ru,en)=>botTr(ru,en,activeLang)
@@ -545,7 +545,8 @@ export function formatFavtDepartureAlert(flightNumber,airport,notice,lang=false)
     :(nonRu?'⚠️ Rosaviatsia · '+code+': '+t('введены ограничения на приём и выпуск ВС','arrivals and departures are restricted'):'⚠️ Росавиация · '+code+': введены ограничения на приём и выпуск ВС')
   const when=notice?.at?shortDay(notice.at,'Europe/Moscow',activeLang)+', '+hm(notice.at,'Europe/Moscow',activeLang):''
   const posted=when?(nonRu?t('Сообщение от ','Posted ')+when+t(' МСК',' Moscow time'):'Сообщение от '+when+' МСК'):''
-  return [head,t('Рейс вылета: ','Departing flight: ')+num,posted,excerpt&&(nonRu?t('','Original message in Russian: '):'')+excerpt].filter(Boolean).join('\n')
+  const roleLabel=isArrival?t('Рейс прилёта: ','Arriving flight: '):t('Рейс вылета: ','Departing flight: ')
+  return [head,roleLabel+num,posted,excerpt&&(nonRu?t('','Original message in Russian: '):'')+excerpt].filter(Boolean).join('\n')
 }
 export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(),sendFn=telegramSend){
   if(!db||!favtData?.ok||!favtData?.byAirport)return 0
@@ -558,42 +559,47 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
     try{card=JSON.parse(s.card)}catch{continue}
     const legs=[card,...(Array.isArray(card.legs)?card.legs:[])]
     for(const leg of legs){
+      if(!leg||leg.arrActual||criticalStatus(leg.status)==='cancelled')continue
       const from=String(leg?.from||'').toUpperCase()
-      // Only departure airports in Russia inside [T-3h .. actual takeoff] trigger Rosaviatsia alerts.
-      // If the airport was restricted earlier and stays restricted when T-3h arrives, it is NOT yet in favt_sent so it fires immediately.
-      if(!from||!isRuAirportCode(from))continue
-      if(!isInPreDepartureWindow(leg,now))continue
-      const notice=favtData.byAirport[from]
-      if(!notice||!['restricted','approval','lifted'].includes(notice.state))continue
-      // Restrictions that no longer apply to departures are good news only for those who were told about them.
-      const kind=notice.partial?'partial':notice.state
-      const relief=kind==='lifted'||kind==='partial'
-      const at=Number(notice.at)||0
-      const {results:chats}=await db.prepare('SELECT chat, link_enc, lang FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(s.id).all()
-      if(!chats?.length)continue
-      const uniqueByChat=new Map()
-      for(const c of chats)if(!uniqueByChat.has(c.chat)||c.link_enc)uniqueByChat.set(c.chat,c)
-      const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async c=>{
-        const target=s.id+'/'+c.chat
-        const last=await db.prepare('SELECT fingerprint FROM favt_sent WHERE stream=? AND airport=? AND sent_at>? ORDER BY sent_at DESC,rowid DESC').bind(target,from,now-agentDay).first()
-        const [lastKind,lastAt]=String(last?.fingerprint||'').split('|')
-        // The same state again, or an older post from a copy of the channel that was cached elsewhere.
-        if(lastKind===kind||at&&Number(lastAt)>at||relief&&!['restricted','approval','partial'].includes(lastKind))return false
-        // Three places run this check. The row is claimed before sending, so only one of them sends.
-        const fp=kind+'|'+(at||String(notice.text||'').slice(0,80))
-        const claim=await db.prepare('INSERT OR IGNORE INTO favt_sent(stream,airport,fingerprint,sent_at) VALUES(?,?,?,?)').bind(target,from,fp,now).run()
-        if(!claim?.meta?.changes)return false
-        let delivered=false
-        try{
-          const rawTok=await decryptLinkToken(c.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
-          delivered=await sendFn(env,c.chat,formatFavtDepartureAlert(leg.number,from,notice,c.lang),buildAlertReplyMarkup(leg.number,[from],rawTok,PUBLIC_BASE,c.lang))
-        }finally{
-          // Not delivered: the next check tries again.
-          if(!delivered)await db.prepare('DELETE FROM favt_sent WHERE stream=? AND airport=? AND fingerprint=?').bind(target,from,fp).run()
-        }
-        return delivered
-      }))
-      sent+=outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
+      const to=String(leg?.to||'').toUpperCase()
+      // From T-3h before departure: watch Russian departure airport; once airborne: watch Russian arrival airport too.
+      const watchTargets=[]
+      if(from&&isRuAirportCode(from)&&isInPreDepartureWindow(leg,now))watchTargets.push({code:from,isArrival:false})
+      if(to&&isRuAirportCode(to)&&leg.depActual&&!leg.arrActual)watchTargets.push({code:to,isArrival:true})
+      for(const {code,isArrival} of watchTargets){
+        const notice=favtData.byAirport[code]
+        if(!notice||!['restricted','approval','lifted'].includes(notice.state))continue
+        // Restrictions that no longer apply to departures are good news only for those who were told about them.
+        const kind=notice.partial?'partial':notice.state
+        const relief=kind==='lifted'||(!isArrival&&kind==='partial')
+        const at=Number(notice.at)||0
+        const {results:chats}=await db.prepare('SELECT chat, link_enc, lang FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(s.id).all()
+        if(!chats?.length)continue
+        const uniqueByChat=new Map()
+        for(const c of chats)if(!uniqueByChat.has(c.chat)||c.link_enc)uniqueByChat.set(c.chat,c)
+        const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async c=>{
+          const target=s.id+'/'+c.chat
+          const last=await db.prepare('SELECT fingerprint FROM favt_sent WHERE stream=? AND airport=? AND sent_at>? ORDER BY sent_at DESC,rowid DESC').bind(target,code,now-agentDay).first()
+          const [lastKind,lastAt]=String(last?.fingerprint||'').split('|')
+          // The same state again, or an older post from a copy of the channel that was cached elsewhere.
+          if(lastKind===kind||at&&Number(lastAt)>at||relief&&!['restricted','approval','partial'].includes(lastKind))return false
+          // Three places run this check. The row is claimed before sending, so only one of them sends.
+          const fp=kind+'|'+(at||String(notice.text||'').slice(0,80))
+          const claim=await db.prepare('INSERT OR IGNORE INTO favt_sent(stream,airport,fingerprint,sent_at) VALUES(?,?,?,?)').bind(target,code,fp,now).run()
+          if(!claim?.meta?.changes)return false
+          let delivered=false
+          try{
+            const rawTok=await decryptLinkToken(c.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
+            // Closure / approval restrictions are ALWAYS LOUD (silent=false); lifting restrictions is silent (silent=true).
+            delivered=await sendFn(env,c.chat,formatFavtDepartureAlert(leg.number,code,notice,c.lang,isArrival),buildAlertReplyMarkup(leg.number,[code],rawTok,PUBLIC_BASE,c.lang),relief)
+          }finally{
+            // Not delivered: the next check tries again.
+            if(!delivered)await db.prepare('DELETE FROM favt_sent WHERE stream=? AND airport=? AND fingerprint=?').bind(target,code,fp).run()
+          }
+          return delivered
+        }))
+        sent+=outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
+      }
     }
   }
   return sent

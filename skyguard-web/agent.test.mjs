@@ -1100,4 +1100,19 @@ test('4.0.37: T-5h pre-departure summary fires once & T-3h sends first gate + ai
  const landedNew={...landedOld,baggage:'7'}
  assert.equal(filterChangesForTelegram([{i:0,field:'baggage',from:null,to:'7'}],[landedOld],[landedNew],[],t0+4*3600000+300000).length,1)
  assert.equal(isSilentAlert([{i:0,field:'baggage',from:null,to:'7'}]),true)
+ // Rosaviatsia closure during flight for Russian arrival airport fires LOUDLY (silent=false), lifting fires silently (silent=true)
+ const {checkAndNotifyFavtDepartures,agentDigest}=await import('./agent-api.mjs')
+ const fx=await fixture()
+ const airborneToRu={number:'TK0409',from:'IST',to:'VKO',departure:now-2*3600000,arrival:now+2*3600000,depActual:now-2*3600000,updated:now-300000}
+ await fx.call({op:'create',owner,token,card:airborneToRu,code})
+ await fx.env.AGENT_DB.prepare('INSERT INTO notes(viewer,chat,lang) VALUES(?,?,?)').bind(await agentDigest(token),'999','ru').run()
+ const sentLog=[]
+ const sendMock=async(_e,chat,text,_m,silent)=>{sentLog.push({chat,text,silent});return true}
+ const c1=await checkAndNotifyFavtDepartures(fx.env.AGENT_DB,{}, {ok:true,byAirport:{VKO:{state:'restricted',at:now,text:'Временные ограничения в VKO'}}}, now, sendMock)
+ assert.equal(c1,1)
+ assert.equal(sentLog[0].silent,false)
+ assert.match(sentLog[0].text,/Рейс прилёта: TK409/)
+ const c2=await checkAndNotifyFavtDepartures(fx.env.AGENT_DB,{}, {ok:true,byAirport:{VKO:{state:'lifted',at:now+600000,text:'Ограничения сняты'}}}, now+600000, sendMock)
+ assert.equal(c2,1)
+ assert.equal(sentLog[1].silent,true)
 })
