@@ -1,4 +1,4 @@
-import { translateText } from './i18n.mjs'
+import { tr, translateText, uiFormat } from './i18n.mjs'
 
 // Zero-network boarding pass enrichment:
 // 1) IATA 3-digit airline numeric ticket prefix lookup (validating carrier vs operating carrier)
@@ -281,30 +281,48 @@ export function isConfirmedWindowSeat(seat, aircraftModel = '') {
   return false
 }
 
-export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, aircraftModel = '', aircraftReg = '') {
+export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, aircraftModel = '', aircraftReg = '', lang = 'ru') {
   const s = String(seat || '').trim().toUpperCase().replace(/^0+/, '')
   const m = /^(\d{1,2})([A-K])$/.exec(s)
   if (!m) return null
   const col = m[2]
   const layout = detectCabinLayout(aircraftModel)
+  const loc = (ru, en) => tr(ru, en, lang)
   let position
   if (layout === 'regional_2_2') {
-    position = (col === 'A' || col === 'D') ? 'окно' : (col === 'B' || col === 'C') ? 'проход' : `место ${col}`
+    position = (col === 'A' || col === 'D') ? loc('окно', 'window')
+      : (col === 'B' || col === 'C') ? loc('проход', 'aisle')
+        : uiFormat(loc('место %1$s', 'seat %1$s'), col)
   } else if (layout === 'regional_2_3') {
-    position = (col === 'A' || col === 'F') ? 'окно' : col === 'E' ? 'у окна / середина' : (col === 'C' || col === 'D') ? 'проход' : 'середина / проход'
+    position = (col === 'A' || col === 'F') ? loc('окно', 'window')
+      : col === 'E' ? loc('у окна / середина', 'window / middle')
+        : (col === 'C' || col === 'D') ? loc('проход', 'aisle')
+          : loc('середина / проход', 'middle / aisle')
   } else if (layout === 'narrow_3_3') {
-    position = (col === 'A' || col === 'F') ? 'окно' : (col === 'B' || col === 'E') ? 'середина' : (col === 'C' || col === 'D') ? 'проход' : `место ${col}`
+    position = (col === 'A' || col === 'F') ? loc('окно', 'window')
+      : (col === 'B' || col === 'E') ? loc('середина', 'middle')
+        : (col === 'C' || col === 'D') ? loc('проход', 'aisle')
+          : uiFormat(loc('место %1$s', 'seat %1$s'), col)
   } else if (layout === 'wide') {
-    position = (col === 'A' || col === 'K') ? 'окно' : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? 'проход' : (col === 'E' || col === 'F') ? 'середина' : 'середина / окно (зависит от компоновки)'
+    position = (col === 'A' || col === 'K') ? loc('окно', 'window')
+      : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? loc('проход', 'aisle')
+        : (col === 'E' || col === 'F') ? loc('середина', 'middle')
+          : loc('середина / окно (зависит от компоновки)', 'middle / window (layout varies)')
   } else {
-    position = (col === 'A' || col === 'F' || col === 'K') ? 'окно' : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? 'проход (или у окна на малых бортах)' : 'середина'
+    position = (col === 'A' || col === 'F' || col === 'K') ? loc('окно', 'window')
+      : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? loc('проход (или у окна на малых бортах)', 'aisle (or window on small jets)')
+        : loc('середина', 'middle')
   }
   const side = layout === 'regional_2_2'
     ? (col <= 'B' ? 'left' : 'right')
     : layout === 'wide'
       ? (col <= 'C' ? 'left' : col >= 'H' ? 'right' : 'center')
       : (col <= 'C' ? 'left' : 'right')
-  const sideLabel = side === 'left' ? 'левый борт' : side === 'right' ? 'правый борт' : 'центральный блок'
+  const sideLabel = side === 'left'
+    ? loc('левый борт', 'left side')
+    : side === 'right'
+      ? loc('правый борт', 'right side')
+      : loc('центральный блок', 'center block')
 
   let sunNote = ''
   if (side !== 'center' && fromPort && toPort && Number.isFinite(fromPort[3]) && Number.isFinite(toPort[3]) && Number.isFinite(depMs) && depMs > 0) {
@@ -313,15 +331,15 @@ export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, ai
     const midLon = (fromPort[4] + toPort[4]) / 2
     const sun = approxSolarAzimuth(midLat, midLon, depMs + 3600000)
     if (sun.night) {
-      sunNote = 'в полёте темно'
+      sunNote = loc('в полёте темно', 'night flight')
     } else {
       const rel = ((sun.azimuth - brg) + 360) % 360
       if (rel > 20 && rel < 160) {
-        sunNote = side === 'right' ? 'солнце справа (в окно)' : 'тень (солнце с другого борта)'
+        sunNote = side === 'right' ? loc('солнце справа (в окно)', 'sun on right (window)') : loc('тень (солнце с другого борта)', 'shade (sun on opposite side)')
       } else if (rel > 200 && rel < 340) {
-        sunNote = side === 'left' ? 'солнце слева (в окно)' : 'тень (солнце с другого борта)'
+        sunNote = side === 'left' ? loc('солнце слева (в окно)', 'sun on left (window)') : loc('тень (солнце с другого борта)', 'shade (sun on opposite side)')
       } else {
-        sunNote = 'солнце по курсу / сзади'
+        sunNote = loc('солнце по курсу / сзади', 'sun ahead / behind')
       }
     }
   }
@@ -329,12 +347,12 @@ export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, ai
   const modelTrim = String(aircraftModel || '').trim()
   const regTrim = String(aircraftReg || '').trim()
   const sourceTag = regTrim && modelTrim
-    ? `подтверждено: ${regTrim} (${modelTrim})`
+    ? uiFormat(loc('подтверждено: %1$s (%2$s)', 'confirmed: %1$s (%2$s)'), regTrim, modelTrim)
     : regTrim
-      ? `подтверждено по борту ${regTrim}`
+      ? uiFormat(loc('подтверждено по борту %1$s', 'confirmed tail %1$s'), regTrim)
       : modelTrim
-        ? `предполагаемый борт: ${modelTrim}`
-        : 'приблизительно, тип борта пока неизвестен'
+        ? uiFormat(loc('предполагаемый борт: %1$s', 'estimated aircraft: %1$s'), modelTrim)
+        : loc('приблизительно, тип борта пока неизвестен', 'approx., aircraft type unknown')
 
   return {
     position,

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { airlineByNumericCode, parsePassText, describeSeat, isConfirmedWindowSeat } from './pass-enrich.mjs'
+import { SUPPORTED_LANGS } from './i18n.mjs'
 
 test('airlineByNumericCode resolves major ticket prefixes', () => {
   assert.equal(airlineByNumericCode('421'), 'S7 Airlines')
@@ -73,4 +74,25 @@ test('isConfirmedWindowSeat returns true only when aircraft layout confirms a wi
   assert.equal(isConfirmedWindowSeat('12D', 'Embraer E195'), true)
   assert.equal(isConfirmedWindowSeat('12D', 'Airbus A320'), false)
   assert.equal(isConfirmedWindowSeat('24K', 'Boeing 777-300ER'), true)
+})
+
+test('describeSeat localizes position, side, sun and aircraft across all 10 languages', () => {
+  const svo = ['Moscow', '', 'Europe/Moscow', 55.97, 37.41, 'UUEE', 'RU']
+  const ist = ['Istanbul', '', 'Europe/Istanbul', 41.27, 28.75, 'LTFM', 'TR']
+  const day = Date.parse('2026-06-21T09:00:00Z')
+  const expectedWindow = {
+    ru: 'окно', en: 'window', de: 'Fenster', es: 'ventanilla',
+    hr: 'prozor', bs: 'prozor', 'cnr-Latn': 'prozor', 'cnr-Cyrl': 'прозор', 'sr-Latn': 'prozor', sr: 'прозор',
+  }
+  for (const lang of SUPPORTED_LANGS) {
+    const out = describeSeat('14A', svo, ist, day, 'Airbus A321', 'VP-BZZ', lang)
+    assert.ok(out && out.label.includes(expectedWindow[lang]), `${lang} expected ${expectedWindow[lang]} in ${out?.label}`)
+    if (!['ru', 'sr', 'cnr-Cyrl'].includes(lang)) {
+      assert.equal(/[А-Яа-яЁё]/.test(out.label), false, `${lang} leaked Cyrillic: ${out.label}`)
+    }
+    if (lang !== 'en') {
+      assert.equal(out.label.includes('left side'), false, `${lang} leaked English left side: ${out.label}`)
+      assert.equal(out.label.includes('confirmed:'), false, `${lang} leaked English confirmed: ${out.label}`)
+    }
+  }
 })

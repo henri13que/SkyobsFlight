@@ -1465,7 +1465,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const bRow = el(extraFold, 'div', '', 'passBadgeRow')
         for (const [kind, label] of badges) el(bRow, 'span', label, 'passMiniBadge ' + kind)
       }
-      const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '')
+      const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '', lang)
       if (seatInfo) el(extraFold, 'small', `${t('Место', 'Seat')} ${view.seat}: ${seatInfo.label}`, 'passHintLine')
       if (view.docCheckStatus) {
         el(extraFold, 'small', t('Документы', 'Documents') + ': ' + localizedBcbpLabel(bcbpDocCheckStatusRu, view.docCheckStatus, lang), view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')

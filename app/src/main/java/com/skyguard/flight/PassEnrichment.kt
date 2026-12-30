@@ -254,67 +254,45 @@ object SeatHint {
         depInstantMs: Long? = null,
         aircraftModel: String? = null,
         aircraftReg: String? = null,
-        english: Boolean = false,
+        english: Boolean? = null,
     ): String? {
         val cleaned = seat?.trim()?.uppercase()?.trimStart('0').orEmpty()
         val m = seatRe.matchEntire(cleaned) ?: return null
         val col = m.groupValues[2][0]
         val layout = detectLayout(aircraftModel)
-        val position = if (english) when (layout) {
+        fun loc(ru: String, en: String): String = when (english) {
+            true -> en
+            false -> ru
+            null -> tr(ru, en)
+        }
+        val position = when (layout) {
             CabinLayout.REGIONAL_2_2 -> when (col) {
-                'A', 'D' -> "window"
-                'B', 'C' -> "aisle"
-                else -> "seat $col"
+                'A', 'D' -> loc("окно", "window")
+                'B', 'C' -> loc("проход", "aisle")
+                else -> loc("место %1\$s", "seat %1\$s").format(java.util.Locale.ROOT, col.toString())
             }
             CabinLayout.REGIONAL_2_3 -> when (col) {
-                'A', 'F', 'E' -> if (col == 'E') "window / middle" else "window"
-                'C', 'D' -> "aisle"
-                else -> "middle / aisle"
+                'A', 'F' -> loc("окно", "window")
+                'E' -> loc("у окна / середина", "window / middle")
+                'C', 'D' -> loc("проход", "aisle")
+                else -> loc("середина / проход", "middle / aisle")
             }
             CabinLayout.NARROW_3_3 -> when (col) {
-                'A', 'F' -> "window"
-                'B', 'E' -> "middle"
-                'C', 'D' -> "aisle"
-                else -> "seat $col"
+                'A', 'F' -> loc("окно", "window")
+                'B', 'E' -> loc("середина", "middle")
+                'C', 'D' -> loc("проход", "aisle")
+                else -> loc("место %1\$s", "seat %1\$s").format(java.util.Locale.ROOT, col.toString())
             }
             CabinLayout.WIDE_BODY -> when (col) {
-                'A', 'K' -> "window"
-                'C', 'D', 'G', 'H' -> "aisle"
-                'E', 'F' -> "middle"
-                else -> "middle / window (layout varies)"
+                'A', 'K' -> loc("окно", "window")
+                'C', 'D', 'G', 'H' -> loc("проход", "aisle")
+                'E', 'F' -> loc("середина", "middle")
+                else -> loc("середина / окно (зависит от компоновки)", "middle / window (layout varies)")
             }
             CabinLayout.UNKNOWN -> when (col) {
-                'A', 'F', 'K' -> "window"
-                'C', 'D', 'G', 'H' -> "aisle (or window on small jets)"
-                else -> "middle"
-            }
-        } else when (layout) {
-            CabinLayout.REGIONAL_2_2 -> when (col) {
-                'A', 'D' -> "окно"
-                'B', 'C' -> "проход"
-                else -> "место $col"
-            }
-            CabinLayout.REGIONAL_2_3 -> when (col) {
-                'A', 'F', 'E' -> if (col == 'E') "у окна / середина" else "окно"
-                'C', 'D' -> "проход"
-                else -> "середина / проход"
-            }
-            CabinLayout.NARROW_3_3 -> when (col) {
-                'A', 'F' -> "окно"
-                'B', 'E' -> "середина"
-                'C', 'D' -> "проход"
-                else -> "место $col"
-            }
-            CabinLayout.WIDE_BODY -> when (col) {
-                'A', 'K' -> "окно"
-                'C', 'D', 'G', 'H' -> "проход"
-                'E', 'F' -> "середина"
-                else -> "середина / окно (зависит от компоновки)"
-            }
-            CabinLayout.UNKNOWN -> when (col) {
-                'A', 'F', 'K' -> "окно"
-                'C', 'D', 'G', 'H' -> "проход (или у окна на малых бортах)"
-                else -> "середина"
+                'A', 'F', 'K' -> loc("окно", "window")
+                'C', 'D', 'G', 'H' -> loc("проход (или у окна на малых бортах)", "aisle (or window on small jets)")
+                else -> loc("середина", "middle")
             }
         }
         val side = when (layout) {
@@ -322,49 +300,36 @@ object SeatHint {
             CabinLayout.WIDE_BODY -> if (col <= 'C') "left" else if (col >= 'H') "right" else "center"
             else -> if (col <= 'C') "left" else "right"
         }
-        val sideLabel = if (english) when (side) {
-            "left" -> "left side"
-            "right" -> "right side"
-            else -> "center block"
-        } else when (side) {
-            "left" -> "левый борт"
-            "right" -> "правый борт"
-            else -> "центральный блок"
+        val sideLabel = when (side) {
+            "left" -> loc("левый борт", "left side")
+            "right" -> loc("правый борт", "right side")
+            else -> loc("центральный блок", "center block")
         }
         val sunNote = if (side != "center" && fromLat != null && fromLon != null && toLat != null && toLon != null && depInstantMs != null && depInstantMs > 0L) {
             val brg = initialBearing(fromLat, fromLon, toLat, toLon)
             val sun = approxSolarAzimuth((fromLat + toLat) / 2.0, (fromLon + toLon) / 2.0, depInstantMs + 3_600_000L)
             if (sun == null) {
-                if (english) "night flight" else "в полёте темно"
+                loc("в полёте темно", "night flight")
             } else {
                 val rel = ((sun - brg) + 360.0) % 360.0
                 when {
-                    rel in 20.0..160.0 -> if (english) {
-                        if (side == "right") "sun on right (window)" else "shade (sun on opposite side)"
-                    } else {
-                        if (side == "right") "солнце справа (в окно)" else "тень (солнце с другого борта)"
-                    }
-                    rel in 200.0..340.0 -> if (english) {
-                        if (side == "left") "sun on left (window)" else "shade (sun on opposite side)"
-                    } else {
-                        if (side == "left") "солнце слева (в окно)" else "тень (солнце с другого борта)"
-                    }
-                    else -> if (english) "sun ahead / behind" else "солнце по курсу / сзади"
+                    rel in 20.0..160.0 ->
+                        if (side == "right") loc("солнце справа (в окно)", "sun on right (window)")
+                        else loc("тень (солнце с другого борта)", "shade (sun on opposite side)")
+                    rel in 200.0..340.0 ->
+                        if (side == "left") loc("солнце слева (в окно)", "sun on left (window)")
+                        else loc("тень (солнце с другого борта)", "shade (sun on opposite side)")
+                    else -> loc("солнце по курсу / сзади", "sun ahead / behind")
                 }
             }
         } else null
         val modelTrim = aircraftModel?.trim()?.takeIf(String::isNotBlank)
         val regTrim = aircraftReg?.trim()?.takeIf(String::isNotBlank)
-        val sourceTag = if (english) when {
-            regTrim != null && modelTrim != null -> "confirmed: $regTrim ($modelTrim)"
-            regTrim != null -> "confirmed tail $regTrim"
-            modelTrim != null -> "estimated aircraft: $modelTrim"
-            else -> "approx., aircraft type unknown"
-        } else when {
-            regTrim != null && modelTrim != null -> "подтверждено: $regTrim ($modelTrim)"
-            regTrim != null -> "подтверждено по борту $regTrim"
-            modelTrim != null -> "предполагаемый борт: $modelTrim"
-            else -> "приблизительно, тип борта пока неизвестен"
+        val sourceTag = when {
+            regTrim != null && modelTrim != null -> loc("подтверждено: %1\$s (%2\$s)", "confirmed: %1\$s (%2\$s)").format(java.util.Locale.ROOT, regTrim, modelTrim)
+            regTrim != null -> loc("подтверждено по борту %1\$s", "confirmed tail %1\$s").format(java.util.Locale.ROOT, regTrim)
+            modelTrim != null -> loc("предполагаемый борт: %1\$s", "estimated aircraft: %1\$s").format(java.util.Locale.ROOT, modelTrim)
+            else -> loc("приблизительно, тип борта пока неизвестен", "approx., aircraft type unknown")
         }
         return listOfNotNull(position, sideLabel, sunNote).joinToString(" · ") + " · $sourceTag"
     }
