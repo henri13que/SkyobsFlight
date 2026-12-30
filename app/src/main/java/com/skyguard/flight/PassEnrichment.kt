@@ -153,28 +153,54 @@ object PassTextExtractor {
     private val bagShortRe = Regex("""\b([1-3]PC|[1-3]\s*[x×]\s*\d{2}\s*(?:кг|kg))\b""", RegexOption.IGNORE_CASE)
     private val carryRe = Regex("""(?:ручная\s*кладь|carry[\s-]*on|cabin\s*bag)[:\s]*(\d{1,2}\s*(?:кг|kg|pc))""", RegexOption.IGNORE_CASE)
     private val fareRe = Regex("""(?:тариф|fare(?:\s*basis|\s*code|\s*class)?)[:\s]*([A-Z0-9]{2,10})""", RegexOption.IGNORE_CASE)
-    private val gateRe = Regex("""(?:выход|гейт|gate)[:\s#-]*([A-Z]?\d{1,3}[A-Z]?)\b""", RegexOption.IGNORE_CASE)
-    private val termRe = Regex("""(?:терминал|terminal)[:\s#-]*([A-Z0-9]{1,4})\b""", RegexOption.IGNORE_CASE)
+    private val gateRe = Regex("""(?:выход|гейт|gate)[ \t:#-]*([A-Z]?\d{1,3}[A-Z]?)\b""", RegexOption.IGNORE_CASE)
+    private val termRe = Regex("""(?:терминал|terminal)[ \t:#-]*([A-Z0-9]{1,4})\b""", RegexOption.IGNORE_CASE)
+    private val seatLabelRe = Regex("""(?:место|seat)[ \t:#-]*(\d{1,2}[A-K])\b""", RegexOption.IGNORE_CASE)
     private val pnrRe = Regex("""(?:pnr|код\s*брони(?:рования)?|бронь|booking\s*(?:ref|code)|confirmation)[:\s#-]*([A-Z0-9]{5,8})\b""", RegexOption.IGNORE_CASE)
     private val selfTransferRe = Regex("""(self[\s-]*transfer|самостоятельн\w*\s*пересадк|отдельн\w*\s*билет|separate\s*tickets?|не\s*единый\s*билет|kiwi\.com|re-check\s*baggage|забрать\s*и\s*сдать\s*багаж)""", RegexOption.IGNORE_CASE)
     private val singleTicketRe = Regex("""(единый\s*билет|single\s*ticket|through[\s-]*check|сквозн\w*\s*регистрац|interline)""", RegexOption.IGNORE_CASE)
     private val ssssRe = Regex("""\bSSSS\b""", RegexOption.IGNORE_CASE)
 
-    fun extract(rawText: String?): ExtractedPassDetails? {
+    private val fieldStopWords = setOf(
+        "GATE", "SEAT", "TERM", "TERMINAL", "BOARD", "BOARDING", "TIME", "GROUP", "ZONE",
+        "FLIGHT", "DATE", "SEQ", "CLASS", "CABIN", "FROM", "TO", "PNR", "PASS", "NAME",
+        "BAG", "BAGGAGE", "DESK", "CHECK", "OPEN", "CLOSE", "CLOSES", "INFO", "TBD", "TBA",
+        "NONE", "NULL", "ВЫХОД", "ГЕЙТ", "МЕСТО", "ТЕРМ", "ПОСАДКА", "РЕЙС", "ЗОНА", "ГРУППА",
+    )
+    private val validTerminalRe = Regex("""^(?:T?[0-9]{1,2}[A-Z]?|[A-Z]{1,2}|INTL|DOM)$""")
+    private val validGateRe = Regex("""^[A-Z]?\d{1,3}[A-Z]?$""")
+
+    fun sanitizeTerminal(raw: String?): String? {
+        val clean = raw?.trim()?.uppercase()?.takeIf(String::isNotEmpty) ?: return null
+        if (clean in fieldStopWords) return null
+        return clean.takeIf { validTerminalRe.matches(it) }
+    }
+
+    fun sanitizeGate(raw: String?, seat: String? = null): String? {
+        val clean = raw?.trim()?.uppercase()?.takeIf(String::isNotEmpty) ?: return null
+        if (clean in fieldStopWords) return null
+        if (!validGateRe.matches(clean)) return null
+        val normSeat = seat?.trim()?.uppercase()?.trimStart('0')
+        if (!normSeat.isNullOrBlank() && clean.trimStart('0') == normSeat) return null
+        return clean
+    }
+
+    fun extract(rawText: String?, knownSeat: String? = null): ExtractedPassDetails? {
         val text = rawText?.takeIf(String::isNotBlank) ?: return null
         val et = eTicketRe.find(text)
         val numCode = et?.groupValues?.getOrNull(1)
+        val detectedSeat = knownSeat ?: seatLabelRe.find(text)?.groupValues?.getOrNull(1)
         val result = ExtractedPassDetails(
             eTicket = et?.let { "${it.groupValues[1]}-${it.groupValues[2]}" },
             airlineNumericCode = numCode,
             validatingCarrier = AirlineTicketPrefix.nameFor(numCode),
             boardingTime = boardRe.find(text)?.groupValues?.getOrNull(1)?.padStart(5, '0'),
-            boardingGroup = groupRe.find(text)?.groupValues?.getOrNull(1)?.uppercase(),
+            boardingGroup = groupRe.find(text)?.groupValues?.getOrNull(1)?.uppercase()?.takeUnless { it in fieldStopWords },
             baggage = (bagRe.find(text) ?: bagShortRe.find(text))?.groupValues?.getOrNull(1)?.replace(Regex("""\s+"""), " ")?.trim()?.uppercase(),
             carryOn = carryRe.find(text)?.groupValues?.getOrNull(1)?.replace(Regex("""\s+"""), " ")?.trim()?.uppercase(),
-            fareCode = fareRe.find(text)?.groupValues?.getOrNull(1)?.uppercase(),
-            gate = gateRe.find(text)?.groupValues?.getOrNull(1)?.uppercase(),
-            terminal = termRe.find(text)?.groupValues?.getOrNull(1)?.uppercase(),
+            fareCode = fareRe.find(text)?.groupValues?.getOrNull(1)?.uppercase()?.takeUnless { it in fieldStopWords },
+            gate = sanitizeGate(gateRe.find(text)?.groupValues?.getOrNull(1), detectedSeat),
+            terminal = sanitizeTerminal(termRe.find(text)?.groupValues?.getOrNull(1)),
             pnr = pnrRe.find(text)?.groupValues?.getOrNull(1)?.uppercase(),
             ticketLinkType = when {
                 selfTransferRe.containsMatchIn(text) -> "self_transfer"

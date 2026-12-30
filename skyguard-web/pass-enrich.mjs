@@ -149,7 +149,29 @@ export function localizedBcbpLabel(decode, code, lang) {
   return label === String(code ?? '').trim().toUpperCase() ? label : translateText(label, lang)
 }
 
-export function parsePassText(rawText) {
+const PASS_FIELD_STOP_WORDS = new Set([
+  'GATE', 'SEAT', 'TERM', 'TERMINAL', 'BOARD', 'BOARDING', 'TIME', 'GROUP', 'ZONE',
+  'FLIGHT', 'DATE', 'SEQ', 'CLASS', 'CABIN', 'FROM', 'TO', 'PNR', 'PASS', 'NAME',
+  'BAG', 'BAGGAGE', 'DESK', 'CHECK', 'OPEN', 'CLOSE', 'CLOSES', 'INFO', 'TBD', 'TBA',
+  'NONE', 'NULL', 'ВЫХОД', 'ГЕЙТ', 'МЕСТО', 'ТЕРМ', 'ПОСАДКА', 'РЕЙС', 'ЗОНА', 'ГРУППА',
+])
+
+export function sanitizePassTerminal(raw) {
+  const clean = String(raw || '').trim().toUpperCase()
+  if (!clean || PASS_FIELD_STOP_WORDS.has(clean)) return ''
+  return /^(?:T?[0-9]{1,2}[A-Z]?|[A-Z]{1,2}|INTL|DOM)$/.test(clean) ? clean : ''
+}
+
+export function sanitizePassGate(raw, seat = '') {
+  const clean = String(raw || '').trim().toUpperCase()
+  if (!clean || PASS_FIELD_STOP_WORDS.has(clean)) return ''
+  if (!/^[A-Z]?\d{1,3}[A-Z]?$/.test(clean)) return ''
+  const normSeat = String(seat || '').trim().toUpperCase().replace(/^0+/, '')
+  if (normSeat && clean.replace(/^0+/, '') === normSeat) return ''
+  return clean
+}
+
+export function parsePassText(rawText, knownSeat = '') {
   const text = String(rawText || '')
   if (!text.trim()) return null
   const out = {}
@@ -167,8 +189,8 @@ export function parsePassText(rawText) {
   if (board) out.boarding = board[1].padStart(5, '0')
 
   // Boarding group / zone
-  const grp = /(?:групп[аы]\s*посадки|зон[аы]\s*посадки|boarding\s*(?:group|zone)|group|zone)[:\s#-]*([A-Z0-9]{1,4})/i.exec(text)
-  if (grp) out.boardingGroup = grp[1].toUpperCase()
+  const grp = /(?:групп[аы]\s*посадки|зон[аы]\s*посадки|boarding\s*(?:group|zone)|group|zone)[ \t:#-]*([A-Z0-9]{1,4})/i.exec(text)
+  if (grp && !PASS_FIELD_STOP_WORDS.has(grp[1].toUpperCase())) out.boardingGroup = grp[1].toUpperCase()
 
   // Checked baggage (e.g. 23 кг, 23kg, 1PC, 2x23kg)
   const bag = /(?:багаж|checked\s*bag(?:gage)?|baggage)[:\s]*([0-9]+\s*(?:x\s*[0-9]+\s*)?(?:кг|kg|pc|шт|мест[ао]?))/i.exec(text)
@@ -180,14 +202,18 @@ export function parsePassText(rawText) {
   if (carry) out.carryOn = carry[1].replace(/\s+/g, ' ').trim().toUpperCase()
 
   // Fare code / family (e.g. Тариф: YFLEX, Fare basis: SOWRU)
-  const fare = /(?:тариф|fare(?:\s*basis|\s*code|\s*class)?)[:\s]*([A-Z0-9]{2,10})/i.exec(text)
-  if (fare) out.fareCode = fare[1].toUpperCase()
+  const fare = /(?:тариф|fare(?:\s*basis|\s*code|\s*class)?)[ \t:]*([A-Z0-9]{2,10})/i.exec(text)
+  if (fare && !PASS_FIELD_STOP_WORDS.has(fare[1].toUpperCase())) out.fareCode = fare[1].toUpperCase()
 
-  // Gate & Terminal
-  const gate = /(?:выход|гейт|gate)[:\s#-]*([A-Z]?\d{1,3}[A-Z]?)\b/i.exec(text)
-  if (gate) out.gate = gate[1].toUpperCase()
-  const term = /(?:терминал|terminal)[:\s#-]*([A-Z0-9]{1,4})\b/i.exec(text)
-  if (term) out.terminal = term[1].toUpperCase()
+  // Gate & Terminal (ignore column headers like "TERMINAL GATE" and never steal seat as gate)
+  const seatMatch = /(?:место|seat)[ \t:#-]*(\d{1,2}[A-K])\b/i.exec(text)
+  const detectedSeat = knownSeat || (seatMatch ? seatMatch[1] : '')
+  const gate = /(?:выход|гейт|gate)[ \t:#-]*([A-Z]?\d{1,3}[A-Z]?)\b/i.exec(text)
+  const cleanGate = gate ? sanitizePassGate(gate[1], detectedSeat) : ''
+  if (cleanGate) out.gate = cleanGate
+  const term = /(?:терминал|terminal)[ \t:#-]*([A-Z0-9]{1,4})\b/i.exec(text)
+  const cleanTerm = term ? sanitizePassTerminal(term[1]) : ''
+  if (cleanTerm) out.terminal = cleanTerm
 
   // PNR / Booking reference
   const pnr = /(?:pnr|код\s*брони(?:рования)?|бронь|booking\s*(?:ref|code)|confirmation)[:\s#-]*([A-Z0-9]{5,8})\b/i.exec(text)

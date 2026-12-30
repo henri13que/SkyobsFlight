@@ -1640,12 +1640,7 @@ private fun BoardingFaceAirport(
 
 @Composable
 internal fun PassInfoRows(pass: BoardingPass, flight: TrackedFlight?) {
-    val issuedGate = pass.pkPassFlightFields?.departureGate
-    val currentGate = flight?.departure?.displayGate
-    if (!issuedGate.isNullOrBlank() && !currentGate.isNullOrBlank() && !issuedGate.equals(currentGate, true)) {
-        Text(stringResource(R.string.gate_change320, issuedGate, currentGate),
-            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
-    }
+    // Gate/terminal differences are already reported once in PassControls (live flight takes precedence).
     flight?.let {
         KeyValueRow(stringResource(R.string.ui_status), LocalContext.current.flightStatus(it.status, it.statusRaw))
         val depLive = it.departure?.actualInstant ?: it.departure?.revisedInstant

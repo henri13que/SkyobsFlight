@@ -71,8 +71,8 @@ internal fun BoardingPass.passDifferences(flight: TrackedFlight?): List<Pair<Int
         return if (a.equals(b, true)) null else label to (a to b)
     }
     return listOfNotNull(
-        difference(R.string.ui_gate, fields.departureGate, departure.displayGate),
-        difference(R.string.ui_terminal, fields.departureTerminal, departure.displayTerminal),
+        difference(R.string.ui_gate, PassTextExtractor.sanitizeGate(fields.departureGate, seat), departure.displayGate),
+        difference(R.string.ui_terminal, PassTextExtractor.sanitizeTerminal(fields.departureTerminal), departure.displayTerminal),
         difference(R.string.sg_departure, fields.departureTime, departure.departureClock()),
     )
 }

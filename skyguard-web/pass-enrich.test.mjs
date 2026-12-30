@@ -51,3 +51,16 @@ test('describeSeat gives offline side, position and approximate sun hint', () =>
   assert.equal(conf.confirmed, true)
   assert.match(conf.label, /подтверждено: VP-BZZ \(Embraer E195\)/)
 })
+
+test('parsePassText rejects column headers like TERMINAL GATE and never steals passenger seat as gate', () => {
+  const tkOcr = 'TURKISH AIRLINES\nTERMINAL GATE SEAT\nA 20 14C\nBOARDING TIME 04:10\nBAGGAGE 20KG'
+  const res = parsePassText(tkOcr, '14C')
+  assert.equal(res.terminal, undefined)
+  assert.equal(res.gate, undefined)
+  assert.equal(res.boarding, '04:10')
+  assert.equal(res.baggage, '20KG')
+
+  const valid = parsePassText('Terminal: A\nGate: 20\nSeat: 14C', '14C')
+  assert.equal(valid.terminal, 'A')
+  assert.equal(valid.gate, '20')
+})
