@@ -326,7 +326,7 @@ object SkyGuardNotifications {
         )
         val quiet = effectiveChannel == CHANNEL_FLIGHTS_INFO
         val builder = NotificationCompat.Builder(context, effectiveChannel)
-            .setSmallIcon(R.drawable.ic_stat_plane)
+            .setSmallIcon(R.drawable.ic_stat_skyobs)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setGroup(effectiveChannel)
             .setContentTitle(title)
