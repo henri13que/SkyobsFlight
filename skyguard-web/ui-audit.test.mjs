@@ -155,3 +155,14 @@ test('The pass mask clips a single full-height accent flush with the left edge',
   const face=read('../app/src/main/java/com/skyguard/flight/ui/WalletTab.kt')
   assert.match(face,/\.clip\(passShape\)\s*\.drawWithContent\s*\{[\s\S]*?drawRect\(color = accent, topLeft = Offset\.Zero, size = Size\(4\.dp\.toPx\(\), size\.height\)\)/)
 })
+
+test('Wallet and airports use the Android dock symbols on Web',()=>{
+  const dashboard=read('../app/src/main/java/com/skyguard/flight/DashboardScreen.kt')
+  const html=read('index.html')
+  for(const [tab,android,icon] of [['wallet','WALLET','QrCode2'],['boards','AIRPORTS','Domain']]){
+    assert.ok(dashboard.includes('AppTab.'+android+', R.string.tab_'+android.toLowerCase()+', Icons.Outlined.'+icon))
+    const button=html.split('data-tab-btn="'+tab+'"')[1].split('</button>')[0]
+    assert.ok(button.includes('data-material-icon="'+icon+'"'))
+    assert.match(button,/<svg viewBox="0 0 24 24" aria-hidden="true"[^>]*><path d="M[^"]+Z"\/><\/svg><span>[^<]+<\/span>/)
+  }
+})

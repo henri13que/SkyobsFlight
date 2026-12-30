@@ -120,6 +120,7 @@ for code,city_ru,name_ru in [
         ru.setdefault(code,[city_ru,name_ru])
 (base/'catalog.json').write_text(json.dumps(dict(aircraft=aircraft,airports=airports,airlines=airlines,brands=brands,marks=marks,ru=ru,lines=lines),ensure_ascii=False,separators=(',',':')),encoding='utf8')
 (base/'credits.txt').write_text('SkyObs · airport and airline directory, compact web adaptation.\n'+
+    'Navigation icons QrCode2 and Domain (Outlined), adapted from Compose Material Icons to SVG. Copyright 2025 The Android Open Source Project. Apache License 2.0.\n'+
     'Route outlines: Natural Earth 1:110m, public domain, simplified. https://naturalearthdata.com/\n'+
     read('airport-data-sources.txt')+'\n'+read('aviation-registry-sources.txt').split('Airline display accents')[0],encoding='utf8')
 print(len(airports),len(airlines),len(brands),len(marks),len(ru),len(lines))
