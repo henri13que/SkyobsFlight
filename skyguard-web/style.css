@@ -166,12 +166,12 @@ header small#host{margin-left:0}
 #mainTabs button:active{transform:scale(.95)}
 #mainTabs button svg{width:22px;height:22px;fill:currentColor}
 #mainTabs button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
-body:not([data-tab="flights"]) :is(#flightHeading,#zone,#notice,#tools,#cards,#intro,footer){display:none}
+body:not([data-tab="flights"]) :is(#flightHeading,#zone,#notice,#tools,#cards,#tripEventsList,#intro,footer){display:none}
 body[data-tab="boards"] #boardsSection{display:block!important}
 body[data-tab="wallet"] #walletSection{display:block!important}
 body[data-tab="search"] #searchSection{display:block!important}
 body[data-tab="stats"] #journal{display:block!important}
-.statsOpen :is(#flightHeading,#notice,#zone,#tools,#cards,#intro,footer){display:none}
+.statsOpen :is(#flightHeading,#notice,#zone,#tools,#cards,#tripEventsList,#intro,footer){display:none}
 .boardFilterRow{margin:10px 0}
 .boardSearchLabel{color:var(--accent);margin:8px 0 12px}
 .boardSearchLabel input{text-transform:none}
@@ -1510,3 +1510,28 @@ button.expandCode {background:white;padding:8px;cursor:zoom-in}
 #quickProbe {width:100%;min-height:44px}
 #customProbe {margin-top:.75rem}
 #customProbe summary{cursor:pointer;padding:.75rem 0}
+
+/* Wave 2: Multimodal Trip Timeline (Hotels, Trains, Transfers, Car Rental) & Codeshare */
+.codeshareLine{display:block;font-size:.76rem;opacity:.88;margin-top:2px;font-weight:500}
+.tripEventsList{display:grid;gap:12px;margin:14px 0 24px}
+.tripEventsHeading{margin:6px 0 2px;font-size:.95rem;font-weight:700;color:var(--muted)}
+.tripEventCard{background:var(--surface);border:1px solid color-mix(in srgb,var(--line) 74%,transparent);border-radius:var(--form-panel);padding:14px 16px;display:grid;gap:8px;box-shadow:0 2px 12px rgba(0,0,0,.05)}
+:root[data-theme=dark] .tripEventCard{box-shadow:0 4px 18px rgba(0,0,0,.26)}
+.tripEvHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tripEvKind{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;background:var(--tint);color:var(--accent);font-size:.78rem;font-weight:700}
+.tripEvPnr{margin-left:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.75rem;padding:3px 8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.tripEvDel{padding:3px 9px;min-height:28px;font-size:.9rem}
+.tripEvTitle{font-size:1.03rem;line-height:1.25}
+.tripEvDates,.tripEvAddr{font-size:.83rem;line-height:1.35}
+.tripEvRoute{font-size:.92rem;font-weight:600}
+.tripEvChips{display:flex;flex-wrap:wrap;gap:6px}
+.tripEvChip{font-size:.76rem;padding:3px 8px;border-radius:8px;background:color-mix(in srgb,var(--surface-2,var(--bg)) 80%,var(--line));color:var(--ink)}
+.tripEvActions{display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
+.tripMapLink{display:inline-flex;align-items:center;text-decoration:none}
+.taxiDlg{width:min(94vw,460px);display:grid;gap:14px;padding:22px}
+.taxiHeadline{font-size:1.55rem;line-height:1.24;font-weight:800;margin:0}
+.taxiAddress{font-size:1.22rem;line-height:1.34;font-weight:600;color:var(--accent);margin:0}
+.offlineDocDlg{width:min(96vw,760px);height:min(88dvh,780px);padding:12px;display:grid;grid-template-rows:auto 1fr;gap:10px}
+.offlineDocFrame{width:100%;height:100%;border:1px solid var(--line);border-radius:10px;background:#fff}
+.tripAddDlg form{display:grid;gap:10px}
+.tripDlgRow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}

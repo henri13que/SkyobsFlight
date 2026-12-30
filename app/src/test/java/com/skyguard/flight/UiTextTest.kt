@@ -23,7 +23,7 @@ class UiTextTest {
         "FlightDashboardViewModel.kt", "FlightMergePolicy.kt", "FlightModels.kt", "FlightPolling.kt",
         "FlightPresentation.kt", "JournalAircraft.kt", "JournalAnalytics.kt", "JournalEnrichment.kt",
         "OpenMeteoWeather.kt", "OpenSkyProxy.kt", "PassEnrichment.kt", "SearchText.kt", "SkyGuardRepository.kt",
-        "TimeZoneLabels.kt", "Tr.kt", "TripImport.kt", "VisaRules.kt", "YandexScheduleProvider.kt",
+        "TimeZoneLabels.kt", "Tr.kt", "TripEvents.kt", "TripImport.kt", "VisaRules.kt", "YandexScheduleProvider.kt",
         "ui/DocsProfileSection.kt", "ui/FlightRoutePreview.kt", "ui/FlightsTab.kt", "ui/ScheduleTab.kt",
     )
 

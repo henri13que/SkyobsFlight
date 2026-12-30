@@ -148,6 +148,7 @@ function validateWalletBundle(bundle) {
     boardingPasses: Array.isArray(bundle.boardingPasses) ? bundle.boardingPasses : [],
     tickets: Array.isArray(bundle.tickets) ? bundle.tickets : [],
     guestPassIds: Array.isArray(bundle.guestPassIds) ? bundle.guestPassIds : [],
+    tripEvents: Array.isArray(bundle.tripEvents) ? bundle.tripEvents : [],
   }
 }
 

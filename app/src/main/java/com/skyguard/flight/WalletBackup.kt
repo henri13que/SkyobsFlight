@@ -52,6 +52,7 @@ internal data class WalletBackupBundle(
     val boardingPasses: List<BoardingPass> = emptyList(),
     val tickets: List<TicketRecord> = emptyList(),
     val guestPassIds: Set<String> = emptySet(),
+    val tripEvents: List<TripEvent> = emptyList(),
 )
 
 internal object WalletBackup {
@@ -141,6 +142,7 @@ internal object WalletBackup {
         val boardingPasses: List<WirePass>? = null,
         val tickets: List<WireTicket>? = null,
         val guestPassIds: List<String>? = null,
+        val tripEvents: List<TripEvent>? = null,
     )
 
     private fun cipher(mode: Int, password: String, salt: ByteArray, iv: ByteArray): Cipher {
@@ -273,6 +275,7 @@ internal object WalletBackup {
                 )
             },
             guestPassIds = bundle.guestPassIds.toList(),
+            tripEvents = bundle.tripEvents,
         )
         val bytes = gson.toJson(wire).toByteArray(Charsets.UTF_8)
         require(bytes.size + 52 <= LIMIT)
@@ -377,6 +380,7 @@ internal object WalletBackup {
             )
         }
         val guestIds = wire.guestPassIds.orEmpty().filter(String::isNotBlank).toSet()
+        val tripEvents = wire.tripEvents.orEmpty().filter { it.title.isNotBlank() && it.startDate.isNotBlank() }
         return WalletBackupBundle(
             baggageItems = baggage,
             loungeCards = lounge,
@@ -384,12 +388,16 @@ internal object WalletBackup {
             boardingPasses = passes,
             tickets = tickets,
             guestPassIds = guestIds,
+            tripEvents = tripEvents,
         )
     }
 
     fun applyToDevice(context: android.content.Context, bundle: WalletBackupBundle) {
         BaggageStore.saveAll(context, bundle.baggageItems)
         TravelWalletStore.replaceAll(context, bundle.travelWalletItems)
+        if (bundle.tripEvents.isNotEmpty()) {
+            TripEventStore.mergeFromBackup(context, bundle.tripEvents)
+        }
         if (bundle.tickets.isNotEmpty()) {
             val existingTickets = TicketStore.load(context)
             val mergedTickets = (existingTickets + bundle.tickets).associateBy { it.id }.values.toList()
@@ -446,6 +454,7 @@ internal fun WalletBackupPanel(
                             boardingPasses = SkyGuardRepository(context).getSavedBoardingPasses(),
                             tickets = TicketStore.load(context),
                             guestPassIds = GuestPassStore.load(context),
+                            tripEvents = TripEventStore.load(context),
                         )
                         val bytes = WalletBackup.encode(bundle, secret)
                         requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(bytes) }

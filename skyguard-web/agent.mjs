@@ -4,7 +4,7 @@ import {wall,connectionDuration,draw,km,localPort,friendlyTimeZone} from './rout
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
 import {openRichAirportDialog,renderFavtBrief} from './airport-card.mjs'
-import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,SUPPORTED_LANGS,tr,weatherLabel} from './i18n.mjs'
+import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,SUPPORTED_LANGS,tr,uiFormat,weatherLabel} from './i18n.mjs'
 const TRACK_LANG_OPTIONS=[
   ['ru','Русский'],
   ['en','English'],
@@ -394,8 +394,9 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const opName=opCode&&opCode!==flightCode?(catalog?.airlines?.[opCode]||opCode):null
   const flightDur=!timeUnknown&&arr>dep?connectionDuration(arr-dep,lang):null
   const routeKm=a&&b?km(a,b)+t(' км',' km'):null
-  const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline,opName?t('Факт. перевозчик: ','Operated by ')+opName:null].filter(Boolean)
+  const subParts=[shortDate(dep,zone),flightDur,routeKm,r.airline].filter(Boolean)
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
+  if(opName)element(titleGroup,'small','↳ '+uiFormat(tr('Выполняется %1$s','Operated by %1$s',lang),opName),'codeshareLine')
   if(!preview&&opts.logos!==false&&/^[A-Z0-9]{2}\d/.test(r.number)){
     const carrierId=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
     const emblem=createCarrierLogo(carrierId,brand,catalog,'carrierLogo')

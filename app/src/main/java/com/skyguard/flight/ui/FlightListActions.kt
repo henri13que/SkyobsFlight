@@ -221,12 +221,20 @@ internal fun CompactFlight(
                         forceKnockout = brand?.knockoutLogo,
                         brandBg = brand?.background,
                     )
-                    Text(
-                        listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = headerFg,
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = headerFg,
+                        )
+                        operatingCarrierSubtitle(flight)?.let { opLine ->
+                            Text(
+                                opLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = headerFg.copy(alpha = 0.84f),
+                            )
+                        }
+                    }
                     if (onDelete != null) FlightOptions(flight, onDelete)
                 }
             }

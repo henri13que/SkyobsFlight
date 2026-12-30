@@ -10,7 +10,7 @@
 <div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
 <p id="zone"></p><p role="status" id="notice"></p>
 <section id="tools">
-<div class="actions"><button id="search" class="quiet">Поиск и табло</button><button id="addFromBooking" type="button" class="quiet">Из брони</button><label class="quiet fileBtn">Импорт .ics<input id="icsFile" type="file" accept=".ics,text/calendar" hidden></label></div>
+<div class="actions"><button id="search" class="quiet">Поиск и табло</button><button id="addFromBooking" type="button" class="quiet">Из брони</button><button id="addTripEvent" type="button" class="quiet">Отель / Поезд / Бронь</button><label class="quiet fileBtn">Импорт .ics<input id="icsFile" type="file" accept=".ics,text/calendar" hidden></label></div>
 </section>
 <section id="boardsSection" hidden aria-labelledby="boardsTitle">
 <div class="bar"><h1 id="boardsTitle">Аэропорты</h1><button id="refreshBoards" type="button" class="quiet">Обновить</button></div>
@@ -212,6 +212,7 @@
 <label id="jsonLabel">Или открыть ответ OAG · JSON до 2 МБ<input type="file" id="file" accept=".json,application/json"></label><p id="result" role="status"></p><div id="options"></div><div id="boardCredit" hidden></div></dialog>
 <datalist id="ports"></datalist>
 <section id="cards"></section>
+<section id="tripEventsList" class="tripEventsList" hidden></section>
 <section id="intro" hidden><h2>Ваш первый маршрут</h2><p>Дневник полётов: рейсы, посадочные и статистика в одном месте. Без аккаунта и рекламы. Живой статус — по желанию.</p>
 <button id="demo" class="quiet">Посмотреть пример</button></section>
 <dialog id="directory" aria-labelledby="dirTitle"><form method="dialog"><div class="bar keyTitle"><h2 id="dirTitle">Справочник источников</h2><button class="quiet" aria-label="Закрыть">×</button></div></form><p>Для ручного ввода, импорта и статистики ключи не нужны. Для подключения откройте «Мой SkyObs», включите функцию и нажмите «Применить». Затем откройте «Мои API».</p>

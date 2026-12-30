@@ -49,6 +49,7 @@ import {parseIcsFlights} from './ics.mjs'
 import {passengerLabel,renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE,loadStoredTickets,matchTicketForFlight,focusWalletPass} from './wallet.mjs'
 import {isConfirmedWindowSeat} from './pass-enrich.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
+import {loadTripEvents,mergeTripEventsFromBackup,renderTripEventCard,openTripEventDialog} from './trip-events.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
 import {ageLabel,applyWebLang,routeMapLabel,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
@@ -690,7 +691,21 @@ function render(){
     if(key){if(d.open)openCardFolds.add(key);else openCardFolds.delete(key)}
   }
   host.replaceChildren()
-  $('#intro').hidden=!!viewKey||rows.length>0
+  const tripEvents=viewKey?[]:loadTripEvents()
+  $('#intro').hidden=!!viewKey||rows.length>0||tripEvents.length>0
+  const evHost=$('#tripEventsList')
+  if(evHost){
+    evHost.replaceChildren()
+    evHost.hidden=!!viewKey||!tripEvents.length
+    if(!viewKey&&tripEvents.length){
+      const h=document.createElement('h3');h.className='tripEventsHeading'
+      h.textContent=tr('Отели, поезда и брони','Trip bookings')
+      evHost.append(h)
+      for(const ev of tripEvents){
+        evHost.append(renderTripEventCard(ev,{onChanged:render,onNotice:notice}))
+      }
+    }
+  }
   if(viewKey){if(shared && shared.expires>Date.now())show(shared);return}
   const now=Date.now()
   if(rows.length){
@@ -871,6 +886,8 @@ const openBookingEntry=()=>{
 }
 const addBookingBtn=$('#addFromBooking')
 if(addBookingBtn)addBookingBtn.onclick=openBookingEntry
+const addTripEventBtn=$('#addTripEvent')
+if(addTripEventBtn)addTripEventBtn.onclick=()=>openTripEventDialog({onSaved:render,onNotice:notice})
 const finderBookingBtn=$('#finderFromBooking')
 if(finderBookingBtn)finderBookingBtn.onclick=openBookingEntry
 if(icsInput)icsInput.onchange=async()=>{
@@ -2453,6 +2470,7 @@ function setupSettingsHub(){
         boardingPasses:readArr('skyobs_passes_v1'),
         tickets:readArr('skyobs.tickets.v1'),
         guestPassIds:readArr('skyobs.guestPasses.v1'),
+        tripEvents:loadTripEvents(),
       }
       const bytes=await encodeWalletBackup(bundle,pwd?.value||'')
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
@@ -2472,12 +2490,14 @@ function setupSettingsHub(){
       localStorage.setItem('skyobs.loungeCards.v1',JSON.stringify(decoded.loungeCards))
       localStorage.setItem('skyobs.travelWallet.v1',JSON.stringify(decoded.travelWalletItems))
       const restoredPasses=decoded.boardingPasses?.length?restorePassesFromBackup(decoded.boardingPasses):0
+      const restoredEvents=decoded.tripEvents?.length?mergeTripEventsFromBackup(decoded.tripEvents):0
       if(decoded.tickets?.length)localStorage.setItem('skyobs.tickets.v1',JSON.stringify(decoded.tickets))
       if(decoded.guestPassIds?.length)localStorage.setItem('skyobs.guestPasses.v1',JSON.stringify(decoded.guestPassIds))
       refreshHubCounts()
-      const extra=[restoredPasses?tr(`, талоны ${restoredPasses}`,`, passes ${restoredPasses}`):'',decoded.tickets?.length?tr(`, билеты ${decoded.tickets.length}`,`, tickets ${decoded.tickets.length}`):''].join('')
+      const extra=[restoredPasses?tr(`, талоны ${restoredPasses}`,`, passes ${restoredPasses}`):'',decoded.tickets?.length?tr(`, билеты ${decoded.tickets.length}`,`, tickets ${decoded.tickets.length}`):'',restoredEvents?tr(`, брони ${restoredEvents}`,`, bookings ${restoredEvents}`):''].join('')
       showHubStatus(tr(`✓ Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}${extra}`,`✓ Restored: bags ${decoded.baggageItems.length}, lounge ${decoded.loungeCards.length}, cards ${decoded.travelWalletItems.length}${extra}`),'ok')
       if(currentTab==='wallet')renderWallet()
+      if(currentTab==='flights')render()
     }catch{
       showHubStatus(tr('Неверный пароль или повреждённый файл .skyobs-wallet.','Wrong password or damaged .skyobs-wallet file.'),'error')
     }
