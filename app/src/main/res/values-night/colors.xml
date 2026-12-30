@@ -8,8 +8,9 @@
     <color name="widget_muted">#B0B8C5</color>
     <color name="widget_text">#F6F7F9</color>
     <color name="widget_on_tone">#0E1014</color>
-    <color name="brand_line">#C2CAD7</color>
+    <color name="brand_line">#B4CCF0</color>
     <color name="brand_name">#E2E6EE</color>
-    <color name="brand_detail">#F6F7F9</color>
-    <color name="brand_route">#F5C86E</color>
+    <color name="brand_detail">#FFFFFF</color>
+    <color name="brand_route">#5A94E8</color>
+    <color name="brand_accent">#E32643</color>
 </resources>

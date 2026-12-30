@@ -43,9 +43,19 @@ class ProBrandTest {
 
     @Test fun `the personal icon has its own background and keeps its colour`() {
         val symbol = "res/drawable/ic_skyguard_symbol.xml"
-        assertTrue("#FF2A54" in File("src/debug/$symbol").readText())
-        assertFalse("#FF2A54" in File("src/main/$symbol").readText())
-        assertTrue("transparent" in File("src/debug/res/drawable/ic_launcher_background.xml").readText())
+        val debugSymbol = File("src/debug/$symbol").readText()
+        val mainSymbol = File("src/main/$symbol").readText()
+        // A · Pro prismatic rainbow ring stays isolated in debug; C · Release Teget+Red stays in main.
+        listOf("#FF6B81", "#34D399", "#B388FF").forEach { hex ->
+            assertTrue("Pro icon missing rainbow accent $hex", hex in debugSymbol)
+            assertFalse("Pro rainbow accent $hex leaked into main/Play", hex in mainSymbol)
+        }
+        assertTrue("#5A94E8" in mainSymbol && "#E32643" in mainSymbol)
+        val debugBg = File("src/debug/res/drawable/ic_launcher_background.xml").readText()
+        val mainBg = File("src/main/res/drawable/ic_launcher_background.xml").readText()
+        assertTrue("#271F52" in debugBg)
+        assertTrue("#194B96" in mainBg)
+        assertFalse(debugBg == mainBg)
         listOf("ic_launcher", "ic_launcher_round").forEach {
             assertFalse("<monochrome" in File("src/debug/res/mipmap-anydpi/$it.xml").readText())
         }

@@ -1,37 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" role="img" aria-label="SkyObs logo">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="42%" r="68%">
-      <stop offset="0%" stop-color="#242934"/>
-      <stop offset="56%" stop-color="#151820"/>
-      <stop offset="100%" stop-color="#0C0E13"/>
+    <clipPath id="sq">
+      <rect x="0" y="0" width="64" height="64" rx="15"/>
+    </clipPath>
+    <radialGradient id="tegetBg" cx="30%" cy="22%" r="78%">
+      <stop offset="0%" stop-color="#194B96"/>
+      <stop offset="48%" stop-color="#0C2245"/>
+      <stop offset="100%" stop-color="#061226"/>
     </radialGradient>
-    <linearGradient id="ring" x1="12%" y1="8%" x2="88%" y2="92%">
-      <stop offset="0%" stop-color="#F6F7F9"/>
-      <stop offset="55%" stop-color="#D4DBE6"/>
-      <stop offset="100%" stop-color="#9BA5B6"/>
+    <radialGradient id="redGlow" cx="84%" cy="86%" r="42%">
+      <stop offset="0%" stop-color="#C8102E" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#C8102E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="48%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="route" x1="15%" y1="10%" x2="85%" y2="90%">
-      <stop offset="0%" stop-color="#FCE09E"/>
-      <stop offset="50%" stop-color="#F5C86E"/>
-      <stop offset="100%" stop-color="#D9A74A"/>
+    <linearGradient id="discGlass" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#6DA4F5" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#1B4D96" stop-opacity="0.08"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
-  <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#E2E6EE" stroke-opacity="0.10" stroke-width="0.75"/>
-  <g transform="translate(32 32) scale(0.84) translate(-32 -32)">
-    <path stroke="#B0B8C5" stroke-opacity="0.16" stroke-width="4.2" fill="none"
-      d="M32,3 A29,29 0,1 1,32 61 A29,29 0,1 1,32 3"/>
-    <path stroke="url(#ring)" stroke-width="1.85" fill="none"
-      d="M32,3 A29,29 0,1 1,32 61 A29,29 0,1 1,32 3"/>
-    <path stroke="url(#route)" stroke-opacity="0.95" stroke-width="1.45" stroke-linecap="round" fill="none"
-      d="M25,8 L27,9 M29,11 L30,13 M32,16 L32,18 M32,21 L32,23 M32,26 L31,28 M29,30 L27,31 M24,32 L22,32 M19,33 L17,33 M14,34 L12,35 M10,37 L9,39 M8,42 L8,44 M25,55 L27,54 M29,52 L30,50 M32,47 L32,45 M32,42 L32,40 M33,37 L34,35 M36,33 L38,32 M41,32 L43,32 M46,32 L48,32 M51,31 L53,30 M55,28 L56,26"/>
-    <path stroke="#F6F7F9" stroke-width="1.7" stroke-linejoin="round" fill="none"
-      d="M13,15 L19,16 L24,12 Q26,11 27,13 Q28,14 26,16 L23,19 L25,26 L23,28 L20,22 L17,24 L17,27 L15,28 L14,24 L10,23 L11,21 L14,21 L17,18 L11,17 Z"/>
-    <path stroke="#C2CAD7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"
-      d="M39,13 H50 Q52,13 52,15 V25 Q52,27 50,27 H39 Q37,27 37,25 V15 Q37,13 39,13 Z M41,11 V15 M48,11 V15 M37,17 H52 M41,21 H42 M47,21 H48 M41,24 H42 M47,24 H48"/>
-    <path stroke="#F6F7F9" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"
-      d="M12,46 L20,38 L22.5,40.5 Q21,42 23,43.5 M12,46 L14.5,48.5 Q16,47 18,49 M19,48 A4.5,4.5 0,1 1,28 48 A4.5,4.5 0,1 1,19 48 M21.5,48 L23,49.5 L26,46.5"/>
-    <path stroke="#C2CAD7" stroke-width="1.7" stroke-linecap="round" fill="none"
-      d="M44,38 A5.5,5.5 0,1 1,44 49 A5.5,5.5 0,1 1,44 38 M48,48 L53,53 M42,41 Q44,39.5 46,42"/>
+  <g clip-path="url(#sq)">
+    <rect width="64" height="64" fill="url(#tegetBg)"/>
+    <rect width="64" height="64" fill="url(#redGlow)"/>
+    <rect width="64" height="31" fill="url(#glassSheen)"/>
+  </g>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#8EB9F5" stroke-opacity="0.30" stroke-width="1"/>
+  <g transform="translate(32 32) scale(1.04) translate(-32 -32)">
+    <circle cx="32" cy="32" r="25" fill="url(#discGlass)" stroke="#BDDAFF" stroke-opacity="0.34" stroke-width="1.25"/>
+    <path d="M12.03,16.95 A25,25 0 0 1 35.05,7.19" fill="none" stroke="#E32643" stroke-width="2.25" stroke-linecap="round"/>
+    <path d="M53.4,44.9 A25,25 0 0 1 51.6,47.5 M49.3,50.1 A25,25 0 0 1 46.8,52.1 M43.8,54.0 A25,25 0 0 1 40.9,55.3 M37.6,56.4 A25,25 0 0 1 34.4,56.9 M30.9,57.0 A25,25 0 0 1 27.8,56.6 M24.4,55.8 A25,25 0 0 1 21.4,54.6" fill="none" stroke="#5A94E8" stroke-opacity="0.92" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M23,14 C31,20 33,26 28,32 C23,37 16,38 14,45" fill="none" stroke="#5A94E8" stroke-opacity="0.82" stroke-width="1.45" stroke-linecap="round" stroke-dasharray="2.1 2.9"/>
+    <path d="M40,50 C33,44 31,38 36,32 C41,27 48,26 50,19" fill="none" stroke="#5A94E8" stroke-opacity="0.82" stroke-width="1.45" stroke-linecap="round" stroke-dasharray="2.1 2.9"/>
+    <path d="M15.5,19.4 L20.5,20.3 L24.8,16.8 C26,15.9 27.2,17.1 26.2,18.3 L23.5,21.2 L25.1,26.8 L23.6,28.1 L21.1,23.3 L18.8,24.9 L18.8,27.3 L17.3,28.1 L16.4,24.9 L13.5,24.2 L14.1,22.8 L16.6,22.8 L18.7,20.6 L14.2,19.7 Z" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
+    <rect x="36.2" y="16" width="12" height="11" rx="2.6" fill="#B4CCF0" fill-opacity="0.18" stroke="#B4CCF0" stroke-width="1.6"/>
+    <path d="M39.5,14 V17.2 M44.9,14 V17.2 M36.2,19.8 H48.2" fill="none" stroke="#B4CCF0" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="44.8" cy="23.4" r="1.55" fill="#E32643"/>
+    <path d="M15,44.2 L21.4,37.8 L23.5,39.9 C22.3,41.2 24,42.7 25.1,41.5 M15,44.2 L17.1,46.3 C18.4,45.1 19.9,46.7 18.7,47.9" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="23.6" cy="46" r="4" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="1.6"/>
+    <path d="M21.9,46 L23.1,47.2 L25.5,44.6" fill="none" stroke="#E32643" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="41.8" cy="41.8" r="4.5" fill="#B4CCF0" fill-opacity="0.18" stroke="#B4CCF0" stroke-width="1.6"/>
+    <path d="M45.2,45.2 L48.6,48.6" fill="none" stroke="#B4CCF0" stroke-width="1.9" stroke-linecap="round"/>
   </g>
 </svg>

@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_line">#FF8A80</color>
-    <color name="brand_name">#FF8A80</color>
-    <color name="brand_detail">#FFF1F0</color>
+    <color name="brand_line">#4DA8FF</color>
+    <color name="brand_name">#C4B5FD</color>
+    <color name="brand_detail">#FFFFFF</color>
+    <color name="pro_primary">#FFFFFF</color>
+    <color name="pro_c1">#FF6B81</color>
+    <color name="pro_c2">#FFB347</color>
+    <color name="pro_c3">#34D399</color>
+    <color name="pro_c4">#4DA8FF</color>
+    <color name="pro_c5">#B388FF</color>
 </resources>

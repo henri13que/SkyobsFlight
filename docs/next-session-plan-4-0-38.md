@@ -75,7 +75,8 @@
 ## Волна 3 — Дизайн-гигиена, WhatsApp в проде и iOS
 
 1. **Penpot + Иконки**:
-   - Завершить обновление доски `Логотип и детали · SkyObs` в Penpot Cloud; перерендерить `skyguard-web/apple-touch-icon.png` (`180×180`) и App Store `1024×1024` (без альфы) из нового `icon.svg`.
+   - ~~Перерендерить `skyguard-web/apple-touch-icon.png` (`180×180`), Play `icon-512.png` и `1024×1024` из обновлённого логотипа~~ — **выполнено**: утверждены и раскатаны **`C · Release` (тегет + чутка красного)** для Play/Web/iOS и **`A · Pro` (радужный призматический)** для Pro APK, включая все PNG/WebP и legacy mipmap.
+   - Поставить компактный знак логотипа (`ic_skyobs_mark`) в шапку главных экранов Android (для полного паритета с шапкой Web) и обновить шапки досок Penpot `01`–`08`.
    - Полный перевод фраз `describeSeat` (`окно / проход / солнце слева`) на все 10 локалей.
 2. **Включение WhatsApp-канала в продакшене** (как только будут готовы реквизиты Meta Business):
    - Добавить 4 секрета (`WA_PHONE_NUMBER_ID`, `WA_ACCESS_TOKEN`, `WA_VERIFY_TOKEN`, `WA_BOT_PHONE`) в Cloudflare Pages и подключить webhook `https://skyobs.fly/api/v1/whatsapp`.
