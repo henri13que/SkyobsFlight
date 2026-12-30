@@ -50,13 +50,15 @@ function legChanges(i,before,after,history,at){
   }
   return list
 }
-/** Telegram-only enrichment events (first gate assignment and aircraft assignment/swap) without polluting /track change history. */
+/** Telegram-only enrichment events (first gate assignment, aircraft assignment/swap, and first Boarding status) without polluting /track change history. */
 function telegramExtraChanges(i,before,after,history,at){
   const extra=[]
   const oldGate=before?.gate??history.find(e=>e.i===i&&e.field==='gate')?.to
   if(!oldGate&&after.gate)extra.push({i,field:'gate',from:null,to:after.gate,at})
   const oldReg=before?.registration
   if(after.registration&&oldReg!==after.registration)extra.push({i,field:'registration',from:oldReg||null,to:after.registration,at})
+  const oldStatus=before?.status??history.find(e=>e.i===i&&e.field==='status')?.to
+  if(!oldStatus&&after.status&&/посадка|boarding/i.test(String(after.status)))extra.push({i,field:'status',from:null,to:after.status,at})
   return extra
 }
 export function isInPre5hBriefWindow(leg,now=Date.now()){
