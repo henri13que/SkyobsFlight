@@ -9,30 +9,30 @@
 :root,:root[data-theme=light]{
   color-scheme:light;
   --bg:#F7F8FA;--surface:#FFFFFF;--surface-2:#F1F4F8;--surface-hover:#E8EDF5;--field:#F1F4F8;
-  --text:#0B1F3B;--text-soft:#2B3A52;--muted:#536073;
-  --blue:#0B4EA2;--accent:#0B4EA2;--accent-fill:#0B4EA2;--accent-line:#BDD2EE;--on-accent:#FFFFFF;
+  --text:#16325C;--text-soft:#2B456E;--muted:#4E6482;
+  --blue:#0E4DA4;--accent:#0E4DA4;--accent-fill:#0E4DA4;--accent-line:#BDD2EE;--on-accent:#FFFFFF;
   --tint:#E6EEF8;--tint-strong:#DAE6F6;--quiet:#E5E9F0;--track:#E5E9F0;
-  --line:#E0E5EE;--line-strong:#CBD3E0;
+  --line:#DDE3EE;--line-strong:#C7D0DF;
   --ok:#174533;--ok-bg:#EAF3EF;--ok-line:#23664C;--glow-ok:rgba(35,102,76,.14);
   --warn:#7A3500;--warn-bg:#FEF3DC;--warn-line:#A64B00;--gold:#A64B00;
   --err:#8C0D21;--err-bg:#FCECEF;--err-line:#C8102E;
-  --ticket:#E6EEF8;--bar:rgba(255,255,255,.97);--float:rgba(255,255,255,.95);--backdrop:rgba(11,31,59,.45);
-  --card-shadow:0 6px 20px rgba(11,31,59,.07);--logo-halo:rgba(11,31,59,.18);
-  --map-bg:#DCE8F4;--map-land-fill:#EEF2F6;--map-land:#6B849E;--map-border:#B5C4D4;--map-route:#0B3D91;--map-from:#1E3A5F;--map-to:#9B1B30;--map-plane:#0B1F3B;--map-stale:#A64B00;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.95);--map-near:rgba(166,75,0,.14);
+  --ticket:#E6EEF8;--bar:rgba(255,255,255,.97);--float:rgba(255,255,255,.95);--backdrop:rgba(22,50,92,.45);
+  --card-shadow:0 6px 20px rgba(22,50,92,.07);--logo-halo:rgba(22,50,92,.18);
+  --map-bg:#DCE8F4;--map-land-fill:#EEF2F6;--map-land:#6B849E;--map-border:#B5C4D4;--map-route:#0E4DA4;--map-from:#1E3A5F;--map-to:#9B1B30;--map-plane:#16325C;--map-stale:#A64B00;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.95);--map-near:rgba(166,75,0,.14);
 }
 :root[data-theme=dark]{
   color-scheme:dark;
-  --bg:#0B0C0E;--surface:#15171B;--surface-2:#1C2026;--surface-hover:#23272F;--field:#111317;
-  --text:#F2F4F7;--text-soft:#C8CDD6;--muted:#969EA9;
-  --blue:#D6DBE3;--accent:#D6DBE3;--accent-fill:#D6DBE3;--accent-line:#323741;--on-accent:#0B0C0E;
-  --tint:#22262E;--tint-strong:#2A2F38;--quiet:#1C2026;--track:#262A32;
-  --line:#272B33;--line-strong:#3A404C;
-  --ok:#A7D6BF;--ok-bg:#17221E;--ok-line:#7BB89B;--glow-ok:rgba(123,184,155,.14);
-  --warn:#FCE09E;--warn-bg:#2B2214;--warn-line:#F5C86E;--gold:#F5C86E;
-  --err:#FFB8BE;--err-bg:#2E181C;--err-line:#F7949B;
-  --ticket:#22262E;--bar:rgba(11,12,14,.97);--float:rgba(15,17,21,.95);--backdrop:rgba(0,0,0,.82);
+  --bg:#0E1014;--surface:#171A20;--surface-2:#20242C;--surface-hover:#282D37;--field:#13161B;
+  --text:#F7F8FA;--text-soft:#DCE1EA;--muted:#B0B8C5;
+  --blue:#E2E6EE;--accent:#E2E6EE;--accent-fill:#E2E6EE;--accent-line:#383E4A;--on-accent:#0E1014;
+  --tint:#262B35;--tint-strong:#2F3542;--quiet:#20242C;--track:#2A2F3A;
+  --line:#303642;--line-strong:#444C5C;
+  --ok:#B2DFC9;--ok-bg:#17241F;--ok-line:#82C4A5;--glow-ok:rgba(130,196,165,.15);
+  --warn:#FDE3A8;--warn-bg:#2E2416;--warn-line:#F6CE7A;--gold:#F6CE7A;
+  --err:#FFC0C6;--err-bg:#321A1F;--err-line:#F89CA3;
+  --ticket:#262B35;--bar:rgba(14,16,20,.97);--float:rgba(20,23,29,.95);--backdrop:rgba(0,0,0,.82);
   --card-shadow:0 8px 24px rgba(0,0,0,.45);--logo-halo:rgba(255,255,255,.65);
-  --map-bg:#0E1B2E;--map-land-fill:#1D222A;--map-land:#4B5668;--map-border:#2D3542;--map-route:#D6DBE3;--map-from:#A6B4C6;--map-to:#E5C484;--map-plane:#FFFFFF;--map-stale:#F5C86E;--map-halo:#0B0C0E;--map-label:rgba(21,23,27,.94);--map-near:rgba(245,200,110,.14);
+  --map-bg:#0E1B2E;--map-land-fill:#1F252F;--map-land:#536074;--map-border:#333D4C;--map-route:#E2E6EE;--map-from:#B4C0D1;--map-to:#EAC98A;--map-plane:#FFFFFF;--map-stale:#F6CE7A;--map-halo:#0E1014;--map-label:rgba(23,26,32,.95);--map-near:rgba(246,206,122,.14);
 }
 
 canvas{display:block;width:100%;background:var(--map-bg)}
@@ -1075,7 +1075,12 @@ dialog{max-width:calc(100vw - 12px);max-height:calc(100dvh - 16px);overflow-y:au
 
 /* === Final APK-parity Boarding Pass & Wallet Deck rules (highest cascade priority) === */
 .passFaceShadow{
+  position:relative;
+  z-index:3;
   filter:drop-shadow(0 10px 16px rgba(12,24,41,.22));
+}
+.walletSpines + .passFaceShadow{
+  margin-top:-26px;
 }
 article.passFace{
   padding:0!important;

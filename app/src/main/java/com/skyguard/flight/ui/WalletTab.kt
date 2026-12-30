@@ -1573,17 +1573,15 @@ internal fun BoardingPassFace(
             Box(
                 Modifier.align(wmAlign)
                     .padding(
-                        top = if (wmSlot == 0) 14.dp else 0.dp,
-                        bottom = if (wmSlot == 2 || wmSlot == 3) 22.dp else 0.dp,
+                        start = if (wmSlot == 1 || wmSlot == 3) 40.dp else 0.dp,
+                        end = if (wmSlot == 0 || wmSlot == 2) 40.dp else 0.dp,
+                        top = if (wmSlot == 0) 36.dp else 0.dp,
+                        bottom = if (wmSlot == 2 || wmSlot == 3) 44.dp else 0.dp,
                     )
                     .graphicsLayer {
-                        translationX = when (wmSlot) {
-                            0, 2 -> 34.dp.toPx()
-                            else -> (-34).dp.toPx()
-                        }
-                        scaleX = 4.6f
-                        scaleY = 4.6f
-                        alpha = if (foreground.luminance() > 0.5f) 0.11f else 0.08f
+                        scaleX = 4.8f
+                        scaleY = 4.8f
+                        alpha = if (foreground.luminance() > 0.5f) 0.14f else 0.10f
                     }
                     .clearAndSetSemantics {},
             ) {
