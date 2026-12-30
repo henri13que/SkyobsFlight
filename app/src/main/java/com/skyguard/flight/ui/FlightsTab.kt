@@ -1528,9 +1528,34 @@ fun FlightDetailsDialog(
                             detailed = true,
                             showArrivalDetails = !flight.hasLandedAtDestination(now),
                             shortcut = {
-                                if (onPass != null) PassengerShortcuts(flight, passes, onPass)
-                                if (flight.statusUpdatedAt != null || flight.statusIssue != null)
-                                    Text(context.statusSourceDetails(flight, now).orEmpty(), style = MaterialTheme.typography.bodySmall)
+                                val accents by AviationRegistry.airlineBrandAccents.collectAsState()
+                                val detailBrand = remember(flight.flightNumber, flight.airlineName, accents) { flight.brandStyle(accents) }
+                                if (onPass != null) PassengerShortcuts(flight, passes, onPass, brandBg = detailBrand?.background)
+                                if (flight.statusUpdatedAt != null || flight.statusIssue != null) {
+                                    var showSourceDiag by rememberSaveable(flight.id) { mutableStateOf(false) }
+                                    val diagText = context.statusSourceDetails(flight, now).orEmpty()
+                                    if (diagText.isNotBlank()) {
+                                        Surface(
+                                            onClick = { showSourceDiag = !showSourceDiag },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        ) {
+                                            Text(
+                                                text = "ⓘ " + com.skyguard.flight.tr("Источники", "Sources") + if (showSourceDiag) " ▴" else " ▾",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                        if (showSourceDiag) {
+                                            Text(
+                                                diagText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
                             },
                         )
                     }

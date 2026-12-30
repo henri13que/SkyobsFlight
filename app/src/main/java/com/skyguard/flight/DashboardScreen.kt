@@ -155,14 +155,14 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                         }
                     }
                     if (state.tab == AppTab.WALLET || (state.tab == AppTab.FLIGHTS && state.flights.isNotEmpty())) {
-                        androidx.compose.material3.FilledIconButton(
+                        androidx.compose.material3.FilledTonalIconButton(
                             onClick = {
                                 if (state.tab == AppTab.WALLET) {
                                     walletDocuments = false
                                     walletImportRequest = true
                                 } else adding = true
                             },
-                            shape = MaterialTheme.shapes.small,
+                            shape = androidx.compose.foundation.shape.CircleShape,
                         ) { Icon(Icons.Default.Add, stringResource(R.string.add_short)) }
                     }
                     IconButton(onClick = { openSources = false; openData = false; viewModel.openSettings(true) }) { Icon(Icons.Outlined.Settings, stringResource(R.string.ui_settings)) }
@@ -178,25 +178,49 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                     fontScale = baseDensity.fontScale.coerceAtMost(1.15f),
                 ),
             ) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    TABS.forEach { spec ->
-                        NavigationBarItem(
-                            selected = state.tab == spec.tab,
-                            onClick = { viewModel.selectTab(spec.tab) },
-                            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                            ),
-                            icon = { Icon(spec.icon, null) },
-                            label = {
-                                Text(
-                                    stringResource(spec.label),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    style = MaterialTheme.typography.labelSmall,
+                // 2026 Floating Glass Capsule Dock (Material 3 Expressive + Liquid Glass)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+                        shadowElevation = 10.dp,
+                        border = androidx.compose.foundation.BorderStroke(
+                            0.75.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        NavigationBar(
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            tonalElevation = 0.dp,
+                            windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                        ) {
+                            TABS.forEach { spec ->
+                                NavigationBarItem(
+                                    selected = state.tab == spec.tab,
+                                    onClick = { viewModel.selectTab(spec.tab) },
+                                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                    icon = { Icon(spec.icon, null) },
+                                    label = {
+                                        Text(
+                                            stringResource(spec.label),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                        )
+                                    },
                                 )
-                            },
-                        )
+                            }
+                        }
                     }
                 }
             }

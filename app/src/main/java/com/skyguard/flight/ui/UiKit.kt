@@ -140,21 +140,20 @@ data class InfoTileData(
     val note: String? = null,
 )
 
-/** Маленькая плашка «подпись / значение». Показывается только если значение пришло из API. */
+/** Bento-плитка «подпись / значение» (2026 tonal surface, без жёстких вложенных рамок). */
 @Composable
 fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent: Color = MaterialTheme.colorScheme.onSurface, note: String? = null, lineLimit: Int = Int.MAX_VALUE) {
-    val lineColor = MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier = modifier
-            .padding(top = 6.dp, bottom = 4.dp),
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+            .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        androidx.compose.material3.HorizontalDivider(color = lineColor, thickness = 1.dp)
-        Spacer(Modifier.size(4.dp))
         Text(
             label.uppercase(),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.6.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = lineLimit,
@@ -162,7 +161,7 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
         )
         Text(
             value,
-            fontSize = 22.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.Bold,
             color = accent,
             maxLines = lineLimit,
@@ -172,8 +171,8 @@ fun InfoTile(label: String, value: String, modifier: Modifier = Modifier, accent
         note?.takeIf(String::isNotBlank)?.let {
             Text(
                 it,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 maxLines = lineLimit,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
@@ -219,10 +218,10 @@ fun SectionCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = androidx.compose.foundation.BorderStroke(0.65.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             if (title != null) {
                 Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             }

@@ -160,8 +160,10 @@ header small#host{margin-left:0}
 .utilBtn.langPill{width:auto;min-width:36px;padding:0 9px;border-radius:var(--form-control);font-size:11px;font-weight:700;letter-spacing:.04em}
 .utilBtn.settingsPill{width:auto;height:36px;min-height:36px;padding:0 13px;border-radius:var(--form-control);font-size:12.5px;font-weight:600;letter-spacing:0;gap:5px;white-space:nowrap}
 .utilHook{display:none!important}
-#mainTabs{position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:20;width:min(100%,700px);display:grid;grid-template-columns:repeat(5,1fr);margin:0;padding:6px 6px calc(6px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)));background:var(--bar);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);border-bottom:0;gap:2px}
-#mainTabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;padding:6px 2px;background:transparent;border-radius:var(--form-control);border:0;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:0}
+/* 2026 Floating Glass Bottom Dock (Liquid Glass + Material 3 Expressive) */
+#mainTabs{position:fixed;left:50%;transform:translateX(-50%);bottom:max(10px,max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)));z-index:20;width:min(calc(100% - 20px),540px);display:grid;grid-template-columns:repeat(5,1fr);margin:0;padding:5px;border-radius:26px!important;background:color-mix(in srgb,var(--bar) 86%,transparent);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid color-mix(in srgb,var(--line-strong) 75%,transparent);box-shadow:0 12px 32px rgba(0,0,0,.20);gap:2px}
+#mainTabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:50px;padding:6px 2px;background:transparent;border-radius:20px!important;border:0;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:0;transition:background-color .18s ease,color .18s ease,transform .14s ease}
+#mainTabs button:active{transform:scale(.95)}
 #mainTabs button svg{width:22px;height:22px;fill:currentColor}
 #mainTabs button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
 body:not([data-tab="flights"]) :is(#flightHeading,#zone,#notice,#tools,#cards,#intro,footer){display:none}
@@ -782,7 +784,7 @@ svg.carrierMark.logoInverted{filter:invert(1)!important}
 
 .clientCard .etaBig{background:transparent;border:0;border-left:3px solid var(--blue);padding:4px 0 4px 12px}
 .clientCard .etaBig.touch{background:transparent;border-left-color:var(--warn-line)}
-.clientFacts>div,.airportTiles>div,.passTiles>div{background:transparent;border:0;border-top:1px solid var(--line);padding:8px 0 4px;text-align:left}
+.clientFacts>div,.airportTiles>div,.passTiles>div{background:var(--surface-2);border:1px solid color-mix(in srgb,var(--line) 55%,transparent);border-radius:12px;padding:9px 11px;text-align:left}
 .clientRoute .wx{background:transparent;border:0;padding:0}
 .clientRoute button.codeBtn .infoDot{background:transparent;border:1px solid var(--accent-line)}
 .clientRoute .routeTime{color:var(--warn)}
@@ -816,7 +818,7 @@ article:first-child{border-top-color:var(--blue)}
 .docLine.warn{background:transparent;border-left-color:var(--warn-line);color:var(--warn)}
 .walletStatus.error,.docLine.error,.autoLink.risky,.boardBadge.restricted{background:transparent;border-left-color:var(--err-line);color:var(--err)}
 
-#mainTabs button[aria-pressed=true]{box-shadow:inset 0 2.5px 0 var(--blue)}
+#mainTabs button[aria-pressed=true]{box-shadow:none}
 
 /* Выбор темы */
 .themePick{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid var(--line)}
@@ -852,7 +854,8 @@ article:first-child{border-top-color:var(--blue)}
 /* Stage 1 Android APK visual parity: Source Serif titles, Mulish body, sharp 0dp corners, highlighted Wallet tab. */
 body{font-family:'Mulish','Segoe UI',Arial,sans-serif}
 h1,h2,h3,#buildTitle,#title,#dataHubTitle,#dirTitle,#airportTitle,#shareTitle,#passViewerTitle{font-family:'Source Serif 4',Georgia,serif;font-weight:600;letter-spacing:-.01em}
-article,#intro,dialog,.boardCard,.passCard,.dataHubCard{border:1px solid var(--line);box-shadow:none}
+article,#intro,dialog,.boardCard,.passCard,.dataHubCard{border:1px solid color-mix(in srgb,var(--line) 72%,transparent);box-shadow:0 2px 12px rgba(0,0,0,.06)}
+:root[data-theme=dark] :is(article,#intro,dialog,.boardCard,.passCard,.dataHubCard){box-shadow:0 4px 18px rgba(0,0,0,.28)}
 article:first-child{border-top:2px solid var(--blue)}
 #notice.noticeOk{color:var(--ok);font-weight:600}
 .demoBanner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;background:var(--warn-bg);border:1px solid var(--warn-line);border-left:4px solid var(--warn);color:var(--warn);font-size:13px;font-weight:600}

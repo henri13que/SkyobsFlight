@@ -170,13 +170,21 @@ internal fun CompactFlight(
     val number = displayFlightNumber(flight.flightNumber)
     val route = context.flightHeaderRoute(flight)
     val headerBrush = remember(brand) { brand?.headerBrush() }
+    val glowBrush = remember(brand, sky) {
+        brand?.background?.let { bg ->
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(bg.copy(alpha = 0.09f), Color.Transparent),
+                endY = 180f,
+            )
+        }
+    }
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onOpen),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = sky.card),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (featured) sky.outline else sky.line),
+        border = androidx.compose.foundation.BorderStroke(0.7.dp, (if (featured) sky.outline else sky.line).copy(alpha = 0.55f)),
     ) {
-        Column {
+        Column(if (glowBrush != null) Modifier.background(glowBrush) else Modifier) {
             CompositionLocalProvider(LocalContentColor provides headerFg) {
                 Row(
                     Modifier.fillMaxWidth()
