@@ -1063,8 +1063,72 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         face.style.setProperty('--brand-badge-fg', faceVars.badgeFg)
         if (faceVars.accent) {
           face.style.setProperty('--brand-accent', faceVars.accent)
+          face.classList.add('hasTopStripe')
           if (!isWizz && faceVars.leftBar) face.classList.add('hasAccent')
         }
+      }
+      // Subtle halftone heritage watermark / tail-fin livery pattern (8-10% opacity, never blocks text/QR)
+      if (faceVars && typeof document.createElementNS === 'function') {
+        const ns = 'http://www.w3.org/2000/svg'
+        const wm = document.createElementNS(ns, 'svg')
+        wm.setAttribute('viewBox', '0 0 240 160')
+        wm.setAttribute('class', 'passWatermark')
+        wm.setAttribute('aria-hidden', 'true')
+        const g = document.createElementNS(ns, 'g')
+        g.setAttribute('fill', 'none')
+        g.setAttribute('stroke', 'currentColor')
+        g.setAttribute('stroke-linecap', 'round')
+        g.setAttribute('stroke-linejoin', 'round')
+        const addPath = (d, sw = '2.4', fill = 'none') => {
+          const p = document.createElementNS(ns, 'path')
+          p.setAttribute('d', d)
+          p.setAttribute('stroke-width', sw)
+          if (fill !== 'none') p.setAttribute('fill', fill)
+          g.append(p)
+        }
+        const addCircle = (cx, cy, r, sw = '2.2') => {
+          const c = document.createElementNS(ns, 'circle')
+          c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', r); c.setAttribute('stroke-width', sw)
+          g.append(c)
+        }
+        if (passLogoCode === 'SU' || passLogoCode === 'FV') {
+          // Aeroflot / Rossiya swept wing & chevron ribbon
+          addPath('M40 120 Q120 42 232 22', '5')
+          addPath('M62 134 Q138 66 236 48', '3.2')
+          addPath('M96 144 Q158 92 238 76', '2')
+        } else if (passLogoCode === 'TK') {
+          // Turkish Airlines stylized swallow & circle
+          addCircle('174', '74', '48', '2.5')
+          addPath('M138 92 Q174 44 214 58 Q182 78 168 106 Q160 88 138 92 Z', '2', 'currentColor')
+        } else if (passLogoCode === 'JU') {
+          // Air Serbia stylized twin wings / heraldic crest
+          addPath('M174 26 L174 128', '2.5')
+          addPath('M174 52 C142 36 112 46 98 76 C124 72 146 78 174 96', '3')
+          addPath('M174 52 C206 36 236 46 250 76 C224 72 202 78 174 96', '3')
+          addPath('M124 98 Q174 120 224 98', '2.2')
+        } else if (passLogoCode === 'LH') {
+          // Lufthansa crane in ring
+          addCircle('176', '74', '46', '2.6')
+          addPath('M138 80 Q170 64 214 56 M156 76 L186 92 M168 72 L198 48', '2.6')
+        } else if (passLogoCode === 'BA') {
+          // British Airways Union Jack / Chatham ribbon
+          addPath('M110 10 L240 130 M240 10 L110 130 M175 0 L175 140 M100 70 L240 70', '3.5')
+        } else if (passLogoCode === 'FR') {
+          // Ryanair Celtic harp curve & strings
+          addPath('M152 24 C194 24 218 52 204 108 L152 128 Z', '2.6')
+          addPath('M164 34 L164 122 M176 38 L176 116 M188 46 L188 108', '1.8')
+        } else if (/^(EK|QR|EY|SV|WY|GF)$/.test(passLogoCode)) {
+          // Middle East calligraphic / geometric arcs
+          addPath('M116 132 Q160 20 232 42 M136 144 Q180 48 238 68 M158 152 Q196 76 240 94', '3')
+          addCircle('192', '48', '22', '1.8')
+        } else {
+          // Universal aerodynamic tail-fin livery stripes (3 angled bands)
+          addPath('M128 155 L218 10', '8')
+          addPath('M156 155 L240 20', '4.5')
+          addPath('M182 155 L244 56', '2.4')
+        }
+        wm.append(g)
+        face.append(wm)
       }
 
       const top = el(face, 'div', '', 'passFaceTop')

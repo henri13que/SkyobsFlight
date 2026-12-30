@@ -1518,8 +1518,98 @@ internal fun BoardingPassFace(
                 // Фирменный градиент идёт через весь талон, а не только по шапке.
                 .then(if (headerBrush != null) Modifier.background(headerBrush) else Modifier.background(background))
                 .drawBehind {
+                    // 1. Subtle radial metallic sheen at upper-right
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f), Color.Transparent),
+                            center = Offset(size.width * 0.92f, size.height * 0.06f),
+                            radius = size.width * 0.85f,
+                        ),
+                    )
+                    // 2. Top signature livery accent stripe (4dp) + optional left bar
+                    if (accent != null) {
+                        drawRect(accent, size = Size(size.width, 4.dp.toPx()))
+                    }
                     if (numberBackground == null && accent != null && accent != heading) {
-                        drawRect(accent, size = Size(5.dp.toPx(), size.height))
+                        drawRect(accent, size = Size(4.dp.toPx(), size.height))
+                    }
+                    // 3. Halftone heritage watermark / tail-fin livery pattern (11% opacity, top-right)
+                    val wmColor = foreground.copy(alpha = 0.11f)
+                    val wmW = 210.dp.toPx()
+                    val wmH = 140.dp.toPx()
+                    val ox = size.width - wmW + 8.dp.toPx()
+                    val oy = 10.dp.toPx()
+                    val sx = wmW / 240f
+                    val sy = wmH / 160f
+                    val codeU = brandCode?.uppercase().orEmpty()
+                    fun stroke(w: Float) = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = w * sx,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                    )
+                    when {
+                        codeU == "SU" || codeU == "FV" -> {
+                            drawPath(Path().apply { moveTo(ox + 40 * sx, oy + 120 * sy); quadraticTo(ox + 120 * sx, oy + 42 * sy, ox + 232 * sx, oy + 22 * sy) }, wmColor, style = stroke(5f))
+                            drawPath(Path().apply { moveTo(ox + 62 * sx, oy + 134 * sy); quadraticTo(ox + 138 * sx, oy + 66 * sy, ox + 236 * sx, oy + 48 * sy) }, wmColor, style = stroke(3.2f))
+                            drawPath(Path().apply { moveTo(ox + 96 * sx, oy + 144 * sy); quadraticTo(ox + 158 * sx, oy + 92 * sy, ox + 238 * sx, oy + 76 * sy) }, wmColor, style = stroke(2f))
+                        }
+                        codeU == "TK" -> {
+                            drawCircle(wmColor, radius = 48f * sx, center = Offset(ox + 174 * sx, oy + 74 * sy), style = stroke(2.5f))
+                            drawPath(Path().apply {
+                                moveTo(ox + 138 * sx, oy + 92 * sy)
+                                quadraticTo(ox + 174 * sx, oy + 44 * sy, ox + 214 * sx, oy + 58 * sy)
+                                quadraticTo(ox + 182 * sx, oy + 78 * sy, ox + 168 * sx, oy + 106 * sy)
+                                quadraticTo(ox + 160 * sx, oy + 88 * sy, ox + 138 * sx, oy + 92 * sy)
+                                close()
+                            }, wmColor)
+                        }
+                        codeU == "JU" -> {
+                            drawLine(wmColor, Offset(ox + 174 * sx, oy + 26 * sy), Offset(ox + 174 * sx, oy + 128 * sy), strokeWidth = 2.5f * sx)
+                            drawPath(Path().apply { moveTo(ox + 174 * sx, oy + 52 * sy); cubicTo(ox + 142 * sx, oy + 36 * sy, ox + 112 * sx, oy + 46 * sy, ox + 98 * sx, oy + 76 * sy) }, wmColor, style = stroke(3f))
+                            drawPath(Path().apply { moveTo(ox + 174 * sx, oy + 52 * sy); cubicTo(ox + 206 * sx, oy + 36 * sy, ox + 236 * sx, oy + 46 * sy, ox + 250 * sx, oy + 76 * sy) }, wmColor, style = stroke(3f))
+                            drawPath(Path().apply { moveTo(ox + 124 * sx, oy + 98 * sy); quadraticTo(ox + 174 * sx, oy + 120 * sy, ox + 224 * sx, oy + 98 * sy) }, wmColor, style = stroke(2.2f))
+                        }
+                        codeU == "LH" -> {
+                            drawCircle(wmColor, radius = 46f * sx, center = Offset(ox + 176 * sx, oy + 74 * sy), style = stroke(2.6f))
+                            drawPath(Path().apply { moveTo(ox + 138 * sx, oy + 80 * sy); quadraticTo(ox + 170 * sx, oy + 64 * sy, ox + 214 * sx, oy + 56 * sy) }, wmColor, style = stroke(2.6f))
+                            drawLine(wmColor, Offset(ox + 156 * sx, oy + 76 * sy), Offset(ox + 186 * sx, oy + 92 * sy), strokeWidth = 2.4f * sx)
+                        }
+                        codeU == "BA" -> {
+                            drawLine(wmColor, Offset(ox + 110 * sx, oy + 10 * sy), Offset(ox + 240 * sx, oy + 130 * sy), strokeWidth = 3.5f * sx)
+                            drawLine(wmColor, Offset(ox + 240 * sx, oy + 10 * sy), Offset(ox + 110 * sx, oy + 130 * sy), strokeWidth = 3.5f * sx)
+                            drawLine(wmColor, Offset(ox + 175 * sx, oy), Offset(ox + 175 * sx, oy + 140 * sy), strokeWidth = 3.5f * sx)
+                            drawLine(wmColor, Offset(ox + 100 * sx, oy + 70 * sy), Offset(ox + 240 * sx, oy + 70 * sy), strokeWidth = 3.5f * sx)
+                        }
+                        codeU == "FR" -> {
+                            drawPath(Path().apply {
+                                moveTo(ox + 152 * sx, oy + 24 * sy)
+                                cubicTo(ox + 194 * sx, oy + 24 * sy, ox + 218 * sx, oy + 52 * sy, ox + 204 * sx, oy + 108 * sy)
+                                lineTo(ox + 152 * sx, oy + 128 * sy)
+                                close()
+                            }, wmColor, style = stroke(2.6f))
+                            drawLine(wmColor, Offset(ox + 164 * sx, oy + 34 * sy), Offset(ox + 164 * sx, oy + 122 * sy), strokeWidth = 1.8f * sx)
+                            drawLine(wmColor, Offset(ox + 176 * sx, oy + 38 * sy), Offset(ox + 176 * sx, oy + 116 * sy), strokeWidth = 1.8f * sx)
+                        }
+                        codeU in setOf("EK", "QR", "EY", "SV", "WY", "GF") -> {
+                            drawPath(Path().apply { moveTo(ox + 116 * sx, oy + 132 * sy); quadraticTo(ox + 160 * sx, oy + 20 * sy, ox + 232 * sx, oy + 42 * sy) }, wmColor, style = stroke(3f))
+                            drawPath(Path().apply { moveTo(ox + 136 * sx, oy + 144 * sy); quadraticTo(ox + 180 * sx, oy + 48 * sy, ox + 238 * sx, oy + 68 * sy) }, wmColor, style = stroke(2.4f))
+                            drawCircle(wmColor, radius = 22f * sx, center = Offset(ox + 192 * sx, oy + 48 * sy), style = stroke(1.8f))
+                        }
+                        else -> {
+                            drawLine(wmColor, Offset(ox + 128 * sx, oy + 155 * sy), Offset(ox + 218 * sx, oy + 10 * sy), strokeWidth = 8f * sx)
+                            drawLine(wmColor, Offset(ox + 156 * sx, oy + 155 * sy), Offset(ox + 240 * sx, oy + 20 * sy), strokeWidth = 4.5f * sx)
+                            drawLine(wmColor, Offset(ox + 182 * sx, oy + 155 * sy), Offset(ox + 244 * sx, oy + 56 * sy), strokeWidth = 2.4f * sx)
+                        }
+                    }
+                    // 4. Subtle accented dashed tear line at notchY
+                    notchY?.let { ny ->
+                        drawLine(
+                            color = (accent ?: foreground).copy(alpha = 0.38f),
+                            start = Offset(14.dp.toPx(), ny),
+                            end = Offset(size.width - 14.dp.toPx(), ny),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())),
+                        )
                     }
                     val p = foilSweep.value
                     if (p in -0.35f..1.35f) {
@@ -1613,12 +1703,13 @@ internal fun BoardingPassFace(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         badges.forEach { badge ->
                             Surface(
-                                color = foreground,
-                                contentColor = if (foreground.luminance() > 0.179f) Color.Black else Color.White,
-                                shape = MaterialTheme.shapes.small,
+                                color = foreground.copy(alpha = 0.16f),
+                                contentColor = foreground,
+                                shape = RoundedCornerShape(999.dp),
+                                border = androidx.compose.foundation.BorderStroke(0.8.dp, foreground.copy(alpha = 0.28f)),
                             ) {
                                 Text(badge, style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
                             }
                         }
                     }
