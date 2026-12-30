@@ -242,7 +242,7 @@ internal fun operatingCarrierSubtitle(flight: TrackedFlight): String? {
     val opCode = flight.operatingCarrierIata?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
     val marketing = carrierPrefix(flight.flightNumber)?.uppercase()
     if (opCode == marketing) return null
-    val name = AviationRegistry.findAirline(opCode)?.name?.takeIf(String::isNotBlank) ?: opCode
+    val name = carrierLabel(opCode, null)?.takeIf(String::isNotBlank) ?: opCode
     return "↳ " + tr("Выполняется %1\$s", "Operated by %1\$s").format(java.util.Locale.ROOT, name)
 }
 

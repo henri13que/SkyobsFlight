@@ -1,6 +1,7 @@
 package com.skyguard.flight.ui
 
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
 
 import androidx.compose.ui.res.stringResource
 import com.skyguard.flight.R
@@ -1819,7 +1820,7 @@ internal fun BoardingPassFace(
                         val arrRawFace = trackedFlight?.arrival?.let { arr ->
                             com.skyguard.flight.airportDisplayTime(arr.actual ?: arr.revised ?: arr.scheduled, arr.bestInstant, arr.effectiveTimeZoneId)
                         }
-                        val arrFaceDisplay = arrClockFace?.let { it + com.skyguard.flight.dayMark(arrRawFace, depIso) }
+                        val arrFaceDisplay = arrClockFace?.let { it + dayMark(arrRawFace, depIso) }
                         BoardingFaceAirport(
                             pass.toIata, to?.displayCity(locale) ?: issued?.arrivalCity,
                             arrFaceDisplay,

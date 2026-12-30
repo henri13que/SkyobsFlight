@@ -77,7 +77,7 @@ data class TripEvent(
     val tripGroupId: String? = null,
     val addedAt: Long = System.currentTimeMillis(),
 ) {
-    val eventKind: TripEventKind get() = TripEventKind.fromWire(kind)
+    internal val eventKind: TripEventKind get() = TripEventKind.fromWire(kind)
 
     fun nightsCount(): Int? {
         if (eventKind != TripEventKind.HOTEL) return null

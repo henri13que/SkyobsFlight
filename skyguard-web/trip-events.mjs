@@ -566,10 +566,10 @@ export function openTripEventDialog({ onSaved, onNotice } = {}) {
   titleLbl.append(titleIn)
 
   const datesRow = el(form, 'div', '', 'tripDlgRow')
-  const sLbl = el(datesRow, 'label', tr('Заезд', 'Check-in'))
+  const sLbl = el(datesRow, 'label', tr('Дата заезда', 'Check-in date'))
   const sDateIn = document.createElement('input'); sDateIn.type = 'date'; sDateIn.required = true; sDateIn.value = new Date().toISOString().slice(0, 10)
   sLbl.append(sDateIn)
-  const eLbl = el(datesRow, 'label', tr('Выезд', 'Check-out'))
+  const eLbl = el(datesRow, 'label', tr('Дата выезда', 'Check-out date'))
   const eDateIn = document.createElement('input'); eDateIn.type = 'date'
   eLbl.append(eDateIn)
 

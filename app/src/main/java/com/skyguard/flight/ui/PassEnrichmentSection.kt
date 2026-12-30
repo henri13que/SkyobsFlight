@@ -74,7 +74,7 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
 
     val validatingCode = pass.airlineNumericCode ?: extractedFromDetails?.airlineNumericCode
     val validatingName = remember(validatingCode) { AirlineTicketPrefix.nameFor(validatingCode) }
-    val uiLang = activeUiLang()
+    val uiLang = com.skyguard.flight.activeUiLang()
     val seatHint = remember(pass.seat, fromPort, toPort, flight?.departure?.bestInstant, flight?.aircraftModel, flight?.aircraftReg, uiLang) {
         SeatHint.describe(
             seat = pass.seat,

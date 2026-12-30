@@ -140,7 +140,7 @@ internal fun TripEventCard(
         val chips = listOfNotNull(
             event.trainNumber?.takeIf(String::isNotBlank),
             event.coach?.takeIf(String::isNotBlank)?.let { "${tr("Вагон", "Coach")} $it" },
-            event.seat?.takeIf(String::isNotBlank)?.let { "${stringResource(R.string.ui_seat)} $it" },
+            event.seat?.takeIf(String::isNotBlank)?.let { "${tr("Место", "Seat")} $it" },
             if (event.direct == true) tr("Прямой", "Direct") else null,
             event.roomOrDetails?.takeIf(String::isNotBlank),
             event.provider?.takeIf(String::isNotBlank),
@@ -275,7 +275,7 @@ internal fun TaxiDriverDialog(event: TripEvent, onDismiss: () -> Unit) {
                         }
                     }
                     Button(onClick = onDismiss) {
-                        Text(stringResource(R.string.ui_close))
+                        Text(tr("Закрыть", "Close"))
                     }
                 }
             }
@@ -305,7 +305,7 @@ internal fun OfflineHtmlDocDialog(title: String, html: String, onDismiss: () -> 
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.Close, stringResource(R.string.ui_close))
+                        Icon(Icons.Outlined.Close, tr("Закрыть", "Close"))
                     }
                 }
                 AndroidView(
@@ -473,7 +473,7 @@ internal fun AddTripEventDialog(
                     OutlinedTextField(
                         value = startDate,
                         onValueChange = { startDate = it },
-                        label = { Text(tr("Заезд", "Check-in")) },
+                        label = { Text(tr("Дата заезда", "Check-in date")) },
                         placeholder = { Text("YYYY-MM-DD") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -481,7 +481,7 @@ internal fun AddTripEventDialog(
                     OutlinedTextField(
                         value = endDate,
                         onValueChange = { endDate = it },
-                        label = { Text(tr("Выезд", "Check-out")) },
+                        label = { Text(tr("Дата выезда", "Check-out date")) },
                         placeholder = { Text("YYYY-MM-DD") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -538,7 +538,7 @@ internal fun AddTripEventDialog(
                     onSaved()
                     onDismiss()
                 },
-            ) { Text(stringResource(R.string.ui_save)) }
+            ) { Text(tr("Сохранить", "Save")) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }

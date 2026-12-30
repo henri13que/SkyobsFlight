@@ -44,6 +44,11 @@
 | Заголовок пересадки | Шеврон, аэропорт и фактический запас времени | MetroFold | .autoLink summary |
 | Пояснение пересадки | Расчётный минимум, причина и источник | estimateConnectionMct, fl_mct_line | estimateMct, connectionLabels |
 | Визовое предупреждение | Отдельное уведомление по транзиту или въезду | VisaRules, AutoTransferCard | .transferVisa, .visaPill |
+| Кнопка посадочного (Variant B) | Стеклянная пилюля в тоне ливреи с мини-QR рядом с «Детали ›» | FlightListActions.kt, PassengerShortcuts, BlurredMiniQrBadge | app.mjs, .passActionBtn, .passMiniQr |
+| Подпись кодшера | Строка фактического перевозчика «↳ Выполняется …» в шапке рейса | FlightPresentation.kt, operatingCarrierSubtitle | agent.mjs, .codeshareLine |
+| Событие поездки (мультимодал) | Отель, поезд, автобус, трансфер, авто, активность, страховка | TripEvents.kt, TripEventsSection.kt, TripEventCard | trip-events.mjs, #tripEventsList, .tripEventCard |
+| Режим «Таксисту» | Полноэкранная крупная карточка названия и адреса на местном языке | TripEventsSection.kt, TaxiDriverDialog | trip-events.mjs, openTaxiDialog, .taxiDlg |
+| Офлайн-просмотр брони | Безопасный просмотр сохранённого HTML/EML/PDF без сети и скриптов | TripEventsSection.kt, OfflineHtmlDocDialog, openLocalTripDocument | trip-events.mjs, openOfflineTripDoc, .offlineDocDlg |
 | Детали рейса | Карта, самолёт, погода, история | FlightDetailsDialog, FlightMap | .flightExtra |
 
 **Пример по экрану VKO → IST → CDG.** Общая рамка — группа. TK410 и TK1825 — две карточки рейсов. Между ними одна карточка пересадки. 7 ч 55 мин — интервал между рейсами. 60 мин — оценка минимального времени пересадки. Предупреждение о визах обсуждается отдельно от расчёта времени.
@@ -80,6 +85,7 @@
 | Полноэкранный код | Увеличенный код для сканирования | AccessCodeDialog, FullScreenBoardingPassDialog | #passViewer, pass-code.mjs |
 | Сканер | Чтение кода камерой | BoardingPassScannerDialog | wallet.mjs |
 | Карта бизнес-зала | Быстрый доступ к коду программы | LoungeQuickTile | wallet.mjs |
+| Погода по прилёту в талоне | График температуры/осадков и световой день аэропорта прилёта + 1 строка вылета | WalletTab.kt, BoardingPassRoute, HourlyOutlookStrip | airport-card.mjs, renderPassArrivalWeather |
 | Архив талонов | Завершённые перелёты и экспорт | WalletTab | wallet.mjs |
 
 У самого талона отдельно называем **фон**, **градиент**, **акцентную полосу**, **логотип**, **номер рейса**, **маршрут**, **имя пассажира**, **место**, **выход**, **время посадки** и **область кода**. Панель под талоном можно менять отдельно от его лицевой стороны.
