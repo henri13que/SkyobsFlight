@@ -1,5 +1,7 @@
 package com.skyguard.flight.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.ui.res.stringResource
 import com.skyguard.flight.R
 import com.skyguard.flight.flightStatus
@@ -1511,7 +1513,7 @@ internal fun BoardingPassFace(
         if (heading.luminance() > 0.5f) Color.Black else Color.White
     } else heading
     CompositionLocalProvider(LocalContentColor provides foreground) {
-        Column(
+        Box(
             Modifier.fillMaxWidth()
                 .shadow(elevation = 10.dp, shape = passShape)
                 .clip(passShape)
@@ -1526,82 +1528,11 @@ internal fun BoardingPassFace(
                             radius = size.width * 0.85f,
                         ),
                     )
-                    // 2. Top signature livery accent stripe (4dp) + optional left bar
-                    if (accent != null) {
-                        drawRect(accent, size = Size(size.width, 4.dp.toPx()))
+                    // 2. Left signature livery accent bar (5dp, matching renders_205)
+                    if (numberBackground == null && accent != null) {
+                        drawRect(accent, size = Size(5.dp.toPx(), size.height))
                     }
-                    if (numberBackground == null && accent != null && accent != heading) {
-                        drawRect(accent, size = Size(4.dp.toPx(), size.height))
-                    }
-                    // 3. Halftone heritage watermark / tail-fin livery pattern (11% opacity, top-right)
-                    val wmColor = foreground.copy(alpha = 0.11f)
-                    val wmW = 210.dp.toPx()
-                    val wmH = 140.dp.toPx()
-                    val ox = size.width - wmW + 8.dp.toPx()
-                    val oy = 10.dp.toPx()
-                    val sx = wmW / 240f
-                    val sy = wmH / 160f
-                    val codeU = brandCode?.uppercase().orEmpty()
-                    fun stroke(w: Float) = androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = w * sx,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                    )
-                    when {
-                        codeU == "SU" || codeU == "FV" -> {
-                            drawPath(Path().apply { moveTo(ox + 40 * sx, oy + 120 * sy); quadraticTo(ox + 120 * sx, oy + 42 * sy, ox + 232 * sx, oy + 22 * sy) }, wmColor, style = stroke(5f))
-                            drawPath(Path().apply { moveTo(ox + 62 * sx, oy + 134 * sy); quadraticTo(ox + 138 * sx, oy + 66 * sy, ox + 236 * sx, oy + 48 * sy) }, wmColor, style = stroke(3.2f))
-                            drawPath(Path().apply { moveTo(ox + 96 * sx, oy + 144 * sy); quadraticTo(ox + 158 * sx, oy + 92 * sy, ox + 238 * sx, oy + 76 * sy) }, wmColor, style = stroke(2f))
-                        }
-                        codeU == "TK" -> {
-                            drawCircle(wmColor, radius = 48f * sx, center = Offset(ox + 174 * sx, oy + 74 * sy), style = stroke(2.5f))
-                            drawPath(Path().apply {
-                                moveTo(ox + 138 * sx, oy + 92 * sy)
-                                quadraticTo(ox + 174 * sx, oy + 44 * sy, ox + 214 * sx, oy + 58 * sy)
-                                quadraticTo(ox + 182 * sx, oy + 78 * sy, ox + 168 * sx, oy + 106 * sy)
-                                quadraticTo(ox + 160 * sx, oy + 88 * sy, ox + 138 * sx, oy + 92 * sy)
-                                close()
-                            }, wmColor)
-                        }
-                        codeU == "JU" -> {
-                            drawLine(wmColor, Offset(ox + 174 * sx, oy + 26 * sy), Offset(ox + 174 * sx, oy + 128 * sy), strokeWidth = 2.5f * sx)
-                            drawPath(Path().apply { moveTo(ox + 174 * sx, oy + 52 * sy); cubicTo(ox + 142 * sx, oy + 36 * sy, ox + 112 * sx, oy + 46 * sy, ox + 98 * sx, oy + 76 * sy) }, wmColor, style = stroke(3f))
-                            drawPath(Path().apply { moveTo(ox + 174 * sx, oy + 52 * sy); cubicTo(ox + 206 * sx, oy + 36 * sy, ox + 236 * sx, oy + 46 * sy, ox + 250 * sx, oy + 76 * sy) }, wmColor, style = stroke(3f))
-                            drawPath(Path().apply { moveTo(ox + 124 * sx, oy + 98 * sy); quadraticTo(ox + 174 * sx, oy + 120 * sy, ox + 224 * sx, oy + 98 * sy) }, wmColor, style = stroke(2.2f))
-                        }
-                        codeU == "LH" -> {
-                            drawCircle(wmColor, radius = 46f * sx, center = Offset(ox + 176 * sx, oy + 74 * sy), style = stroke(2.6f))
-                            drawPath(Path().apply { moveTo(ox + 138 * sx, oy + 80 * sy); quadraticTo(ox + 170 * sx, oy + 64 * sy, ox + 214 * sx, oy + 56 * sy) }, wmColor, style = stroke(2.6f))
-                            drawLine(wmColor, Offset(ox + 156 * sx, oy + 76 * sy), Offset(ox + 186 * sx, oy + 92 * sy), strokeWidth = 2.4f * sx)
-                        }
-                        codeU == "BA" -> {
-                            drawLine(wmColor, Offset(ox + 110 * sx, oy + 10 * sy), Offset(ox + 240 * sx, oy + 130 * sy), strokeWidth = 3.5f * sx)
-                            drawLine(wmColor, Offset(ox + 240 * sx, oy + 10 * sy), Offset(ox + 110 * sx, oy + 130 * sy), strokeWidth = 3.5f * sx)
-                            drawLine(wmColor, Offset(ox + 175 * sx, oy), Offset(ox + 175 * sx, oy + 140 * sy), strokeWidth = 3.5f * sx)
-                            drawLine(wmColor, Offset(ox + 100 * sx, oy + 70 * sy), Offset(ox + 240 * sx, oy + 70 * sy), strokeWidth = 3.5f * sx)
-                        }
-                        codeU == "FR" -> {
-                            drawPath(Path().apply {
-                                moveTo(ox + 152 * sx, oy + 24 * sy)
-                                cubicTo(ox + 194 * sx, oy + 24 * sy, ox + 218 * sx, oy + 52 * sy, ox + 204 * sx, oy + 108 * sy)
-                                lineTo(ox + 152 * sx, oy + 128 * sy)
-                                close()
-                            }, wmColor, style = stroke(2.6f))
-                            drawLine(wmColor, Offset(ox + 164 * sx, oy + 34 * sy), Offset(ox + 164 * sx, oy + 122 * sy), strokeWidth = 1.8f * sx)
-                            drawLine(wmColor, Offset(ox + 176 * sx, oy + 38 * sy), Offset(ox + 176 * sx, oy + 116 * sy), strokeWidth = 1.8f * sx)
-                        }
-                        codeU in setOf("EK", "QR", "EY", "SV", "WY", "GF") -> {
-                            drawPath(Path().apply { moveTo(ox + 116 * sx, oy + 132 * sy); quadraticTo(ox + 160 * sx, oy + 20 * sy, ox + 232 * sx, oy + 42 * sy) }, wmColor, style = stroke(3f))
-                            drawPath(Path().apply { moveTo(ox + 136 * sx, oy + 144 * sy); quadraticTo(ox + 180 * sx, oy + 48 * sy, ox + 238 * sx, oy + 68 * sy) }, wmColor, style = stroke(2.4f))
-                            drawCircle(wmColor, radius = 22f * sx, center = Offset(ox + 192 * sx, oy + 48 * sy), style = stroke(1.8f))
-                        }
-                        else -> {
-                            drawLine(wmColor, Offset(ox + 128 * sx, oy + 155 * sy), Offset(ox + 218 * sx, oy + 10 * sy), strokeWidth = 8f * sx)
-                            drawLine(wmColor, Offset(ox + 156 * sx, oy + 155 * sy), Offset(ox + 240 * sx, oy + 20 * sy), strokeWidth = 4.5f * sx)
-                            drawLine(wmColor, Offset(ox + 182 * sx, oy + 155 * sy), Offset(ox + 244 * sx, oy + 56 * sy), strokeWidth = 2.4f * sx)
-                        }
-                    }
-                    // 4. Subtle accented dashed tear line at notchY
+                    // 3. Subtle accented dashed tear line at notchY
                     notchY?.let { ny ->
                         drawLine(
                             color = (accent ?: foreground).copy(alpha = 0.38f),
@@ -1626,6 +1557,28 @@ internal fun BoardingPassFace(
                 }
                 .border(0.75.dp, foreground.copy(alpha = 0.14f), passShape),
         ) {
+            // Authentic halftone watermark: real airline logo enlarged & rotated softly on the right (matches renders_205)
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .padding(top = 18.dp)
+                    .graphicsLayer {
+                        translationX = 24.dp.toPx()
+                        rotationZ = -10f
+                        scaleX = 3.2f
+                        scaleY = 3.2f
+                        alpha = if (foreground.luminance() > 0.5f) 0.12f else 0.09f
+                    }
+                    .clearAndSetSemantics {},
+            ) {
+                CarrierLogo(
+                    brandCode,
+                    colors?.mark,
+                    foreground,
+                    onBrand = foreground,
+                    forceKnockout = true,
+                )
+            }
+            Column(Modifier.fillMaxWidth()) {
             Column(
                 Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1732,6 +1685,7 @@ internal fun BoardingPassFace(
                     Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.CenterHorizontally))
                 }
                 code()
+            }
             }
         }
     }
