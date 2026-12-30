@@ -1495,9 +1495,10 @@ export function cityLabel(catalog,code,lang=getWebLang()){
 }
 
 // A calendar date has no timezone. Never shift it when the device changes timezone.
-export function calendarDate(iso,lang=getWebLang()){
+export function calendarDate(iso,lang=getWebLang(),{compact=false}={}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return iso||''
   const day=new Date(iso+'T12:00:00Z')
   if(!Number.isFinite(day.valueOf())||day.toISOString().slice(0,10)!==iso)return iso
-  return new Intl.DateTimeFormat(intlLocale(lang),{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'}).format(day)
+  const format=compact ? {day:'numeric',month:'short'} : {year:'numeric',month:'2-digit',day:'2-digit'}
+  return new Intl.DateTimeFormat(intlLocale(lang),{...format,timeZone:'UTC'}).format(day)
 }

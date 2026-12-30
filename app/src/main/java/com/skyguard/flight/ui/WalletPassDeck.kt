@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -125,6 +126,10 @@ internal fun WalletPassDeck(
     val scope = rememberCoroutineScope()
     val expandedRowHeights = remember { mutableStateMapOf<String, Int>() }
     val tallestRow = expandedRowHeights.values.maxOrNull()?.toFloat() ?: 0f
+    // A short neighbour must still reach under a taller row when the deck fans out.
+    val rearHeight = with(density) {
+        maxOf(RearCardHeight * fontScale.coerceAtLeast(1f), tallestRow.toDp() + 12.dp)
+    }
     val geometry = remember(rearGroups.size, density, tallestRow) {
         with(density) {
             val scale = fontScale.coerceAtLeast(1f)
@@ -169,6 +174,7 @@ internal fun WalletPassDeck(
                     group = group,
                     trackedFlights = trackedFlights,
                     progress = { progress.value.coerceIn(0f, 1f) },
+                    minimumHeight = rearHeight,
                     onExpandedRowMeasured = { expandedRowHeights[id] = it },
                     modifier = Modifier
                         .zIndex(index.toFloat())
@@ -221,6 +227,7 @@ private fun RearPassCard(
     group: List<WalletTicket>,
     trackedFlights: List<TrackedFlight>,
     progress: () -> Float,
+    minimumHeight: Dp,
     onExpandedRowMeasured: (Int) -> Unit,
     modifier: Modifier,
 ) {
@@ -233,7 +240,7 @@ private fun RearPassCard(
     val date = uiDate(pass.flightDateIso)
     val count = if (group.size > 1) "×${group.size}" else null
     Box(
-        modifier.fillMaxWidth().heightIn(min = RearCardHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
+        modifier.fillMaxWidth().heightIn(min = minimumHeight)
             .then(if (brush != null) Modifier.background(brush) else Modifier.background(background))
             .border(0.75.dp, ink.copy(alpha = 0.22f), RearShape),
     ) {

@@ -433,3 +433,57 @@ Object.assign(BCSM_PACKS["cnr-Latn"], {"Inbound aircraft": "Dolazni avion", "Ena
 Object.assign(BCSM_PACKS["sr-Latn"], {"Inbound aircraft": "Dolazni avion", "Enable WhatsApp alerts": "Uključi WhatsApp obaveštenja", "Open WhatsApp ↗": "Otvori WhatsApp ↗"})
 Object.assign(BCSM_PACKS["sr"], {"Inbound aircraft": "Долазни авион", "Enable WhatsApp alerts": "Укључи WhatsApp обавештења", "Open WhatsApp ↗": "Отвори WhatsApp ↗"})
 Object.assign(BCSM_PACKS["cnr-Cyrl"], {"Inbound aircraft": "Долазни авион", "Enable WhatsApp alerts": "Укључи WhatsApp обавјештења", "Open WhatsApp ↗": "Отвори WhatsApp ↗"})
+Object.assign(BCSM_PACKS["hr"], {
+  "Nothing here yet — tap to add": "Ovdje još nema ničega — dodirnite za dodavanje",
+  "Flight tickets": "Zrakoplovne karte",
+  "Add flight ticket": "Dodaj zrakoplovnu kartu",
+  "Save flight ticket": "Spremi zrakoplovnu kartu",
+  "Other tickets and bookings": "Ostale karte i rezervacije",
+  "Add ticket": "Dodaj kartu",
+  "Add a card": "Dodaj karticu"
+})
+Object.assign(BCSM_PACKS["bs"], {
+  "Nothing here yet — tap to add": "Ovdje još nema ničega — dodirnite za dodavanje",
+  "Flight tickets": "Avionske karte",
+  "Add flight ticket": "Dodaj avionsku kartu",
+  "Save flight ticket": "Sačuvaj avionsku kartu",
+  "Other tickets and bookings": "Ostale karte i rezervacije",
+  "Add ticket": "Dodaj kartu",
+  "Add a card": "Dodaj karticu"
+})
+Object.assign(BCSM_PACKS["cnr-Latn"], {
+  "Nothing here yet — tap to add": "Ovdje još nema ničega — dodirnite za dodavanje",
+  "Flight tickets": "Avionske karte",
+  "Add flight ticket": "Dodaj avionsku kartu",
+  "Save flight ticket": "Sačuvaj avionsku kartu",
+  "Other tickets and bookings": "Ostale karte i rezervacije",
+  "Add ticket": "Dodaj kartu",
+  "Add a card": "Dodaj karticu"
+})
+Object.assign(BCSM_PACKS["cnr-Cyrl"], {
+  "Nothing here yet — tap to add": "Овдје још нема ничега — додирните за додавање",
+  "Flight tickets": "Авионске карте",
+  "Add flight ticket": "Додај авионску карту",
+  "Save flight ticket": "Сачувај авионску карту",
+  "Other tickets and bookings": "Остале карте и резервације",
+  "Add ticket": "Додај карту",
+  "Add a card": "Додај картицу"
+})
+Object.assign(BCSM_PACKS["sr-Latn"], {
+  "Nothing here yet — tap to add": "Ovde još nema ničega — dodirnite za dodavanje",
+  "Flight tickets": "Avionske karte",
+  "Add flight ticket": "Dodaj avionsku kartu",
+  "Save flight ticket": "Sačuvaj avionsku kartu",
+  "Other tickets and bookings": "Ostale karte i rezervacije",
+  "Add ticket": "Dodaj kartu",
+  "Add a card": "Dodaj karticu"
+})
+Object.assign(BCSM_PACKS["sr"], {
+  "Nothing here yet — tap to add": "Овде још нема ничега — додирните за додавање",
+  "Flight tickets": "Авионске карте",
+  "Add flight ticket": "Додај авионску карту",
+  "Save flight ticket": "Сачувај авионску карту",
+  "Other tickets and bookings": "Остале карте и резервације",
+  "Add ticket": "Додај карту",
+  "Add a card": "Додај картицу"
+})

@@ -84,7 +84,9 @@
 | Миниатюра кода | Код в составе карточки | BarcodePreviewBox | pass-code.mjs |
 | Полноэкранный код | Увеличенный код для сканирования | AccessCodeDialog, FullScreenBoardingPassDialog | #passViewer, pass-code.mjs |
 | Сканер | Чтение кода камерой | BoardingPassScannerDialog | wallet.mjs |
-| Карта бизнес-зала | Быстрый доступ к коду программы | LoungeQuickTile | wallet.mjs |
+| Авиабилеты | Брони перелётов, номера билетов и багаж | TicketsSection | #ticketsSection |
+| Карты бизнес-залов | Хранение и показ кода программы | WalletTab, LoungeQuickTile | wallet.mjs |
+| Другие билеты и брони | Транспорт, отели, авто, программы лояльности, полисы, документы и eSIM | TravelWalletSection | #otherTicketsSection |
 | Погода по прилёту в талоне | График температуры/осадков и световой день аэропорта прилёта + 1 строка вылета | WalletTab.kt, BoardingPassRoute, HourlyOutlookStrip | airport-card.mjs, renderPassArrivalWeather |
 | Архив талонов | Завершённые перелёты и экспорт | WalletTab | wallet.mjs |
 

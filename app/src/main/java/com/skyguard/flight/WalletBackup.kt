@@ -545,7 +545,7 @@ internal fun WalletBackupPanel(
                         tr("Посадочные талоны: ", "Boarding passes: ") + it.size
                     },
                     bundle.tickets.takeIf { it.isNotEmpty() }?.let {
-                        tr("Билеты и брони: ", "Tickets & bookings: ") + it.size
+                        stringResource(R.string.tickets_title) + ": " + it.size
                     },
                 ).joinToString("\n")
                 Text(if (extras.isNotBlank()) "$base\n\n$extras" else base)

@@ -90,3 +90,21 @@ Object.assign(DE_ES_PACKS["de"], {"pcs": "Stk.", "Baggage rules": "Gepäckbestim
 Object.assign(DE_ES_PACKS["es"], {"pcs": "ud.", "Baggage rules": "Normas de equipaje", "Tag": "Etiqueta", "code": "código", "Recognised": "Reconocido", "Pass allowance:": "Franquicia según la tarjeta:", "lb": "lb", "Add to Home Screen": "Añadir a la pantalla de inicio", "Boost boarding via VariFlight (Telegram subscribers · up to 3 checks 75–15 min before departure)": "Reforzar el estado de embarque con VariFlight (suscriptores de Telegram · hasta 3 consultas 75–15 min antes de la salida)"})
 Object.assign(DE_ES_PACKS["de"], {"Inbound aircraft": "Ankommendes Flugzeug", "Enable WhatsApp alerts": "WhatsApp-Benachrichtigungen aktivieren", "Open WhatsApp ↗": "WhatsApp öffnen ↗"})
 Object.assign(DE_ES_PACKS["es"], {"Inbound aircraft": "Aeronave entrante", "Enable WhatsApp alerts": "Activar avisos de WhatsApp", "Open WhatsApp ↗": "Abrir WhatsApp ↗"})
+Object.assign(DE_ES_PACKS["de"], {
+  "Nothing here yet — tap to add": "Noch nichts hier — zum Hinzufügen tippen",
+  "Flight tickets": "Flugtickets",
+  "Add flight ticket": "Flugticket hinzufügen",
+  "Save flight ticket": "Flugticket speichern",
+  "Other tickets and bookings": "Weitere Tickets und Buchungen",
+  "Add ticket": "Ticket hinzufügen",
+  "Add a card": "Karte hinzufügen"
+})
+Object.assign(DE_ES_PACKS["es"], {
+  "Nothing here yet — tap to add": "Aún no hay nada — toca para añadir",
+  "Flight tickets": "Billetes de avión",
+  "Add flight ticket": "Añadir billete de avión",
+  "Save flight ticket": "Guardar billete de avión",
+  "Other tickets and bookings": "Otros billetes y reservas",
+  "Add ticket": "Añadir billete",
+  "Add a card": "Añadir tarjeta"
+})

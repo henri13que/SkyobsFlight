@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Tickets & bookings -->
-    <string name="tickets_title">Tickets &amp; bookings</string>
+    <string name="tickets_title">Flight tickets</string>
+    <string name="tickets_add_flight">Add flight ticket</string>
     <string name="tickets_subtitle">PNR, e-ticket number, baggage and price — stored locally only.</string>
     <string name="tickets_parse_label">Paste booking confirmation text (optional)</string>
     <string name="tickets_parse_button">Parse booking text</string>
@@ -13,7 +14,7 @@
     <string name="tickets_vendor_label">Airline or agency</string>
     <string name="tickets_baggage_label">Fare &amp; baggage</string>
     <string name="tickets_price_label">Price &amp; currency (optional)</string>
-    <string name="tickets_save">Save ticket</string>
+    <string name="tickets_save">Save flight ticket</string>
     <string name="tickets_saved">Ticket saved locally.</string>
     <string name="tickets_copy_pnr">Copy PNR</string>
     <string name="tickets_pnr_copied">PNR copied.</string>

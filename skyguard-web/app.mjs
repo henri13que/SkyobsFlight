@@ -207,6 +207,7 @@ function openAddMenu(){
   choice(tr('Поиск и табло','Search and boards'),()=>switchTab('search'))
   choice(tr('Из брони · PDF, фото или текст','Booking · PDF, photo or text'),openBookingEntry)
   choice(tr('Посадочный · QR, PDF или .pkpass','Boarding pass · QR, PDF or .pkpass'),()=>{
+    $('#walletSection').dataset.panel='passes'
     switchTab('wallet')
     $('#walletSection .walletHead button')?.click()
   })

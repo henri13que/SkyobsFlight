@@ -167,6 +167,29 @@ test('wallet separates travel documents without losing an unfinished import',asy
   await expect(input).toHaveValue('M1TEST')
 })
 
+test('wallet keeps the draft and the selected ticket type on a narrow screen',async({page})=>{
+  await page.setViewportSize({width:320,height:800})
+  await page.goto('/')
+  await tab(page,'wallet').click()
+  const wallet=page.locator('#walletSection')
+  await wallet.locator('.walletSwitch [data-panel=cards]').click()
+  await expect(wallet.locator('#ticketsSection h2')).toHaveText('Авиабилеты')
+  const other=wallet.locator('#otherTicketsSection')
+  await expect(other.locator('h2')).toHaveText('Другие билеты и брони')
+  await expect(other.locator('select')).toHaveValue('transit')
+  await other.getByRole('button',{name:'Отель и авто'}).click()
+  await other.locator('button.emptyTab').click()
+  await expect(other.locator('select')).toHaveValue('stay')
+  const title=other.locator('input[type=text]').first()
+  await title.fill('Test hotel')
+  await other.locator('summary').click()
+  await other.getByRole('button',{name:'Транспорт'}).click()
+  await other.locator('button.emptyTab').click()
+  await expect(title).toHaveValue('Test hotel')
+  await expect(other.locator('select')).toHaveValue('stay')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(321)
+})
+
 test('wide navigation and mobile search fit without horizontal scroll',async({page})=>{
   await page.goto('/')
   for(const width of [360,1280]){

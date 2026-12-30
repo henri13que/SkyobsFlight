@@ -648,6 +648,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const switcher = el(container, 'div', '', 'subTabs walletSwitch')
     const selectPanel = panel => {
       container.dataset.panel = panel
+      addBtn.textContent = panel === 'cards' ? t('Добавить посадочный талон', 'Add a boarding pass') : t('＋ Добавить', '＋ Add')
       for (const btn of switcher.children) btn.setAttribute('aria-pressed', String(btn.dataset.panel === panel))
     }
     for (const [key, label] of [['passes', t('Талоны', 'Passes')], ['cards', t('Карты и брони', 'Cards & bookings')]]) {
@@ -1159,7 +1160,13 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       el(left, 'strong', airlineName || passLogoCode || t('Посадочный талон', 'Boarding pass'), 'passCarrierName')
       const right = el(top, 'div', '', 'passDate')
       el(right, 'strong', view.number, 'passFlightNum' + (isWizz && faceVars?.accent ? ' isAccentPill' : ''))
-      el(right, 'small', view.date ? calendarDate(view.date) : (matched ? calendarDate(wall(matched.departure, fromPort?.[2] || 'UTC').slice(0, 10)) : '—'))
+      const flightDay = view.date || (matched ? wall(matched.departure, fromPort?.[2] || 'UTC').slice(0, 10) : '')
+      const fullDate = calendarDate(flightDay, lang)
+      const dateLabel = el(right, 'small', calendarDate(flightDay, lang, { compact: true }) || '—')
+      if (fullDate) {
+        dateLabel.title = fullDate
+        dateLabel.setAttribute('aria-label', fullDate)
+      }
 
       const route = el(face, 'div', '', 'passFaceRoute')
       const depCol = el(route, 'div', '', 'passPortCol')
@@ -1824,7 +1831,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     })
     const tkWrap = el(container, 'section', '', 'walletTravelSection')
     tkWrap.id = 'ticketsSection'
-    el(tkWrap, 'h2', tr('Билеты и брони', 'Tickets & bookings'))
+    el(tkWrap, 'h2', t('Авиабилеты', 'Flight tickets'))
     el(tkWrap, 'small', tr('PNR, номер электронного билета, багаж и цена · хранятся локально.', 'PNR, e-ticket number, baggage and price · stored locally.'), 'muted')
     const tkFold = el(tkWrap, 'details', '', 'walletTextFold')
     tkFold.id = 'ticketsAddFold'
@@ -1840,10 +1847,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         fold.querySelector('textarea,input,select')?.focus({preventScroll:true})
       }
     }
-    jump(tr('Билет или бронь','Ticket or booking'),()=>tkFold)
+    jump(t('Авиабилеты', 'Flight tickets'), () => tkFold)
     jump(tr('Бизнес-зал','Lounge'),()=>lgFold)
-    jump(tr('Карта или полис','Card or policy'),()=>twFold)
-    el(tkFold, 'summary', tr('＋ Добавить билет или бронь', '＋ Add ticket or booking'))
+    jump(t('Другие билеты и брони', 'Other tickets and bookings'), () => openTravelForm('transit'))
+    jump(t('Карта или полис', 'Card or policy'), () => openTravelForm('loyalty'))
+    el(tkFold, 'summary', t('Добавить авиабилет', 'Add flight ticket'))
     const tkForm = el(tkFold, 'div', '', 'walletBcbp')
     const mkInput = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }
     const tkRaw = document.createElement('textarea')
@@ -1937,7 +1945,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         tkParseBtn.textContent=tr('Распознать текст брони','Parse booking text')
       }
     }
-    const tkBtn = el(tkForm, 'button', tr('Сохранить билет', 'Save ticket'), ''); tkBtn.type = 'button'
+    const tkBtn = el(tkForm, 'button', t('Сохранить авиабилет', 'Save flight ticket'), ''); tkBtn.type = 'button'
     tkBtn.onclick = () => {
       if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim() && !tkFlight.value.trim()) return
       const flNum = tkFlight.value.trim().toUpperCase().slice(0, 12)
@@ -2061,7 +2069,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     el(lgWrap, 'h2', 'Карты бизнес-залов')
     el(lgWrap, 'small', 'LoungeKey, Visa Airport Companion, Priority Pass · хранятся локально.', 'muted')
     const lgFold = el(lgWrap, 'details', '', 'walletTextFold')
-    el(lgFold, 'summary', '＋ Добавить карту бизнес-зала')
+    el(lgFold, 'summary', translateText('＋ Добавить карту бизнес-зала', lang).replace(/^＋\s*/, ''))
     const lgForm = el(lgFold, 'div', '', 'walletBcbp')
     const lgSel = document.createElement('select')
     for (const s of ['LoungeKey', 'Visa Airport Companion', 'Priority Pass']) {
@@ -2101,26 +2109,26 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       ['stay', 'Отель и авто', 'Бронь отеля, аренда авто, парковка'],
       ['entry', 'e-Visa / ETA', 'TDAC, ETA-IL, KN-eTA и QR въезда (без номера паспорта)'],
       ['esim', 'eSIM / карты', 'Тариф, APN, проездные и ваучеры'],
-    ]
+    ].map(([key, label, hint]) => [key, translateText(label, lang), translateText(hint, lang)])
     const loadTw = () => { try { const r = JSON.parse(localStorage.getItem(TW_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
     const saveTw = arr => { try { localStorage.setItem(TW_KEY, JSON.stringify(arr)); return true } catch { return false } }
     const twItems = loadTw()
     const twWrap = el(container, 'section', '', 'walletTravelSection')
-    el(twWrap, 'h2', 'Карты, билеты и полисы')
+    twWrap.id = 'otherTicketsSection'
+    el(twWrap, 'h2', t('Другие билеты и брони', 'Other tickets and bookings'))
     el(twWrap, 'small', 'Только в этом браузере · без банковских карт и номеров паспортов.', 'muted')
     let twFilter = ''
     let twEditingId = ''
     const filterBar = el(twWrap, 'div', '', 'passSegBar')
     const twListHost = el(twWrap, 'div', '')
     const twFold = el(twWrap, 'details', '', 'walletTextFold')
-    const twSum = el(twFold, 'summary', '＋ Добавить карточку')
+    const twSum = el(twFold, 'summary', '')
     const twForm = el(twFold, 'div', '', 'walletBcbp')
     const kindSel = document.createElement('select')
     for (const [val, lbl] of TW_KINDS) {
       const o = document.createElement('option'); o.value = val; o.textContent = lbl; kindSel.append(o)
     }
-    const kindHint = el(twForm, 'small', TW_KINDS[0][2], 'muted')
-    kindSel.onchange = () => { kindHint.textContent = (TW_KINDS.find(x => x[0] === kindSel.value) || TW_KINDS[0])[2] }
+    const kindHint = el(twForm, 'small', '', 'muted')
     const inp = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }
     const tTitle = inp('Название')
     const tSub = inp('Программа, страна, маршрут или адрес')
@@ -2165,7 +2173,27 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
     }
     twForm.append(kindSel, kindHint, tTitle, tSub, tCode, tValid, tPhone, tQr, tQrScanLbl)
-    const twSaveBtn = el(twForm, 'button', 'Сохранить карточку', '')
+    const twSaveBtn = el(twForm, 'button', '')
+    function hasTravelDraft() {
+      return twEditingId || [tTitle, tSub, tCode, tValid, tPhone, tQr].some(field => field.value)
+    }
+    function openTravelForm(kind) {
+      if (!hasTravelDraft()) {
+        kindSel.value = kind
+        syncTravelForm()
+      }
+      return twFold
+    }
+    function syncTravelForm() {
+      const transit = kindSel.value === 'transit'
+      const kind = TW_KINDS.find(([value]) => value === kindSel.value)
+      kindHint.textContent = kind?.[2] || ''
+      if (!twEditingId) {
+        twSum.textContent = transit ? t('Добавить билет', 'Add ticket') : t('Добавить карточку', 'Add a card')
+      }
+      twSaveBtn.textContent = transit ? t('Сохранить билет', 'Save ticket') : translateText('Сохранить карточку', lang)
+    }
+    kindSel.onchange = syncTravelForm
     twSaveBtn.type = 'button'
     twSaveBtn.onclick = () => {
       const title = tTitle.value.trim()
@@ -2188,21 +2216,31 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (saveTw(next)) { twEditingId = ''; report('Карточка сохранена в кошелёк.', 'ok'); paint() }
     }
     const drawTwList = () => {
+      if (!twFold.open) openTravelForm(twFilter || 'transit')
       filterBar.replaceChildren()
-      const allBtn = el(filterBar, 'button', `Все (${twItems.length})`, twFilter === '' ? 'segChip active' : 'segChip')
+      const allBtn = el(filterBar, 'button', t('Все', 'All') + ' (' + twItems.length + ')', twFilter === '' ? 'segChip active' : 'segChip')
       allBtn.type = 'button'
+      allBtn.setAttribute('aria-pressed', String(!twFilter))
       allBtn.onclick = () => { twFilter = ''; drawTwList() }
       for (const [val, lbl] of TW_KINDS) {
         const cnt = twItems.filter(x => x.kind === val).length
         const b = el(filterBar, 'button', cnt ? `${lbl} · ${cnt}` : lbl, twFilter === val ? 'segChip active' : 'segChip')
         b.type = 'button'
+        b.setAttribute('aria-pressed', String(twFilter === val))
         b.onclick = () => { twFilter = twFilter === val ? '' : val; drawTwList() }
       }
       twListHost.replaceChildren()
       const visible = twFilter ? twItems.filter(x => x.kind === twFilter) : twItems
       if (!visible.length) {
-        const empty = el(twListHost, 'div', '', 'emptyTab')
-        el(empty, 'p', 'Нет карточек в этой категории')
+        const empty = el(twListHost, 'button', '', 'emptyTab')
+        empty.type = 'button'
+        el(empty, 'strong', t('Пока пусто — нажмите, чтобы добавить', 'Nothing here yet — tap to add'))
+        el(empty, 'small', TW_KINDS.find(([value]) => value === (twFilter || 'transit'))?.[2] || '', 'muted')
+        empty.onclick = () => {
+          openTravelForm(twFilter || 'transit')
+          twFold.open = true
+          tTitle.focus()
+        }
         return
       }
       const twList = el(twListHost, 'div', '', 'passList')
@@ -2214,29 +2252,29 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const meta = [item.subtitle, item.code, item.validUntil].filter(Boolean).join(' · ')
         if (meta) el(card, 'small', meta)
         if (item.phone) {
-          const tel = el(card, 'a', 'Позвонить: ' + item.phone, 'fidsOfficial')
+          const tel = el(card, 'a', translateText('Позвонить: ' + item.phone, lang), 'fidsOfficial')
           tel.href = 'tel:' + item.phone.replace(/[^\d+]/g, '')
         }
         if (item.qrPayload) {
           expandableCode(card,item.qrPayload,'qr',item.title||item.kind)
         }
         const acts = el(card, 'div', '', 'actions')
-        const ed = el(acts, 'button', 'Изменить', 'quiet'); ed.type = 'button'
+        const ed = el(acts, 'button', translateText('Изменить', lang), 'quiet'); ed.type = 'button'
         ed.onclick = () => {
           twEditingId = item.id
           kindSel.value = item.kind
-          kindHint.textContent = (TW_KINDS.find(x => x[0] === item.kind) || TW_KINDS[0])[2]
+          syncTravelForm()
           tTitle.value = item.title || ''
           tSub.value = item.subtitle || ''
           tCode.value = item.code || ''
           tValid.value = item.validUntil || ''
           tPhone.value = item.phone || ''
           tQr.value = item.qrPayload || ''
-          twSum.textContent = 'Редактирование карточки'
+          twSum.textContent = translateText('Редактирование карточки', lang)
           twFold.open = true
           twFold.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
         }
-        const rm = el(acts, 'button', 'Удалить', 'quiet danger')
+        const rm = el(acts, 'button', translateText('Удалить', lang), 'quiet danger')
         rm.type = 'button'
         rm.onclick = () => {
           if (saveTw(loadTw().filter(x => x.id !== item.id))) paint()

@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
@@ -201,19 +202,23 @@ internal fun TicketsSection(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Билеты и брони", "Tickets & bookings"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        tr("PNR, номер билета, багаж и цена — хранятся только на этом устройстве.", "PNR, e-ticket number, baggage and price — stored locally only."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                OutlinedButton(onClick = { formOpen = !formOpen }, shape = MaterialTheme.shapes.small) {
-                    Text(if (formOpen) tr("Скрыть", "Hide") else tr("+ Добавить", "+ Add"))
-                    Icon(if (formOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
-                }
+            Text(
+                stringResource(R.string.tickets_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                stringResource(R.string.tickets_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = { formOpen = !formOpen },
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Icon(if (formOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                Text(if (formOpen) tr("Скрыть", "Hide") else stringResource(R.string.tickets_add_flight))
             }
             if (formOpen) {
                 OutlinedTextField(
@@ -273,7 +278,7 @@ internal fun TicketsSection(
                     enabled = pnr.isNotBlank() || ticketNo.isNotBlank() || route.isNotBlank(),
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(tr("Сохранить билет", "Save ticket")) }
+                ) { Text(stringResource(R.string.tickets_save)) }
             }
             if (notice.isNotBlank()) {
                 Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

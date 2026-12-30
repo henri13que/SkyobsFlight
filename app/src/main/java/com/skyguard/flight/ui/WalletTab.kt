@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -143,6 +143,7 @@ import com.skyguard.flight.walletGroups
 import com.skyguard.flight.atArrival
 import com.skyguard.flight.carrierPalette
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import com.skyguard.flight.BoardingAirportWeather
 import com.skyguard.flight.WuWeatherUtils
 import kotlin.math.roundToInt
@@ -497,6 +498,36 @@ fun WalletTab(
                         trackedFlights = trackedFlights,
                         onOpenFlight = onOpenFlight,
                     )
+                }
+                item(key = "wallet_lounge_cards") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(R.string.ui_profile_lounge),
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                stringResource(R.string.wallet_lounge_sheet_hint),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedButton(
+                                onClick = { showLoungeSheet = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text(when (profileLoungeCodes.size) {
+                                    0 -> stringResource(R.string.ui_add_lounge)
+                                    1 -> stringResource(R.string.wallet_lounge_tile_one)
+                                    else -> stringResource(R.string.wallet_lounge_tile_many, profileLoungeCodes.size)
+                                })
+                            }
+                        }
+                    }
                 }
                 item(key = "travel_wallet_cards") { TravelWalletSection() }
                 item(key = "wallet_backup_panel") {
@@ -1614,6 +1645,13 @@ internal fun BoardingPassFace(
             Modifier.fillMaxWidth()
                 .shadow(elevation = 10.dp, shape = passShape)
                 .clip(passShape)
+                .drawWithContent {
+                    drawContent()
+                    // The ticket outline clips the stripe at the corners and the tear notch.
+                    if (numberBackground == null && accent != null && accent != foreground) {
+                        drawRect(color = accent, topLeft = Offset.Zero, size = Size(4.dp.toPx(), size.height))
+                    }
+                }
                 // Фирменный градиент идёт через весь талон, а не только по шапке.
                 .then(if (headerBrush != null) Modifier.background(headerBrush) else Modifier.background(background))
                 .drawBehind {
@@ -1693,17 +1731,7 @@ internal fun BoardingPassFace(
                         }
                         com.skyguard.flight.LiveryPatternKind.NONE -> Unit
                     }
-                    // 2. Left signature livery accent bar (4dp rounded, inset cleanly from 18dp card corners)
-                    if (numberBackground == null && accent != null && accent != foreground) {
-                        val insetY = 16.dp.toPx()
-                        drawRoundRect(
-                            color = accent,
-                            topLeft = Offset(3.dp.toPx(), insetY),
-                            size = Size(4.dp.toPx(), (size.height - insetY * 2f).coerceAtLeast(0f)),
-                            cornerRadius = CornerRadius(2.dp.toPx()),
-                        )
-                    }
-                    // 3. Subtle accented dashed tear line at notchY
+                    // 2. Subtle accented dashed tear line at notchY
                     notchY?.let { ny ->
                         drawLine(
                             color = (accent ?: foreground).copy(alpha = 0.38f),
@@ -1769,42 +1797,65 @@ internal fun BoardingPassFace(
                 Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
+                BoxWithConstraints(
                     Modifier.fillMaxWidth().combinedClickable(
                         onClick = {},
                         onDoubleClick = { invertLogo = !invertLogo },
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CarrierLogo(
-                        brandCode,
-                        colors?.mark,
-                        logoOnBrand,
-                        onBrand = logoOnBrand,
-                        forceKnockout = effectiveKnockout,
-                        brandBg = background,
-                    )
-                    Text(
-                        carrier ?: pass.pkPassTitle ?: carrierCode ?: stringResource(R.string.ui_boarding_pass),
-                        color = heading,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Column(horizontalAlignment = Alignment.End) {
-                        pass.flightNumber?.let { number ->
+                    // Give the airline the whole line before an enlarged flight number can crowd it out.
+                    val stacked = maxWidth < 210.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+                    val airline: @Composable (Modifier) -> Unit = { width ->
+                        Row(
+                            modifier = width,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CarrierLogo(
+                                brandCode,
+                                colors?.mark,
+                                logoOnBrand,
+                                onBrand = logoOnBrand,
+                                forceKnockout = effectiveKnockout,
+                                brandBg = background,
+                            )
                             Text(
-                                number,
-                                modifier = if (numberBackground == null) Modifier else Modifier
-                                    .background(numberBackground, RoundedCornerShape(7.dp))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                                color = if (numberBackground == null) heading else Color.White,
-                                style = MaterialTheme.typography.labelLarge,
+                                carrier ?: pass.pkPassTitle ?: carrierCode ?: stringResource(R.string.ui_boarding_pass),
+                                color = heading,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        uiDate(pass.flightDateIso)?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                    }
+                    val flightInfo: @Composable () -> Unit = {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            pass.flightNumber?.let { number ->
+                                Text(
+                                    number,
+                                    modifier = if (numberBackground == null) Modifier else Modifier
+                                        .background(numberBackground, RoundedCornerShape(7.dp))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    color = if (numberBackground == null) heading else Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            uiDate(pass.flightDateIso)?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                        }
+                    }
+                    if (stacked) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            airline(Modifier.fillMaxWidth())
+                            flightInfo()
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            airline(Modifier.weight(1f))
+                            flightInfo()
+                        }
                     }
                 }
                 if (!pass.fromIata.isNullOrBlank() || !pass.toIata.isNullOrBlank()) {
@@ -1861,19 +1912,24 @@ internal fun BoardingPassFace(
                     }
                 }
                 if (fields.isNotEmpty()) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        fields.forEach { (label, value) ->
-                            Column(Modifier.widthIn(min = 44.dp).weight(1f)) {
-                                Text(
-                                    stringResource(label).uppercase(locale),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.6.sp),
-                                    color = foreground.copy(alpha = 0.80f),
-                                )
-                                Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+                        val columns = ((maxWidth + 8.dp) / (70.dp * scale + 8.dp)).toInt().coerceIn(1, fields.size)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            maxItemsInEachRow = columns,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            fields.forEach { (label, value) ->
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        stringResource(label).uppercase(locale),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.6.sp),
+                                        color = foreground.copy(alpha = 0.80f),
+                                    )
+                                    Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -1905,8 +1961,11 @@ private fun BoardingFaceAirport(
             AirportCodeText(it, 42.sp, FontWeight.Black)
         }
         time?.let {
-            Text(it, fontSize = if (mainTime) 23.sp else 18.sp,
-                lineHeight = 26.sp, fontWeight = if (mainTime) FontWeight.Bold else FontWeight.SemiBold)
+            AirportCodeText(
+                it,
+                if (mainTime) 23.sp else 18.sp,
+                if (mainTime) FontWeight.Bold else FontWeight.SemiBold,
+            )
         }
     }
 }
