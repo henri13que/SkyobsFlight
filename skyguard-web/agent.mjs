@@ -81,6 +81,39 @@ function isTintableImg(img,key){
     logoTintCache.set(key,ok);return ok
   }catch{return null}
 }
+const logoTrimCache=new Map()
+function trimTransparentLogo(img,key){
+  if(logoTrimCache.has(key))return logoTrimCache.get(key)
+  try{
+    const w=img.naturalWidth,h=img.naturalHeight
+    if(!w||!h||typeof document==='undefined')return null
+    const c=document.createElement('canvas');c.width=w;c.height=h
+    const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)return null
+    ctx.drawImage(img,0,0)
+    const d=ctx.getImageData(0,0,w,h).data
+    let minX=w,minY=h,maxX=-1,maxY=-1
+    for(let y=0;y<h;y++){
+      for(let x=0;x<w;x++){
+        if(d[(y*w+x)*4+3]>16){
+          if(x<minX)minX=x
+          if(x>maxX)maxX=x
+          if(y<minY)minY=y
+          if(y>maxY)maxY=y
+        }
+      }
+    }
+    if(maxX<=minX||maxY<=minY){logoTrimCache.set(key,null);return null}
+    const pad=2
+    const sx=Math.max(0,minX-pad),sy=Math.max(0,minY-pad)
+    const sw=Math.min(w-sx,maxX-minX+1+pad*2),sh=Math.min(h-sy,maxY-minY+1+pad*2)
+    // Only crop when transparent margins waste a noticeable share of the 200x200 box (e.g. wide wordmarks JU/AF/OS).
+    if(sw>=w*0.92&&sh>=h*0.92){logoTrimCache.set(key,null);return null}
+    const out=document.createElement('canvas');out.width=sw;out.height=sh
+    out.getContext('2d')?.drawImage(c,sx,sy,sw,sh,0,0,sw,sh)
+    const dataUrl=out.toDataURL('image/png')
+    logoTrimCache.set(key,dataUrl);return dataUrl
+  }catch{return null}
+}
 /** APK-parity airline emblem: S7 badge, catalog vector mark, or alpha-analyzed PNG tinted to brand foreground. */
 export function createCarrierLogo(rawCode,brand,catalog,className='carrierLogo',fgOverride=''){
   const carrierId=String(rawCode||'').trim().toUpperCase()
@@ -113,6 +146,10 @@ export function createCarrierLogo(rawCode,brand,catalog,className='carrierLogo',
   const onBrand=Boolean(brand||fgOverride)
   const fg=fgOverride||brand?.foreground||'#ffffff'
   const applyContrast=()=>{
+    if(!img.dataset.trimmed){
+      const trimmed=trimTransparentLogo(img,code+(img.dataset.fb?'_fb':''))
+      if(trimmed){img.dataset.trimmed='1';img.src=trimmed;return}
+    }
     if(!onBrand)return
     img.classList.remove('logoTintLight','logoTintDark','logoFramed','logoOriginal')
     if(typeof brand?.knockout==='boolean'){

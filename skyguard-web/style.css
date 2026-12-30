@@ -695,8 +695,8 @@ body[data-tab="stats"] #journal{display:block!important}
 .transferVisa.warn{background:var(--warn-bg);color:var(--warn);border-left:3px solid var(--warn-line)}
 .transferVisa.error{background:var(--err-bg);color:var(--err);border-left:3px solid var(--err-line)}
 .passBrandLeft{display:flex;align-items:center;gap:10px}
-.passPkLogo{height:28px;width:auto;max-width:72px;object-fit:contain;border-radius:0;flex-shrink:0}
-.cardCarrierLogo{height:28px;width:auto;max-width:60px;object-fit:contain;flex-shrink:0}
+.passPkLogo{height:28px;width:auto;max-width:116px;object-fit:contain;border-radius:0;flex-shrink:0}
+.cardCarrierLogo{height:26px;width:auto;max-width:88px;object-fit:contain;flex-shrink:0}
 .cardCarrierLogo.carrierMark,.passPkLogo.carrierMark,.walletSpineLogo.carrierMark{width:28px;height:28px;fill:currentColor}
 .walletSpineLogo.carrierMark,.walletSpineLogo.carrierCircle{width:20px;height:20px}
 .cardCarrierLogo.carrierCircle,.passPkLogo.carrierCircle{width:28px;height:28px}
@@ -706,7 +706,7 @@ img.logoOriginal{filter:none!important;background:transparent!important;padding:
 img.logoFramed{background:transparent!important;padding:0!important;border:none!important;filter:none!important}
 svg.carrierMark.logoInverted{filter:invert(1)!important}
 .walletSpineLeft{display:inline-flex;align-items:center;gap:8px;min-width:0}
-.walletSpineLogo{height:20px;width:auto;max-width:44px;object-fit:contain;flex-shrink:0}
+.walletSpineLogo{height:22px;width:auto;max-width:84px;object-fit:contain;flex-shrink:0}
 .passSegBar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .segChip{padding:4px 10px;border-radius:var(--form-control);font-size:12px;background:var(--quiet);color:var(--text-soft);border:1px solid var(--line-strong)}
 .segChip.active{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent);font-weight:700}
@@ -1311,7 +1311,7 @@ body[data-tab] .boardCardCode {font-size:24px}
 #walletSection .walletSwitch {display:flex}
 #walletSection .walletDeckSpines {max-height:154px;overflow:auto;padding:4px 3px 14px;margin:10px 0 -10px;scroll-snap-type:y proximity}
 #walletSection .walletSpine {flex:0 0 auto;scroll-snap-align:start;min-height:57px}
-#walletSection .walletSpineLogo {width:auto;max-width:46px;max-height:24px;object-fit:contain}
+#walletSection .walletSpineLogo {width:auto;height:22px;max-width:84px;max-height:24px;object-fit:contain}
 #walletSection .passDetailsTopActs .passFullBtn {width:100%}
 #walletSection .passActions .danger {color:var(--err);margin-left:auto}
 #walletSection .passList {grid-template-columns:minmax(0,1fr)}
