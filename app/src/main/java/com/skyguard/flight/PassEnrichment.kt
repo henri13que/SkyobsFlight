@@ -115,11 +115,13 @@ data class ExtractedPassDetails(
 
     fun applyTo(pass: BoardingPass): BoardingPass {
         val current = pass.pkPassFlightFields ?: PkPassFlightFields()
+        val safeGate = PassTextExtractor.sanitizeGate(gate, pass.seat)
+        val safeTerminal = PassTextExtractor.sanitizeTerminal(terminal)
         val mergedFields = current.copy(
             boardingTime = current.boardingTime ?: boardingTime,
             boardingGroup = current.boardingGroup ?: boardingGroup,
-            departureGate = current.departureGate ?: gate,
-            departureTerminal = current.departureTerminal ?: terminal,
+            departureGate = PassTextExtractor.sanitizeGate(current.departureGate, pass.seat) ?: safeGate,
+            departureTerminal = PassTextExtractor.sanitizeTerminal(current.departureTerminal) ?: safeTerminal,
             fareClass = current.fareClass ?: fareCode,
             securityScreening = current.securityScreening ?: securityScreening,
         )

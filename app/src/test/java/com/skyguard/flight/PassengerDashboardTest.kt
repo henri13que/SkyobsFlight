@@ -108,4 +108,17 @@ class PassengerDashboardTest {
         for (code in listOf("FR", "RYR"))
             assertEquals(0xFF073590L, AviationRegistry.airlineBrandColor(code, emptyMap()))
     }
+
+    @Test fun applyToSanitizesSeatAndStopWordsAndKeepsPerPageBoardingTime() {
+        val pass = BoardingPass("p2", "data", seat = "14C")
+        val page2Details = ExtractedPassDetails(
+            boardingTime = "11:45",
+            gate = "14C",
+            terminal = "GATE",
+        )
+        val enriched = page2Details.applyTo(pass)
+        assertEquals("11:45", enriched.pkPassFlightFields?.boardingTime)
+        assertNull(enriched.pkPassFlightFields?.departureGate)
+        assertNull(enriched.pkPassFlightFields?.departureTerminal)
+    }
 }

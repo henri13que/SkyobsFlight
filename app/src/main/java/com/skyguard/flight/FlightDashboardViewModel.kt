@@ -1220,7 +1220,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         }
         val passes = if (kind == ScanKind.BOARDING_PASS) codes.map {
             val base = document.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
-            document.extractedDetails?.applyTo(base) ?: base
+            (it.pageDetails ?: document.extractedDetails)?.applyTo(base) ?: base
         } else emptyList()
         val selected = if (kind == ScanKind.BOARDING_PASS) {
             val matched = passes.indices.filter { document.pkPass != null || passes[it].isIataBcbp }.toSet()
@@ -1263,7 +1263,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             val importedPasses = if ((preview.kind != ScanKind.FAST_TRACK && preview.kind != ScanKind.LOUNGE) || passId == null) {
                 selected.map {
                     val base = preview.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
-                    preview.extractedDetails?.applyTo(base) ?: base
+                    (it.pageDetails ?: preview.extractedDetails)?.applyTo(base) ?: base
                 }
             } else emptyList()
             val updated = when {
