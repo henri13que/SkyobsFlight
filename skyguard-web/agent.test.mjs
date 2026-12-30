@@ -1068,3 +1068,23 @@ test('4.0.37: Telegram Inline widget (@SkyObsBot TK410) filters active subscript
   assert.ok(fb[0].description.length>5,lang)
  }
 })
+
+test('4.0.37: T-5h pre-departure summary fires once & T-3h sends first gate + aircraft assignment',async()=>{
+ const {isInPre5hBriefWindow,formatPre5hBriefText,filterChangesForTelegram}=await import('./agent-api.mjs')
+ const t0=Date.UTC(2026,11,30,10,0,0)
+ const leg={number:'TK0410',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:t0,arrival:t0+4*3600000,status:'По расписанию',departureTerminal:'A',gate:'20',model:'A321',registration:'TC-JSK'}
+ assert.equal(isInPre5hBriefWindow(leg,t0-6*3600000),false)
+ assert.equal(isInPre5hBriefWindow(leg,t0-4.5*3600000),true)
+ assert.equal(isInPre5hBriefWindow(leg,t0-2*3600000),false)
+ assert.equal(isInPre5hBriefWindow({...leg,depActual:t0-1000},t0-4*3600000),false)
+ for(const lang of ['ru','en','de','es','hr','bs','sr-Latn','sr','cnr-Latn','cnr-Cyrl']){
+  const msg=formatPre5hBriefText(leg,lang)
+  assert.match(msg,/TK410 \(VKO → IST\)/,lang)
+  assert.match(msg,/TC-JSK/,lang)
+  assert.match(msg,/20/,lang)
+ }
+ // First gate & aircraft assignment pass filterChangesForTelegram inside T-3h window and are suppressed at T-4h
+ const ch=[{i:0,field:'gate',from:null,to:'20',at:t0-2*3600000},{i:0,field:'registration',from:null,to:'TC-JSK',at:t0-2*3600000}]
+ assert.equal(filterChangesForTelegram(ch,[{...leg,gate:undefined,registration:undefined}],[leg],[],t0-4*3600000).length,0)
+ assert.equal(filterChangesForTelegram(ch,[{...leg,gate:undefined,registration:undefined}],[leg],[],t0-2*3600000).length,2)
+})

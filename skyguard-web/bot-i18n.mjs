@@ -810,3 +810,13 @@ Object.assign(BOT_PACK["sr-Latn"], {"Open flight lookup in SkyObs": "Otvori pret
 Object.assign(BOT_PACK["sr"], {"Open flight lookup in SkyObs": "Отвори претрагу лета у SkyObs", "Open SkyObs": "Отвори SkyObs"})
 Object.assign(BOT_PACK["de"], {"Open flight lookup in SkyObs": "Flugsuche in SkyObs öffnen", "Open SkyObs": "SkyObs öffnen"})
 Object.assign(BOT_PACK["es"], {"Open flight lookup in SkyObs": "Abrir búsqueda de vuelo en SkyObs", "Open SkyObs": "Abrir SkyObs"})
+
+// 4.0.37 Pre-5h brief & aircraft alert
+Object.assign(BOT_PACK["hr"], {"Pre-departure summary": "Sažetak prije polaska", "Aircraft: ": "Zrakoplov: "})
+Object.assign(BOT_PACK["bs"], {"Pre-departure summary": "Sažetak prije polaska", "Aircraft: ": "Avion: "})
+Object.assign(BOT_PACK["cnr-Latn"], {"Pre-departure summary": "Sažetak prije polaska", "Aircraft: ": "Avion: "})
+Object.assign(BOT_PACK["cnr-Cyrl"], {"Pre-departure summary": "Сажетак прије поласка", "Aircraft: ": "Авион: "})
+Object.assign(BOT_PACK["sr-Latn"], {"Pre-departure summary": "Sažetak pre polaska", "Aircraft: ": "Avion: "})
+Object.assign(BOT_PACK["sr"], {"Pre-departure summary": "Сажетак пре поласка", "Aircraft: ": "Авион: "})
+Object.assign(BOT_PACK["de"], {"Pre-departure summary": "Übersicht vor Abflug", "Aircraft: ": "Flugzeug: "})
+Object.assign(BOT_PACK["es"], {"Pre-departure summary": "Resumen antes de la salida", "Aircraft: ": "Aeronave: "})

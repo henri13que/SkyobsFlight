@@ -5,6 +5,7 @@ import {personalRequest} from './personal-api.mjs'
 import {statusEn,weatherEn,WEATHER_EN_TERMS,aircraftAgeText} from './terms.mjs'
 import {botIntlLocale,botTr,normalizeBotLang} from './bot-i18n.mjs'
 const agentDay=86400000
+const PRE_5H_WINDOW_MS=5*3600000
 const PRE_DEP_WINDOW_MS=3*3600000
 const VF_BOARDING_MIN_MS=15*60000
 const VF_BOARDING_MAX_MS=75*60000
@@ -49,6 +50,22 @@ function legChanges(i,before,after,history,at){
   }
   return list
 }
+/** Telegram-only enrichment events (first gate assignment and aircraft assignment/swap) without polluting /track change history. */
+function telegramExtraChanges(i,before,after,history,at){
+  const extra=[]
+  const oldGate=before?.gate??history.find(e=>e.i===i&&e.field==='gate')?.to
+  if(!oldGate&&after.gate)extra.push({i,field:'gate',from:null,to:after.gate,at})
+  const oldReg=before?.registration
+  if(after.registration&&oldReg!==after.registration)extra.push({i,field:'registration',from:oldReg||null,to:after.registration,at})
+  return extra
+}
+export function isInPre5hBriefWindow(leg,now=Date.now()){
+  if(!leg||leg.depActual||leg.arrActual||criticalStatus(leg.status)==='cancelled')return false
+  const planned=Number(leg?.departure)||0
+  const est=Number(leg?.depEstimate)||0
+  const ref=planned&&est?Math.min(planned,est):(planned||est)
+  return ref>0&&now>=ref-PRE_5H_WINDOW_MS&&now<ref-PRE_DEP_WINDOW_MS
+}
 export function preDepWindowStart(leg){
   const planned=Number(leg?.departure)||0
   const est=Number(leg?.depEstimate)||0
@@ -60,7 +77,7 @@ export function isInPreDepartureWindow(leg,now=Date.now()){
   const start=preDepWindowStart(leg)
   return start>0&&now>=start
 }
-const PRE_DEP_TG_FIELDS=new Set(['gate','departureTerminal','checkIn','depEstimate','status','depActual'])
+const PRE_DEP_TG_FIELDS=new Set(['gate','departureTerminal','checkIn','depEstimate','status','depActual','registration'])
 export function filterChangesForTelegram(changes,oldLegs,newLegs,history=[],now=Date.now()){
   return (changes||[]).filter(e=>{
     const leg=newLegs[e.i]
@@ -243,14 +260,20 @@ export async function agentGateway(request,env,now=Date.now()){
       return reply(200,{revision:current.revision,expires:current.expires,published:current.published})
     if(current.identity!==identity||current.revision!==x.revision|| legs.some((leg,i)=>(old[i]?.updated||0)>(leg.updated||0)))return reply(409,{revision:current.revision})
     const changes=[]
-    legs.forEach((leg,i)=>changes.push(...legChanges(i,old[i],leg,history,now)))
+    const tgRawChanges=[]
+    legs.forEach((leg,i)=>{
+      const baseChanges=legChanges(i,old[i],leg,history,now)
+      changes.push(...baseChanges)
+      tgRawChanges.push(...baseChanges,...telegramExtraChanges(i,old[i],leg,history,now))
+    })
     card.history=[...changes,...history].slice(0,40)
     const nextBoost=typeof x.boardingBoost==='boolean'?(x.boardingBoost?1:0):Number(current.boarding_boost||0)
     const result=await sql('UPDATE streams SET card=?,revision=revision+1,published=?,expires=?,boarding_boost=? WHERE id=? AND revision=?',JSON.stringify(card),now,expires,nextBoost,owner,current.revision).run()
     if(!result.meta.changes)return reply(409)
-    const tgChanges=filterChangesForTelegram(changes,old,legs,history,now)
+    const tgChanges=filterChangesForTelegram(tgRawChanges,old,legs,history,now)
     if(botReady(env)){
       const work=Promise.allSettled([
+        sendPre5hBriefIfDue(db,owner,legs,env,now),
         tgChanges.length?notifyChats(db,owner,tgChanges,legs,env):Promise.resolve(0),
         updateLiveCards(db,owner,legs,env,now),
       ]).catch(()=>{})
@@ -270,6 +293,7 @@ async function viewerSchema(db){
     db.prepare('CREATE INDEX IF NOT EXISTS expiry ON streams(expires)'),
     db.prepare("CREATE TABLE IF NOT EXISTS notes(viewer TEXT PRIMARY KEY REFERENCES viewers(id) ON DELETE CASCADE,message TEXT DEFAULT '',contact TEXT DEFAULT '',edited INTEGER DEFAULT 0,opens INTEGER DEFAULT 0,ticket TEXT,untilMs INTEGER,chat TEXT,link_enc TEXT,ticket_lang TEXT,lang TEXT,live_msg_id INTEGER)"),
     db.prepare('CREATE TABLE IF NOT EXISTS favt_sent(stream TEXT,airport TEXT,fingerprint TEXT,sent_at INTEGER,PRIMARY KEY(stream,airport,fingerprint))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS pre5_sent(stream TEXT,leg_idx INTEGER,sent_at INTEGER,PRIMARY KEY(stream,leg_idx))'),
     db.prepare('CREATE TABLE IF NOT EXISTS auto_poll(stream TEXT,leg_idx INTEGER,last_poll INTEGER DEFAULT 0,last_err INTEGER DEFAULT 0,polls INTEGER DEFAULT 0,vf_polls INTEGER DEFAULT 0,PRIMARY KEY(stream,leg_idx))'),
     db.prepare('CREATE TABLE IF NOT EXISTS auto_poll_quota(day TEXT PRIMARY KEY,count INTEGER DEFAULT 0)')])
   // Upgrade existing D1 databases created before these columns existed.
@@ -459,7 +483,11 @@ function formatAlertText(changes,legs,lang=false){
       if(e.field==='status'&&(landedEvent||takeoffEvent||headerShown))continue
       if(e.field==='arrEstimate'&&landedEvent)continue
       if(e.field==='baggage'&&landedEvent&&e.to===leg.baggage)continue
-      if(e.field==='gate')lines.push(t('Выход: ','Gate: ')+e.from+' → '+e.to)
+      if(e.field==='gate')lines.push(t('Выход: ','Gate: ')+(e.from?e.from+' → ':'')+e.to)
+      else if(e.field==='registration'){
+        const acVal=[leg.model,e.from?e.from+' → '+e.to:e.to,youngAircraftAge(leg.age,activeLang)].filter(Boolean).join(' · ')
+        if(acVal)lines.push('🛩 '+t('Борт: ','Aircraft: ')+acVal)
+      }
       else if(e.field==='checkIn')lines.push(t('Стойки: ','Check-in desks: ')+(e.from?e.from+' → ':'')+e.to)
       else if(e.field==='departureTerminal')lines.push(t('Терминал вылета: ','Departure terminal: ')+e.from+' → '+e.to)
       else if(e.field==='arrivalTerminal')lines.push(t('Терминал прилёта: ','Arrival terminal: ')+e.from+' → '+e.to)
@@ -567,6 +595,58 @@ async function notifyChats(db,owner,changes,legs,env,sendFn=telegramSend){
     return sendFn(env,r.chat,formatAlertText(changes,legs,r.lang),markup)
   }))
   return outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
+}
+export function formatPre5hBriefText(leg,lang='ru'){
+  const activeLang=normalizeBotLang(lang)
+  const t=(ru,en)=>botTr(ru,en,activeLang)
+  if(!leg)return ''
+  const num=displayNo(leg.number)
+  const depZone=leg.zone||'UTC',arrZone=leg.destinationZone||depZone
+  const depT=leg.depEstimate||leg.departure
+  const arrT=leg.arrEstimate||leg.arrival
+  const dateStr=depT?shortDay(depT,depZone,activeLang):''
+  const times=depT&&arrT?hm(depT,depZone,activeLang)+' → '+hm(arrT,arrZone,activeLang):''
+  const statusText=leg.status?t(leg.status,statusEn(leg.status)):t('По расписанию','Scheduled')
+  const lines=[
+    '⏰ '+t('Сводка перед вылетом','Pre-departure summary')+' · '+num+' ('+leg.from+' → '+leg.to+')',
+    '📅 '+[dateStr,times,statusText].filter(Boolean).join(' · '),
+  ]
+  const facts=[
+    leg.departureTerminal?t('Терминал вылета: ','Departure terminal: ')+leg.departureTerminal:null,
+    leg.checkIn?t('Стойки: ','Check-in desks: ')+leg.checkIn:null,
+    leg.gate?t('Выход: ','Gate: ')+leg.gate:null,
+  ].filter(Boolean)
+  if(facts.length)lines.push(facts.join(' · '))
+  const acLine=[leg.model,leg.registration,youngAircraftAge(leg.age,activeLang)].filter(Boolean).join(' · ')
+  if(acLine)lines.push('🛩 '+t('Борт: ','Aircraft: ')+acLine)
+  if(leg.originWeather)lines.push(t('Погода в ','Weather in ')+leg.from+': '+alertWeather(leg.originWeather,activeLang))
+  if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+alertWeather(leg.destinationWeather,activeLang))
+  return lines.join('\n')
+}
+export async function sendPre5hBriefIfDue(db,owner,legs,env,now=Date.now(),sendFn=telegramSend){
+  if(!db||!owner||!Array.isArray(legs)||!legs.length)return 0
+  if(!botReady(env)&&sendFn===telegramSend)return 0
+  await viewerSchema(db)
+  let totalSent=0
+  for(let i=0;i<legs.length;i++){
+    const leg=legs[i]
+    if(!isInPre5hBriefWindow(leg,now))continue
+    const existing=await db.prepare('SELECT 1 FROM pre5_sent WHERE stream=? AND leg_idx=?').bind(owner,i).first()
+    if(existing)continue
+    const {results}=await db.prepare('SELECT chat, link_enc, lang FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(owner).all()
+    if(!results?.length)continue
+    const ins=await db.prepare('INSERT OR IGNORE INTO pre5_sent(stream,leg_idx,sent_at) VALUES (?,?,?)').bind(owner,i,now).run()
+    if(!ins?.meta?.changes)continue
+    const uniqueByChat=new Map()
+    for(const r of results)if(!uniqueByChat.has(r.chat)||r.link_enc)uniqueByChat.set(r.chat,r)
+    const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async r=>{
+      const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
+      const markup=buildAlertReplyMarkup(leg.number,[leg.from,leg.to],rawTok,PUBLIC_BASE,r.lang)
+      return sendFn(env,r.chat,formatPre5hBriefText(leg,r.lang),markup)
+    }))
+    totalSent+=outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
+  }
+  return totalSent
 }
 function localDateIso(ms,zone){
   try{return new Intl.DateTimeFormat('en-CA',{timeZone:zone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(ms))}
@@ -747,6 +827,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
     const nextLegs=oldLegs.map(l=>({...l}))
     let dirty=false
     const allChanges=[]
+    const allTgChanges=[]
     for(let i=0;i<oldLegs.length;i++){
       if(polled>=maxPerTick||usedToday>=dailyCap)break
       const leg=oldLegs[i]
@@ -803,7 +884,14 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
           }
         }catch{}
       }
-      if(dirty)allChanges.push(...legChanges(i,leg,nextLegs[i],history,now))
+      if(dirty){
+        const baseCh=legChanges(i,leg,nextLegs[i],history,now)
+        allChanges.push(...baseCh)
+        allTgChanges.push(...baseCh,...telegramExtraChanges(i,leg,nextLegs[i],history,now))
+      }
+    }
+    if(botReady(env)||sendFn!==telegramSend){
+      notified+=await sendPre5hBriefIfDue(db,s.id,dirty?nextLegs:oldLegs,env,now,sendFn).catch(()=>0)
     }
     if(!dirty)continue
     const nextCard={...nextLegs[0]}
@@ -814,7 +902,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
     const upd=await db.prepare('UPDATE streams SET card=?,revision=revision+1,published=?,expires=? WHERE id=? AND revision=?').bind(JSON.stringify(nextCard),now,nextExpires,s.id,s.revision).run()
     if(!upd?.meta?.changes)continue
     updated++
-    const tgChanges=filterChangesForTelegram(allChanges,oldLegs,nextLegs,history,now)
+    const tgChanges=filterChangesForTelegram(allTgChanges,oldLegs,nextLegs,history,now)
     if(botReady(env)||sendFn!==telegramSend){
       if(tgChanges.length)notified+=await notifyChats(db,s.id,tgChanges,nextLegs,env,sendFn).catch(()=>0)
       if(botReady(env))await updateLiveCards(db,s.id,nextLegs,env,now).catch(()=>{})
