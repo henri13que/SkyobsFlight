@@ -3970,7 +3970,12 @@ class SkyGuardRepository(context: Context) {
                 touchdownUtc = old.touchdownUtc ?: fresh.touchdownUtc,
                 atGateUtc = fresh.atGateUtc ?: old.atGateUtc,
                 departure = mergeEndpoint(old.departure, fresh.departure),
-                arrival = mergeEndpoint(old.arrival, fresh.arrival),
+                arrival = mergeEndpoint(old.arrival, fresh.arrival)?.let { arr ->
+                    val resolvedStatus = winningStatus?.status ?: fresh.status ?: old.status
+                    if (resolvedStatus == FlightStatus.DIVERTED) {
+                        arr.copy(baggageBelt = null, terminal = null, gate = null)
+                    } else arr
+                },
                 depWeather = fresh.depWeather ?: old.depWeather,
                 arrWeather = fresh.arrWeather ?: old.arrWeather,
                 arrivalOutlook = fresh.arrivalOutlook ?: old.arrivalOutlook,

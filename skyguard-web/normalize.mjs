@@ -75,8 +75,24 @@ export function mergeFacts(old,row){
   for(const k of ['gate','departureTerminal','checkIn','registration','baggage']){
     if(!row[k]&&!(k==='registration'&&row.model&&old.model&&row.model!==old.model)&&!(k==='baggage'&&row.status==='Изменён маршрут'))next[k]=old[k]||''
   }
-  if(row.status==='Статус не получен'&&old.status)next.status=old.status
-  if(next.arr?.actual&&!['У гейта','Приземлился'].includes(next.status))next.status='Прибыл'
+  if(unknownIncoming&&old.status)next.status=old.status
+  // Guard against lifecycle regression from incomplete/lagging secondary providers (Android parity).
+  const isCrit=s=>s==='Отменён'||s==='Изменён маршрут'
+  const isArrivedStatus=s=>s==='Приземлился'||s==='У гейта'||s==='Прибыл'
+  const isAirborneStatus=s=>s==='В полёте'||s==='Отход от гейта'
+  const isPreDepStatus=s=>s==='По расписанию'||s==='Ожидается'||s==='Посадка'||s==='Задержан'
+  if(!isCrit(next.status)){
+    if((old.arr?.actual||isArrivedStatus(old.status))&&!isArrivedStatus(next.status)){
+      next.status=old.status
+    }else if((next.dep?.actual||isAirborneStatus(old.status))&&isPreDepStatus(next.status)){
+      next.status=isAirborneStatus(old.status)?old.status:'В полёте'
+    }else if(old.status==='Посадка'&&(next.status==='По расписанию'||next.status==='Ожидается')){
+      const oldDep=old.dep?.time||old.departure||0
+      const newDep=next.dep?.time||next.departure||0
+      if(!(oldDep&&newDep&&newDep-oldDep>=20*60000))next.status=old.status
+    }
+  }
+  if(next.arr?.actual&&!['У гейта','Приземлился','Прибыл'].includes(next.status)&&!isCrit(next.status))next.status='Прибыл'
   return next
 }
 export function oagQuery(input){

@@ -87,7 +87,7 @@ internal object FlightPolling {
     const val MANUAL_COOLDOWN = 120_000L
     const val LANDING_TRIGGER_COOLDOWN = 180_000L
     const val APPROACH_WINDOW_BEFORE_ETA_MS = 35 * 60_000L
-    const val APPROACH_WINDOW_AFTER_ETA_MS = 20 * 60_000L
+    const val APPROACH_WINDOW_AFTER_ETA_MS = 60 * 60_000L
     val DISTANT_INTERVAL = TimeUnit.HOURS.toMillis(6)
 
     fun intervalMillis(flight: TrackedFlight, now: Long, manual: Boolean = false, economy: Boolean = Economy.on): Long? {
@@ -233,6 +233,7 @@ internal object FlightPolling {
         val arrLat = flight.arrival?.effectiveLat ?: return false
         val arrLon = flight.arrival?.effectiveLon ?: return false
         val obs = flight.routeObservation(now) ?: return false
+        if (now - obs.fetchedAt > TimeUnit.MINUTES.toMillis(15)) return false
         if (obs.source.contains("район приёмника", ignoreCase = true)) return false
         val distKm = haversineKm(obs.lat, obs.lon, arrLat, arrLon)
         if (obs.onGround == true && distKm <= 25.0) return true
