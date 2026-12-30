@@ -1,6 +1,7 @@
 package com.skyguard.flight
 
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -52,9 +53,25 @@ internal fun TrackedFlight.preDepartureLiveState(now: Long): PreDepartureLiveSta
         status == FlightStatus.GATE_CLOSED || now >= boardingEnd ->
             PreDepartureLiveState(PreDepartureLivePhase.BEFORE_DEPARTURE, expected)
         status == FlightStatus.BOARDING || now >= boardingStart ->
-            PreDepartureLiveState(PreDepartureLivePhase.BOARDING, boardingEnd)
+            PreDepartureLiveState(PreDepartureLivePhase.BOARDING, expected)
         else -> PreDepartureLiveState(PreDepartureLivePhase.BEFORE_BOARDING, boardingStart)
     }
+}
+
+internal fun liveCountdownHeaderLabel(
+    departed: Boolean,
+    hasEta: Boolean,
+    preState: PreDepartureLiveState?,
+    hasDepTarget: Boolean,
+): String? = when {
+    departed && hasEta -> tr("До прилёта", "Until arrival")
+    !departed && hasDepTarget -> when (preState?.phase) {
+        PreDepartureLivePhase.BEFORE_BOARDING -> tr("До посадки", "Until boarding")
+        PreDepartureLivePhase.BOARDING -> tr("Посадка", "Boarding") + " · " + tr("До вылета", "Until departure")
+        PreDepartureLivePhase.BEFORE_DEPARTURE -> tr("До вылета", "Until departure")
+        PreDepartureLivePhase.AWAITING_DEPARTURE, null -> null
+    }
+    else -> null
 }
 
 internal fun TrackedFlight.liveWindow(now: Long): FlightLiveWindow? {
@@ -181,10 +198,12 @@ internal object FlightLiveNotifications {
     internal const val LIVE_WORK_NAME = "SkyGuardFlightLiveWork"
     const val ACTION_OPEN_PASS = "com.skyguard.flight.ACTION_OPEN_PASS_FROM_LIVE"
     const val ACTION_REFRESH_LIVE = "com.skyguard.flight.ACTION_REFRESH_LIVE"
+    const val ACTION_PHASE_TICK = "com.skyguard.flight.ACTION_PHASE_TICK_LIVE"
     const val EXTRA_PASS_ID = "boarding_pass_id"
     const val EXTRA_SEGMENT = "boarding_pass_segment"
     private const val TAG_PREFIX = "flight_live:"
     private const val NOTIFICATION_ID = 1
+    private const val PHASE_ALARM_REQUEST_CODE = 7410
     private val syncMutex = Mutex()
     private val lastSignatureByTag = mutableMapOf<String, String>()
 
@@ -214,6 +233,7 @@ internal object FlightLiveNotifications {
             val activeTags = manager.activeNotifications.mapNotNull { it.tag?.takeIf { tag -> tag.startsWith(TAG_PREFIX) } }.toSet()
             if (windows.isEmpty() && activeTags.isEmpty()) {
                 lastSignatureByTag.clear()
+                schedulePhaseBoundaryAlarm(context, null)
                 return@withLock
             }
             manager.createNotificationChannel(NotificationChannel(
@@ -262,7 +282,32 @@ internal object FlightLiveNotifications {
                     lastSignatureByTag[tag] = sig
                 }
             }
+            val nextBoundaryMs = windows.mapNotNull { (flight, _) ->
+                if (flight.hasDeparted(now)) {
+                    flight.arrival?.expectedInstant?.toEpochMilli()?.takeIf { it > now }
+                } else {
+                    flight.preDepartureLiveState(now).countdownTargetMs?.takeIf { it > now }
+                }
+            }.minOrNull()
+            schedulePhaseBoundaryAlarm(context, nextBoundaryMs)
         }
+    }
+
+    private fun schedulePhaseBoundaryAlarm(context: Context, boundaryMs: Long?) {
+        val alarm = context.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(
+            context,
+            PHASE_ALARM_REQUEST_CODE,
+            Intent(context, LiveRefreshReceiver::class.java).setAction(ACTION_PHASE_TICK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        if (boundaryMs == null) {
+            runCatching { alarm.cancel(pi) }
+            return
+        }
+        // Fire ~1.5s after boundary so now > boundary when FlightLiveWorker rebuilds the notification.
+        val triggerAt = boundaryMs + 1_500L
+        runCatching { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi) }
     }
 
     private fun build(
@@ -331,6 +376,7 @@ internal object FlightLiveNotifications {
             val base = context.getString(R.string.widget_arrival, clock)
             if (tzDelta != null) "$base $tzDelta" else base
         }
+        val countdownLabel = liveCountdownHeaderLabel(departed, eta != null, preState, depTarget != null)
         val detail = if (window.postArrival) {
             listOfNotNull(
                 context.flightStatus(FlightStatus.ARRIVED, flight.statusRaw),
@@ -352,7 +398,7 @@ internal object FlightLiveNotifications {
             listOfNotNull(
                 favtText,
                 incomingDelay,
-                prePhaseLabel,
+                prePhaseLabel.takeIf { countdownLabel == null },
                 depClockText,
                 gateCloseText,
                 flight.departure?.displayTerminal?.let { context.getString(R.string.widget_terminal, it) },
@@ -366,8 +412,9 @@ internal object FlightLiveNotifications {
             ).distinct().joinToString(" · ")
         }
         val subLine = listOfNotNull(
+            countdownLabel,
             flight.airlineName?.takeIf(String::isNotBlank),
-            flight.effectiveAircraftModel?.takeIf(String::isNotBlank),
+            flight.effectiveAircraftModel?.takeIf(String::isNotBlank).takeIf { countdownLabel == null },
         ).joinToString(" · ").takeIf(String::isNotBlank)
         val displayNum = displayFlightNumber(flight.flightNumber)
         val delayed = flight.status == FlightStatus.DELAYED || (flight.departure?.delayMinutes ?: 0) >= DELAY_THRESHOLD_MIN
@@ -599,9 +646,16 @@ internal object FlightLiveNotifications {
 
 class LiveRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != FlightLiveNotifications.ACTION_REFRESH_LIVE) return
-        enqueueQuickFlightRefresh(context)
+        when (intent.action) {
+            FlightLiveNotifications.ACTION_REFRESH_LIVE -> enqueueQuickFlightRefresh(context)
+            FlightLiveNotifications.ACTION_PHASE_TICK -> enqueueLiveNotificationRebuild(context)
+        }
     }
+}
+
+internal fun enqueueLiveNotificationRebuild(context: Context) {
+    val live = OneTimeWorkRequestBuilder<FlightLiveWorker>().build()
+    WorkManager.getInstance(context).enqueueUniqueWork("SkyGuardLivePhaseRebuild", ExistingWorkPolicy.REPLACE, live)
 }
 
 internal fun enqueueQuickFlightRefresh(context: Context) {
