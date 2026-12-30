@@ -45,9 +45,9 @@ android {
         targetSdk = 37
         buildConfigField("String", "OPEN_SKY_LAN_TOKEN", "\"\"")
         buildConfigField("boolean", "PLAY", "false")
-        versionCode = 438
+        versionCode = 439
         if (armOnly) ndk { abiFilters.add("arm64-v8a") }
-        versionName = "4.0.38"
+        versionName = "4.0.39"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
