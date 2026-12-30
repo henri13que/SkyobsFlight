@@ -1066,7 +1066,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           if (!isWizz) face.classList.add('hasAccent')
         }
       }
-      // Authentic halftone watermark: the airline's real logo, enlarged & softly rotated on the right (matches renders_205)
+      // Authentic halftone watermark: real airline logo, large, upright (no rotation), varied placement per airline
       if (faceVars && typeof document !== 'undefined') {
         const wmEl = pass.passLogo
           ? Object.assign(document.createElement('img'), { src: pass.passLogo, alt: '', className: 'passWatermarkLogo' })
@@ -1074,6 +1074,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         if (wmEl) {
           wmEl.setAttribute('aria-hidden', 'true')
           if (brand?.light) wmEl.classList.add('isLightPass')
+          const codeKey = passLogoCode || airlineName || 'XX'
+          let hash = 0
+          for (let i = 0; i < codeKey.length; i++) hash = (hash * 31 + codeKey.charCodeAt(i)) >>> 0
+          wmEl.classList.add('wmPos' + (hash % 4))
           face.append(wmEl)
         }
       }

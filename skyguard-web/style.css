@@ -1106,22 +1106,24 @@ article.passFace.branded.hasAccent{
 article.passFace.branded > :not(.passWatermarkLogo){position:relative;z-index:1}
 article.passFace .passWatermarkLogo{
   position:absolute;
-  top:18px;
-  right:-22px;
-  width:180px!important;
-  height:110px!important;
+  width:260px!important;
+  height:165px!important;
   max-width:none!important;
   max-height:none!important;
   object-fit:contain;
-  opacity:.12;
-  transform:rotate(-10deg);
+  opacity:.11;
+  transform:none;
   filter:brightness(0) invert(1)!important;
   pointer-events:none;
   z-index:0;
 }
+article.passFace .passWatermarkLogo.wmPos0{top:8px;right:-36px}
+article.passFace .passWatermarkLogo.wmPos1{top:118px;left:-38px}
+article.passFace .passWatermarkLogo.wmPos2{bottom:18px;right:-32px}
+article.passFace .passWatermarkLogo.wmPos3{bottom:26px;left:-34px}
 article.passFace .passWatermarkLogo.isLightPass{
   filter:brightness(0)!important;
-  opacity:.09;
+  opacity:.08;
 }
 article.passFace .passTearLine::after{
   content:""!important;

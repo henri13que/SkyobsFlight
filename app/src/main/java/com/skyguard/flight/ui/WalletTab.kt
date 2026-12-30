@@ -1557,16 +1557,33 @@ internal fun BoardingPassFace(
                 }
                 .border(0.75.dp, foreground.copy(alpha = 0.14f), passShape),
         ) {
-            // Authentic halftone watermark: real airline logo enlarged & rotated softly on the right (matches renders_205)
+            // Authentic halftone watermark: real airline logo, large, upright (no rotation), varied placement per airline
+            val wmSlot = remember(brandCode, carrier) {
+                val key = (brandCode ?: carrier ?: "XX").uppercase()
+                var h = 0
+                for (ch in key) h = h * 31 + ch.code
+                (h and 0x7fffffff) % 4
+            }
+            val wmAlign = when (wmSlot) {
+                0 -> Alignment.TopEnd
+                1 -> Alignment.CenterStart
+                2 -> Alignment.BottomEnd
+                else -> Alignment.BottomStart
+            }
             Box(
-                Modifier.align(Alignment.TopEnd)
-                    .padding(top = 18.dp)
+                Modifier.align(wmAlign)
+                    .padding(
+                        top = if (wmSlot == 0) 14.dp else 0.dp,
+                        bottom = if (wmSlot == 2 || wmSlot == 3) 22.dp else 0.dp,
+                    )
                     .graphicsLayer {
-                        translationX = 24.dp.toPx()
-                        rotationZ = -10f
-                        scaleX = 3.2f
-                        scaleY = 3.2f
-                        alpha = if (foreground.luminance() > 0.5f) 0.12f else 0.09f
+                        translationX = when (wmSlot) {
+                            0, 2 -> 34.dp.toPx()
+                            else -> (-34).dp.toPx()
+                        }
+                        scaleX = 4.6f
+                        scaleY = 4.6f
+                        alpha = if (foreground.luminance() > 0.5f) 0.11f else 0.08f
                     }
                     .clearAndSetSemantics {},
             ) {
