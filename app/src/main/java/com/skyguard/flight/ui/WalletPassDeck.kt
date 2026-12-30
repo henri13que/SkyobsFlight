@@ -16,17 +16,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -46,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.skyguard.flight.BuildConfig
 import com.skyguard.flight.R
 import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.WalletTicket
@@ -63,7 +65,13 @@ import kotlinx.coroutines.launch
  * Где лежат карты колоды. [progress] 0 — стопка, 1 — раскрытый веер.
  * В стопке видны края не больше [PEEKS] карт, остальные спрятаны под самой дальней.
  */
-internal class DeckGeometry(private val count: Int, private val peek: Float, private val step: Float) {
+internal class DeckGeometry(
+    private val count: Int,
+    private val peek: Float,
+    minimumStep: Float,
+    expandedContentHeight: Float = 0f,
+) {
+    private val step = maxOf(minimumStep, expandedContentHeight)
     private val shown = count.coerceAtMost(PEEKS)
 
     /** Верх карты; [slot] 0 — самая дальняя. Дробный slot нужен, пока карта переезжает на новое место. */
@@ -115,10 +123,12 @@ internal fun WalletPassDeck(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val geometry = remember(rearGroups.size, density) {
+    val expandedRowHeights = remember { mutableStateMapOf<String, Int>() }
+    val tallestRow = expandedRowHeights.values.maxOrNull()?.toFloat() ?: 0f
+    val geometry = remember(rearGroups.size, density, tallestRow) {
         with(density) {
             val scale = fontScale.coerceAtLeast(1f)
-            DeckGeometry(rearGroups.size, PeekStep.toPx() * scale, FanStep.toPx() * scale)
+            DeckGeometry(rearGroups.size, PeekStep.toPx() * scale, FanStep.toPx() * scale, tallestRow)
         }
     }
     val progress = remember { Animatable(if (expanded) 1f else 0f) }
@@ -150,12 +160,16 @@ internal fun WalletPassDeck(
         rearGroups.forEachIndexed { index, group ->
             val id = group.first().ticket.id
             key(id) {
+                DisposableEffect(id) {
+                    onDispose { expandedRowHeights.remove(id) }
+                }
                 val slot by animateFloatAsState(index.toFloat(), DeckSpring, label = "deckSlot")
                 val pull = remember { Animatable(0f) }
                 RearPassCard(
                     group = group,
                     trackedFlights = trackedFlights,
                     progress = { progress.value.coerceIn(0f, 1f) },
+                    onExpandedRowMeasured = { expandedRowHeights[id] = it },
                     modifier = Modifier
                         .zIndex(index.toFloat())
                         .offset { IntOffset(pull.value.roundToInt(), geometry.cardTop(slot, progress.value).roundToInt()) }
@@ -207,6 +221,7 @@ private fun RearPassCard(
     group: List<WalletTicket>,
     trackedFlights: List<TrackedFlight>,
     progress: () -> Float,
+    onExpandedRowMeasured: (Int) -> Unit,
     modifier: Modifier,
 ) {
     val pass = group.first().ticket
@@ -218,7 +233,7 @@ private fun RearPassCard(
     val date = uiDate(pass.flightDateIso)
     val count = if (group.size > 1) "×${group.size}" else null
     Box(
-        modifier.fillMaxWidth().height(RearCardHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
+        modifier.fillMaxWidth().heightIn(min = RearCardHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
             .then(if (brush != null) Modifier.background(brush) else Modifier.background(background))
             .border(0.75.dp, ink.copy(alpha = 0.22f), RearShape),
     ) {
@@ -233,22 +248,24 @@ private fun RearPassCard(
             (count ?: date)?.let { Text(it, color = ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
         }
         Row(
-            Modifier.fillMaxWidth().graphicsLayer { alpha = (progress() * 2f - 0.2f).coerceIn(0f, 1f) }
+            Modifier.fillMaxWidth()
+                // Include padding so the next card cannot cover the last line.
+                .onSizeChanged { onExpandedRowMeasured(it.height) }
+                .graphicsLayer { alpha = (progress() * 2f - 0.2f).coerceIn(0f, 1f) }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CarrierLogo(brandCode, palette?.mark, ink, onBrand = ink, forceKnockout = palette?.knockoutLogo)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, color = ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, color = ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 val details = listOfNotNull(
                     date,
                     matched?.departure?.displayGate?.let { stringResource(R.string.wallet_gate_short, it) },
                     if (group.size > 1) stringResource(R.string.wallet_pax_count, group.size)
                     else pass.seat?.let { stringResource(R.string.wallet_seat_short, it) },
                 ).joinToString(" · ")
-                if (details.isNotBlank()) Text(details, color = ink, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                if (details.isNotBlank()) Text(details, color = ink, style = MaterialTheme.typography.bodySmall)
             }
             count?.let { Text(it, color = ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
         }
