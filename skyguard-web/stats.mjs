@@ -577,45 +577,45 @@ export function renderYearReviewCanvas(canvas,stats,portrait=false){
   canvas.width=w;canvas.height=h
   const ctx=canvas.getContext('2d')
   const bg=ctx.createLinearGradient(0,0,w,h)
-  bg.addColorStop(0,'#07111F');bg.addColorStop(.5,'#0F2442');bg.addColorStop(1,'#081527')
+  bg.addColorStop(0,'#0B0C0E');bg.addColorStop(.55,'#121418');bg.addColorStop(1,'#0D0F12')
   ctx.fillStyle=bg;ctx.fillRect(0,0,w,h)
-  const glow=ctx.createRadialGradient(w*.85,h*.16,10,w*.85,h*.16,w*.7)
-  glow.addColorStop(0,'rgba(56,189,248,.26)');glow.addColorStop(1,'rgba(56,189,248,0)')
+  const glow=ctx.createRadialGradient(w*.85,h*.16,10,w*.85,h*.16,w*.65)
+  glow.addColorStop(0,'rgba(214,219,227,.10)');glow.addColorStop(1,'rgba(214,219,227,0)')
   ctx.fillStyle=glow;ctx.fillRect(0,0,w,h)
   const strip=ctx.createLinearGradient(0,0,w,0)
-  strip.addColorStop(0,'#38BDF8');strip.addColorStop(.5,'#A855F7');strip.addColorStop(1,'#FBBF24')
-  ctx.fillStyle=strip;ctx.fillRect(0,0,w,14)
-  ctx.strokeStyle='rgba(56,189,248,.14)';ctx.lineWidth=3
+  strip.addColorStop(0,'#D6DBE3');strip.addColorStop(.5,'#969EA9');strip.addColorStop(1,'#F5C86E')
+  ctx.fillStyle=strip;ctx.fillRect(0,0,w,8)
+  ctx.strokeStyle='rgba(214,219,227,.10)';ctx.lineWidth=2
   ctx.beginPath()
   ctx.moveTo(-40,h*.72);ctx.quadraticCurveTo(w*.45,h*.48,w+40,h*.62)
   ctx.moveTo(-20,h*.82);ctx.quadraticCurveTo(w*.52,h*.58,w+20,h*.76)
   ctx.stroke()
   const pad=72,topY=portrait?150:92
-  ctx.fillStyle='#38BDF8';ctx.font='700 34px Mulish, system-ui, sans-serif'
+  ctx.fillStyle='#D6DBE3';ctx.font='700 32px Mulish, system-ui, sans-serif'
   ctx.fillText('SKYOBS',pad,topY)
-  ctx.fillStyle='#FFFFFF';ctx.font=`700 ${portrait?74:60}px Mulish, system-ui, sans-serif`
+  ctx.fillStyle='#F2F4F7';ctx.font=`700 ${portrait?74:60}px Mulish, system-ui, sans-serif`
   ctx.fillText(tr('Обзор полётов','Flight Review'),pad,topY+(portrait?94:76))
-  ctx.fillStyle='#FBBF24';ctx.font=`700 ${portrait?42:36}px Mulish, system-ui, sans-serif`
+  ctx.fillStyle='#F5C86E';ctx.font=`700 ${portrait?42:36}px Mulish, system-ui, sans-serif`
   ctx.fillText(stats.periodLabel,pad,topY+(portrait?152:126))
   const gridTop=topY+(portrait?220:168),gap=22,colW=(w-pad*2-gap)/2,rowH=portrait?196:140
   const kmStr=stats.totalKm>0?format(stats.totalKm)+tr(' км',' km'):'—'
   const laps=stats.earthLaps>=0.05?stats.earthLaps.toFixed(1)+'× '+tr('вокруг Земли','around Earth'):tr('По дуге','Great circle')
   const timeStr=stats.totalMinutes>0?time(stats.totalMinutes):'—'
   const tiles=[
-    [String(stats.flightsCount),tr('Перелёты','Flights'),'#FFFFFF'],
-    [kmStr,laps,'#38BDF8'],
-    [timeStr,tr('Время в пути','Travel time'),'#FFFFFF'],
-    [String(stats.airportsCount),tr('Аэропорты','Airports'),'#38BDF8'],
-    [String(stats.countriesCount),tr('Страны','Countries'),'#FBBF24'],
-    [String(stats.airlinesCount),tr('Авиакомпании','Airlines'),'#FFFFFF'],
+    [String(stats.flightsCount),tr('Перелёты','Flights'),'#F2F4F7'],
+    [kmStr,laps,'#D6DBE3'],
+    [timeStr,tr('Время в пути','Travel time'),'#F2F4F7'],
+    [String(stats.airportsCount),tr('Аэропорты','Airports'),'#D6DBE3'],
+    [String(stats.countriesCount),tr('Страны','Countries'),'#F5C86E'],
+    [String(stats.airlinesCount),tr('Авиакомпании','Airlines'),'#F2F4F7'],
   ]
   tiles.forEach(([val,lbl,tint],i)=>{
     const col=i%2,row=Math.floor(i/2),x=pad+col*(colW+gap),y=gridTop+row*(rowH+gap)
-    ctx.fillStyle='#142640';ctx.fillRect(x,y,colW,rowH)
-    ctx.strokeStyle='#25436B';ctx.lineWidth=2;ctx.strokeRect(x,y,colW,rowH)
+    ctx.fillStyle='#15171B';ctx.fillRect(x,y,colW,rowH)
+    ctx.strokeStyle='#272B33';ctx.lineWidth=1.5;ctx.strokeRect(x,y,colW,rowH)
     ctx.fillStyle=tint;ctx.font=`700 ${portrait?54:42}px Mulish, system-ui, sans-serif`
     ctx.fillText(val,x+28,y+(portrait?94:70))
-    ctx.fillStyle='#94A3B8';ctx.font=`500 ${portrait?26:23}px Mulish, system-ui, sans-serif`
+    ctx.fillStyle='#969EA9';ctx.font=`500 ${portrait?26:23}px Mulish, system-ui, sans-serif`
     ctx.fillText(lbl,x+28,y+(portrait?144:108))
   })
   const hiTop=gridTop+3*(rowH+gap)+(portrait?26:12)
@@ -627,21 +627,21 @@ export function renderYearReviewCanvas(canvas,stats,portrait=false){
   ].filter(Boolean)
   if(hiRows.length){
     const step=portrait?106:60,hiH=Math.min(hiRows.length*step+40,h-hiTop-104)
-    ctx.fillStyle='#142640';ctx.fillRect(pad,hiTop,w-pad*2,hiH)
-    ctx.strokeStyle='#25436B';ctx.lineWidth=2;ctx.strokeRect(pad,hiTop,w-pad*2,hiH)
+    ctx.fillStyle='#15171B';ctx.fillRect(pad,hiTop,w-pad*2,hiH)
+    ctx.strokeStyle='#272B33';ctx.lineWidth=1.5;ctx.strokeRect(pad,hiTop,w-pad*2,hiH)
     hiRows.forEach(([k,v],i)=>{
       const ly=hiTop+42+i*step
       if(ly+28<hiTop+hiH){
-        ctx.fillStyle='#94A3B8';ctx.font=`500 ${portrait?24:20}px Mulish, system-ui, sans-serif`
+        ctx.fillStyle='#969EA9';ctx.font=`500 ${portrait?24:20}px Mulish, system-ui, sans-serif`
         ctx.fillText(k,pad+28,ly+(portrait?0:8))
-        ctx.fillStyle='#FFFFFF';ctx.font=`700 ${portrait?32:26}px Mulish, system-ui, sans-serif`
+        ctx.fillStyle='#F2F4F7';ctx.font=`700 ${portrait?32:26}px Mulish, system-ui, sans-serif`
         const txt=String(v).slice(0,portrait?36:30)
         if(portrait)ctx.fillText(txt,pad+28,ly+40)
         else ctx.fillText(txt,w-pad-28-ctx.measureText(txt).width,ly+8)
       }
     })
   }
-  ctx.fillStyle='#94A3B8';ctx.font='500 24px Mulish, system-ui, sans-serif'
+  ctx.fillStyle='#969EA9';ctx.font='500 24px Mulish, system-ui, sans-serif'
   ctx.fillText('skyobs.fly · '+tr('Личный журнал перелётов','Personal flight logbook'),pad,h-48)
 }
 
