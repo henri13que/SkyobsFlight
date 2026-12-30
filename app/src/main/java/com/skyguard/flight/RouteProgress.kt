@@ -1,7 +1,7 @@
 package com.skyguard.flight
 
 internal fun TrackedFlight.validObservation(point: LiveTelemetry, now: Long): Boolean {
-    if (point.fetchedAt !in 0L..now || point.lat !in -90.0..90.0 || point.lon !in -180.0..180.0) return false
+    if (point.receiverArea || point.fetchedAt !in 1L..now || point.lat !in -90.0..90.0 || point.lon !in -180.0..180.0) return false
     val details = point.openSky ?: return true
     val expected = effectiveModeS ?: skyAttempt?.address.openSkyHex()
     return expected == null || expected == details.icao24.openSkyHex()

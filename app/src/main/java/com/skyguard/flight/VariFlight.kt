@@ -154,6 +154,9 @@ internal data class VariFlightObservation(
     val actual: String? = null,
     val arrivalEstimated: String? = null,
     val arrivalActual: String? = null,
+    val baggage: String? = null,
+    val aircraftReg: String? = null,
+    val aircraftModeS: String? = null,
 ) {
     fun applyTo(flight: TrackedFlight): TrackedFlight {
         val dep = flight.departure ?: return flight
@@ -181,7 +184,7 @@ internal data class VariFlightObservation(
         val reachesDestination = state != FlightStatus.DIVERTED && state != FlightStatus.CANCELED
         val arrival = flight.arrival?.let { if (reachesDestination) it.withTimes(arrivalEstimated, arrivalActual) else it }
         val evidence = AirportAssignmentEvidence(AirportAssignmentSource.VARIFLIGHT, confirmedAt = at)
-        fun FlightEndpoint.supplement(t: String?, g: String?, d: String?): FlightEndpoint {
+        fun FlightEndpoint.supplement(t: String?, g: String?, d: String?, b: String? = null): FlightEndpoint {
             val currentTerminal = knownField(terminal)
             val currentGate = displayGate
             val newTerminal = knownField(t).takeIf {
@@ -192,10 +195,17 @@ internal data class VariFlightObservation(
             }
             return copy(terminal = newTerminal ?: terminal, terminalEvidence = if (newTerminal != null) evidence else terminalEvidence,
                 gate = newGate ?: gate, gateEvidence = if (newGate != null) evidence else gateEvidence,
-                checkInDesk = knownField(checkInDesk) ?: knownField(d))
+                checkInDesk = knownField(checkInDesk) ?: knownField(d),
+                baggageBelt = knownField(baggageBelt) ?: knownField(b))
         }
-        val enriched = flight.copy(departure = departure.supplement(terminal, gate, desk),
-            arrival = arrival?.supplement(arrivalTerminal, null, null))
+        val cleanReg = aircraftReg?.trim()?.uppercase()?.takeIf { it.length in 3..12 }
+        val cleanHex = aircraftModeS.openSkyHex()
+        val enriched = flight.copy(
+            departure = departure.supplement(terminal, gate, desk),
+            arrival = arrival?.supplement(arrivalTerminal, null, null, if (reachesDestination) baggage else null),
+            aircraftReg = flight.aircraftReg?.takeIf(String::isNotBlank) ?: cleanReg,
+            aircraftModeS = flight.aircraftModeS.openSkyHex() ?: cleanHex,
+        )
         if ((flight.statusUpdatedAt ?: 0L) > at) return enriched
         if (state == null) return enriched
         if (flight.hasRecognizedStatus && flight.statusSource != "VariFlight" &&
@@ -211,6 +221,9 @@ internal data class VariFlightObservation(
             updated.departure?.displayGate != flight.departure?.displayGate ||
             updated.departure?.displayTerminal != flight.departure?.displayTerminal ||
             updated.departure?.checkInDesk != flight.departure?.checkInDesk ||
-            updated.arrival?.displayTerminal != flight.arrival?.displayTerminal
+            updated.arrival?.displayTerminal != flight.arrival?.displayTerminal ||
+            updated.arrival?.baggageBelt != flight.arrival?.baggageBelt ||
+            updated.aircraftReg != flight.aircraftReg ||
+            updated.aircraftModeS != flight.aircraftModeS
     }
 }

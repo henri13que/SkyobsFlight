@@ -559,7 +559,7 @@ fun FidsDialog(
                         title = {
                             SkyGuardBrandMark(
                                 screenTitle = stringResource(R.string.text_flight_board, airport.iata),
-                                subtitle = "${airport.displayCity(LocalContext.current.uiLocale())} · ${if (usingPilot) "AeroDataBox" else stringResource(R.string.ui_yandex_schedules)}",
+                                subtitle = "${airport.displayCity(LocalContext.current.uiLocale())} · ${if (usingPilot) "AeroDataBox" else direction.sourceLabel ?: stringResource(R.string.ui_yandex_schedules)}",
                             )
                         },
                         navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) } },
@@ -632,7 +632,7 @@ fun FidsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!usingPilot && direction.rows.isNotEmpty()) {
+                    if (!usingPilot && direction.sourceLabel == null && direction.rows.isNotEmpty()) {
                         YandexAttribution(direction.yandexCopyright, Modifier.padding(horizontal = 16.dp))
                     }
                 }

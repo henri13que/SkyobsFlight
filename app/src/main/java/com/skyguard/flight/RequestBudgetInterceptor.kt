@@ -77,7 +77,7 @@ internal class RequestBudgetInterceptor(
                 count(sky, "network")
                 return chain.proceed(request).also { response ->
                     if (response.code == 429) prefs.edit {
-                        putLong("sky_pause", now + RequestBackoff.delayMillis(429, response.header("Retry-After"), 1, now))
+                        putLong("sky_pause", now + RequestBackoff.delayMillis(429, response.header("X-Rate-Limit-Retry-After-Seconds") ?: response.header("Retry-After"), 1, now))
                     }
                 }
             }
@@ -110,6 +110,22 @@ internal class RequestBudgetInterceptor(
             if (now < maxOf(previous.nextAllowedAt, hostUntil)) {
                 count(counter, "blocked")
                 throw RequestDeferredException(tr("Источник временно на паузе после ошибки или ограничения запросов", "This source is paused for now after an error or a request limit"))
+            }
+            if (host == "opendata.adsb.fi") {
+                synchronized(fiLock) {
+                    val wait = nextFi - android.os.SystemClock.elapsedRealtime()
+                    if (wait > 0) android.os.SystemClock.sleep(wait)
+                    nextFi = android.os.SystemClock.elapsedRealtime() + 1_000L
+                }
+            }
+            if (host == "api.adsb.lol") synchronized(lolLock) {
+                val day = now / 86_400_000L
+                val used = if (prefs.getLong("lol_day", -1L) == day) prefs.getInt("lol_used", 0) else 0
+                if (used >= 500) {
+                    count(counter, "blocked")
+                    throw RequestDeferredException("adsb.lol HTTP 429")
+                }
+                prefs.edit { putLong("lol_day", day); putInt("lol_used", used + 1) }
             }
             if (oag != null && !reserveOag(oag, providerKey, now)) {
                 count(counter, "blocked")
@@ -166,10 +182,13 @@ internal class RequestBudgetInterceptor(
                 }
             }
             val guardedResponse = response.newBuilder().body(body).build()
+            // ADS-B ages are relative to the original snapshot. Never replay a live
+            // response (including an empty list) with a newly computed timestamp.
+            if (host == "api.adsb.lol" || host == "opendata.adsb.fi") return guardedResponse
             if ((response.isSuccessful || code == 404) && body != null && !body.source().request(1_048_577)) {
                 val bytes = body.bytes()
                 val ttl = when {
-                    host.contains("airplanes") || host.contains("adsb") -> 60_000L
+                    host.contains("airplanes") -> 60_000L
                     host == "api.planespotters.net" -> 3_600_000L
                     host == "commons.wikimedia.org" || host.contains("planespotters") || host.contains("airfleets") || request.url.encodedPath.startsWith("/aircrafts/") -> 86_400_000L
                     host == AERODATABOX_HOST && request.url.encodedPath.startsWith("/flights/number/") -> 30_000L
@@ -258,7 +277,7 @@ internal class RequestBudgetInterceptor(
         return chain.proceed(chain.request()).also { response ->
             if (response.code == 429) {
                 val now = System.currentTimeMillis()
-                val until = now + RequestBackoff.delayMillis(429, response.header("Retry-After"), 1, now)
+                val until = now + RequestBackoff.delayMillis(429, response.header("X-Rate-Limit-Retry-After-Seconds") ?: response.header("Retry-After"), 1, now)
                 prefs.edit { putLong("proxy_pause_$kind", until) }
             }
         }
@@ -391,6 +410,9 @@ internal class RequestBudgetInterceptor(
 
     private data class CachedResponse(val response: Response, val bytes: ByteArray, val at: Long, val ttl: Long)
     companion object {
+        private val fiLock = Any()
+        private var nextFi = 0L
+        private val lolLock = Any()
         private val locks = Array(64) { Any() }
         private val counterLock = Any()
         private val oagLock = Any()

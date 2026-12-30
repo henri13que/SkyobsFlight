@@ -57,6 +57,7 @@ data class FidsDirectionState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val yandexCopyright: YandexCopyright? = null,
+    val sourceLabel: String? = null,
 )
 
 data class FidsState(
@@ -812,6 +813,44 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
 
         updateSelected { it.copy(isLoading = true, error = null) }
         airportBoardJob = viewModelScope.launch {
+            val route = chooseAirportBoardSource(
+                iata = airport.iata,
+                countryCode = airport.countryCode,
+                hasVariFlightUniversal = repo.hasVariFlightUniversalBoard(),
+                hasYandex = repo.keys.yandex.isNotBlank(),
+            )
+            if (offset == 0 && route == AirportBoardRoute.VARIFLIGHT_LIVE) {
+                val vf = withContext(Dispatchers.IO) {
+                    repo.variFlightAirportBoard(airport.iata, board.date, board.isDeparture)
+                }
+                val vfPage = vf.value
+                if (vfPage != null && (vfPage.items.isNotEmpty() || repo.keys.yandex.isBlank())) {
+                    updateSelected {
+                        it.copy(
+                            rows = vfPage.items,
+                            nextOffset = null,
+                            total = vfPage.total,
+                            receivedAt = vfPage.receivedAt,
+                            isLoading = false,
+                            error = null,
+                            yandexCopyright = null,
+                            sourceLabel = tr("VariFlight · Живое табло", "VariFlight · Live board"),
+                        )
+                    }
+                    return@launch
+                }
+                if (repo.keys.yandex.isBlank()) {
+                    updateSelected {
+                        it.copy(
+                            isLoading = false,
+                            error = vf.error ?: app.getString(R.string.board_error),
+                            sourceLabel = tr("VariFlight · Живое табло", "VariFlight · Live board"),
+                        )
+                    }
+                    return@launch
+                }
+                // Automatic graceful fallback to Yandex Schedules when VariFlight live board returned empty/error
+            }
             while (isActive) {
                 val result = repo.schedules.board(
                     airport.iata, board.date, board.isDeparture, offset,
@@ -1014,7 +1053,9 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
 
     fun swapSchedule() = updateSchedule(swap = true)
 
-    fun searchSchedule() {
+    fun searchSchedule() = searchSchedule(false)
+
+    fun searchSchedule(variFlightOnly: Boolean) {
         val schedule = _ui.value.schedule
         if (schedule.isLoading || (schedule.mode == ScheduleSearchMode.FLIGHT_NUMBER && schedule.flightNumber.isBlank())) return
         val from = schedule.selectedOrigin()?.iata.orEmpty()
@@ -1057,7 +1098,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                     )
                 }
                 ScheduleSearchMode.FLIGHT_NUMBER -> pending.copy(
-                    flightSearch = repo.searchFlight(schedule.flightNumber, schedule.date, enrich = false),
+                    flightSearch = if (variFlightOnly) repo.searchVariFlightOnly(schedule.flightNumber, schedule.date)
+                        else repo.searchFlight(schedule.flightNumber, schedule.date, enrich = false),
                 )
             }
             _ui.update {

@@ -1,7 +1,7 @@
 import {cityLabel} from './i18n.mjs'
 import {LIVERIES_205} from './liveries-205.mjs'
 import {wall,connectionDuration,draw,km,localPort,friendlyTimeZone} from './routes.mjs'
-import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger} from './live-extras.mjs'
+import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger,trackingStatusBadge} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
 import {openRichAirportDialog,renderFavtBrief} from './airport-card.mjs'
 import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,SUPPORTED_LANGS,tr,uiFormat,weatherLabel} from './i18n.mjs'
@@ -412,7 +412,11 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     const ageTxt=ageMin===0?t('<1 мин назад','<1 min ago'):ageMin>=60?Math.floor(ageMin/60)+t(' ч ','h ')+(ageMin%60?ageMin%60+t(' мин назад','m ago'):t('назад','ago')):ageMin+t(' мин назад',' min ago')
     const approxTxt=point&&r.approx?t(' · район приёмника (без GPS)',' · receiver area (no GPS)'):''
     const inboundPrefix=point&&!departed?t('Прилетающий борт','Inbound aircraft')+' · ':''
-    element(card,'small',(point?inboundPrefix+(now-r.signal>300000?t('Местоположение получено · ','Location received · '):t('Сигнал · ','Signal · '))+ageTxt+approxTxt:t('Схема маршрута','Route diagram'))+' · '+km(a,b)+t(' км',' km'))
+    const skyBadge=opts.skyState?trackingStatusBadge(r,opts.skyState,b,now,lang):null
+    const mapLead=point
+      ?inboundPrefix+(skyBadge?skyBadge.full+' · ':(now-r.signal>300000?t('Местоположение получено · ','Location received · '):t('Сигнал · ','Signal · ')))+ageTxt+approxTxt
+      :(skyBadge?t('Схема маршрута','Route diagram')+' · '+skyBadge.full:t('Схема маршрута','Route diagram'))
+    element(card,'small',mapLead+' · '+km(a,b)+t(' км',' km'))
     if(point&&(Number.isFinite(r.altitudeM)||Number.isFinite(r.speedKmh)||r.onGround)){
       const parts=[]
       if(r.onGround)parts.push(t('На земле','On ground'))

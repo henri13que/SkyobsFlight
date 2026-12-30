@@ -652,6 +652,9 @@ data class SkyAttempt(
     val result: String,
     val address: String? = null,
     val aircraftOnly: LiveTelemetry? = null,
+    val misses: Int = 0,
+    val openSkyAt: Long = 0,
+    val recovered: Boolean = false,
 )
 
 data class ChannelCheck(val channel: String, val time: Long, val code: Int?, val rows: Int?, val accepted: Int)

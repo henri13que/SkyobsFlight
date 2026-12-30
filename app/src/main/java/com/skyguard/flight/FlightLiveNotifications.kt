@@ -540,8 +540,12 @@ internal object FlightLiveNotifications {
                 passTag,
             ).distinct().joinToString(" · ")
         }
+        val liveTrackBadge = if (departed && !window.postArrival) {
+            flight.trackingLabel(now)?.let { lbl -> listOfNotNull(flight.trackingGlyph(now), lbl).joinToString(" ") }
+        } else null
         val subLine = listOfNotNull(
             countdownLabel,
+            liveTrackBadge,
             flight.airlineName?.takeIf(String::isNotBlank),
             flight.effectiveAircraftModel?.takeIf(String::isNotBlank).takeIf { countdownLabel == null },
         ).joinToString(" · ").takeIf(String::isNotBlank)

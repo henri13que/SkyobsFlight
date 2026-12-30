@@ -1,4 +1,5 @@
 import { km } from './routes.mjs'
+import { tr } from './i18n.mjs'
 
 // Direct browser helpers for SkyObs Web/Telegram:
 // - adsb.lol live aircraft lookup (hex / reg / callsign, no API key, ODbL 1.0)
@@ -22,7 +23,7 @@ const IATA_TO_ICAO = {
   FR: 'RYR', U2: 'EZY', UA: 'UAL', DL: 'DAL', AA: 'AAL', AS: 'ASA', B6: 'JBU', VS: 'VIR',
   FJ: 'FJI', SQ: 'SIA', CX: 'CPA', NH: 'ANA', JL: 'JAL', KE: 'KAL', OZ: 'AAR', TG: 'THA',
   QF: 'QFA', NZ: 'ANZ', AC: 'ACA', AI: 'AIC', JU: 'ASL', A3: 'AEE', J2: 'AHY', KC: 'KZR',
-  HY: 'UZB', B2: 'BRU', '2S': 'STW',
+  RK: 'RUK', W9: 'WUK', W4: 'WMT', HY: 'UZB', B2: 'BRU', '2S': 'STW',
 }
 
 export function normalizeHex(raw) {
@@ -104,15 +105,14 @@ export function curatedAircraftInfo(registration) {
 
 function mapAdsbItem(item, now) {
   if (!item) return null
-  const hasExact = Number.isFinite(item.lat) && Number.isFinite(item.lon)
-  const hasApprox = !hasExact && Number.isFinite(item.rr_lat) && Number.isFinite(item.rr_lon)
+  const hasExact = Number.isFinite(item.lat) && Number.isFinite(item.lon) && Math.abs(item.lat)<=90 && Math.abs(item.lon)<=180
+  const hasApprox = !hasExact && Number.isFinite(item.rr_lat) && Number.isFinite(item.rr_lon) && Math.abs(item.rr_lat)<=90 && Math.abs(item.rr_lon)<=180
   if (!hasExact && !hasApprox) return null
   const lat = hasExact ? item.lat : item.rr_lat
   const lon = hasExact ? item.lon : item.rr_lon
   const hex = normalizeHex(item.hex)
-  const seen = hasExact
-    ? (Number.isFinite(item.seen_pos) ? item.seen_pos : Number.isFinite(item.seen) ? item.seen : 0)
-    : (Number.isFinite(item.seen) ? item.seen : 0)
+  const seen = hasExact ? item.seen_pos : item.seen
+  if (!Number.isFinite(seen) || seen<0) return null
   const fetchedAt = Math.max(0, now - Math.max(0, seen) * 1000)
   const altBaro = item.alt_baro
   const altM = Number.isFinite(altBaro) ? Math.round(altBaro * 0.3048) : null
@@ -131,7 +131,7 @@ function mapAdsbItem(item, now) {
     altitudeM: altM,
     speedKmh,
     verticalRateMs,
-    onGround: altBaro === 'ground',
+    onGround: altBaro === 'ground' ? true : altM==null ? null : false,
     callsign: item.flight ? String(item.flight).trim().toUpperCase() : undefined,
     registration: reg,
     model,
@@ -141,79 +141,120 @@ function mapAdsbItem(item, now) {
   }
 }
 
-async function fetchAdsbJson(url, fetcher = fetch) {
-  const res = await fetcher(url, { signal: AbortSignal.timeout(10000), cache: 'no-store' })
-  if (!res.ok) return { error: res.status === 429 ? 'rate' : 'http', ac: [] }
-  const data = await res.json().catch(() => null)
-  return { ac: Array.isArray(data?.ac) ? data.ac : [] }
+// The gateway accepts one explicit provider per attempt. Only the client knows
+// whether a row belongs to this leg and whether the reserve is needed.
+const skyPauses=new WeakMap()
+function pauseTable(fetcher) {
+  if(!skyPauses.has(fetcher)) skyPauses.set(fetcher,new Map())
+  return skyPauses.get(fetcher)
 }
 
-/**
- * Поиск позиции борта через публичный adsb.lol (без ключа, ODbL 1.0).
- * Если пользователь ввёл manualModeS или manualCallsign — принимается одно совпадение без двойной проверки.
- */
-export async function locateAircraft(flight, fetcher = fetch, now = Date.now()) {
-  const manualHex = normalizeHex(flight.manualModeS)
-  const manualCs = normalizeCallsign(flight.manualCallsign)
-  const knownHex = normalizeHex(flight.hex || flight.aircraftModeS)
-  const reg = normalizeReg(flight.registration)
-  const hasManual = Boolean(manualHex || manualCs)
-  let anySuccess = false
-  let networkError = false
-  let adsbFiBlocked = false
+export function skyIdentity(row) {
+  return JSON.stringify([row.id,row.number,row.from,row.to,row.departure,row.manualModeS,row.manualCallsign,
+    normalizeReg(row.registration),row.hex,row.aircraftModeS,row.operationalCallsign,row.callsign,row.operatingCarrier])
+}
 
-  const useProxy = typeof location !== 'undefined' && /^https?:/.test(location.protocol)
-  const queries = []
-  const addProviders = (kind, path, manual, val) => {
-    if (useProxy) {
-      queries.push({ kind, url: `/api/v1/adsb-live?kind=${kind}&q=${encodeURIComponent(val)}`, source: 'adsb.fi', manual, proxied: true })
-    } else {
-      queries.push({ kind, url: `https://api.adsb.lol${path}`, source: 'adsb.lol', manual })
-      queries.push({ kind, url: `https://opendata.adsb.fi/api${path}`, source: 'adsb.fi', manual })
-    }
-  }
-  if (manualHex) addProviders('hex', `/v2/hex/${manualHex}`, true, manualHex)
-  if (manualCs) addProviders('callsign', `/v2/callsign/${manualCs}`, true, manualCs)
-  if (!manualHex && knownHex) addProviders('hex', `/v2/hex/${knownHex}`, false, knownHex)
-  if (reg && !manualHex) addProviders('reg', `/v2/reg/${reg}`, false, reg)
-  const autoCs = candidateCallsigns(flight.number, flight.operatingCarrier, null)
-  for (const cs of autoCs.slice(0, 2)) {
-    if (cs !== manualCs) addProviders('callsign', `/v2/callsign/${cs}`, false, cs)
-  }
+export function skyQueries(f) {
+  const manual=normalizeHex(f.manualModeS), cs=normalizeCallsign(f.manualCallsign)
+  if(manual) return [['hex',manual]]
+  if(cs) return [['callsign',cs]]
+  const hex=normalizeHex(f.hex||f.aircraftModeS), reg=normalizeReg(f.registration)
+  const calls=[f.operationalCallsign,f.callsign,...candidateCallsigns(f.operatingNumber,f.operatingCarrier),
+    ...candidateCallsigns(f.number,f.operatingCarrier||f.operatingCarrierIata)].map(normalizeCallsign).filter(c=>c.length>=2)
+  const queries=[]
+  if(hex) queries.push(['hex',hex])
+  if(reg.length>=3&&reg.length<=10) queries.push(['reg',reg])
+  for(const c of [...new Set(calls)].slice(0,4)) queries.push(['callsign',c])
+  return queries
+}
 
-  const csSet = new Set([...autoCs, manualCs].filter(Boolean))
-  let fallbackApprox = null
-  for (const q of queries) {
-    if (q.source === 'adsb.fi' && adsbFiBlocked) continue
-    try {
-      const { ac, error } = await fetchAdsbJson(q.url, fetcher)
-      if (error) {
-        networkError = true
-        if (q.source === 'adsb.fi') adsbFiBlocked = true
+function compatiblePosition(f,p,kind,value,queries,departurePort) {
+  if(!p?.hex) return false
+  if(kind==='hex' && p.hex!==value || kind==='reg' && normalizeReg(p.registration)!==value ||
+      kind==='callsign' && normalizeCallsign(p.callsign)!==value) return false
+  const prior=f.trackedHex===p.hex && !f.approx && f.signal>0
+  if(prior && Number.isFinite(f.lat) && Number.isFinite(f.lon) && !p.approx) {
+    const elapsed=p.fetchedAt-f.signal
+    if(elapsed<=0 || elapsed<720000 && km([0,0,0,f.lat,f.lon],[0,0,0,p.lat,p.lon])>5+elapsed*0.0004) return false
+  }
+  if(f.manualModeS||f.manualCallsign) return true
+  const dep=f.dep?.time??f.departure
+  if(!prior && !p.approx && departurePort && Number.isFinite(dep)) {
+    const elapsed=Math.max(0,p.fetchedAt-dep)
+    if(km([0,0,0,p.lat,p.lon],departurePort)>150+elapsed*0.0004) return false
+  }
+  if(!p.callsign) return prior && p.fetchedAt-f.signal<=720000
+  const cs=normalizeCallsign(p.callsign)
+  if(!queries.some(([k,v])=>k==='callsign'&&v===cs)) return false
+  if(f.registration && p.registration && normalizeReg(p.registration)!==normalizeReg(f.registration)) return false
+  return !f.trackedHex || f.trackedHex===p.hex || kind==='reg' && Boolean(p.registration)
+}
+
+export async function locateAircraft(flight, fetcher=fetch, now=Date.now(), departurePort=null) {
+  const proxy=typeof location!=='undefined' && /^https?:/.test(location.protocol)
+  const providers=proxy?['adsb.fi','adsb.lol']:['adsb.lol','adsb.fi']
+  const pauses=pauseTable(fetcher), queries=skyQueries(flight)
+  let approx, success=false, quota=false, failed=false, retryAt=0
+  const blocked=new Set()
+  for(const [kind,val] of queries) {
+    for(const provider of providers) {
+      const pause=pauses.get(provider)
+      if(pause?.until>now) {
+        quota ||= pause.quota
+        failed=true
+        retryAt=Math.max(retryAt,pause.until)
         continue
       }
-      anySuccess = true
-      for (const item of ac) {
-        const mapped = mapAdsbItem(item, now)
-        if (!mapped) continue
-        if (q.source && q.source !== 'adsb.lol') {
-          mapped.source = mapped.approx ? `${q.source} · район приёмника` : q.source
+      if(blocked.has(provider)) continue
+      const fi=provider==='adsb.fi'
+      const path=fi&&kind==='reg'?'registration':kind
+      const url=proxy?'/api/v1/adsb-live?kind='+kind+'&q='+val+'&provider='+provider:
+        (fi?'https://opendata.adsb.fi/api':'https://api.adsb.lol')+'/v2/'+path+'/'+val
+      try {
+        const res=await fetcher(url,{signal:AbortSignal.timeout(10000),cache:'no-store'})
+        if(!res.ok) {
+          failed=true
+          blocked.add(provider)
+          const rate=res.status===429
+          quota ||= rate
+          const raw=res.headers?.get('Retry-After')
+          const wait=raw && /^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw)-now
+          const until=now+Math.max(rate?60000:30000,Number.isFinite(wait)?wait:0)
+          retryAt=Math.max(retryAt,until)
+          pauses.set(provider,{until,quota:rate})
+          continue
         }
-        const accepted = hasManual || q.manual ||
-          (q.kind === 'callsign' && mapped.callsign && csSet.has(mapped.callsign)) ||
-          (q.kind === 'reg' && (!reg || normalizeReg(mapped.registration) === reg)) ||
-          (q.kind === 'hex' && mapped.hex === knownHex)
-        if (!accepted) continue
-        if (!mapped.approx) return { position: mapped, foundBy: q.kind }
-        if (!fallbackApprox) fallbackApprox = { position: mapped, foundBy: q.kind }
+        const data=await res.json()
+        const rows=data?.ac??data?.aircraft
+        if(!Array.isArray(rows)) throw Error('adsb')
+        success=true
+        const stamp=Number(data.now)
+        const snapshot=stamp>0?(stamp<1e12?stamp*1000:stamp):now
+        if(snapshot>now+15000) continue
+        const candidates=rows.map(raw=>mapAdsbItem(raw,Math.min(now,snapshot)))
+          .filter(p=>p && now-p.fetchedAt<=120000 && compatiblePosition(flight,p,kind,val,queries,departurePort))
+        if(new Set(candidates.map(p=>p.hex)).size!==1) continue
+        const p=candidates.sort((a,b)=>Number(a.approx)-Number(b.approx)||b.fetchedAt-a.fetchedAt)[0]
+        p.source=(data.source||provider)+(p.approx?' · район приёмника':'')
+        if(!p.approx) return {position:p,foundBy:kind}
+        if(!approx || p.fetchedAt>approx.position.fetchedAt) approx={position:p,foundBy:kind}
+      } catch {
+        failed=true
+        blocked.add(provider)
       }
-    } catch {
-      networkError = true
-      if (q.source === 'adsb.fi') adsbFiBlocked = true
     }
   }
-  if (fallbackApprox) return fallbackApprox
-  return { position: null, error: (!anySuccess && networkError) ? 'network' : 'empty' }
+  if(approx) return approx
+  return {position:null,error:success?'empty':quota?'quota':failed?'network':'empty',retryAt,partial:success&&failed}
+}
+
+export function applySkyPosition(f,p) {
+  if(p.approx && f.signal && !f.approx || f.signal>=p.fetchedAt && !f.approx) return f
+  const next={...f,lat:p.lat,lon:p.lon,approx:p.approx,signal:p.fetchedAt,skySource:p.source,
+    heading:p.heading,altitudeM:p.altitudeM,speedKmh:p.speedKmh,onGround:p.onGround}
+  if(p.approx) return next
+  return {...next,hex:p.hex,trackedHex:p.hex,registration:p.registration||f.registration,
+    airborne:p.onGround===true?false:p.onGround===false && p.speedKmh>=180?true:f.airborne}
 }
 
 export async function fetchAircraftPhoto({ registration, hex }, fetcher = fetch) {
@@ -279,6 +320,7 @@ export async function fetchMetar(icao, fetcher = fetch) {
 export function landingSkyIntervalMs(arrivalMs, now = Date.now()) {
   if (!Number.isFinite(arrivalMs)) return 180000
   const rem = arrivalMs - now
+  if (rem < -45 * 60000) return 600000
   if (rem <= 15 * 60000) return 45000
   if (rem <= 60 * 60000) return 90000
   return 180000
@@ -302,13 +344,90 @@ export function statusPauseMs(row, now = Date.now(), returned = false) {
   return dep - now > 60 * MIN ? 30 * MIN : 15 * MIN
 }
 
+export function skyInterval(row,state={},now=Date.now()) {
+  if(row.demo||row.arr?.actual||FLIGHT_OVER.test(row.status||'')||/diverted|изменён маршрут/i.test(row.status||'')) return null
+  const dep=row.dep?.time??row.departure, arr=row.arr?.time??row.arrival
+  const departed=row.dep?.actual||row.airborne||/в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status||'')
+  if(!departed && !(now>=dep-15*MIN)) return null
+  if(now>(Number.isFinite(arr)?arr+360*MIN:dep+1800*MIN)) return null
+  const normal=landingSkyIntervalMs(arr,now)
+  if(normal===600000) return normal
+  if(!row.approx && row.signal>0 && now-row.signal>=0 && now-row.signal<=120000 && !state.misses) return normal
+  const start=state.started??dep
+  if(now>=start && now-start<5*MIN && !row.trackedHex) return 30000
+  if(row.trackedHex||row.signal) return Math.min(normal,[normal,30000,60000,120000][state.misses]??normal)
+  return normal
+}
+
+export function isUniversalVariFlightKey(rawKey) {
+  return /(?:^|,)\s*(?:Bearer\s+)?(?:vf_usr_|sk-user-)/i.test(String(rawKey || ''))
+}
+
+/**
+ * Automatic airport board provider priority without manual switching:
+ * - Outside Russia: prefer VariFlight Universal MCP live board (gates, delays, cancellations), then OAG, then Yandex.
+ * - Inside Russia: prefer Yandex Schedules, then VariFlight Universal MCP, then OAG.
+ */
+export function chooseBoardProvider(_code, { isRu = false, hasVariFlightUniversal = false, hasYandex = false, hasOag = false } = {}) {
+  const order = isRu
+    ? [['yandex', hasYandex], ['variflight', hasVariFlightUniversal], ['oag', hasOag]]
+    : [['variflight', hasVariFlightUniversal], ['oag', hasOag], ['yandex', hasYandex]]
+  const hit = order.find(([, ok]) => ok)
+  return hit ? hit[0] : null
+}
+
+/**
+ * Localized observation state for Web flight cards (parity with Android SkyTracking.kt & Section 5).
+ */
+export function trackingStatusBadge(row, state = null, arrPort = null, now = Date.now(), lang = 'ru') {
+  if (!row || row.demo || /отмен|cancel/i.test(row.status || '')) return null
+  const landed = Boolean(row.arrActual || row.arr?.actual || /прибыл|приземлился|у гейта|arrived|landed/i.test(row.status || ''))
+  if (landed) {
+    const text = tr('Посадка подтверждена', 'Arrival confirmed', lang)
+    return { glyph: '✅', text, full: '✅ ' + text }
+  }
+  if (state?.error === 'quota') {
+    const text = tr('Лимит запросов исчерпан. Повторим позже.', 'Request limit reached. We’ll retry later.', lang)
+    return { glyph: '⚠️', text, full: '⚠️ ' + text }
+  }
+  const hasPoint = Boolean(row.signal && Number.isFinite(row.lat) && Number.isFinite(row.lon))
+  if (hasPoint && row.approx) {
+    const text = tr('Район приёмника (без GPS)', 'Receiver area (no GPS)', lang)
+    return { glyph: '📡', text, full: '📡 ' + text }
+  }
+  const ageMs = hasPoint ? now - row.signal : Infinity
+  if (hasPoint && ageMs >= 0 && ageMs <= 120000) {
+    if (arrPort && detectLandingTrigger(row, arrPort, now)) {
+      const text = tr('Уточняем посадку', 'Checking for touchdown', lang)
+      return { glyph: '🛬', text, full: '🛬 ' + text }
+    }
+    if (state?.recovered) {
+      const text = tr('Сигнал восстановлен', 'Signal restored', lang)
+      return { glyph: '🟢', text, full: '🟢 ' + text }
+    }
+    const text = tr('Самолёт найден', 'Aircraft located', lang)
+    return { glyph: '✈️', text, full: '✈️ ' + text }
+  }
+  if (hasPoint && (ageMs > 120000 || (state?.misses || 0) > 0)) {
+    const text = tr('Последняя позиция', 'Last known position', lang)
+    return { glyph: '🟠', text, full: '🟠 ' + text }
+  }
+  const dep = row.dep?.time ?? row.departure
+  const departed = Boolean(row.depActual || row.dep?.actual || row.airborne || /в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status || ''))
+  if (departed || (Number.isFinite(dep) && now >= dep - 15 * MIN && now <= dep + 6 * 3600000)) {
+    const text = tr('Ищем самолёт', 'Looking for the aircraft', lang)
+    return { glyph: '🔍', text, full: '🔍 ' + text }
+  }
+  return null
+}
+
 export function detectTakeoffTrigger(flight, departurePort, now = Date.now()) {
   if (!flight || flight.depActual || flight.arrActual || flight.approx || /район приёмника/i.test(flight.source || '') || !departurePort) return false
   const depMs = flight.dep?.time ?? flight.departure
   if (!Number.isFinite(depMs) || now < depMs - 30 * MIN || now > depMs + 180 * MIN) return false
+  if (!Number.isFinite(flight.signal) || now<flight.signal || now-flight.signal>120000) return false
   if (!Number.isFinite(flight.lat) || !Number.isFinite(flight.lon)) return false
   if (!Number.isFinite(departurePort[3]) || !Number.isFinite(departurePort[4])) return false
-  if (Number.isFinite(flight.signal) && now - flight.signal > 300000) return false
   if (flight.onGround === true) return false
   const distKm = km([null, null, null, flight.lat, flight.lon], departurePort)
   if (distKm < 4 || distKm > 140) return false
@@ -317,6 +436,7 @@ export function detectTakeoffTrigger(flight, departurePort, now = Date.now()) {
 
 export function detectLandingTrigger(flight, arrivalPort, now = Date.now()) {
   if (!flight || flight.arrActual || flight.approx || /район приёмника/i.test(flight.source || '') || !arrivalPort) return false
+  if (!Number.isFinite(flight.signal) || now<flight.signal || now-flight.signal>120000) return false
   if (!Number.isFinite(flight.lat) || !Number.isFinite(flight.lon)) return false
   if (!Number.isFinite(arrivalPort[3]) || !Number.isFinite(arrivalPort[4])) return false
   const distKm = km([null, null, null, flight.lat, flight.lon], arrivalPort)

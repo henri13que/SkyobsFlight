@@ -448,6 +448,11 @@ class SkyGuardRepository(context: Context) {
         }
     }
 
+    internal suspend fun searchVariFlightOnly(number: String, date: String): SearchOutcome = withContext(Dispatchers.IO) {
+        val result = trialVariFlight(keys, number, date)
+        SearchOutcome(result.value.orEmpty(), listOfNotNull(result.error))
+    }
+
     private suspend fun trialVariFlight(settings: ApiKeys, rawNumber: String, date: String): Fetch<List<TrackedFlight>> {
         val number = variFlightQueryNumber(rawNumber)?.let(::variFlightProviderNumber)
             ?: return Fetch(null, appContext.getString(R.string.api_variflight_number_unrecognized))
@@ -714,7 +719,18 @@ class SkyGuardRepository(context: Context) {
         val date = dep.scheduledDate
         val arrivalDate = here.scheduledDate
         val airlineTitle = item.airline?.name ?: AviationRegistry.findAirline(item.airline?.iata ?: item.airline?.icao)?.nameRu
-        val raw = item.status?.takeIf { item.fromAeroBoard && it.isNotBlank() }
+        val fromLive = item.fromAeroBoard || item.fromVariFlightBoard
+        val raw = item.status?.takeIf { fromLive && it.isNotBlank() }
+        val parsedStatus = when {
+            raw == null -> null
+            item.fromVariFlightBoard -> variFlightStatus(raw)
+            else -> FlightStatus.fromAeroDataBox(raw)
+        }
+        val boardSource = when {
+            item.fromVariFlightBoard -> "VariFlight"
+            item.fromAeroBoard -> "AeroDataBox"
+            else -> "Яндекс.Расписания (табло)"
+        }
         return TrackedFlight(
             id = flightLegId(num, date ?: "board-${arrivalDate ?: "unknown"}", dep.airportKey(),
                 (if (isDeparture) other else here).airportKey()),
@@ -722,21 +738,21 @@ class SkyGuardRepository(context: Context) {
             date = date,
             pendingArrivalLookup = !isDeparture && date == null,
             callsign = FlightIdentity.callsign(item.callSign, num),
-            operationalCallsign = FlightIdentity.operational(item.callSign).takeIf { item.fromAeroBoard },
+            operationalCallsign = FlightIdentity.operational(item.callSign).takeIf { fromLive },
             airlineName = airlineTitle,
-            status = if (raw != null) FlightStatus.fromAeroDataBox(raw) else null,
+            status = parsedStatus,
             statusRaw = raw,
-            statusSource = raw?.let { "AeroDataBox" },
+            statusSource = raw?.let { boardSource },
             statusUpdatedAt = raw?.let { receivedAt },
             departure = dep,
             arrival = if (isDeparture) other.copy(scheduled = item.oppositeScheduledTime) else here,
             aircraftReg = item.aircraft?.reg,
             aircraftModeS = item.aircraft?.modeS,
             aircraftModel = item.aircraft?.model,
-            dataSource = if (item.fromAeroBoard) "AeroDataBox" else "Яндекс.Расписания (табло)",
-            scheduleSource = if (item.fromAeroBoard) "AeroDataBox" else "Яндекс.Расписания (табло)",
+            dataSource = boardSource,
+            scheduleSource = boardSource,
             scheduleUpdatedAt = receivedAt ?: System.currentTimeMillis(),
-            preferYandexSchedule = !item.fromAeroBoard,
+            preferYandexSchedule = !fromLive,
             lastUpdated = System.currentTimeMillis(),
         )
     }
@@ -890,7 +906,7 @@ class SkyGuardRepository(context: Context) {
         if (!skyTrackingEnabled()) return
         val now = System.currentTimeMillis()
         val next = flights.filter { it.canLocate() }.mapNotNull {
-            FlightPolling.nextOpenSky(it, readFlightPollState(it), now)
+            FlightPolling.nextSkyWake(it, readFlightPollState(it), now)
         }.minOrNull() ?: return
         OpenSkyPollWorker.schedule(appContext, next.coerceAtLeast(now + 1000L))
     }
@@ -903,7 +919,7 @@ class SkyGuardRepository(context: Context) {
             val state = readFlightPollState(flight)
             if (!flight.canLocate() || !FlightPolling.openSkyDue(flight, state, now, false)) return@map flight
             saveFlightPollState(flight, state.copy(openSkyAttemptedAt = now))
-            locateAirborne(flight, paidLookup = openSkyEnabled())
+            locateAirborne(flight)
         }
         val saved = if (updated == snapshot) snapshot else mergeIntoSaved(snapshot, updated, detectChanges = false).first
         scheduleAirborne(saved)
@@ -915,183 +931,123 @@ class SkyGuardRepository(context: Context) {
         aircraftLookup: Boolean,
         now: Long,
     ): TrackedFlight? {
-        val reg = flight.aircraftReg?.let(::normalizeRegKey)?.takeIf { it.matches(Regex("[A-Z0-9]{3,10}")) }
-        val manualHex = flight.manualModeS.openSkyHex()
-        var foundBy = ""
-        var candidates = emptyList<AdsbAircraftDto>()
-        var chosenProvider = "lol"
-        var anySuccess = false
-        var networkFailed = false
-        var rateLimited = false
-        var adsbFiBlocked = false
-        fun recordFetch(res: Fetch<AirplanesLiveResponse>, isFi: Boolean) {
-            if (res.error == null && res.value != null) {
-                anySuccess = true
-            } else {
-                if (res.statusCode == 429) rateLimited = true else if (res.error != null) networkFailed = true
-                if (isFi) adsbFiBlocked = true
-            }
-        }
-        fun pickRows(ac: List<AdsbAircraftDto?>?) = ac.orEmpty().filterNotNull()
-            .filter { (it.lat != null && it.lon != null) || (it.rrLat != null && it.rrLon != null) }
-            .sortedByDescending { it.lat != null && it.lon != null }
-        if (knownHex != null) {
-            val res = call("adsb.lol (hex)") { adsbLolApi.byHex(knownHex) }
-            recordFetch(res, isFi = false)
-            val rows = pickRows(res.value?.ac)
-            if (rows.isNotEmpty()) { candidates = rows; foundBy = "hex"; chosenProvider = "lol" }
-            else if (!adsbFiBlocked) {
-                val fi = call("adsb.fi (hex)") { adsbFiApi.byHex(knownHex) }
-                recordFetch(fi, isFi = true)
-                val fiRows = pickRows(fi.value?.ac)
-                if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "hex"; chosenProvider = "fi" }
-            }
-        }
-        if (candidates.isEmpty() && reg != null && manualHex == null) {
-            val res = call("adsb.lol (reg)") { adsbLolApi.byRegistration(reg) }
-            recordFetch(res, isFi = false)
-            val rows = pickRows(res.value?.ac)
-            if (rows.isNotEmpty()) { candidates = rows; foundBy = "reg"; chosenProvider = "lol" }
-            else if (!adsbFiBlocked) {
-                val fi = call("adsb.fi (reg)") { adsbFiApi.byRegistration(reg) }
-                recordFetch(fi, isFi = true)
-                val fiRows = pickRows(fi.value?.ac)
-                if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "reg"; chosenProvider = "fi" }
-            }
-        }
-        if (candidates.isEmpty()) {
-            for (cs in flight.candidateSkyCallsigns()) {
-                val res = call("adsb.lol (callsign)") { adsbLolApi.byCallsign(cs) }
-                recordFetch(res, isFi = false)
-                val rows = pickRows(res.value?.ac)
-                if (rows.isNotEmpty()) { candidates = rows; foundBy = "callsign"; chosenProvider = "lol"; break }
-                if (!adsbFiBlocked) {
-                    val fi = call("adsb.fi (callsign)") { adsbFiApi.byCallsign(cs) }
-                    recordFetch(fi, isFi = true)
-                    val fiRows = pickRows(fi.value?.ac)
-                    if (fiRows.isNotEmpty()) { candidates = fiRows; foundBy = "callsign"; chosenProvider = "fi"; break }
+        val blocked = mutableSetOf<Boolean>()
+        var limited = false
+        var success = false
+        var receiver: SkyFix? = null
+        var unverified: SkyFix? = null
+        val queries = flight.skyQueries(knownHex)
+        for (q in queries) {
+            for (fi in listOf(true, false)) {
+                if (fi in blocked) continue
+                // During a dropout spend the reserve on the confirmed HEX only.
+                if (!fi && flight.live?.openSky?.icao24.openSkyHex() == knownHex && knownHex != null &&
+                    q.kind != "hex" && !flight.hasManualTracker) continue
+                val name = if (fi) "adsb.fi" else "adsb.lol"
+                val result = call("$name (${q.kind})") {
+                    when (q.kind) {
+                        "hex" -> if (fi) adsbFiApi.byHex(q.value) else adsbLolApi.byHex(q.value)
+                        "reg" -> if (fi) adsbFiApi.byRegistration(q.value) else adsbLolApi.byRegistration(q.value)
+                        else -> if (fi) adsbFiApi.byCallsign(q.value) else adsbLolApi.byCallsign(q.value)
+                    }
                 }
-            }
-        }
-        if (candidates.isEmpty()) {
-            if (!anySuccess && (rateLimited || networkFailed)) {
-                val outcome = if (rateLimited && !networkFailed) "quota" else "network"
-                return flight.copy(
-                    live = freshLive(flight),
-                    skyRetryAt = now + if (outcome == "quota") 60_000L else 30_000L,
-                    skyAttempt = SkyAttempt(now, outcome, knownHex),
+                val data = result.value
+                if (result.error != null || data == null) {
+                    if (result.statusCode == 429) limited = true
+                    blocked.add(fi)
+                    continue
+                }
+                success = true
+                val fix = flight.selectSkyFix(q, data, fi, System.currentTimeMillis()) ?: continue
+                if (fix.point.receiverArea) {
+                    if (fix.point.fetchedAt > (receiver?.point?.fetchedAt ?: 0)) receiver = fix
+                    continue
+                }
+                if (aircraftLookup && !flight.hasManualTracker && q.kind != "callsign") {
+                    unverified = fix
+                    continue
+                }
+                val changed = flight.aircraftModeS.openSkyHex()?.let { it != fix.hex } == true
+                val assigned = flight.copy(
+                    aircraftModeS = fix.hex,
+                    aircraftReg = fix.row.r?.trim()?.takeIf(String::isNotBlank) ?: flight.aircraftReg.takeUnless { changed },
+                    aircraftModel = flight.aircraftModel.takeUnless { changed } ?: fix.row.desc ?: fix.row.t,
+                    skyPath = flight.skyPath.takeUnless { changed },
+                    lastOpenSky = flight.lastOpenSky.takeUnless { changed },
+                    live = flight.live.takeUnless { changed },
+                )
+                return assigned.copy(
+                    live = preferredPosition(assigned.live, fix.point, System.currentTimeMillis()),
+                    skyPath = assigned.appendSample(fix.point),
+                    skyAttempt = SkyAttempt(now, "ok", fix.hex),
+                    skyRetryAt = null,
                 )
             }
-            return null
         }
-        val chosen = when (foundBy) {
-            "hex" -> candidates.firstOrNull { it.hex.openSkyHex() == knownHex } ?: candidates.first()
-            "reg" -> candidates.firstOrNull { it.r.isNullOrBlank() || normalizeRegKey(it.r.orEmpty()) == reg } ?: candidates.first()
-            else -> candidates
-                .filter { it.flight.isNullOrBlank() || flight.acceptsSkyCallsign(it.flight) }
-                .distinctBy { it.hex.openSkyHex() ?: it.flight?.trim()?.uppercase() }
-                .singleOrNull()
-        } ?: return null
-        val observation = chosen.toAdsbLolTelemetry(
-            now,
-            exactSource = if (chosenProvider == "fi") SOURCE_ADSB_FI else SOURCE_ADSB_LOL,
-            approxSource = if (chosenProvider == "fi") SOURCE_ADSB_FI_APPROX else SOURCE_ADSB_LOL_APPROX,
-        ) ?: return null
-        val foundHex = chosen.hex.openSkyHex() ?: knownHex
-        val callsignMatches = flight.hasManualTracker || chosen.flight.isNullOrBlank() || flight.acceptsSkyCallsign(chosen.flight)
-        // Auto-enrichment keeps strict double-check (aircraftOnly when unverified or mismatched callsign).
-        // Manual tracker (single HEX or callsign) is authoritative — track directly on the map until arrival!
-        if (!flight.hasManualTracker && (!callsignMatches || (aircraftLookup && foundBy != "callsign"))) {
-            return flight.copy(
-                aircraftModeS = flight.aircraftModeS.openSkyHex() ?: foundHex,
-                aircraftReg = flight.aircraftReg?.takeIf(String::isNotBlank) ?: chosen.r?.trim()?.takeIf(String::isNotBlank),
-                aircraftModel = flight.aircraftModel?.takeIf(String::isNotBlank)
-                    ?: chosen.desc?.takeIf(String::isNotBlank) ?: chosen.t?.takeIf(String::isNotBlank),
-                live = freshLive(flight),
-                skyRetryAt = now + 30_000L,
-                skyAttempt = SkyAttempt(now, if (!callsignMatches) "callsign" else "unverified", foundHex, observation),
-            )
+        // Aircraft-only information is useful in the detail sheet, never in a track.
+        (unverified ?: receiver)?.let {
+            return flight.copy(skyAttempt = SkyAttempt(now, "unverified", it.hex, it.point))
         }
-        return flight.copy(
-            aircraftModeS = flight.aircraftModeS.openSkyHex() ?: foundHex,
-            aircraftReg = flight.aircraftReg?.takeIf(String::isNotBlank) ?: chosen.r?.trim()?.takeIf(String::isNotBlank),
-            aircraftModel = flight.aircraftModel?.takeIf(String::isNotBlank)
-                ?: chosen.desc?.takeIf(String::isNotBlank) ?: chosen.t?.takeIf(String::isNotBlank),
-            operationalCallsign = flight.operationalCallsign ?: chosen.flight?.trim()?.takeIf(String::isNotEmpty),
-            live = preferredPosition(freshLive(flight), observation, now),
-            skyPath = foundHex?.let { flight.copy(aircraftModeS = it).appendSample(observation) } ?: flight.skyPath,
-            skyRetryAt = null,
-            skyAttempt = SkyAttempt(now, "ok", foundHex),
-        )
+        if (success || blocked.isEmpty()) return null
+        return flight.copy(skyAttempt = SkyAttempt(now, if (limited) "quota" else "network", knownHex))
     }
 
     private suspend fun locateAirborne(
         flight: TrackedFlight,
         aircraftLookup: Boolean = false,
-        paidLookup: Boolean = true,
+        paidLookup: Boolean = false,
     ): TrackedFlight {
-        if (AppModule.SKY !in AppModules.current(appContext)) return flight.copy(live = freshLive(flight))
+        if (!skyTrackingEnabled()) return flight
         val time = System.currentTimeMillis()
         val hex = flight.effectiveModeS ?: lookupTrackingHex(flight, paidLookup)
         var openSkyReason: String? = null
         var openSkyPoint: LiveTelemetry? = null
-        if (openSkyEnabled() && hex != null) {
+        val previous = flight.skyAttempt
+        var openSkyAt = previous?.openSkyAt ?: 0L
+        // Extra acquisition and recovery attempts only use the public ADS-B APIs.
+        val skyDue = openSkyAt <= 0 || time < openSkyAt ||
+            time - openSkyAt >= FlightPolling.openSkyIntervalMillis(flight, time)
+        if (openSkyEnabled() && hex != null && (skyDue || paidLookup)) {
+            openSkyAt = time
             val current = flight.copy(aircraftModeS = hex)
             val response = fetchOpenSkyState(current, aircraftLookup)
             val state = response?.value
-            if (response == null) {
-                openSkyReason = "network"
-            } else if (state == null) {
-                openSkyReason = when {
-                    response.diagnostic == "wrongHex" -> "wrongHex"
-                    response.statusCode == 403 -> "forbidden"
-                    else -> skyError(response.statusCode)
-                }
-            } else if (state.icao24.openSkyHex() != hex) {
-                openSkyReason = "wrongHex"
-            } else if (state.observedAt?.let { System.currentTimeMillis() / 1000 - it > 3_600 } == true) {
-                openSkyReason = "stale"
-            } else {
-                val observation = state.aircraftObservation(hex, System.currentTimeMillis())
-                if (observation == null) {
-                    openSkyReason = "invalid"
-                } else if (flight.hasManualTracker) {
-                    return current.copy(
-                        live = observation,
-                        skyPath = current.appendSample(observation),
-                        lastOpenSky = observation,
-                        skyAttempt = SkyAttempt(time, "ok", hex),
-                    )
-                } else if (aircraftLookup || state.callsign.isNullOrBlank()) {
-                    openSkyReason = "unverified"
-                    openSkyPoint = observation
-                } else if (!current.acceptsSkyCallsign(state.callsign)) {
-                    openSkyReason = "callsign"
-                    openSkyPoint = observation
-                } else {
-                    return current.copy(
-                        live = observation,
-                        skyPath = current.appendSample(observation),
-                        lastOpenSky = observation,
-                        skyAttempt = SkyAttempt(time, "ok", hex),
-                    )
-                }
+            val observation = state?.aircraftObservation(hex, System.currentTimeMillis())
+            val manual = flight.manualModeS.openSkyHex()
+            val manualCs = cleanManualCallsign(flight.manualCallsign)
+            openSkyReason = when {
+                response == null -> "network"
+                response.diagnostic == "wrongHex" -> "wrongHex"
+                state == null -> if (response.statusCode == 403) "forbidden" else skyError(response.statusCode)
+                state.icao24.openSkyHex() != hex -> "wrongHex"
+                state.observedAt == null || System.currentTimeMillis() / 1000 - state.observedAt !in 0..120 -> "stale"
+                observation == null || !current.plausibleFix(observation) -> "invalid"
+                manual != null -> null
+                manualCs != null -> if (cleanManualCallsign(state.callsign) == manualCs) null else "callsign"
+                aircraftLookup || state.callsign.isNullOrBlank() && !current.continuousFix(observation) -> "unverified"
+                !current.acceptsSkyCallsign(state.callsign) -> "callsign"
+                else -> null
             }
+            if (openSkyReason == null && observation != null) {
+                return current.copy(
+                    live = preferredPosition(current.live, observation, System.currentTimeMillis()),
+                    skyPath = current.appendSample(observation),
+                    lastOpenSky = observation,
+                    skyRetryAt = null,
+                    skyAttempt = SkyAttempt(time, "ok", hex, openSkyAt = openSkyAt,
+                        recovered = previous != null && previous.misses > 0 && flight.live != null),
+                )
+            }
+            if (openSkyReason in listOf("unverified", "callsign")) openSkyPoint = observation
         }
-        // Fallback to ADSB.lol (no key, ODbL 1.0): searches by HEX, REG, or ATC callsign.
-        // Skip fallback only if OpenSky actively flagged a HEX conflict.
-        if (openSkyReason != "wrongHex") {
-            lookupViaAdsbLol(flight, hex, aircraftLookup, time)?.let { return it }
-        }
-        val reason = openSkyReason ?: if (hex == null) "empty" else "empty"
-        return flight.copy(
-            live = freshLive(flight),
-            skyRetryAt = if (openSkyEnabled() && keys.skyChannel == SkyChannel.PROXY)
-                requestBudget.proxyPause(OPEN_SKY_STATISTICS)
-            else if (openSkyEnabled()) requestBudget.skyPause()
-            else time + 60_000L,
-            skyAttempt = SkyAttempt(time, reason, hex, openSkyPoint),
+        val result = lookupViaAdsbLol(flight, hex, aircraftLookup, time) ?: flight.copy(
+            skyAttempt = SkyAttempt(time, openSkyReason ?: "empty", hex, openSkyPoint),
         )
+        val attempt = result.skyAttempt ?: return result
+        val misses = if (attempt.result == "ok") 0 else ((previous?.misses ?: 0) + 1).coerceIn(1, 4)
+        val updated = result.copy(skyAttempt = attempt.copy(misses = misses, openSkyAt = openSkyAt,
+            recovered = misses == 0 && previous != null && previous.misses > 0 && flight.live != null))
+        return updated.copy(skyRetryAt = if (misses == 0) null else time + FlightPolling.trackingInterval(updated, time))
     }
 
     suspend fun checkAssignedAircraft(id: String): List<TrackedFlight> = withContext(Dispatchers.IO) {
@@ -1108,7 +1064,7 @@ class SkyGuardRepository(context: Context) {
                 val poll = readFlightPollState(flight)
                 saveFlightPollState(flight, poll.copy(openSkyAttemptedAt = now))
             }
-            val update = locateAirborne(flight, aircraftLookup = !airborne)
+            val update = locateAirborne(flight, aircraftLookup = !airborne, paidLookup = true)
             mergeIntoSaved(snapshot, listOf(update), detectChanges = false).first.also { scheduleAirborne(it) }
         }
     }
@@ -1199,7 +1155,7 @@ class SkyGuardRepository(context: Context) {
                     touchdownUtc = flight.touchdownUtc ?: fetched.touchdownUtc,
                     live = null
                 ) else fetched
-                // VariFlight работает строго по красной кнопке «Усилить данные» в карточке рейса и в пробном поиске настроек (не тратится на pull-to-refresh).
+                // Ordinary status refresh and telemetry never dispatch a VariFlight lookup.
                 val candidate = refreshed
                 val pollState = stateAfterDue
                 // The same response can establish both departure and the aircraft assignment.
@@ -1211,7 +1167,7 @@ class SkyGuardRepository(context: Context) {
                 if (nextState != stateAfterDue) saveFlightPollState(flight, nextState)
                 val updated = if (openSkyDue) {
                     queried = true
-                    locateAirborne(candidate, paidLookup = force || openSkyEnabled())
+                    locateAirborne(candidate, paidLookup = force)
                 } else candidate
                 if (!statusDue && !scheduleDue && !openSkyDue) return@map updated
                 if (updated.hasLandedAtDestination(now)) return@map updated.copy(live = null)
@@ -1371,7 +1327,7 @@ class SkyGuardRepository(context: Context) {
 
             // 3. Free/configured live position (ADSB.lol / ADSB.fi / OpenSky)
             if (flightDataGaps(current, System.currentTimeMillis()).needsLive && current.canLocate()) {
-                current = locateAirborne(current, aircraftLookup = !current.hasDeparted(System.currentTimeMillis()))
+                current = locateAirborne(current, aircraftLookup = !current.hasDeparted(System.currentTimeMillis()), paidLookup = true)
                 sourcesUsed += "ADS-B"
             }
 
@@ -1622,20 +1578,10 @@ class SkyGuardRepository(context: Context) {
     private suspend fun refreshRadar(flight: TrackedFlight): TrackedFlight {
         val now = System.currentTimeMillis()
         if (!flight.canLocate()) return flight.copy(live = freshLive(flight))
-        if (!openSkyEnabled()) {
-            if (!isLiveWindow(flight)) return flight.copy(live = freshLive(flight))
-            val last = flight.skyAttempt?.time ?: 0L
-            if (now - last in 0 until 60_000L) return flight.copy(live = freshLive(flight))
-            if (flight.hasDeparted(now)) saveFlightPollState(flight, readFlightPollState(flight).copy(openSkyAttemptedAt = now))
-            return locateAirborne(flight, aircraftLookup = !flight.hasDeparted(now))
-        }
         val poll = readFlightPollState(flight)
-        val rapid = keys.skyChannel == SkyChannel.PERSONAL && flight.transitionWindow(now) &&
-            now - poll.openSkyAttemptedAt >= 30_000L &&
-            flight.skyAttempt?.result !in listOf("quota", "auth", "network", "registration", "forbidden", "wrongHex")
-        if (!rapid && !FlightPolling.openSkyDue(flight, poll, now, false)) return flight.copy(live = freshLive(flight))
+        if (!FlightPolling.openSkyDue(flight, poll, now, false)) return flight
         saveFlightPollState(flight, poll.copy(openSkyAttemptedAt = now))
-        return locateAirborne(flight, aircraftLookup = !flight.hasDeparted(now))
+        return locateAirborne(flight)
     }
 
     private fun isLiveWindow(f: TrackedFlight): Boolean {
@@ -2167,7 +2113,7 @@ class SkyGuardRepository(context: Context) {
                     val primaryInbound = openSkyLeg ?: selectInboundAircraftLeg(flight, providerMatches, localSource = false)
                     val vfRotation = if (primaryInbound == null) query.registration?.let { registration ->
                         settings.variFlightDirect?.let { cfg ->
-                            VariFlightDirectClient.lookupAircraftRotation(cfg, registration, query.firstDay)
+                            VariFlightDirectClient.lookupAircraftRotation(cfg, registration, query.firstDay).also { recordVariFlightUsage(manual = true) }
                         }
                     } else null
                     val vfMatches = vfRotation?.value.orEmpty().mapNotNull { it.toTrackedFlight(it.flightNumber.orEmpty(), query.firstDay) }
@@ -2532,6 +2478,21 @@ class SkyGuardRepository(context: Context) {
             )
         }
         pilotProvider ?: sharedBoard(keys)
+    }
+
+    internal fun hasVariFlightUniversalBoard(): Boolean =
+        VariFlightDirectClient.hasUniversalStream(keys.variFlightDirect)
+
+    internal suspend fun variFlightAirportBoard(
+        iata: String,
+        date: String,
+        isDeparture: Boolean,
+    ): VariFlightDirectResult<AirportBoardPage> {
+        val cfg = keys.variFlightDirect ?: return VariFlightDirectResult(null, 401, null)
+        if (!VariFlightDirectClient.hasUniversalStream(cfg)) return VariFlightDirectResult(null, 204, null)
+        val res = VariFlightDirectClient.lookupAirportBoard(cfg, iata, date, isDeparture)
+        recordVariFlightUsage(manual = true)
+        return res
     }
 
     internal val schedules: ScheduleBoardProvider
@@ -3959,7 +3920,7 @@ class SkyGuardRepository(context: Context) {
                 manualCallsign = old.manualCallsign ?: fresh.manualCallsign,
                 live = preferredPosition(previous?.live, aircraft.live, System.currentTimeMillis()),
                 lastOpenSky = listOfNotNull(aircraft.lastOpenSky, previous?.lastOpenSky).maxByOrNull { it.fetchedAt },
-                skyRetryAt = if (latestAttempt != null && latestAttempt === previous?.skyAttempt) previous?.skyRetryAt else aircraft.skyRetryAt ?: previous?.skyRetryAt,
+                skyRetryAt = if (latestAttempt != null && latestAttempt === previous?.skyAttempt) previous?.skyRetryAt else aircraft.skyRetryAt,
                 skyAttempt = latestAttempt,
                 journalOwner = old.journalOwner ?: fresh.journalOwner,
                 skyPath = combineSamples(previous?.skyPath, aircraft.skyPath,

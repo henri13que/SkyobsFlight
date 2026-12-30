@@ -55,7 +55,7 @@ private fun allSourceGuides(play: Boolean): List<GuideEntry> {
         GuideEntry(ApiSource.VARIFLIGHT, tr("Ручное уточнение · VariFlight", "Manual check · VariFlight"), tr("Личный ключ", "Your own key"), listOf(
             tr("Вставьте API-ключ из кабинета VariFlight и нажмите «Применить».", "Paste the API key from your VariFlight account and tap Apply."),
             tr("«Проверить подключение» проверяет ключ. Пробный поиск запрашивает настоящий рейс и расходует один вызов.", "Check connection tests the key. The trial search looks up a real flight and uses one call."),
-            tr("Дальше VariFlight вызывается только по красной кнопке «Усилить данные» в открытой карточке рейса. На обычное обновление и поиск вызовы не тратятся.", "After that, VariFlight is called only by the red Boost data button on an open flight card. Regular refreshes and searches don't use calls."),
+            tr("Положение самолёта обновляется без VariFlight. Ручной поиск и уточнение данных расходуют лимит VariFlight.", "Position updates do not use VariFlight. Manual searches and detail checks use your VariFlight quota."),
         ), listOf(access to "https://ai.variflight.com/docs/aviation")),
         GuideEntry(ApiSource.ADSB, tr("Позиция по адресу борта · ADSB.lol", "Position by aircraft address · ADSB.lol"), tr("Без ключа · публичная квота", "No key · public quota"), listOf(
             tr("Введите адрес ICAO24 из шести знаков. Отсутствие точки не доказывает посадку.", "Enter a six-character ICAO24 address. A missing position doesn't prove that the aircraft has landed."),

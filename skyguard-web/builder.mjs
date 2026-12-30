@@ -12,13 +12,26 @@ const modules={
   visa:['Визы и документы','Офлайн-проверка виз, транзитных рисков, профиль документов и сверка MRZ. По умолчанию скрыто.','Без ключа','Локальный справочник (88 стран и территорий) и сверка MRZ без отправки данных на сервер. Пока модуль выключен, визовые элементы полностью скрыты из интерфейса.','https://www.iatatravelcentre.com/'],
   alerts:['Уведомления','Получайте сообщение в Telegram при изменении рейса. На публичном сайте недоступно.','Нужен сервер','Требуется разрешение владельца. В Mini App нажмите «Подписаться» в карточке. Для отключения откройте «Подписки Telegram». На локальном Node-стенде используйте /list и /stop. Отключение плитки только скрывает кнопку. Токен в браузер не вводите.','https://t.me/BotFather']
 }
-const presets={'Минимум':[],'В дороге':['map','weather','guest','logos','oag','yandex','sky'],'Все модули':Object.keys(modules)}
+const presets={'Минимум':[],'В дороге':['map','weather','guest','logos','oag','variflight','yandex','sky'],'Все модули':Object.keys(modules)}
 const storage='skyobs-modules-v1'
+const vfMigKey='skyobs-vf-independent-v1'
 const $=s=>document.querySelector(s)
 export const enabled=new Set(presets['В дороге'])
 try{
   const saved=JSON.parse(localStorage.getItem(storage))
-  if(Array.isArray(saved)){enabled.clear();for(const k of saved)if(Object.hasOwn(modules,k))enabled.add(k)}
+  if(Array.isArray(saved)){
+    enabled.clear()
+    for(const k of saved)if(Object.hasOwn(modules,k))enabled.add(k)
+    // One-time migration: until 4.0.40 VariFlight piggybacked on OAG. Keep it enabled once for existing keys/OAG users.
+    if(!localStorage.getItem(vfMigKey)){
+      const rawKeys=JSON.parse(localStorage.getItem('skyobs_keys_v1')||'{}')
+      if(rawKeys?.variflight?.key||enabled.has('oag'))enabled.add('variflight')
+      localStorage.setItem(storage,JSON.stringify([...enabled]))
+      localStorage.setItem(vfMigKey,'1')
+    }
+  }else if(!localStorage.getItem(vfMigKey)){
+    localStorage.setItem(vfMigKey,'1')
+  }
 }catch{}
 export function setupBuilder(apply,hosted,hasKey,paint){
   const dialog=$('#builder'),tiles=$('#tiles')

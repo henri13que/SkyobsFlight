@@ -1,6 +1,6 @@
 {
   "name": "skyobs-ios",
-  "version": "4.0.40",
+  "version": "4.0.41",
   "private": true,
   "description": "Capacitor iOS shell wrapping SkyObs Web (offline-first flight tracker, boarding pass wallet, logbook)",
   "scripts": {

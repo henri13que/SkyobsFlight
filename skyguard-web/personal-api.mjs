@@ -27,7 +27,7 @@ export function validKey(provider,key){
 export function requestFor(provider,args,key){
   if(!endpointNames.includes(provider))return fail(404,'endpoint')
   if(!args||typeof args!=='object'||Array.isArray(args))return fail(400,'input')
-  const keys=provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:provider==='variflight'?['number','date','from','to','reg']:['number','date','from','to']
+  const keys=provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:provider==='variflight'?['number','date','from','to','reg','station','event']:['number','date','from','to']
   if(Object.keys(args).some(k=>!keys.includes(k)||typeof args[k]!=='string'||args[k].length>16))return fail(400,'input')
   if(!validKey(provider,key))return fail(key?400:401,key?'credential':'missing_key')
   if(provider==='sky'||provider==='adsb'){
@@ -47,6 +47,13 @@ export function requestFor(provider,args,key){
   }
   const q={date:args.date,from:args.from?.trim().toUpperCase()||'',to:args.to?.trim().toUpperCase()||'',number:canonical(args.number)}
   if(provider==='variflight'){
+    const station=typeof args.station==='string'?args.station.trim().toUpperCase():''
+    const event=typeof args.event==='string'?args.event.trim().toLowerCase():''
+    if(station){
+      if(!iata.test(station)||!['departure','arrival'].includes(event))return fail(400,'station')
+      const keys=key.split(',').map(s=>s.trim()).filter(Boolean)
+      return {url:'https://c-gw.variflight.com/chat_message/mcp/api',headers:{},keys,q:{date:args.date,station,event,from:event==='departure'?station:'',to:event==='arrival'?station:'',board:true}}
+    }
     const reg=typeof args.reg==='string'?args.reg.trim().toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,12):''
     if(!q.number&&!reg)return fail(400,'number')
     if(q.from&&q.from===q.to)return fail(400,'flight')
@@ -238,7 +245,11 @@ function mapVariFlightRows(rawRows,q){
     if(q.from&&from!==q.from)continue
     if(q.to&&to!==q.to)continue
     const depTime=v=>airportLocalTime(v,from,r.org_timezone),arrTime=v=>airportLocalTime(v,to,r.dst_timezone)
-    const departure=depTime(r.FlightDeptimePlanDate),arrival=arrTime(r.FlightArrtimePlanDate)
+    let departure=depTime(r.FlightDeptimePlanDate),arrival=arrTime(r.FlightArrtimePlanDate)
+    if(q.board){
+      if(!departure&&arrival)departure=arrival-7200000
+      if(!arrival&&departure)arrival=departure+7200000
+    }
     if(!departure||!arrival||arrival<=departure||arrival-departure>86400000)continue
     const moment=(convert,plan,actual,...estimates)=>{
       for(const [text,isActual] of [[actual,true],...estimates.map(v=>[v,false])]){
@@ -252,14 +263,17 @@ function mapVariFlightRows(rawRows,q){
     const arr=diverted?undefined:moment(arrTime,arrival,r.FlightArrtimeDate,r.FlightArrtimeReadyDate,r.VeryZhunReadyArrtimeDate)
     if(['По расписанию','Статус не получен'].includes(status))status=arr?.actual?'Приземлился':dep?.actual?'В полёте':status
     const num=canonical(r.FlightNo||q.number)||q.number
+    if(!num)continue
     out.push({
       number:num,from,to,departure,arrival,dep,arr,
+      airline:short(r.FlightCompany,60)||undefined,
       terminal:diverted?'':code6(r.FlightTerminal),
       departureTerminal:code6(r.FlightHTerminal),
       gate:short(r.BoardGate,10),
       checkIn:short(r.CheckinTable||r.CheckInTable,16),
       baggage:diverted?'':short(r.BaggageID,12),
       registration:short(r.AircraftNumber||r.Registration,14),
+      hex:short(r.Icao24||r.ModeS,8).toLowerCase().replace(/[^0-9a-f]/g,'').slice(0,6)||undefined,
       status,
       source:'VariFlight',
       updated:Date.now(),
@@ -273,9 +287,32 @@ const code6=v=>short(String(v??''),20).toUpperCase().replace(/[^A-Z0-9-]/g,'').s
 export function variFlightTarget(rawKey){
   const clean=String(rawKey||'').trim().replace(/^Bearer\s+/i,'')
   if(/^(?:vf_usr_|sk-user-)/i.test(clean)){
-    return {url:'https://c-gw.variflight.com/chat_message/mcp/api',authHeader:'Authorization',authValue:'Bearer '+clean,toolName:'getFlightStatus',clean}
+    return {url:'https://c-gw.variflight.com/chat_message/mcp/api',authHeader:'Authorization',authValue:'Bearer '+clean,toolName:'getFlightStatus',universal:true,clean}
   }
-  return {url:'https://ai.variflight.com/servers/aviation/mcp',authHeader:'X-API-Key',authValue:clean,toolName:'searchFlightsByNumber',clean}
+  return {url:'https://ai.variflight.com/servers/aviation/mcp',authHeader:'X-API-Key',authValue:clean,toolName:'searchFlightsByNumber',universal:false,clean}
+}
+
+const variFlightSessions=new Map()
+
+async function initVariFlightSession(target,fetcher,signal){
+  try{
+    const res=await fetcher(target.url,{
+      method:'POST',
+      headers:{[target.authHeader]:target.authValue,'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
+      body:JSON.stringify({jsonrpc:'2.0',id:0,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'SkyObs',version:siteVersion}}}),
+      cache:'no-store',credentials:'omit',redirect:'manual',referrerPolicy:'no-referrer',signal,
+    })
+    if(!res.ok)return null
+    const sid=res.headers?.get?.('Mcp-Session-Id')?.trim()||null
+    if(sid)variFlightSessions.set(target.url+'|'+target.clean.slice(0,12),sid)
+    await fetcher(target.url,{
+      method:'POST',
+      headers:{[target.authHeader]:target.authValue,...(sid?{'Mcp-Session-Id':sid}:{}),'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
+      body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}),
+      cache:'no-store',credentials:'omit',redirect:'manual',referrerPolicy:'no-referrer',signal,
+    }).catch(()=>{})
+    return sid||'__initialized__'
+  }catch{return null}
 }
 
 async function runVariFlightRequest(req,fetcher){
@@ -283,33 +320,54 @@ async function runVariFlightRequest(req,fetcher){
     const keys=req.keys||[]
     if(!keys.length)return fail(401,'missing_key')
     const start=Math.min(variFlightActiveKeyIdx,keys.length-1)
-    const isRotation=Boolean(req.q.reg&&!req.q.number)
-    const args=isRotation?{anum:req.q.reg,reg:req.q.reg,date:req.q.date}:{fnum:req.q.number,date:req.q.date}
-    if(!isRotation&&req.q.from&&req.q.to){args.dep=req.q.from;args.arr=req.q.to}
+    const isBoard=Boolean(req.q.board&&req.q.station)
+    const isRotation=Boolean(!isBoard&&req.q.reg&&!req.q.number)
+    const args=isBoard
+      ?{airport:req.q.station,iata:req.q.station,date:req.q.date,type:req.q.event,...(req.q.event==='departure'?{dep:req.q.station}:{arr:req.q.station})}
+      :isRotation?{anum:req.q.reg,reg:req.q.reg,date:req.q.date}
+        :{fnum:req.q.number,date:req.q.date,...(req.q.from&&req.q.to?{dep:req.q.from,arr:req.q.to}:{})}
     let lastErr=fail(502,'network')
     for(let off=0;off<keys.length;off++){
       const idx=(start+off)%keys.length
       const target=variFlightTarget(keys[idx])
-      const toolName=isRotation?'getAircraftRotation':target.toolName
+      if((isBoard||isRotation)&&!target.universal){lastErr=fail(400,'endpoint');continue}
+      const toolName=isBoard?'getAirportFlightBoard':isRotation?'getAircraftRotation':target.toolName
       const body=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:toolName,arguments:args}})
       const controller=new AbortController()
       const timer=setTimeout(()=>controller.abort(),25000)
-      try{
+      const sessKey=target.url+'|'+target.clean.slice(0,12)
+      const callOnce=async(allowInit)=>{
+        const sid=variFlightSessions.get(sessKey)
+        const headers={[target.authHeader]:target.authValue,'Content-Type':'application/json','Accept':'application/json, text/event-stream'}
+        if(sid&&sid!=='__initialized__')headers['Mcp-Session-Id']=sid
         const res=await fetcher(target.url,{
-          method:'POST',
-          headers:{[target.authHeader]:target.authValue,'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
-          body,cache:'no-store',credentials:'omit',redirect:'manual',referrerPolicy:'no-referrer',signal:controller.signal
+          method:'POST',headers,body,cache:'no-store',credentials:'omit',redirect:'manual',referrerPolicy:'no-referrer',signal:controller.signal
         })
-        if(res.type==='opaqueredirect'||res.status>=300&&res.status<400){lastErr=fail(502,'redirect');continue}
+        if(res.type==='opaqueredirect'||res.status>=300&&res.status<400)return {err:fail(502,'redirect')}
+        const nextSid=res.headers?.get?.('Mcp-Session-Id')?.trim()
+        if(nextSid)variFlightSessions.set(sessKey,nextSid)
+        const rawText=await res.text()
+        if(allowInit&&(res.status===400||res.status===404||/session|initialize/i.test(rawText))){
+          variFlightSessions.delete(sessKey)
+          if(await initVariFlightSession(target,fetcher,controller.signal))return callOnce(false)
+        }
         if(!res.ok){
           const status=[400,401,403,404,408,422,429,503,504].includes(res.status)?res.status:502
-          lastErr=fail(status,'provider',{upstream:res.status});continue
+          return {err:fail(status,'provider',{upstream:res.status})}
         }
-        const rawText=await res.text()
         const env=parseVariFlightMcpBody(rawText)
-        if(!env||env.error||!env.result||env.result.isError){lastErr=fail(502,'format');continue}
+        if(allowInit&&env?.error&&/session|initialize/i.test(String(env.error.message||''))){
+          variFlightSessions.delete(sessKey)
+          if(await initVariFlightSession(target,fetcher,controller.signal))return callOnce(false)
+        }
+        if(!env||env.error||!env.result||env.result.isError)return {err:fail(502,'format')}
+        return {result:env.result}
+      }
+      try{
+        const out=await callOnce(true)
+        if(out.err){lastErr=out.err;continue}
         if(off>0)variFlightActiveKeyIdx=idx
-        const found=collectVariFlightRows(env.result)
+        const found=collectVariFlightRows(out.result)
         return success({rows:mapVariFlightRows(found,req.q),count:found.length})
       }catch{
         lastErr=controller.signal.aborted?fail(504,'timeout'):fail(502,'network')

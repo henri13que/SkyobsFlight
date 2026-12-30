@@ -71,7 +71,7 @@ internal enum class ApiSource(val module: AppModule, val trial: TrialSource?) {
     OAG(AppModule.OAG, TrialSource.OAG),
     RAPID(AppModule.OAG, TrialSource.RAPID),
     YANDEX(AppModule.YANDEX, TrialSource.YANDEX),
-    VARIFLIGHT(AppModule.OAG, TrialSource.VARIFLIGHT),
+    VARIFLIGHT(AppModule.VARIFLIGHT, TrialSource.VARIFLIGHT),
     ADSB(AppModule.SKY, TrialSource.ADSB),
     OPENSKY(AppModule.SKY, null),
     EXTRAS(AppModule.OAG, null);
@@ -299,9 +299,26 @@ private fun KeyField(label: String, value: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun VariFlightSourceSettings(draft: ApiKeys, onChange: (ApiKeys) -> Unit, onCheck: suspend (ApiKeys) -> Int) {
-    KeyField(tr("VariFlight · API-ключ", "VariFlight · API key"), draft.variFlightKey) { onChange(draft.copy(variFlightKey = it)) }
+    KeyField(tr("VariFlight MCP · API-ключ (vf_usr_… или ключ)", "VariFlight MCP · API key (vf_usr_… or key)"), draft.variFlightKey) {
+        onChange(draft.copy(variFlightKey = it))
+    }
     val direct = draft.copy(variFlightUseProxy = false)
-    CheckConnection(draft.variFlightKey, enabled = direct.variFlightDirect != null) { onCheck(direct) }
+    val cfg = direct.variFlightDirect
+    if (cfg != null) {
+        val universal = com.skyguard.flight.VariFlightDirectClient.hasUniversalStream(cfg)
+        Text(
+            if (universal) tr(
+                "Режим: Universal MCP (c-gw.variflight.com) · живые табло мира приоритетно за пределами РФ",
+                "Mode: Universal MCP (c-gw.variflight.com) · live airport boards outside Russia automatically",
+            ) else tr(
+                "Режим: Aviation MCP (ai.variflight.com)",
+                "Mode: Aviation MCP (ai.variflight.com)",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = SkyTheme.colors.accent,
+        )
+    }
+    CheckConnection(draft.variFlightKey, enabled = cfg != null) { onCheck(direct) }
 }
 
 @Composable

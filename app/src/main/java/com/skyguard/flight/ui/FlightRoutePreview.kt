@@ -6,6 +6,8 @@ import com.skyguard.flight.tr
 import androidx.compose.ui.res.stringResource
 import com.skyguard.flight.R
 import com.skyguard.flight.routeProgress
+import com.skyguard.flight.trackingLabel
+import com.skyguard.flight.trackingGlyph
 import com.skyguard.flight.routeObservation
 import com.skyguard.flight.currentPosition
 import com.skyguard.flight.mapAircraft
@@ -405,13 +407,18 @@ internal fun routeCaption(flight: TrackedFlight, now: Long): String? {
     val progress = flight.routeProgress(now)
     val point = flight.routeObservation(now)
     val isApprox = point?.source?.contains("район приёмника", ignoreCase = true) == true
+    val trackTag = flight.trackingLabel(now)?.let { lbl ->
+        listOfNotNull(flight.trackingGlyph(now), lbl).joinToString(" ")
+    }
     return listOfNotNull(
         when {
             point == null -> tr("Схема · не трек", "Route map · not live track")
             isApprox -> tr("Район приёмника (без GPS)", "Receiver area (no GPS)")
+            flight.skyAttempt != null -> trackTag
             flight.currentPosition(now) == null -> tr("Местоположение получено", "Location updated")
             else -> tr("Позиция", "Position")
         },
+        if (point == null) trackTag else null,
         progress?.takeIf { point == null }?.let { tr("По времени", "By time") + " ≈${(it * 100).toInt()}%" },
         if (point != null) listOfNotNull(sourceName(point.source), signalAgeLabel(point.fetchedAt, now)).joinToString(" · ")
         else flight.skyAttempt?.aircraftOnly?.takeIf { now - it.fetchedAt in 0..3_600_000L }?.let {

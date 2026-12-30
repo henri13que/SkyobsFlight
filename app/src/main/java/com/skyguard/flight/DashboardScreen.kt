@@ -292,6 +292,9 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onSwap = viewModel::swapSchedule,
                 onDate = { viewModel.updateSchedule(date = it) },
                 onSearch = viewModel::searchSchedule,
+                onVariFlight = if (moduleOn(AppModule.VARIFLIGHT) &&
+                    (state.keys.variFlightDirect != null || state.keys.variFlightProxy != null))
+                    ({ viewModel.searchSchedule(true) }) else null,
                 onTrackRoute = viewModel::trackFromSchedule,
                 onTrackFlight = { viewModel.track(it) },
                 contentPadding = padding,

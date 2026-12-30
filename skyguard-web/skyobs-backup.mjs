@@ -3,7 +3,7 @@
 // PBKDF2-HMAC-SHA256 with 600,000 iterations.
 const HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4f, 0x62, 0x73, 0x30, 0x31]) // "SkyObs01"
 const KEY_HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4b, 0x65, 0x79, 0x30, 0x31]) // "SkyKey01"
-const ALLOWED_KEY_SOURCES = ['oag', 'rapid', 'yandex', 'sky']
+const ALLOWED_KEY_SOURCES = ['oag', 'rapid', 'yandex', 'sky', 'variflight']
 const LIMIT = 16777216
 const ITERATIONS = 600000
 

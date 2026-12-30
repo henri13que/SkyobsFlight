@@ -42,7 +42,7 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)
 const checksByFlight=new Map()
 import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,updatedAgo,tripRouteHeaderLabel} from './routes.mjs'
-import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectLandingTrigger,landingSkyIntervalMs,statusPauseMs} from './live-extras.mjs'
+import {locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectTakeoffTrigger,skyIdentity,skyInterval,applySkyPosition,statusPauseMs,chooseBoardProvider,isUniversalVariFlightKey} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
@@ -579,9 +579,10 @@ function show(row,passes=[]){
   }else{
     if(!row.demo){
       if(!standalone&&enabled.has('alerts'))btnTo(gShare,tr('Подписаться','Subscribe'),()=>subscribe(row),'quiet')
-      const available=enabled.has('oag')
+      const available=enabled.has('oag')||enabled.has('variflight')
       const channel=standalone?tr('Уведомления · только в открытом окне','Notifications · only while the window is open'):enabled.has('alerts')?tr('Подписка · Telegram','Subscription · Telegram'):tr('Подписка выключена','Subscription off')
-      const reason=!available?tr('Модуль поиска выключен','The search module is off'):!client.has('oag')&&!client.has('rapid')?tr('Для статуса подключите OAG или AeroDataBox','Connect OAG or AeroDataBox to get the status'):!row.updated?tr('Статус ещё не запрашивался','Status not requested yet'):''
+      const hasStatusKey=(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&client.has('variflight'))
+      const reason=!available?tr('Модуль поиска выключен','The search module is off'):!hasStatusKey?tr('Для статуса подключите OAG, AeroDataBox или VariFlight','Connect OAG, AeroDataBox or VariFlight to get the status'):!row.updated?tr('Статус ещё не запрашивался','Status not requested yet'):''
       put('meta',[lastCheckText(row),reason,channel].filter(Boolean).join(' · '))
       if(available)btnTo(gPrimary,tr('Обновить статус','Update status'),()=>update(row),'tonal')
       btnTo(gPrimary,tr('Найти в небе','Find in the sky'),()=>findInSky(row),'tonal')
@@ -618,7 +619,7 @@ function show(row,passes=[]){
     const host=showTarget||$('#cards')
     host.append(card)
     const data=forClient(clientRow(row),catalog)
-    showTracking(card,data,catalog,'',false,{lang:getWebLang(),map:enabled.has('map'),logos:true,zone:'local',history:Array.isArray(row.history)?row.history:[],favt:favtState,onAirport:openAirportInfo})
+    showTracking(card,data,catalog,'',false,{lang:getWebLang(),map:enabled.has('map'),logos:true,zone:'local',history:Array.isArray(row.history)?row.history:[],favt:favtState,onAirport:openAirportInfo,skyState:lastSkyPoll.get(row.id||checkKey(row))||null})
     if(active('weather'))queueWeather(row)
     queueAircraftPhoto(row)
     // Keep the shared tracking page untouched. Prioritise gate and boarding on personal cards.
@@ -1201,29 +1202,21 @@ function queueAircraftPhoto(row){
 }
 async function findInSky(row){
   notice(uiFormat(tr('Ищу %1$s в небе (adsb.lol)…','Looking for %1$s in the sky (adsb.lol)…'),row.number))
-  const {position,error}=await locateAircraft(row)
+  const identity=skyIdentity(row)
+  const {position,error}=await locateAircraft(row,fetch,Date.now(),port(row.from))
+  row=rows.find(r=>skyIdentity(r)===identity)
+  if(!row)return
   if(!position){
     const at=Date.now()
-    const hint=()=>error==='network'?tr('Ошибка сети при опросе adsb.lol. Повторите позже.','Network error while querying adsb.lol. Try again later.'):tr('Сигнала в небе пока нет. Задайте ICAO24 или позывной через «Борт / ICAO».','No signal in the sky yet. Set the ICAO24 or callsign under Aircraft / ICAO.')
-    checksByFlight.set(checkKey(row),()=>'adsb.lol · '+format(at)+' · '+hint())
+    const hint=()=>error==='quota'?tr('Лимит запросов исчерпан. Повторим позже.','Request limit reached. We’ll retry later.'):error==='network'?tr('Ошибка сети при опросе adsb.lol. Повторите позже.','Network error while querying adsb.lol. Try again later.'):tr('Сигнала в небе пока нет. Задайте ICAO24 или позывной через «Борт / ICAO».','No signal in the sky yet. Set the ICAO24 or callsign under Aircraft / ICAO.')
+    checksByFlight.set(checkKey(row),()=>'ADS-B · '+format(at)+' · '+hint())
     render();notice(hint());return
   }
   const cur=curatedAircraftInfo(position.registration||row.registration)
   const firstFlight=row.firstFlight||cur?.firstFlight||undefined
   const year=row.year||position.year||(cur?.year?String(cur.year):undefined)
   const next={
-    ...row,
-    hex:position.hex||row.hex,
-    lat:position.lat,
-    lon:position.lon,
-    approx:Boolean(position.approx),
-    heading:position.heading??row.heading,
-    altitudeM:position.altitudeM??row.altitudeM,
-    speedKmh:position.speedKmh??row.speedKmh,
-    onGround:position.onGround,
-    signal:position.fetchedAt,
-    airborne:!position.onGround,
-    registration:row.registration||position.registration,
+    ...applySkyPosition(row,position),
     model:row.model||position.model||cur?.model,
     year,
     firstFlight,
@@ -1240,7 +1233,7 @@ function openSkyOverride(row){
   const dlg=$('#skyOverride'),form=$('#skyOverrideForm'),msg=$('#skyOverrideMsg')
   if(!dlg||!form)return
   msg.textContent=''
-  form.elements.manualModeS.value=row.manualModeS||row.hex||''
+  form.elements.manualModeS.value=row.manualModeS||''
   form.elements.manualCallsign.value=row.manualCallsign||''
   form.elements.registration.value=row.registration||''
   form.elements.firstFlight.value=row.firstFlight||row.year||''
@@ -1336,7 +1329,7 @@ function guest(row){
 }
 const finder=$('#finder'),file=$('#file'),selectProvider=$('#findProvider')
 const client=createPersonalClient()
-const active=k=>k==='visa'?visaAvailable()&&enabled.has(k):enabled.has(({rapid:'oag',adsb:'sky'})[k]||k) || (k==='variflight'&&(enabled.has('variflight')||enabled.has('oag')))
+const active=k=>k==='visa'?visaAvailable()&&enabled.has(k):enabled.has(({rapid:'oag',adsb:'sky'})[k]||k)
 const supported=()=>['oag','rapid','variflight','yandex'].filter(active)
 const routeName=k=>client.mode(k)==='gateway'?tr('через SkyObs','via SkyObs'):tr('напрямую','directly')
 let requestId=0
@@ -1550,9 +1543,9 @@ async function autoRefreshStatuses(returned=false){
 }
 async function update(row){
   const {number,from,to}=row
-  const preferred=row.source==='AeroDataBox'?'rapid':'oag'
-  const other=preferred==='rapid'?'oag':'rapid'
-  const k=client.has(preferred)||!client.has(other)?preferred:other
+  const preferred=row.source==='AeroDataBox'?'rapid':row.source==='VariFlight'?'variflight':'oag'
+  const order=[preferred,'oag','rapid','variflight'].filter((x,i,a)=>a.indexOf(x)===i&&active(x))
+  const k=order.find(p=>client.has(p))||order[0]||'oag'
   function checked(reason){
     const at=Date.now()
     checksByFlight.set(checkKey(row),()=>providerLabels[k]+tr(' · проверка ',' · checked ')+format(at)+' · '+reason())
@@ -2051,6 +2044,8 @@ function renderFidsRows(){
     const main=document.createElement('div');main.className='fMain'
     const badge=document.createElement('span');badge.className='fBadge';badge.textContent=displayNumShort(x.number)||'—'
     const ttl=document.createElement('span');ttl.className='fTitle';ttl.textContent=x.title||(x.from&&x.to?x.from+' → '+x.to:fidsState.code)
+    const liveParts=[x.status&&statusLabel(x.status),x.gate&&tr('Выход','Gate')+' '+x.gate].filter(Boolean)
+    if(liveParts.length){const badge=document.createElement('small');badge.className='muted';badge.textContent=' · '+liveParts.join(' · ');ttl.append(badge)}
     main.append(badge,ttl)
     const addBtn=document.createElement('button');addBtn.type='button';addBtn.className='quiet fAdd';addBtn.textContent='＋'
     addBtn.ariaLabel=tr('Добавить ','Add ')+badge.textContent
@@ -2077,7 +2072,7 @@ function renderFidsRows(){
 function syncFidsHeader(){
   const code=fidsState.code,z=tz(code)||zone
   const city=cityName(code)||code
-  const provLabel=fidsState.provider==='oag'?'OAG Flight Info':tr('Яндекс.Расписания','Yandex Schedules')
+  const provLabel=fidsState.provider==='variflight'?tr('VariFlight · Живое табло','VariFlight · Live board'):fidsState.provider==='oag'?'OAG Flight Info':tr('Яндекс.Расписания','Yandex Schedules')
   if($('#fidsTitle'))$('#fidsTitle').textContent=tr('Табло ','Board ')+code
   if($('#fidsSub'))$('#fidsSub').textContent=city+' · '+provLabel
   if($('#fidsDepTab'))$('#fidsDepTab').setAttribute('aria-pressed',String(fidsState.dir==='departure'))
@@ -2098,46 +2093,67 @@ async function loadFidsBoard(){
   const list=$('#fidsList'),meta=$('#fidsMeta'),credit=$('#fidsCredit')
   if(!list||!meta)return
   list.replaceChildren();attribution(credit,null)
-  const k=active('yandex')?'yandex':active('oag')?'oag':null
-  if(!k){
-    meta.textContent=tr('Подключите ключ Яндекс.Расписаний или OAG в «Мои API».','Connect a Yandex Schedules or OAG key in My APIs.')
+  const isRu=isRuAirportCode(fidsState.code)
+  const hasVfUni=active('variflight')&&client.has('variflight')&&isUniversalVariFlightKey(client.forDevice('variflight'))
+  const hasYandex=active('yandex')&&client.has('yandex')
+  const hasOag=active('oag')&&client.has('oag')
+  const primary=chooseBoardProvider(fidsState.code,{isRu,hasVariFlightUniversal:hasVfUni,hasYandex,hasOag})
+  const fallbackChain=(isRu?['yandex','variflight','oag']:['variflight','oag','yandex']).filter(p=>
+    p==='variflight'?hasVfUni:p==='yandex'?hasYandex:hasOag
+  )
+  const candidates=primary?[primary,...fallbackChain.filter(p=>p!==primary)]:(active('yandex')?['yandex']:active('oag')?['oag']:active('variflight')?['variflight']:[])
+  if(!candidates.length){
+    meta.textContent=tr('Подключите ключ Яндекс.Расписаний, VariFlight MCP или OAG в «Мои API».','Connect a Yandex Schedules, VariFlight MCP or OAG key in My APIs.')
     const btn=document.createElement('button');btn.type='button';btn.textContent=tr('Мои API','My APIs')
-    btn.onclick=()=>sources.open('yandex')
+    btn.onclick=()=>sources.open(isRu?'yandex':'variflight')
     list.append(btn);return
   }
-  fidsState.provider=k
-  syncFidsHeader()
-  meta.textContent=tr('Загружаю табло ','Loading board ')+fidsState.code+' ('+(fidsState.dir==='arrival'?tr('прилёты','arrivals'):tr('вылеты','departures'))+')…'
-  const args=k==='yandex'
-    ?{station:fidsState.code,date:fidsState.date,event:fidsState.dir}
-    :{date:fidsState.date,from:fidsState.dir==='departure'?fidsState.code:'',to:fidsState.dir==='arrival'?fidsState.code:''}
-  try{
-    const resp=await client.run(k,args)
-    if(rev!==fidsState.reqId)return
-    if(resp.error){meta.textContent=explain(k,resp,client.mode(k));return}
-    const data=resp.data
-    if(k==='yandex'){
-      fidsState.rows=data.list||[]
-      fidsState.total=data.total??fidsState.rows.length
-      meta.textContent=tr('Загружено ','Loaded ')+fidsState.rows.length+(fidsState.total>fidsState.rows.length?tr(' из ',' of ')+fidsState.total:'')+' · '+(fidsState.dir==='arrival'?tr('прилёты','arrivals'):tr('вылеты','departures'))+(resp.cached?tr(' · кэш',' · cached'):'')
-      attribution(credit,fidsState.rows.length?data:null)
-    }else{
-      fidsState.rows=data.rows||[]
-      fidsState.total=fidsState.rows.length
-      meta.textContent=tr('Найдено ','Found ')+fidsState.rows.length+' · OAG'+(resp.cached?tr(' · кэш',' · cached'):'')
-    }
-    renderFidsRows()
-  }catch{if(rev===fidsState.reqId)meta.textContent=tr('Ошибка загрузки табло.','Could not load the board.')}
+  let lastErr=''
+  for(const k of candidates){
+    fidsState.provider=k
+    syncFidsHeader()
+    meta.textContent=tr('Загружаю табло ','Loading board ')+fidsState.code+' ('+(fidsState.dir==='arrival'?tr('прилёты','arrivals'):tr('вылеты','departures'))+')…'
+    const args=k==='yandex'||k==='variflight'
+      ?{station:fidsState.code,date:fidsState.date,event:fidsState.dir}
+      :{date:fidsState.date,from:fidsState.dir==='departure'?fidsState.code:'',to:fidsState.dir==='arrival'?fidsState.code:''}
+    try{
+      const resp=await client.run(k,args)
+      if(rev!==fidsState.reqId)return
+      if(resp.error){lastErr=explain(k,resp,client.mode(k));continue}
+      const data=resp.data
+      const loadedRows=k==='yandex'?(data.list||[]):(data.rows||[])
+      if(!loadedRows.length&&k!==candidates[candidates.length-1])continue
+      fidsState.rows=loadedRows
+      fidsState.total=k==='yandex'?(data.total??loadedRows.length):loadedRows.length
+      if(k==='yandex'){
+        meta.textContent=tr('Загружено ','Loaded ')+fidsState.rows.length+(fidsState.total>fidsState.rows.length?tr(' из ',' of ')+fidsState.total:'')+' · '+(fidsState.dir==='arrival'?tr('прилёты','arrivals'):tr('вылеты','departures'))+(resp.cached?tr(' · кэш',' · cached'):'')
+        attribution(credit,fidsState.rows.length?data:null)
+      }else{
+        const tag=k==='variflight'?tr('VariFlight · Живое табло','VariFlight · Live board'):'OAG'
+        meta.textContent=tr('Найдено ','Found ')+fidsState.rows.length+' · '+tag+(resp.cached?tr(' · кэш',' · cached'):'')
+      }
+      renderFidsRows()
+      return
+    }catch{if(rev!==fidsState.reqId)return;lastErr=tr('Ошибка загрузки табло.','Could not load the board.')}
+  }
+  if(rev===fidsState.reqId)meta.textContent=lastErr||tr('Ошибка загрузки табло.','Could not load the board.')
 }
 function openInlineBoard(code,dir='departure'){
   const clean=String(code||'').trim().toUpperCase()
   const dlg=$('#fidsDialog')
   if(!dlg||!clean)return
+  const isRu=isRuAirportCode(clean)
+  const initialProv=chooseBoardProvider(clean,{
+    isRu,
+    hasVariFlightUniversal:active('variflight')&&client.has('variflight')&&isUniversalVariFlightKey(client.forDevice('variflight')),
+    hasYandex:active('yandex')&&client.has('yandex'),
+    hasOag:active('oag')&&client.has('oag'),
+  })||(active('yandex')?'yandex':'oag')
   fidsState={
     code:clean,
     dir:dir==='arrival'?'arrival':'departure',
     date:wall(Date.now(),tz(clean)||zone).slice(0,10),
-    provider:active('yandex')?'yandex':'oag',
+    provider:initialProv,
     rows:[],total:0,raw:null,reqId:fidsState.reqId,
   }
   if($('#fidsQuery'))$('#fidsQuery').value=''
@@ -2270,6 +2286,13 @@ if($('#inlineSmartForm'))$('#inlineSmartForm').onsubmit=e=>{
   if(single){
     setInlineMode('board')
     f.station.value=single
+    const autoProv=chooseBoardProvider(single,{
+      isRu:isRuAirportCode(single),
+      hasVariFlightUniversal:active('variflight')&&client.has('variflight')&&isUniversalVariFlightKey(client.forDevice('variflight')),
+      hasYandex:active('yandex')&&client.has('yandex'),
+      hasOag:active('oag')&&client.has('oag'),
+    })
+    if(autoProv&&$('#inlineProvider'))$('#inlineProvider').value=autoProv
     $('#inlineFind').requestSubmit()
   }else{
     setInlineMode('number')
@@ -2287,7 +2310,7 @@ $('#inlineFind')?.addEventListener('input',e=>{
 })
 if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   e.preventDefault()
-  const k=$('#inlineProvider').value
+  let k=$('#inlineProvider').value
   if(!active(k))return
   const input=Object.fromEntries(new FormData(e.target))
   for(const key in input)input[key]=String(input[key]).trim().toUpperCase()
@@ -2303,7 +2326,14 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   if(isBoard){
     const station=input.station||input.from||input.to
     if(!station||!/^[A-Z0-9]{3,4}$/.test(station)){resEl.textContent=tr('Укажите трёхбуквенный код аэропорта (например SVO, DME, IST).','Enter a three-letter airport code (for example SVO, DME, IST).');return}
-    args=k==='yandex'
+    // Automatically prefer VariFlight Universal MCP live board outside Russia when Yandex was default
+    const isRu=isRuAirportCode(station)
+    const hasVfUni=active('variflight')&&client.has('variflight')&&isUniversalVariFlightKey(client.forDevice('variflight'))
+    if(!isRu&&k==='yandex'&&hasVfUni){
+      k='variflight'
+      if($('#inlineProvider'))$('#inlineProvider').value='variflight'
+    }
+    args=k==='yandex'||k==='variflight'
       ?{station,date:input.date,event:inlineBoardDir}
       :{date:input.date,from:inlineBoardDir==='departure'?station:'',to:inlineBoardDir==='arrival'?station:''}
   }else{
@@ -2332,33 +2362,44 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
   finally{if(rev===inlineReqId){$('#inlineSubmit').disabled=false;renderInlineSearchState()}}
 }
 const lastSkyPoll=new Map()
-const lastTouchdownConfirm=new Map()
 async function pollApproachingFlights(){
   if(document.hidden||viewKey||navigator.onLine===false)return
-  const now=Date.now()
   for(const row of rows){
-    if(row.demo||/отмен|прибыл|приземлился|cancel|arrived|landed/i.test(row.status||''))continue
-    if(row.arr?.actual)continue
-    const depMs=row.dep?.time??row.departure
+    const now=Date.now()
+    const key=row.id||checkKey(row)
+    const state=lastSkyPoll.get(key)||{misses:0}
+    if(state.running)continue
+    const identity=skyIdentity(row)
     const departed=Boolean(row.dep?.actual||row.airborne||/в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status||''))
-    const inAutoWindow=departed||(Number.isFinite(depMs)&&now>=depMs-15*60000)
-    if(!inAutoWindow)continue
-    const arr=row.arr?.time??row.arrival
-    const skyInterval=landingSkyIntervalMs(arr,now)
-    const key=checkKey(row)
-    if(now-(lastSkyPoll.get(key)||0)>=skyInterval){
-      lastSkyPoll.set(key,now)
-      const {position}=await locateAircraft(row)
-      if(position&&rows.includes(row)){
-        const next={...row,hex:position.hex||row.hex,lat:position.lat,lon:position.lon,approx:Boolean(position.approx),heading:position.heading??row.heading,altitudeM:position.altitudeM??row.altitudeM,speedKmh:position.speedKmh??row.speedKmh,onGround:position.onGround,signal:position.fetchedAt,airborne:!position.onGround}
-        save(rows.map(r=>r===row?next:r))
-        const arrPort=port(next.to)
-        if(detectLandingTrigger(next,arrPort,now)&&(client.has('oag')||client.has('rapid'))&&now-(lastTouchdownConfirm.get(key)||0)>=180000){
-          lastTouchdownConfirm.set(key,now)
-          await update(next).catch(()=>{})
-        }
-      }
+    const changed=identity!==state.identity || departed&&!state.departed
+    if(changed){
+      state.misses=0
+      state.started=departed?(row.dep?.actual?row.dep.time:now):(row.dep?.time??row.departure)
     }
+    const interval=skyInterval(row,state,now)
+    if(interval===null){lastSkyPoll.delete(key);continue}
+    if(!changed && now-state.at<interval)continue
+    Object.assign(state,{identity,departed,running:true,at:now})
+    lastSkyPoll.set(key,state)
+    try{
+      const {position,error}=await locateAircraft(row,fetch,now,port(row.from))
+      const current=rows.find(r=>skyIdentity(r)===identity)
+      if(!current || skyInterval(current,state,Date.now())===null)continue
+      const prevMisses=state.misses||0
+      const gotExact=Boolean(position&&!position.approx)
+      state.misses=gotExact?0:prevMisses+1
+      state.recovered=gotExact&&prevMisses>0&&Boolean(current.signal)
+      state.error=gotExact?null:(error||null)
+      if(!position){if(error==='quota')render();continue}
+      const next=applySkyPosition(current,position)
+      if(next===current)continue
+      if(detectTakeoffTrigger(next,port(next.from),now))next.airborne=true
+      // A telemetry observation never dispatches a paid status request.
+      // The normal status queue owns its deadlines and provider backoff.
+      state.identity=skyIdentity(next)
+      state.departed=departed||Boolean(next.airborne)
+      save(rows.map(r=>r===current?next:r))
+    }finally{state.running=false}
   }
 }
 function setupSettingsHub(){
@@ -2531,9 +2572,11 @@ if($('#langSelect'))$('#langSelect').onchange=e=>{
 }
 if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just created
 start()
-setInterval(()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();pollApproachingFlights();autoRefreshStatuses()}},30000)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();autoRefreshStatuses(true)}})
-window.addEventListener('online',()=>render())
+pollApproachingFlights()
+setInterval(pollApproachingFlights,15000)
+setInterval(()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();autoRefreshStatuses()}},30000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollApproachingFlights();if(currentTab==='flights'&&rows.length)refresh();autoRefreshStatuses(true)}})
+window.addEventListener('online',()=>{render();pollApproachingFlights()})
 window.addEventListener('offline',()=>render())
 if(typeof navigator!=='undefined'&&'serviceWorker' in navigator&&!window.Telegram?.WebApp?.initData&&!window.Capacitor&&/^https?:$/.test(location.protocol)){
   window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})})

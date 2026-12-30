@@ -265,7 +265,8 @@ private fun AppModule.text(): ModuleText {
         AppModule.LOGOS -> ModuleText(tr("Логотипы", "Logos"), tr("Эмблема авиакомпании рядом с номером рейса.", "The airline's emblem next to the flight number."), noKey)
         AppModule.YANDEX -> ModuleText(tr("Табло аэропорта", "Airport board"), tr("Вылеты и прилёты на выбранный день по расписанию.", "Scheduled departures and arrivals for a chosen day."), tr("Яндекс · личный ключ", "Yandex · your own key"))
         AppModule.SKY -> ModuleText(tr("Где самолёт", "Aircraft position"), tr("Последняя точка борта, если есть покрытие.", "The aircraft's last position, where coverage exists."), tr("ADSB.lol или OpenSky", "ADSB.lol or OpenSky"))
-        AppModule.OAG -> ModuleText(tr("Поиск и табло", "Flight search"), tr("Поиск рейса, статус и обновлённое время.", "Flight search, status and updated times."), "OAG, AeroDataBox, VariFlight")
+        AppModule.OAG -> ModuleText(tr("Поиск и табло", "Flight search"), tr("Поиск рейса, статус и обновлённое время.", "Flight search, status and updated times."), "OAG, AeroDataBox")
+        AppModule.VARIFLIGHT -> ModuleText("VariFlight MCP", tr("Поиск по номеру и дате через VariFlight. Запрос расходует лимит ключа.", "Search by flight number and date with VariFlight. Each search uses your key’s quota."), tr("Личный ключ", "Your own key"))
         AppModule.VISA -> ModuleText(
             stringResource(R.string.visa_scope_title),
             stringResource(R.string.visa_scope_citizens) + ". " + stringResource(R.string.visa_scope_languages),

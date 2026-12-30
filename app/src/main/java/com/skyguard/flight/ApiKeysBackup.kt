@@ -73,6 +73,7 @@ internal object ApiKeysBackup {
         keys.oagKey.trim().takeIf(String::isNotEmpty)?.let { put("oag", KeyEntry(it)) }
         keys.rapidApi.trim().takeIf(String::isNotEmpty)?.let { put("rapid", KeyEntry(it)) }
         keys.yandex.trim().takeIf(String::isNotEmpty)?.let { put("yandex", KeyEntry(it)) }
+        keys.variFlightKey.trim().takeIf(String::isNotEmpty)?.let { put("variflight", KeyEntry(it)) }
     }
 
     fun applyImported(base: ApiKeys, imported: Map<String, KeyEntry>): ApiKeys {
@@ -80,6 +81,9 @@ internal object ApiKeysBackup {
         imported["oag"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(oagKey = it, oagEnabled = true) }
         imported["rapid"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(rapidApi = it) }
         imported["yandex"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(yandex = it) }
+        imported["variflight"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let {
+            out = out.copy(variFlightKey = it, variFlightUseProxy = false)
+        }
         return out
     }
 
@@ -105,7 +109,7 @@ internal object ApiKeysBackup {
 
     private fun encodeMap(map: Map<String, KeyEntry>, password: String, minPasswordLength: Int): ByteArray {
         val clean = buildMap {
-            listOf("oag", "rapid", "yandex").forEach { id ->
+            listOf("oag", "rapid", "yandex", "variflight").forEach { id ->
                 map[id]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { put(id, KeyEntry(it, map[id]?.mode ?: "gateway")) }
             }
         }

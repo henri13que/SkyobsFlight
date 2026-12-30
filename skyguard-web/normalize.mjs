@@ -51,6 +51,12 @@ export function parseFlights(raw,filter={},updated=Date.now()){
       checkIn:clean(s?.departure?.checkInCounter),baggage:diverted?'':clean(s?.arrival?.baggage),
       departureTerminal:terminalOf(s?.departure?.actualTerminal??d.terminal),gate:clean(s?.departure?.gate??d.gate),terminal:diverted?'':terminalOf(s?.arrival?.actualTerminal??a.terminal),
       dep:event(s?.departure??d,false),arr:diverted?undefined:event(s?.arrival??a,true)}
+    const cs=clean(s?.callSign??x.callSign??x.callsign,9)
+    if(/^[A-Z0-9]{2,8}$/.test(cs))row.operationalCallsign=cs
+    const op=clean(x.operatingCarrier?.iata??x.operatingAirline?.iata,3)
+    if(/^[A-Z0-9]{2}$/.test(op))row.operatingCarrier=op
+    const opNumber=clean(x.operatingFlightNumber,8)
+    if(opNumber)row.operatingNumber=op&&/^\d/.test(opNumber)?op+opNumber:opNumber
     const key=[number,from,to,departure].join('/')
     result.set(key,mergeFacts(result.get(key),row))
   }
@@ -59,6 +65,12 @@ export function parseFlights(raw,filter={},updated=Date.now()){
 export function mergeFacts(old,row){
   if(!old||old.from!==row.from||old.to!==row.to||old.departure!==row.departure||canonical(old.number)!==canonical(row.number))return row
   const next={...old,...row}
+  const regKey=v=>clean(v).replace(/-/g,'')
+  if(row.registration&&old.registration&&regKey(row.registration)!==regKey(old.registration)){
+    for(const k of ['hex','trackedHex','signal','lat','lon','skySource','airborne','heading','altitudeM','speedKmh','onGround','approx','operationalCallsign','callsign','aircraftModeS']){
+      if(row[k]==null)delete next[k]
+    }
+  }
   const unknownIncoming=!row.status||row.status==='Статус не получен'||row.status==='Статус не передан'
   for(const k of ['arr','dep']){
     if(k==='arr'&&row.status==='Изменён маршрут'){delete next.arr;continue}

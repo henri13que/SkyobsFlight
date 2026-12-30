@@ -180,7 +180,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     $('#selectedGuide').replaceChildren(guide)
     $('#credentialFields').hidden=k==='adsb'
     $('#device').hidden=!store()||k==='adsb'
-    $('#credential').textContent=({oag:'OAG · Subscription Key',rapid:'AeroDataBox · X-RapidAPI-Key',variflight:'VariFlight MCP · 1 или 2 ключа через запятую',sky:'OpenSky · временный access_token',yandex:'Яндекс Расписания · API-ключ'})[k]||''
+    $('#credential').textContent=({oag:'OAG · Subscription Key',rapid:'AeroDataBox · X-RapidAPI-Key',variflight:tr('VariFlight MCP · API-ключ (vf_usr_… или ключ)','VariFlight MCP · API key (vf_usr_… or key)'),sky:'OpenSky · временный access_token',yandex:'Яндекс Расписания · API-ключ'})[k]||''
     $('#skyTerms').hidden=k!=='sky';$('#skyRights').checked=false
     $('#adsbCredit').hidden=k!=='adsb'
     attribution($('#probeCredit'),null)

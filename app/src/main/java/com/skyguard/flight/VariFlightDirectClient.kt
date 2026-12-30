@@ -77,6 +77,10 @@ internal object VariFlightDirectClient {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val gate = Mutex()
     private val activeKeyIndex = AtomicInteger(0)
+    private val mcpSessions = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun hasUniversalStream(config: VariFlightDirectConfig?): Boolean =
+        config?.streams?.any { isVariFlightBearerKey(it.key) || it.endpoint.contains("c-gw.variflight.com", ignoreCase = true) } == true
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -129,6 +133,9 @@ internal object VariFlightDirectClient {
             actual = matched.str("FlightDeptimeDate"),
             arrivalEstimated = matched.str("FlightArrtimeReadyDate"),
             arrivalActual = matched.str("FlightArrtimeDate"),
+            baggage = matched.str("BaggageID"),
+            aircraftReg = matched.str("AircraftNumber") ?: matched.str("Registration"),
+            aircraftModeS = matched.str("Icao24") ?: matched.str("ModeS"),
         )
         return VariFlightDirectResult(obs, 200, null)
     }
@@ -178,6 +185,96 @@ internal object VariFlightDirectClient {
             if (flights.isNotEmpty()) return VariFlightDirectResult(flights, 200, null)
         }
         return VariFlightDirectResult(emptyList(), 204, null)
+    }
+
+    /**
+     * Живое табло аэропорта мира через VariFlight Universal MCP (getAirportFlightBoard).
+     * Возвращает вылеты или прилёты с фактическими статусами, терминалами, гейтами и бортами.
+     */
+    suspend fun lookupAirportBoard(
+        config: VariFlightDirectConfig,
+        iata: String,
+        date: String,
+        isDeparture: Boolean,
+    ): VariFlightDirectResult<AirportBoardPage> {
+        val station = iata.trim().uppercase()
+        if (!AviationRegistry.isValidIata(station)) return VariFlightDirectResult(null, 400, "Invalid IATA")
+        val cnStreams = config.streams.filter {
+            isVariFlightBearerKey(it.key) || it.endpoint.contains("c-gw.variflight.com", ignoreCase = true)
+        }
+        if (cnStreams.isEmpty()) return VariFlightDirectResult(null, 204, null)
+        val cnConfig = VariFlightDirectConfig(cnStreams)
+        val args = linkedMapOf<String, Any>(
+            "airport" to station,
+            "iata" to station,
+            "date" to date,
+            "type" to if (isDeparture) "departure" else "arrival",
+        ).apply {
+            if (isDeparture) put("dep", station) else put("arr", station)
+        }
+        val res = callMcp(cnConfig, "tools/call", mapOf("name" to "getAirportFlightBoard", "arguments" to args))
+        val root = res.value ?: return VariFlightDirectResult(null, res.statusCode, res.error)
+        val receivedAt = System.currentTimeMillis()
+        val items = mapBoardRows(extractRows(root), station, isDeparture, receivedAt)
+        return VariFlightDirectResult(
+            AirportBoardPage(items, nextOffset = null, total = items.size, receivedAt = receivedAt),
+            200,
+            null,
+        )
+    }
+
+    internal fun mapBoardRows(
+        rows: List<JsonObject>,
+        station: String,
+        isDeparture: Boolean,
+        receivedAt: Long,
+    ): List<AdbFidsItemDto> = rows.mapNotNull { row ->
+        val num = row.str("FlightNo") ?: return@mapNotNull null
+        val depCode = row.str("FlightDepcode")?.uppercase()
+        val arrCode = row.str("FlightArrcode")?.uppercase()
+        val otherCode = (if (isDeparture) arrCode else depCode)?.takeIf(AviationRegistry::isValidIata)
+        val otherEntry = otherCode?.let { AviationRegistry.findAirport(it) }
+        val otherName = if (isDeparture) row.str("FlightArrAirport") ?: row.str("FlightArr") else row.str("FlightDepAirport") ?: row.str("FlightDep")
+        val schedLocal = (if (isDeparture) row.str("FlightDeptimePlanDate") else row.str("FlightArrtimePlanDate"))?.replace(' ', 'T')
+        val revLocal = (if (isDeparture) row.str("FlightDeptimeReadyDate") ?: row.str("VeryZhunReadyDeptimeDate") else row.str("FlightArrtimeReadyDate") ?: row.str("VeryZhunReadyArrtimeDate"))?.replace(' ', 'T')
+        val actLocal = (if (isDeparture) row.str("FlightDeptimeDate") else row.str("FlightArrtimeDate"))?.replace(' ', 'T')
+        val oppSched = (if (isDeparture) row.str("FlightArrtimePlanDate") else row.str("FlightDeptimePlanDate"))?.replace(' ', 'T')
+        val terminal = knownField(if (isDeparture) row.str("FlightHTerminal") else row.str("FlightTerminal"))
+        val gate = knownField(row.str("BoardGate"))
+        val desk = knownField(row.str("CheckinTable") ?: row.str("CheckInTable"))
+        val belt = knownField(row.str("BaggageID"))
+        val movement = AdbMovementDto(
+            airport = if (otherCode != null || otherName != null) {
+                AdbAirportDto(
+                    iata = otherCode,
+                    icao = otherEntry?.icao,
+                    name = otherEntry?.nameRu ?: otherName,
+                    shortName = otherEntry?.cityRu ?: otherName,
+                    municipalityName = otherEntry?.cityRu,
+                    timeZone = otherEntry?.timeZoneId,
+                )
+            } else null,
+            scheduledTime = schedLocal?.let { AdbTimeDto(local = it) },
+            revisedTime = (actLocal ?: revLocal)?.let { AdbTimeDto(local = it) },
+            terminal = terminal,
+            gate = gate,
+            checkInDesk = desk,
+            baggageBelt = if (isDeparture) null else belt,
+        )
+        val reg = row.str("AircraftNumber") ?: row.str("Registration")
+        val hex = (row.str("Icao24") ?: row.str("ModeS")).openSkyHex()
+        val model = row.str("AircraftType") ?: row.str("Generic")
+        val airlineName = row.str("FlightCompany")
+        AdbFidsItemDto(
+            number = num,
+            oppositeScheduledTime = oppSched,
+            receivedAt = receivedAt,
+            fromVariFlightBoard = true,
+            status = row.str("FlightState"),
+            movement = movement,
+            aircraft = if (reg != null || hex != null || model != null) AdbAircraftDto(reg = reg, modeS = hex, model = model) else null,
+            airline = airlineName?.let { AdbAirlineDto(name = it) },
+        )
     }
 
     private fun mapSearchRows(rows: List<JsonObject>, fallbackNumber: String, observed: Long): List<VariFlightSearchFlight> =
@@ -235,12 +332,10 @@ internal object VariFlightDirectClient {
         apiKey: String,
         method: String,
         params: Map<String, Any>,
+        allowSessionInit: Boolean = true,
     ): VariFlightDirectResult<JsonObject> {
-        val toolName = if (isVariFlightBearerKey(apiKey) || endpoint.contains("c-gw.variflight.com", ignoreCase = true)) {
-            "getFlightStatus"
-        } else {
-            "searchFlightsByNumber"
-        }
+        val isUniversal = isVariFlightBearerKey(apiKey) || endpoint.contains("c-gw.variflight.com", ignoreCase = true)
+        val toolName = if (isUniversal) "getFlightStatus" else "searchFlightsByNumber"
         val effectiveParams = if (method == "tools/call" && params["name"] == "searchFlightsByNumber") {
             params + ("name" to toolName)
         } else params
@@ -251,20 +346,34 @@ internal object VariFlightDirectClient {
         )
         if (effectiveParams.isNotEmpty()) payload["params"] = effectiveParams
         val body = gson.toJson(payload).toRequestBody(jsonMediaType)
+        val sessionKey = "$endpoint|${apiKey.hashCode()}"
         val reqBuilder = Request.Builder()
             .url(endpoint)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
             .post(body)
-        if (isVariFlightBearerKey(apiKey) || endpoint.contains("c-gw.variflight.com", ignoreCase = true)) {
+        if (isUniversal) {
             reqBuilder.header("Authorization", "Bearer $apiKey")
         } else {
             reqBuilder.header("X-API-Key", apiKey)
         }
+        mcpSessions[sessionKey]?.let { reqBuilder.header("Mcp-Session-Id", it) }
         val req = reqBuilder.build()
         return try {
             client.newCall(req).execute().use { resp ->
+                resp.header("Mcp-Session-Id")?.trim()?.takeIf(String::isNotEmpty)?.let {
+                    mcpSessions[sessionKey] = it
+                }
                 val raw = resp.body?.string().orEmpty()
+                // Streamable HTTP MCP servers may require an initial handshake before tools/call.
+                if (allowSessionInit && method != "initialize" &&
+                    (resp.code == 400 || resp.code == 404 || raw.contains("session", ignoreCase = true) || raw.contains("initialize", ignoreCase = true))
+                ) {
+                    mcpSessions.remove(sessionKey)
+                    if (initializeMcpSession(endpoint, apiKey, isUniversal, sessionKey)) {
+                        return executeSingle(endpoint, apiKey, method, params, allowSessionInit = false)
+                    }
+                }
                 if (resp.code != 200) {
                     return VariFlightDirectResult(null, resp.code, "VariFlight HTTP ${resp.code}")
                 }
@@ -272,6 +381,14 @@ internal object VariFlightDirectClient {
                     ?: return VariFlightDirectResult(null, 502, "VariFlight MCP parse error")
                 if (envelope.has("error") && !envelope.get("error").isJsonNull) {
                     val msg = envelope.getAsJsonObject("error")?.str("message") ?: "VariFlight MCP error"
+                    if (allowSessionInit && method != "initialize" &&
+                        (msg.contains("session", ignoreCase = true) || msg.contains("initialize", ignoreCase = true))
+                    ) {
+                        mcpSessions.remove(sessionKey)
+                        if (initializeMcpSession(endpoint, apiKey, isUniversal, sessionKey)) {
+                            return executeSingle(endpoint, apiKey, method, params, allowSessionInit = false)
+                        }
+                    }
                     return VariFlightDirectResult(null, 502, msg)
                 }
                 val result = envelope.getAsJsonObject("result")
@@ -284,6 +401,49 @@ internal object VariFlightDirectClient {
         } catch (e: IOException) {
             VariFlightDirectResult(null, null, e.message ?: "Network error")
         }
+    }
+
+    private fun initializeMcpSession(endpoint: String, apiKey: String, isUniversal: Boolean, sessionKey: String): Boolean {
+        val initPayload = linkedMapOf<String, Any>(
+            "jsonrpc" to "2.0",
+            "id" to 0,
+            "method" to "initialize",
+            "params" to mapOf(
+                "protocolVersion" to "2025-03-26",
+                "capabilities" to emptyMap<String, Any>(),
+                "clientInfo" to mapOf("name" to "SkyObs", "version" to BuildConfig.VERSION_NAME),
+            ),
+        )
+        val initReq = Request.Builder()
+            .url(endpoint)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .apply {
+                if (isUniversal) header("Authorization", "Bearer $apiKey") else header("X-API-Key", apiKey)
+            }
+            .post(gson.toJson(initPayload).toRequestBody(jsonMediaType))
+            .build()
+        return runCatching {
+            client.newCall(initReq).execute().use { resp ->
+                if (resp.code != 200) return false
+                val sid = resp.header("Mcp-Session-Id")?.trim()?.takeIf(String::isNotEmpty)
+                if (sid != null) mcpSessions[sessionKey] = sid
+                // Best-effort initialized notification per MCP spec
+                val notifyPayload = mapOf("jsonrpc" to "2.0", "method" to "notifications/initialized")
+                val notifyReq = Request.Builder()
+                    .url(endpoint)
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json, text/event-stream")
+                    .apply {
+                        if (isUniversal) header("Authorization", "Bearer $apiKey") else header("X-API-Key", apiKey)
+                        if (sid != null) header("Mcp-Session-Id", sid)
+                    }
+                    .post(gson.toJson(notifyPayload).toRequestBody(jsonMediaType))
+                    .build()
+                runCatching { client.newCall(notifyReq).execute().close() }
+                true
+            }
+        }.getOrDefault(false)
     }
 
     private fun parseMcpEnvelope(body: String): JsonObject? {
