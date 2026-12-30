@@ -1,7 +1,7 @@
 // This file is bundled with the two pure modules by pages.py. No account secrets.
 import {personalRequest,personalVersion,siteVersion,endpointNames} from './personal-api.mjs'
 
-import {agentGateway,clientBot,checkAndNotifyFavtDepartures,runAutoPoll} from './agent-api.mjs'
+import {agentGateway,clientBot,whatsappBot,checkAndNotifyFavtDepartures,runAutoPoll} from './agent-api.mjs'
 import {fetchFavtFeed} from './favt.mjs'
 import {decodeMetarWx} from './terms.mjs'
 const apiPrefix='/api/v1/'
@@ -112,6 +112,7 @@ export default {
   async fetch(request,env,ctx){
     const p=new URL(request.url).pathname
     if(p==='/api/v1/client-bot')return clientBot(request,env)
+    if(p==='/api/v1/whatsapp')return whatsappBot(request,env)
     if(p==='/api/v1/auto-poll'&&request.method==='POST'){
       const secret=env?.HOOK_SECRET?.trim()
       if(!secret||request.headers.get('X-SkyObs-Cron-Secret')!==secret)return apiReply({status:403,error:'forbidden'})

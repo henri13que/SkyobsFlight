@@ -10,7 +10,7 @@ const PRE_DEP_WINDOW_MS=3*3600000
 const VF_BOARDING_MIN_MS=15*60000
 const VF_BOARDING_MAX_MS=75*60000
 const VF_BOARDING_MAX_POLLS=3
-const AUTO_POLL_LANDING_LEAD_MS=15*60000
+const AUTO_POLL_LANDING_LEAD_MS=35*60000
 const AUTO_POLL_LANDING_TAIL_MS=4*3600000
 const AUTO_POLL_EARLY_MS=15*60000
 const AUTO_POLL_FINAL_MS=7*60000
@@ -190,15 +190,20 @@ export async function agentGateway(request,env,now=Date.now()){
       const row=await sql('SELECT card,revision,expires,signature,published,message,contact,coalesce(edited,0) edited FROM viewers JOIN streams ON viewers.stream=streams.id LEFT JOIN notes ON viewers.id=notes.viewer WHERE viewers.id=? AND expires>?',token,now).first()
       if(!row)return reply(410)
       if(x.op==='subscribe'){
-        if(!botReady(env))return reply(503)
+        const isWa=x.channel==='whatsapp'
+        if(isWa?!whatsappReady(env):!botReady(env))return reply(503)
         const ticket=crypto.randomUUID().replaceAll('-','')
-        const linkEnc=await encryptLinkToken(x.token,env.LINK_KEY?.trim()||env.HOOK_SECRET.trim())
+        const linkEnc=await encryptLinkToken(x.token,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim()||env.WA_VERIFY_TOKEN?.trim())
         await sql('INSERT INTO notes(viewer,ticket,untilMs,link_enc,ticket_lang) VALUES(?,?,?,?,?) ON CONFLICT(viewer) DO UPDATE SET ticket=excluded.ticket,untilMs=excluded.untilMs,link_enc=excluded.link_enc,ticket_lang=excluded.ticket_lang',token,await agentDigest(ticket),now+300000,linkEnc,normalizeBotLang(x.lang)).run()
+        if(isWa){
+          const cmd='START '+ticket
+          return reply(200,{url:'https://wa.me/'+env.WA_BOT_PHONE.trim()+'?text='+encodeURIComponent(cmd),command:cmd})
+        }
         return reply(200,{url:'https://t.me/'+env.BOT_USERNAME.trim()+'?start='+ticket,command:'/start '+ticket})
       }
       if(x.open===true)await sql('INSERT INTO notes(viewer,opens) VALUES(?,1) ON CONFLICT(viewer) DO UPDATE SET opens=opens+1',token).run()
       if(x.revision===row.revision&&(x.edited||0)===row.edited)return reply(200,{same:true,expires:row.expires})
-      return reply(200,{...row,telegram:botReady(env),card:JSON.parse(row.card)})
+      return reply(200,{...row,telegram:botReady(env),whatsapp:whatsappReady(env),card:JSON.parse(row.card)})
     }
     const agentCode=async()=>typeof x.code==='string'&&Boolean(env.AGENT_HASH)&&await agentDigest(x.code)===env.AGENT_HASH
     let owner
@@ -230,15 +235,21 @@ export async function agentGateway(request,env,now=Date.now()){
     }
     if(x.op==='revoke'){
       let subscriber=null
-      if(botReady(env)){
+      if(botReady(env)||whatsappReady(env)){
         await viewerSchema(db)
-        subscriber=await sql('SELECT chat,lang FROM notes JOIN viewers ON viewer=id WHERE viewers.id=? AND stream=? AND chat IS NOT NULL',token,owner).first()
+        subscriber=await sql('SELECT chat,wa_phone,wa_window_until,lang FROM notes JOIN viewers ON viewer=id WHERE viewers.id=? AND stream=? AND (chat IS NOT NULL OR wa_phone IS NOT NULL)',token,owner).first()
       }
       const [removed]=await db.batch([sql('DELETE FROM viewers WHERE id=? AND stream=?',token,owner),
         sql('DELETE FROM streams WHERE id=? AND NOT EXISTS (SELECT 1 FROM viewers WHERE stream=?)',owner,owner)])
-      if(removed?.meta?.changes&&subscriber?.chat){
-        const send=telegramSend(env,subscriber.chat,botTr('Ссылка на отслеживание рейса отозвана. Уведомления остановлены.','The flight tracking link has been revoked. Notifications have stopped.',subscriber.lang)).catch(()=>false)
-        if(env.wait)env.wait(send);else await send
+      if(removed?.meta?.changes&&subscriber){
+        const text=botTr('Ссылка на отслеживание рейса отозвана. Уведомления остановлены.','The flight tracking link has been revoked. Notifications have stopped.',subscriber.lang)
+        const tasks=[]
+        if(botReady(env)&&subscriber.chat)tasks.push(telegramSend(env,subscriber.chat,text).catch(()=>false))
+        if(whatsappReady(env)&&subscriber.wa_phone&&Number(subscriber.wa_window_until||0)>now)tasks.push(whatsappSendText(env,subscriber.wa_phone,text).catch(()=>false))
+        if(tasks.length){
+          const send=Promise.allSettled(tasks)
+          if(env.wait)env.wait(send);else await send
+        }
       }
       return reply(200,{ok:true})
     }
@@ -291,11 +302,11 @@ export async function agentGateway(request,env,now=Date.now()){
     const result=await sql('UPDATE streams SET card=?,revision=revision+1,published=?,expires=?,boarding_boost=? WHERE id=? AND revision=?',JSON.stringify(card),now,expires,nextBoost,owner,current.revision).run()
     if(!result.meta.changes)return reply(409)
     const tgChanges=filterChangesForTelegram(tgRawChanges,old,legs,history,now)
-    if(botReady(env)){
+    if(botReady(env)||whatsappReady(env)){
       const work=Promise.allSettled([
         sendPre5hBriefIfDue(db,owner,legs,env,now),
-        tgChanges.length?notifyChats(db,owner,tgChanges,legs,env):Promise.resolve(0),
-        updateLiveCards(db,owner,legs,env,now),
+        tgChanges.length?notifyChats(db,owner,tgChanges,legs,env,telegramSend,whatsappSendText,now):Promise.resolve(0),
+        botReady(env)?updateLiveCards(db,owner,legs,env,now):Promise.resolve(0),
       ]).catch(()=>{})
       if(env.wait)env.wait(work);else await work
     }
@@ -317,8 +328,9 @@ async function viewerSchema(db){
     db.prepare('CREATE TABLE IF NOT EXISTS auto_poll(stream TEXT,leg_idx INTEGER,last_poll INTEGER DEFAULT 0,last_err INTEGER DEFAULT 0,polls INTEGER DEFAULT 0,vf_polls INTEGER DEFAULT 0,PRIMARY KEY(stream,leg_idx))'),
     db.prepare('CREATE TABLE IF NOT EXISTS auto_poll_quota(day TEXT PRIMARY KEY,count INTEGER DEFAULT 0)')])
   // Upgrade existing D1 databases created before these columns existed.
-  for(const column of ['link_enc','ticket_lang','lang'])await Promise.resolve().then(()=>db.prepare('ALTER TABLE notes ADD COLUMN '+column+' TEXT').run()).catch(()=>{})
+  for(const column of ['link_enc','ticket_lang','lang','wa_phone'])await Promise.resolve().then(()=>db.prepare('ALTER TABLE notes ADD COLUMN '+column+' TEXT').run()).catch(()=>{})
   await Promise.resolve().then(()=>db.prepare('ALTER TABLE notes ADD COLUMN live_msg_id INTEGER').run()).catch(()=>{})
+  await Promise.resolve().then(()=>db.prepare('ALTER TABLE notes ADD COLUMN wa_window_until INTEGER').run()).catch(()=>{})
   await Promise.resolve().then(()=>db.prepare('ALTER TABLE streams ADD COLUMN boarding_boost INTEGER DEFAULT 0').run()).catch(()=>{})
   await Promise.resolve().then(()=>db.prepare('ALTER TABLE auto_poll ADD COLUMN vf_polls INTEGER DEFAULT 0').run()).catch(()=>{})
   readyStores.add(db)
@@ -369,6 +381,21 @@ export function buildAlertReplyMarkup(flightNumber,airports,viewerToken,baseUrl=
 }
 function botReady(env){
   return !!(env.BOT_TOKEN?.trim()&&env.HOOK_SECRET?.trim()&&/^[A-Za-z0-9_]{5,32}$/.test(env.BOT_USERNAME?.trim()||''))
+}
+export function whatsappReady(env){
+  return !!(env?.WA_PHONE_NUMBER_ID?.trim()&&env?.WA_ACCESS_TOKEN?.trim()&&env?.WA_VERIFY_TOKEN?.trim()&&/^[1-9]\d{6,14}$/.test(env?.WA_BOT_PHONE?.trim()||''))
+}
+export async function whatsappSendText(env,phone,text,fetcher=fetch){
+  const to=String(phone||'').replace(/\D/g,'')
+  if(!whatsappReady(env)||!/^[1-9]\d{6,14}$/.test(to)||!text)return false
+  try{
+    const res=await fetcher('https://graph.facebook.com/v21.0/'+encodeURIComponent(env.WA_PHONE_NUMBER_ID.trim())+'/messages',{
+      method:'POST',redirect:'manual',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.WA_ACCESS_TOKEN.trim()},
+      body:JSON.stringify({messaging_product:'whatsapp',to,type:'text',text:{body:String(text).slice(0,4096),preview_url:false}}),
+    })
+    return res.ok
+  }catch{return false}
 }
 async function telegramSendWithId(env,id,text,replyMarkup,silent=false){
   const payload={chat_id:id,text}
@@ -606,8 +633,8 @@ export async function checkAndNotifyFavtDepartures(db,env,favtData,now=Date.now(
   }
   return sent
 }
-async function notifyChats(db,owner,changes,legs,env,sendFn=telegramSend){
-  const {results}=await db.prepare('SELECT chat, link_enc, lang FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(owner).all()
+async function notifyChats(db,owner,changes,legs,env,sendFn=telegramSend,waSendFn=whatsappSendText,now=Date.now()){
+  const {results}=await db.prepare('SELECT chat, wa_phone, wa_window_until, link_enc, lang FROM notes JOIN viewers ON viewer=id WHERE stream=? AND (chat IS NOT NULL OR wa_phone IS NOT NULL)').bind(owner).all()
   if(!formatAlertText(changes,legs))return 0
   const legIdx=changes[0]?.i??0
   const leg=legs[legIdx]||legs[0]
@@ -615,13 +642,33 @@ async function notifyChats(db,owner,changes,legs,env,sendFn=telegramSend){
   const takeoff=changes.some(e=>e.field==='depActual'||(e.field==='status'&&/в полёте|вылетел|in flight|departed/i.test(String(e.to))))
   const airports=leg?(landed||takeoff?[leg.to]:[leg.from,leg.to]):[]
   const uniqueByChat=new Map()
-  for(const r of results||[])if(!uniqueByChat.has(r.chat)||r.link_enc)uniqueByChat.set(r.chat,r)
+  const uniqueByWa=new Map()
+  for(const r of results||[]){
+    if(r.chat&&(!uniqueByChat.has(r.chat)||r.link_enc))uniqueByChat.set(r.chat,r)
+    if(r.wa_phone&&Number(r.wa_window_until||0)>now&&(!uniqueByWa.has(r.wa_phone)||r.link_enc))uniqueByWa.set(r.wa_phone,r)
+  }
   const silent=isSilentAlert(changes)
-  const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async r=>{
-    const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
-    const markup=leg?buildAlertReplyMarkup(leg.number,airports,rawTok,PUBLIC_BASE,r.lang):undefined
-    return sendFn(env,r.chat,formatAlertText(changes,legs,r.lang),markup,silent)
-  }))
+  const linkSecret=env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim()||env.WA_VERIFY_TOKEN?.trim()
+  const tasks=[]
+  if(botReady(env)||sendFn!==telegramSend){
+    for(const r of uniqueByChat.values()){
+      tasks.push((async()=>{
+        const rawTok=await decryptLinkToken(r.link_enc,linkSecret)
+        const markup=leg?buildAlertReplyMarkup(leg.number,airports,rawTok,PUBLIC_BASE,r.lang):undefined
+        return sendFn(env,r.chat,formatAlertText(changes,legs,r.lang),markup,silent)
+      })())
+    }
+  }
+  if(whatsappReady(env)||waSendFn!==whatsappSendText){
+    for(const r of uniqueByWa.values()){
+      tasks.push((async()=>{
+        const rawTok=await decryptLinkToken(r.link_enc,linkSecret)
+        const suffix=rawTok?'\n\n'+PUBLIC_BASE+'/track#'+rawTok:''
+        return waSendFn(env,r.wa_phone,formatAlertText(changes,legs,r.lang)+suffix)
+      })())
+    }
+  }
+  const outcomes=await Promise.allSettled(tasks)
   return outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
 }
 export function formatPre5hBriefText(leg,lang='ru'){
@@ -693,8 +740,8 @@ export function autoPollIntervalForLeg(leg,now=Date.now()){
     if(toDep<-6*3600000)return null
     return toDep<=3600000?AUTO_POLL_FINAL_MS:AUTO_POLL_EARLY_MS
   }
-  // Airborne: 0 requests during cruise; only poll near ETA to capture the single arrival alert.
-  const eta=Number(leg.arrEstimate)||Number(leg.arrival)||0
+  // Airborne: 0 requests during cruise; only poll near real ETA (honoring departure delays) to capture the single arrival alert.
+  const eta=expectedArrival(leg)
   if(!eta)return null
   if(now<eta-AUTO_POLL_LANDING_LEAD_MS)return null
   if(now>eta+AUTO_POLL_LANDING_TAIL_MS)return null
@@ -702,16 +749,37 @@ export function autoPollIntervalForLeg(leg,now=Date.now()){
 }
 function mergeOagIntoLeg(oldLeg,hit,now){
   const next={...oldLeg,updated:now}
+  const hitCrit=criticalStatus(hit.status)
+  const hitUnknown=!hit.status||/^статус не/i.test(String(hit.status))
+  const hitIsPreDep=/по расписанию|ожидается|посадка|задержан|scheduled|expected|boarding|delayed/i.test(String(hit.status||''))
+  const hitIsArrived=/приземлился|прибыл|у гейта|landed|arrived/i.test(String(hit.status||''))
   if(hit.dep?.actual)next.depActual=hit.dep.time
-  else if(hit.dep?.time&&!oldLeg.depActual)next.depEstimate=hit.dep.time
-  if(hit.arr?.actual)next.arrActual=hit.arr.time
-  else if(hit.arr?.time&&!oldLeg.arrActual)next.arrEstimate=hit.arr.time
-  if(hit.status&&hit.status!=='Статус не получен')next.status=hit.status
+  else if(hit.dep?.time&&!oldLeg.depActual){
+    const oldDelayed=Boolean(oldLeg.depEstimate&&oldLeg.departure&&oldLeg.depEstimate>oldLeg.departure)
+    const keepOldDelay=oldDelayed&&hitUnknown&&hit.dep.time<=oldLeg.departure
+    if(!keepOldDelay)next.depEstimate=hit.dep.time
+  }
+  if(hitCrit==='diverted'){
+    delete next.arrActual;delete next.arrEstimate;delete next.arrivalTerminal;delete next.baggage
+  }else if(hit.arr?.actual){
+    next.arrActual=hit.arr.time
+  }else if(hit.arr?.time&&!oldLeg.arrActual){
+    next.arrEstimate=hit.arr.time
+  }
+  if(!hitUnknown){
+    const blockRegress=!hitCrit&&(
+      (oldLeg.arrActual&&!hitIsArrived)||
+      (oldLeg.depActual&&hitIsPreDep)
+    )
+    if(!blockRegress)next.status=hit.status
+  }
   if(hit.gate)next.gate=hit.gate
   if(hit.checkIn)next.checkIn=hit.checkIn
   if(hit.departureTerminal)next.departureTerminal=hit.departureTerminal
-  if(hit.terminal)next.arrivalTerminal=hit.terminal
-  if(hit.baggage)next.baggage=hit.baggage
+  if(hitCrit!=='diverted'){
+    if(hit.terminal)next.arrivalTerminal=hit.terminal
+    if(hit.baggage)next.baggage=hit.baggage
+  }
   if(hit.registration)next.registration=hit.registration
   if(hit.model)next.model=hit.model
   return publicFlight(next,now)
@@ -843,8 +911,8 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
   const quotaRow=await db.prepare('SELECT count FROM auto_poll_quota WHERE day=?').bind(day).first()
   let usedToday=Number(quotaRow?.count||0)
   if(usedToday>=dailyCap)return {ok:true,reason:'daily_cap',polled:0,notified:0}
-  // Only active streams that actually have at least one subscribed Telegram chat.
-  const {results:streams}=await db.prepare('SELECT DISTINCT s.id, s.card, s.revision, s.expires, coalesce(s.boarding_boost,0) boarding_boost FROM streams s JOIN viewers v ON v.stream=s.id JOIN notes n ON n.viewer=v.id WHERE s.expires>? AND n.chat IS NOT NULL').bind(now).all()
+  // Only active streams that actually have at least one subscribed Telegram or WhatsApp recipient.
+  const {results:streams}=await db.prepare('SELECT DISTINCT s.id, s.card, s.revision, s.expires, coalesce(s.boarding_boost,0) boarding_boost FROM streams s JOIN viewers v ON v.stream=s.id JOIN notes n ON n.viewer=v.id WHERE s.expires>? AND (n.chat IS NOT NULL OR n.wa_phone IS NOT NULL)').bind(now).all()
   let polled=0,notified=0,updated=0,vfPolled=0
   for(const s of streams||[]){
     if(polled>=maxPerTick||usedToday>=dailyCap)break
@@ -932,8 +1000,8 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
     if(!upd?.meta?.changes)continue
     updated++
     const tgChanges=filterChangesForTelegram(allTgChanges,oldLegs,nextLegs,history,now)
-    if(botReady(env)||sendFn!==telegramSend){
-      if(tgChanges.length)notified+=await notifyChats(db,s.id,tgChanges,nextLegs,env,sendFn).catch(()=>0)
+    if(botReady(env)||whatsappReady(env)||sendFn!==telegramSend){
+      if(tgChanges.length)notified+=await notifyChats(db,s.id,tgChanges,nextLegs,env,sendFn,whatsappSendText,now).catch(()=>0)
       if(botReady(env))await updateLiveCards(db,s.id,nextLegs,env,now).catch(()=>{})
     }
   }
@@ -1053,6 +1121,61 @@ export async function clientBot(request,env){
           }
         }else{
           await telegramSend(env,id,say('Ссылка недействительна или подписка уже занята.','The link is not valid or the subscription is already taken.'))
+        }
+      }
+    }
+  }
+  return new Response('ok')
+}
+/** Meta WhatsApp Business Cloud API webhook (GET verify + POST START/STOP subscription inside free 24h window). */
+export async function whatsappBot(request,env,fetcher=fetch,now=Date.now()){
+  if(!whatsappReady(env))return new Response(null,{status:503})
+  if(request.method==='GET'){
+    const u=new URL(request.url)
+    if(u.searchParams.get('hub.mode')==='subscribe'&&u.searchParams.get('hub.verify_token')===env.WA_VERIFY_TOKEN.trim()){
+      return new Response(u.searchParams.get('hub.challenge')||'',{status:200,headers:{'Content-Type':'text/plain'}})
+    }
+    return new Response(null,{status:403})
+  }
+  if(request.method!=='POST')return new Response(null,{status:405})
+  if(!env.AGENT_DB)return new Response(null,{status:503})
+  let payload
+  try{payload=await request.json()}catch{return new Response('ok')}
+  const db=env.AGENT_DB
+  await viewerSchema(db)
+  const linkSecret=env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim()||env.WA_VERIFY_TOKEN.trim()
+  for(const entry of (payload?.entry||[])){
+    for(const change of (entry?.changes||[])){
+      for(const msg of (change?.value?.messages||[])){
+        const phone=String(msg?.from||'').replace(/\D/g,'')
+        const body=String(msg?.text?.body||'').trim()
+        if(!/^[1-9]\d{6,14}$/.test(phone)||!body)continue
+        const stored=(await db.prepare('SELECT lang FROM notes WHERE wa_phone=? AND lang IS NOT NULL ORDER BY rowid DESC LIMIT 1').bind(phone).first())?.lang
+        const activeLang=normalizeBotLang(stored||'en')
+        const t=(ru,en)=>botTr(ru,en,activeLang)
+        if(/^(?:\/?stop|стоп)$/i.test(body)){
+          await db.prepare('UPDATE notes SET wa_phone=NULL,wa_window_until=NULL WHERE wa_phone=?').bind(phone).run()
+          await whatsappSendText(env,phone,t('Подписки на рейсы отключены.','Flight notifications are off.'),fetcher)
+          continue
+        }
+        const ticket=/^\/?start\s+([a-f0-9]{32})$/i.exec(body)
+        if(ticket){
+          const hash=await agentDigest(ticket[1].toLowerCase())
+          const noteRow=await db.prepare('SELECT notes.viewer, notes.ticket_lang, notes.link_enc, streams.card FROM notes JOIN viewers ON notes.viewer=viewers.id JOIN streams ON viewers.stream=streams.id WHERE notes.ticket=?').bind(hash).first()
+          const subLang=noteRow?.ticket_lang||activeLang
+          const say=(ru,en)=>botTr(ru,en,subLang)
+          const windowUntil=now+agentDay
+          const result=await db.prepare('UPDATE notes SET wa_phone=?,wa_window_until=?,ticket=NULL,lang=ticket_lang WHERE ticket=? AND untilMs>? AND viewer IN (SELECT viewers.id FROM viewers JOIN streams ON stream=streams.id WHERE expires>?) AND (wa_phone IS NULL OR wa_phone=?)').bind(phone,windowUntil,hash,now,now,phone).run()
+          if(result?.meta?.changes){
+            let card=null
+            try{card=noteRow?.card?JSON.parse(noteRow.card):null}catch{}
+            const rawTok=await decryptLinkToken(noteRow?.link_enc,linkSecret)
+            const linkLine=rawTok?'\n\n'+PUBLIC_BASE+'/track#'+rawTok:''
+            const summary=formatSubscriptionSummary(card,subLang).replace(/\/stop/g,'STOP')+linkLine
+            await whatsappSendText(env,phone,summary,fetcher)
+          }else{
+            await whatsappSendText(env,phone,say('Ссылка недействительна или подписка уже занята.','The link is not valid or the subscription is already taken.'),fetcher)
+          }
         }
       }
     }

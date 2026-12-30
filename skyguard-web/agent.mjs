@@ -914,23 +914,27 @@ export function startViewer(target){
     if(Date.now()-clientFavtFetchedAt>=300000&&legs.some(l=>isRuAirportCode(l.from)||isRuAirportCode(l.to))){
       loadClientFavt().then(map=>{favtByAirport=map||{};if(last)render()})
     }
-    if(last.telegram){
+    if(last.telegram||last.whatsapp){
       const subWrap=element(target,'div','','tgSubscribe')
-      button(subWrap,t('Включить уведомления Telegram','Enable Telegram alerts'),async()=>{
-        try{
-          const {url,command}=await exchange({op:'subscribe',token,lang})
-          subWrap.replaceChildren()
-          const open=element(subWrap,'a',t('Открыть бота Telegram ↗','Open Telegram bot ↗'))
-          open.href=url;open.target='_blank';open.rel='noreferrer'
-          if(command){
-            element(subWrap,'small',t('Нажмите ссылку выше или скопируйте команду и отправьте её боту (действует 5 мин):','Click the link above or copy the command and send it to the bot (valid 5 min):'))
-            const code=element(subWrap,'code',command,'tgCommand')
-            button(subWrap,t('Копировать команду','Copy command'),async()=>{
-              try{await navigator.clipboard.writeText(command);code.classList.add('copied')}catch{prompt(t('Команда для бота','Bot command'),command)}
-            })
-          }
-        }catch{refresh()}
-      })
+      const bindChannel=(channel,btnLabel,openLabel)=>{
+        button(subWrap,btnLabel,async()=>{
+          try{
+            const {url,command}=await exchange({op:'subscribe',token,lang,channel})
+            subWrap.replaceChildren()
+            const open=element(subWrap,'a',openLabel)
+            open.href=url;open.target='_blank';open.rel='noreferrer'
+            if(command){
+              element(subWrap,'small',t('Нажмите ссылку выше или скопируйте команду и отправьте её боту (действует 5 мин):','Click the link above or copy the command and send it to the bot (valid 5 min):'))
+              const code=element(subWrap,'code',command,'tgCommand')
+              button(subWrap,t('Копировать команду','Copy command'),async()=>{
+                try{await navigator.clipboard.writeText(command);code.classList.add('copied')}catch{prompt(t('Команда для бота','Bot command'),command)}
+              })
+            }
+          }catch{refresh()}
+        })
+      }
+      if(last.telegram)bindChannel('telegram',t('Включить уведомления Telegram','Enable Telegram alerts'),t('Открыть бота Telegram ↗','Open Telegram bot ↗'))
+      if(last.whatsapp)bindChannel('whatsapp',t('Включить уведомления WhatsApp','Enable WhatsApp alerts'),t('Открыть WhatsApp ↗','Open WhatsApp ↗'))
     }
     const tgApp=globalThis.Telegram?.WebApp
     if(typeof tgApp?.addToHomeScreen==='function'){

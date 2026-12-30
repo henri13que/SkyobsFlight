@@ -1116,3 +1116,57 @@ test('4.0.37: T-5h pre-departure summary fires once & T-3h sends first gate + ai
  assert.equal(c2,1)
  assert.equal(sentLog[1].silent,true)
 })
+
+test('4.0.38: incomplete source never regresses lifecycle, delayed flight honors expectedArrival in autoPoll, and WhatsApp webhook subscribes/notifies/unsubscribes',async()=>{
+ const {mergeFacts}=await import('./normalize.mjs')
+ const {autoPollIntervalForLeg,whatsappBot,whatsappReady}=await import('./agent-api.mjs')
+ const dep=Date.UTC(2027,1,10,10,0),arr=Date.UTC(2027,1,10,13,0)
+ // 1) Anti-regression in mergeFacts
+ const base={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,status:'В полёте',dep:{time:dep+60000,actual:true}}
+ const lagging={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,status:'По расписанию'}
+ assert.equal(mergeFacts(base,lagging).status,'В полёте')
+ const landed={...base,status:'Приземлился',arr:{time:arr,actual:true}}
+ assert.equal(mergeFacts(landed,{...lagging,status:'В полёте'}).status,'Приземлился')
+ const boarding={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,status:'Посадка'}
+ assert.equal(mergeFacts(boarding,{...lagging,status:'Статус не передан'}).status,'Посадка')
+ assert.equal(mergeFacts(boarding,lagging).status,'Посадка')
+
+ // 2) Boundary polling: 30m before ETA polls for early landing; delayed departure shifts landing poll window via expectedArrival
+ const airborne={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,depActual:dep}
+ assert.ok(autoPollIntervalForLeg(airborne,arr-30*60000)>0,'polls 30m before ETA for early landing')
+ const delayedAirborne={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,depActual:dep+2*3600000}
+ assert.equal(autoPollIntervalForLeg(delayedAirborne,arr-10*60000),null,'does not waste polls at old planned arrival when delayed +2h')
+ assert.ok(autoPollIntervalForLeg(delayedAirborne,arr+2*3600000-30*60000)>0,'polls 30m before real delayed ETA')
+
+ // 3) WhatsApp Business Cloud API webhook lifecycle (GET verify + subscribe + START + alert + STOP)
+ const fx=await fixture()
+ assert.equal(whatsappReady(fx.env),false)
+ Object.assign(fx.env,{WA_PHONE_NUMBER_ID:'123456789',WA_ACCESS_TOKEN:'wa-token',WA_VERIFY_TOKEN:'wa-verify',WA_BOT_PHONE:'15551234567'})
+ const waEnv=fx.env
+ assert.equal(whatsappReady(waEnv),true)
+ const verifyRes=await whatsappBot(new Request('https://skyobs.fly/api/v1/whatsapp?hub.mode=subscribe&hub.verify_token=wa-verify&hub.challenge=CHAL42'),waEnv)
+ assert.equal(verifyRes.status,200)
+ assert.equal(await verifyRes.text(),'CHAL42')
+ const badVerify=await whatsappBot(new Request('https://skyobs.fly/api/v1/whatsapp?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=X'),waEnv)
+ assert.equal(badVerify.status,403)
+
+ const waCard={number:'TK410',from:'VKO',to:'IST',departure:now+2*3600000,arrival:now+5*3600000,updated:now-60000,status:'По расписанию'}
+ await fx.call({op:'create',owner,token,card:waCard,code})
+ const readRes=await fx.call({op:'read',token})
+ assert.equal(readRes.whatsapp,true)
+ const subRes=await fx.call({op:'subscribe',token,lang:'ru',channel:'whatsapp'})
+ assert.match(subRes.url,/^https:\/\/wa\.me\/15551234567\?text=START%20[a-f0-9]{32}$/)
+ const waSent=[]
+ const waFetch=async(url,init)=>{waSent.push({url,body:JSON.parse(init.body)});return new Response(JSON.stringify({messages:[{id:'wamid.1'}]}),{status:200})}
+ const startPayload={entry:[{changes:[{value:{messages:[{from:'79991112233',text:{body:subRes.command}}]}}]}]}
+ const startRes=await whatsappBot(new Request('https://skyobs.fly/api/v1/whatsapp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(startPayload)}),waEnv,waFetch,now)
+ assert.equal(startRes.status,200)
+ assert.equal(waSent.length,1)
+ assert.equal(waSent[0].body.to,'79991112233')
+ assert.match(waSent[0].body.text.body,/TK410/)
+ assert.match(waSent[0].body.text.body,/STOP/)
+ const stopPayload={entry:[{changes:[{value:{messages:[{from:'79991112233',text:{body:'STOP'}}]}}]}]}
+ await whatsappBot(new Request('https://skyobs.fly/api/v1/whatsapp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(stopPayload)}),waEnv,waFetch,now+60000)
+ assert.equal(waSent.length,2)
+ assert.match(waSent[1].body.text.body,/отключены|are off/i)
+})
