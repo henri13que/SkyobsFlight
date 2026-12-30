@@ -133,6 +133,13 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
         val first = (page * 5).takeIf { it in data.indices } ?: 0
         data.drop(first).take(5).forEachIndexed { index,(key,n) ->
             val airline = if (title == "Авиакомпании" && key.length in 2..3) AviationRegistry.findAirline(key) else null
+            val liveryColor = if (title == "Авиакомпании") {
+                val iataCode = airline?.iata?.uppercase()
+                    ?: key.takeIf { it.length == 2 }?.uppercase()
+                    ?: mine.firstOrNull { journalCarrier(it, grouping) == key }?.number?.take(2)?.uppercase()
+                iataCode?.let { AirlineLiveryRegistry.byCode[it]?.primary }?.let { Color(it) }
+            } else null
+            val barColor = liveryColor ?: if (first + index == 0) SkyTheme.colors.warn else MaterialTheme.colorScheme.primary
             val label = when (title) {
                 "Аэропорты" -> listOfNotNull(key,registry[key]?.let { it.displayCity(uiTextLocale()) }?.takeIf(String::isNotBlank)).joinToString(" · ")
                 "Страны" -> if (key.matches(Regex("[A-Za-z]{2}"))) java.util.Locale.Builder().setRegion(key).build().getDisplayCountry(uiTextLocale()) else key
@@ -154,6 +161,9 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
                 }
             }.heightIn(min=48.dp).padding(horizontal = 8.dp, vertical = 6.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = Alignment.CenterVertically) {
+                    if (liveryColor != null) {
+                        Box(Modifier.width(3.dp).height(18.dp).clip(MaterialTheme.shapes.extraSmall).background(liveryColor))
+                    }
                     Text((first + index + 1).toString().padStart(2,'0'),color = SkyTheme.colors.muted,style = MaterialTheme.typography.labelSmall)
                     if (airline != null) CarrierLogo(airline.iata,null,MaterialTheme.colorScheme.primary)
                     Text(label,Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium)
@@ -165,7 +175,7 @@ internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, Airp
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceVariant)) {
                     Box(Modifier.fillMaxWidth(n.toFloat() / data.first().value).fillMaxHeight()
                         .clip(MaterialTheme.shapes.extraSmall)
-                        .background(if (first + index == 0) SkyTheme.colors.warn else MaterialTheme.colorScheme.primary))
+                        .background(barColor))
                 }
             }
         }

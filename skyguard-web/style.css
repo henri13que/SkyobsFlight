@@ -8,31 +8,31 @@
    data-theme ставит theme.js до первой отрисовки. Новый цвет добавляйте сразу в обе темы. */
 :root,:root[data-theme=light]{
   color-scheme:light;
-  --bg:#F2F5FA;--surface:#FFFFFF;--surface-2:#F6F8FC;--surface-hover:#EDF3FB;--field:#F6F8FC;
-  --text:#0C1829;--text-soft:#334763;--muted:#52657F;
-  --blue:#0062CC;--accent:#0062CC;--accent-fill:#0062CC;--accent-line:#B6D2F2;--on-accent:#FFFFFF;
-  --tint:#DCEBFA;--tint-strong:#D3E5FA;--quiet:#E6ECF4;--track:#E6ECF4;
-  --line:#D8E1EE;--line-strong:#C8D4E4;
-  --ok:#14532D;--ok-bg:#E8F7EE;--ok-line:#15803D;--glow-ok:rgba(21,128,61,.16);
-  --warn:#92400E;--warn-bg:#FEF3C7;--warn-line:#B45309;--gold:#B45309;
-  --err:#991B1B;--err-bg:#FDECEC;--err-line:#C8102E;
-  --ticket:#DCEBFA;--bar:rgba(255,255,255,.96);--float:rgba(255,255,255,.94);--backdrop:rgba(12,24,41,.45);
-  --card-shadow:0 8px 24px rgba(12,24,41,.10);--logo-halo:rgba(12,24,41,.18);
-  --map-bg:#E6EFF7;--map-land:#4A6E8F;--map-route:#0062CC;--map-from:#0B6B63;--map-to:#6B2FB3;--map-plane:#0C1829;--map-stale:#B45309;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.94);--map-near:rgba(180,83,9,.14);
+  --bg:#F7F8FA;--surface:#FFFFFF;--surface-2:#F1F4F8;--surface-hover:#E8EDF5;--field:#F1F4F8;
+  --text:#0B1F3B;--text-soft:#2B3A52;--muted:#536073;
+  --blue:#0B4EA2;--accent:#0B4EA2;--accent-fill:#0B4EA2;--accent-line:#BDD2EE;--on-accent:#FFFFFF;
+  --tint:#E6EEF8;--tint-strong:#DAE6F6;--quiet:#E5E9F0;--track:#E5E9F0;
+  --line:#E0E5EE;--line-strong:#CBD3E0;
+  --ok:#104B2F;--ok-bg:#E8F5EE;--ok-line:#157347;--glow-ok:rgba(21,115,71,.16);
+  --warn:#7A3500;--warn-bg:#FEF3DC;--warn-line:#A64B00;--gold:#A64B00;
+  --err:#8C0D21;--err-bg:#FCECEF;--err-line:#C8102E;
+  --ticket:#E6EEF8;--bar:rgba(255,255,255,.97);--float:rgba(255,255,255,.95);--backdrop:rgba(11,31,59,.45);
+  --card-shadow:0 6px 20px rgba(11,31,59,.07);--logo-halo:rgba(11,31,59,.18);
+  --map-bg:#DCE8F4;--map-land-fill:#EEF2F6;--map-land:#6B849E;--map-border:#B5C4D4;--map-route:#0B3D91;--map-from:#1E3A5F;--map-to:#9B1B30;--map-plane:#0B1F3B;--map-stale:#A64B00;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.95);--map-near:rgba(166,75,0,.14);
 }
 :root[data-theme=dark]{
   color-scheme:dark;
-  --bg:#0B1220;--surface:#141F32;--surface-2:#1E2D44;--surface-hover:#1E2C45;--field:#0E1626;
-  --text:#F3F7FF;--text-soft:#C9D3E6;--muted:#A9BCD5;
-  --blue:#61CEFF;--accent:#61CEFF;--accent-fill:#61CEFF;--accent-line:#28506D;--on-accent:#0B1220;
-  --tint:#153950;--tint-strong:#1F4767;--quiet:#1E2D44;--track:#2C405B;
-  --line:#2C405B;--line-strong:#3A4A6B;
-  --ok:#8EE5BE;--ok-bg:#103C39;--ok-line:#64E3BC;--glow-ok:rgba(74,222,128,.18);
-  --warn:#FFD580;--warn-bg:#422F1E;--warn-line:#FFCF80;--gold:#FFBC56;
-  --err:#FFB4AA;--err-bg:#432631;--err-line:#FF9B9F;
-  --ticket:#153950;--bar:rgba(11,16,28,.96);--float:rgba(11,16,28,.94);--backdrop:rgba(3,8,17,.8);
-  --card-shadow:0 8px 24px rgba(0,0,0,.35);--logo-halo:rgba(255,255,255,.65);
-  --map-bg:#102944;--map-land:#5D92B0;--map-route:#55C7FF;--map-from:#5FDCC4;--map-to:#C3A6FF;--map-plane:#FFFFFF;--map-stale:#FFBC56;--map-halo:#0B1220;--map-label:rgba(11,16,28,.94);--map-near:rgba(255,188,86,.14);
+  --bg:#0B0C0E;--surface:#15171B;--surface-2:#1C2026;--surface-hover:#23272F;--field:#111317;
+  --text:#F2F4F7;--text-soft:#C8CDD6;--muted:#969EA9;
+  --blue:#D6DBE3;--accent:#D6DBE3;--accent-fill:#D6DBE3;--accent-line:#323741;--on-accent:#0B0C0E;
+  --tint:#22262E;--tint-strong:#2A2F38;--quiet:#1C2026;--track:#262A32;
+  --line:#272B33;--line-strong:#3A404C;
+  --ok:#9CE6C2;--ok-bg:#152922;--ok-line:#74D6A8;--glow-ok:rgba(116,214,168,.16);
+  --warn:#FCE09E;--warn-bg:#2B2214;--warn-line:#F5C86E;--gold:#F5C86E;
+  --err:#FFB8BE;--err-bg:#2E181C;--err-line:#F7949B;
+  --ticket:#22262E;--bar:rgba(11,12,14,.97);--float:rgba(15,17,21,.95);--backdrop:rgba(0,0,0,.82);
+  --card-shadow:0 8px 24px rgba(0,0,0,.45);--logo-halo:rgba(255,255,255,.65);
+  --map-bg:#0E1B2E;--map-land-fill:#1D222A;--map-land:#4B5668;--map-border:#2D3542;--map-route:#D6DBE3;--map-from:#A6B4C6;--map-to:#E5C484;--map-plane:#FFFFFF;--map-stale:#F5C86E;--map-halo:#0B0C0E;--map-label:rgba(21,23,27,.94);--map-near:rgba(245,200,110,.14);
 }
 
 canvas{display:block;width:100%;background:var(--map-bg)}
@@ -419,6 +419,9 @@ body[data-tab="stats"] #journal{display:block!important}
 #statsData .sky,#statsData .records .sky,.equator b,.average b{color:var(--accent)}
 #statsData .gold,#statsData .records .gold{color:var(--warn)}
 .profileTotals,.records{border-top:1px solid var(--line);padding-top:12px}
+.passportFlags{font-size:17px;letter-spacing:.14em;line-height:1.4}
+.passportMrz{font-family:ui-monospace,'SFMono-Regular',Consolas,monospace;font-size:11px!important;letter-spacing:.11em!important;opacity:.82;border-top:1px solid var(--line);padding-top:10px;overflow-wrap:anywhere}
+.passportOrbit{color:var(--text-soft)!important;font-weight:600}
 #journal .statPanel .records div{display:grid;gap:4px}
 #journal .statPanel p{margin:9px 0 4px;font-size:13px;white-space:pre-line;line-height:1.45}
 .seasonScroll,.statsSwitch.places{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}

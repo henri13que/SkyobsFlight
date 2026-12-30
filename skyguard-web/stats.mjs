@@ -2,6 +2,11 @@ import {cityLabel,intlLocale} from './i18n.mjs'
 // Offline profile. The aircraft rules and the continent index come from the Android assets.
 import {mapColors} from './routes.mjs'
 import {getWebLang,tr} from './i18n.mjs'
+import {LIVERIES_205} from './liveries-205.mjs'
+const isoFlag=code=>{
+  const c=String(code||'').trim().toUpperCase()
+  return /^[A-Z]{2}$/.test(c)?String.fromCodePoint(0x1F1E6+c.charCodeAt(0)-65,0x1F1E6+c.charCodeAt(1)-65):''
+}
 export const romanMonths='I II III IV V VI VII VIII IX X XI XII'.split(' ')
 const monthsRu='Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ')
 const monthsEn='January February March April May June July August September October November December'.split(' ')
@@ -111,9 +116,43 @@ export function world(canvas,rows,catalog,selection=null){
   const xScale=(canvas.width-36)/width
   const projectX=x=>canvas.width/2+wrap(x-lon)*xScale
   const projectY=y=>canvas.height/2+(lat-y)*(canvas.height-36)/height
-  ctx.lineWidth=2.2;ctx.strokeStyle=colors.land
+  const coastCount=Math.min(127,catalog.lines.length)
+  const coasts=catalog.lines.slice(0,coastCount),borders=catalog.lines.slice(coastCount)
+  // Filled land polygons over sea
+  ctx.fillStyle=colors.landFill
+  for(const line of coasts){
+    if(line.length<4)continue
+    const a0=line[0],a1=line[line.length-1]
+    if(Math.hypot(a0[0]-a1[0],a0[1]-a1[1])>=2.2)continue
+    ctx.beginPath()
+    let last,jump=false
+    for(const [x,y] of line){
+      const u=projectX(x),v=projectY(y)
+      if(last==null)ctx.moveTo(u,v)
+      else if(Math.abs(u-last)>180*xScale){jump=true;break}
+      else ctx.lineTo(u,v)
+      last=u
+    }
+    if(!jump){ctx.closePath();ctx.fill()}
+  }
+  // Political country borders
+  if(borders.length){
+    ctx.lineWidth=1.1;ctx.strokeStyle=colors.border
+    ctx.beginPath()
+    for(const line of borders){
+      let last
+      for(const [x,y] of line){
+        const u=projectX(x),v=projectY(y)
+        if(last==null||Math.abs(u-last)>180*xScale)ctx.moveTo(u,v)
+        else ctx.lineTo(u,v)
+        last=u
+      }
+    }
+    ctx.stroke()
+  }
+  ctx.lineWidth=1.8;ctx.strokeStyle=colors.land
   ctx.beginPath()
-  for(const line of catalog.lines){
+  for(const line of coasts){
     let last
     for(const [x,y] of line){
       const u=projectX(x),v=projectY(y)
@@ -169,18 +208,22 @@ function value(parent,main,caption,className=''){
   el(metric,'b',main);el(metric,'span',caption)
 }
 // Items are [id, count, label]. The label is optional and defaults to the id.
-function rankBars(parent,items,pick){
+function rankBars(parent,items,pick,colorFor=null){
   let first=0
   const draw=()=>{
     parent.replaceChildren()
     for(const [i,[name,n,label=name]] of items.slice(first,first+5).entries()){
       const row=pick?action(parent,'',()=>pick(name),'rankLine linked'):el(parent,'div','','rankLine')
+      const tint=colorFor?colorFor(name):''
+      if(tint){row.style.borderLeft='3px solid '+tint;row.style.paddingLeft='10px'}
       const head=el(row,'span','','rankTitle')
       if(!pick)el(head,'small',String(first+i+1).padStart(2,'0'))
       el(head,'span',label);el(head,'b',n)
       if(pick)el(head,'span','›','rankArrow').setAttribute('aria-hidden','true')
       const track=el(row,'span','','rankBar')
-      el(track,'i').style.width=(100*n/items[0][1])+'%'
+      const fill=el(track,'i')
+      fill.style.width=(100*n/items[0][1])+'%'
+      if(tint)fill.style.background=tint
       if(!first&&!i)row.classList.add('topRank')
     }
     if(items.length<=5)return
@@ -455,6 +498,13 @@ function showRankings(parent,rows,analytics,catalog){
     details.hidden=true
     label.hidden=false
     label.textContent=(title==='Аэропорты'||title.startsWith('Страны')?tr('Вылеты и прилёты · ','Departures and arrivals · '):'')+tr('нажмите на строку, чтобы увидеть рейсы и даты','tap a row to see flights and dates')
+    const airlineTint=title==='Авиакомпании'?(labelName=>{
+      const raw=keyMap.get(labelName)??labelName
+      const sample=rows.find(r=>carrierName(r,catalog.airlines,grouping)===raw)
+      const iata=/^([A-Z0-9]{2})[0-9]+[A-Z]?$/i.exec(sample?.number||'')?.[1]?.toUpperCase()
+        ||(/^[A-Z0-9]{2}$/i.test(raw)?raw.toUpperCase():'')
+      return (iata&&LIVERIES_205[iata]?.[0])||''
+    }):null
     rankBars(bars,entries,labelName=>{
       const raw=keyMap.get(labelName)??labelName
       const filtered=rows.filter(r=>{
@@ -468,7 +518,7 @@ function showRankings(parent,rows,analytics,catalog){
         return r.registration?.toUpperCase().replace(/[- ]/g,'')===raw
       })
       showDrilldown(details,labelName,filtered)
-    })
+    },airlineTint)
   }
   selector.onchange=draw;draw()
   if(ranks.has('Регистрации')){
@@ -645,11 +695,12 @@ export function openYearReviewDialog(rows,catalog,periodLabel=''){
 }
 
 export function drawProfile(parent,{rows,future,catalog,totals,analytics,months}){
-  const profile=el(parent,'section','','profile')
+  const profile=el(parent,'section','','profile passportCard')
   const years=[...new Set(rows.map(r=>r.day.slice(0,4)))].sort()
   const range=[years[0],years.at(-1)].filter((v,i,all)=>!i||v!==all[0]).join(' – ')
+  const carriers=new Set(rows.map(r=>carrierName(r,catalog.airlines,false)).filter(Boolean)).size
   const stampBar=el(profile,'div','','bar')
-  el(stampBar,'small',(future?tr('ПЛАНЫ','PLANS'):tr('МОИ ПОЛЁТЫ','MY FLIGHTS'))+'   /   '+range,'profileStamp')
+  el(stampBar,'small',(future?tr('ПЛАНЫ','PLANS'):tr('ПАСПОРТ ПОЛЁТОВ','FLIGHT PASSPORT'))+'   /   '+range,'profileStamp')
   if(!future&&rows.length){
     action(stampBar,tr('Обзор года · 1:1 / 9:16','Year in Review · 1:1 / 9:16'),()=>openYearReviewDialog(rows,catalog,range),'quiet miniBtn')
   }
@@ -657,9 +708,20 @@ export function drawProfile(parent,{rows,future,catalog,totals,analytics,months}
   value(first,rows.length,tr('Перелёты','Flights'))
   value(first,totals.codes.length,tr('Аэропорты','Airports'),'sky')
   value(first,totals.countries.length,tr('Страны¹','Countries¹'),'gold')
-  const more=el(profile,'div','','statGrid profileTotals')
+  const more=el(profile,'div','','statGrid three profileTotals')
   value(more,totals.routes?'≈ '+format(totals.km)+tr(' км',' km'):'—',tr('По дуге · ','Great circle · ')+totals.routes+'/'+rows.length,'sky')
   value(more,totals.timed?time(totals.minutes):'—',tr('В пути · ','Travel time · ')+totals.timed+'/'+rows.length)
+  value(more,carriers||'—',tr('Авиакомпании','Airlines'))
+  const flags=totals.countries.map(isoFlag).filter(Boolean)
+  if(flags.length)el(profile,'div',flags.join('  '),'passportFlags')
+  const mrzRange=range.replace(/\s+/g,'').replace(/–/g,'-')
+  el(profile,'small',`SKYOBS<<PASSPORT<<${mrzRange}<<${rows.length}FL<<${totals.km||0}KM`,'passportMrz')
+  if(totals.km){
+    const dec=tr(',','.')
+    const earth=(totals.km/40075).toFixed(2).replace('.',dec)
+    const moon=(totals.km/384400*100).toFixed(1).replace('.',dec)
+    el(profile,'small','≈ '+earth+' × '+tr('вокруг Земли','around Earth')+' · '+moon+'% '+tr('до Луны','to the Moon'),'passportOrbit')
+  }
   el(profile,'small',tr('¹ Включая пересадки','¹ Including connections'))
   monthChart(parent,rows,months,future)
   showGeography(parent,rows,catalog,totals,analytics.rankings[0][1].size)

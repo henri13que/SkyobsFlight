@@ -136,17 +136,31 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(2200, easing = androidx.compose.animation.core.LinearEasing),
+            animation = tween(3200, easing = androidx.compose.animation.core.LinearEasing),
             repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
         ),
         label = "animProgress",
     )
 
+    val fromCountry = remember(flight.departure?.iata) {
+        flight.departure?.iata?.let { com.skyguard.flight.AviationRegistry.findAirport(it)?.country }
+    }
+    val toCountry = remember(flight.arrival?.iata) {
+        flight.arrival?.iata?.let { com.skyguard.flight.AviationRegistry.findAirport(it)?.country }
+    }
+    val isIntl = !fromCountry.isNullOrBlank() && !toCountry.isNullOrBlank() && !fromCountry.equals(toCountry, ignoreCase = true)
+    val fromCityBase = LocalContext.current.localizedAirportCity(flight.departure) ?: flight.departure?.iata.orEmpty()
+    val toCityBase = LocalContext.current.localizedAirportCity(flight.arrival) ?: flight.arrival?.iata.orEmpty()
+    val fromFlag = if (isIntl) com.skyguard.flight.isoCountryFlag(fromCountry) else ""
+    val toFlag = if (isIntl) com.skyguard.flight.isoCountryFlag(toCountry) else ""
+    val fromCity = if (fromFlag.isNotEmpty()) "$fromFlag $fromCityBase" else fromCityBase
+    val toCity = if (toFlag.isNotEmpty()) "$toFlag $toCityBase" else toCityBase
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RouteCity(Icons.Filled.FlightTakeoff, tr("Вылет", "Departure"), LocalContext.current.localizedAirportCity(flight.departure) ?: flight.departure?.iata.orEmpty(),
+        RouteCity(Icons.Filled.FlightTakeoff, tr("Вылет", "Departure"), fromCity,
             sky.routeFrom, Modifier.weight(1f), iconFirst = true)
-        RouteCity(Icons.Filled.FlightLand, tr("Прилёт", "Arrival"), LocalContext.current.localizedAirportCity(flight.arrival) ?: flight.arrival?.iata.orEmpty(),
+        RouteCity(Icons.Filled.FlightLand, tr("Прилёт", "Arrival"), toCity,
             sky.routeTo, Modifier.weight(1f), iconFirst = false)
     }
     val fresh = flight.mapAircraft(now)
@@ -175,6 +189,31 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                 drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 0.6.dp.toPx())
             }
             val wrapWidth = 360f * longitudeFactor * scale
+            // 1. Filled land polygons (closed coastlines) over sea
+            outlines.forEach { outline ->
+                if (outline.border || outline.points.size < 4) return@forEach
+                val a0 = outline.points.first()
+                val a1 = outline.points.last()
+                val dLon = a0.longitude - a1.longitude
+                val dLat = a0.latitude - a1.latitude
+                if (dLon * dLon + dLat * dLat >= 4.84f) return@forEach
+                val path = Path()
+                var previous: Offset? = null
+                var jumped = false
+                for (point in outline.points) {
+                    val next = project(point)
+                    val before = previous
+                    if (before == null) path.moveTo(next.x, next.y)
+                    else if (abs(before.x - next.x) > wrapWidth / 2) { jumped = true; break }
+                    else path.lineTo(next.x, next.y)
+                    previous = next
+                }
+                if (!jumped) {
+                    path.close()
+                    drawPath(path = path, color = sky.mapLand)
+                }
+            }
+            // 2. Political borders and coastline strokes
             outlines.forEach { outline ->
                 val path = Path()
                 var previous: Offset? = null
@@ -188,36 +227,37 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
                 drawPath(
                     path = path,
                     color = if (outline.border) sky.mapBorder else sky.mapCoast,
-                    style = Stroke(width = if (outline.border) 0.8.dp.toPx() else 1.1.dp.toPx()),
+                    style = Stroke(width = if (outline.border) 0.75.dp.toPx() else 1.05.dp.toPx()),
                 )
             }
 
             val from = departure?.let(::project)
             val to = arrival?.let(::project)
             if (from != null && to != null && (from - to).getDistance() > 1.dp.toPx()) {
-                val dashPhase = animProgress * 30.dp.toPx()
+                val dashPhase = animProgress * 28.dp.toPx()
                 drawLine(
                     brush = Brush.linearGradient(listOf(sky.routeFrom, sky.routeTo), from, to),
                     start = from,
                     end = to,
-                    strokeWidth = 2.5.dp.toPx(),
+                    strokeWidth = 2.0.dp.toPx(),
                     cap = StrokeCap.Round,
                     pathEffect = PathEffect.dashPathEffect(
-                        floatArrayOf(8.dp.toPx(), 6.dp.toPx()),
+                        floatArrayOf(7.dp.toPx(), 5.dp.toPx()),
                         phase = -dashPhase,
                     ),
                 )
 
-                val movingX = from.x + (to.x - from.x) * animProgress
-                val movingY = from.y + (to.y - from.y) * animProgress
+                val eased = (0.5 - 0.5 * kotlin.math.cos(Math.PI * animProgress)).toFloat()
+                val movingX = from.x + (to.x - from.x) * eased
+                val movingY = from.y + (to.y - from.y) * eased
                 val movingPos = Offset(movingX, movingY)
 
-                val movingColor = lerp(sky.routeFrom, sky.routeTo, animProgress)
-                drawCircle(movingColor.copy(alpha = 0.85f), 4.5.dp.toPx(), movingPos)
-                drawCircle(movingColor.copy(alpha = 0.35f), 9.dp.toPx(), movingPos)
+                val movingColor = lerp(sky.routeFrom, sky.routeTo, eased)
+                drawCircle(movingColor.copy(alpha = 0.24f), 8.dp.toPx(), movingPos)
+                drawCircle(movingColor.copy(alpha = 0.85f), 3.4.dp.toPx(), movingPos)
 
                 val angle = kotlin.math.atan2((to.y - from.y).toDouble(), (to.x - from.x).toDouble()).toFloat()
-                val arrowSize = 10.dp.toPx()
+                val arrowSize = 8.dp.toPx()
                 val arrowPath = Path().apply {
                     moveTo(to.x, to.y)
                     lineTo(
@@ -479,6 +519,30 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
             fun point(x: Double, y: Double) = offset + Offset(
                 margin + width * x.toFloat(), margin + height * y.toFloat()) * zoom
             outlines.forEach { line ->
+                if (line.border || line.points.size < 4) return@forEach
+                val a0 = line.points.first()
+                val a1 = line.points.last()
+                val dLon = a0.longitude - a1.longitude
+                val dLat = a0.latitude - a1.latitude
+                if (dLon * dLon + dLat * dLat >= 4.84f) return@forEach
+                val path = Path()
+                var last = 0.0
+                var jumped = false
+                for (i in line.points.indices) {
+                    val pt = line.points[i]
+                    val x = frame.x(pt.longitude.toDouble())
+                    val p = point(x, frame.y(pt.latitude.toDouble()))
+                    if (i == 0) path.moveTo(p.x, p.y)
+                    else if (abs(x - last) * frame.width > 180) { jumped = true; break }
+                    else path.lineTo(p.x, p.y)
+                    last = x
+                }
+                if (!jumped) {
+                    path.close()
+                    drawPath(path, sky.mapLand)
+                }
+            }
+            outlines.forEach { line ->
                 val path = Path()
                 var last = 0.0
                 line.points.forEachIndexed { i, pt ->
@@ -489,7 +553,7 @@ internal fun VisitedAirports(atlas: JournalAtlas, select:(String)->Unit) {
                     last = x
                 }
                 drawPath(path, if (line.border) sky.mapBorder else sky.mapCoast,
-                    style = Stroke(width = .85.dp.toPx()))
+                    style = Stroke(width = if (line.border) 0.7.dp.toPx() else 0.9.dp.toPx()))
             }
             atlas.routes.forEach { (a,b) ->
                 val x = frame.x(a.lon)

@@ -1162,5 +1162,7 @@
   "✓ Sample cleared": "✓ Пример обрисан",
   "✓ Sample loaded: 8 flights with transfers": "✓ Пример учитан: 8 летова са преседањима",
   "✓ Ticket saved to Wallet, flight %1$s added to Flights": "✓ Карта је сачувана у новчанику, лет %1$s је додат",
-  "✓ Ticket saved to Wallet. Flight not added — specify flight number, route and date.": "✓ Карта је сачувана у новчанику. Лет није додат. Унесите број лета, руту и датум."
+  "✓ Ticket saved to Wallet. Flight not added — specify flight number, route and date.": "✓ Карта је сачувана у новчанику. Лет није додат. Унесите број лета, руту и датум.",
+  "FLIGHT PASSPORT": "ПАСОШ ЛЕТОВА",
+  "to the Moon": "до Месеца"
 }

@@ -144,9 +144,14 @@ export function mapColors(){
   const css=typeof document!=='undefined'&&typeof getComputedStyle==='function'?getComputedStyle(document.documentElement):null
   const pick=(name,fallback)=>css?.getPropertyValue('--map-'+name)?.trim()||fallback
   return {
-    bg:pick('bg','#DCE8F5'),land:pick('land','#6E8CAE'),route:pick('route','#0062CC'),from:pick('from','#0062CC'),to:pick('to','#B45309'),
-    plane:pick('plane','#0C1829'),stale:pick('stale','#B45309'),halo:pick('halo','#FFFFFF'),label:pick('label','rgba(255,255,255,.94)'),near:pick('near','rgba(180,83,9,.14)')
+    bg:pick('bg','#DCE8F4'),landFill:pick('land-fill','#EEF2F6'),land:pick('land','#6B849E'),border:pick('border','#B5C4D4'),
+    route:pick('route','#0B3D91'),from:pick('from','#1E3A5F'),to:pick('to','#9B1B30'),
+    plane:pick('plane','#0B1F3B'),stale:pick('stale','#A64B00'),halo:pick('halo','#FFFFFF'),label:pick('label','rgba(255,255,255,.95)'),near:pick('near','rgba(166,75,0,.14)')
   }
+}
+const countryFlag=code=>{
+  const c=String(code||'').trim().toUpperCase()
+  return /^[A-Z]{2}$/.test(c)?String.fromCodePoint(0x1F1E6+c.charCodeAt(0)-65,0x1F1E6+c.charCodeAt(1)-65):''
 }
 function drawTu204(ctx,colors,stale=false){
   const outline=colors.halo
@@ -190,43 +195,111 @@ export function localPort(catalog,code,english=false){
   return city&&port?[city,...port.slice(1)]:port
 }
 export function draw(canvas,a,b,lines,point=null,english=false){
+  if(canvas._skyobsAnim){cancelAnimationFrame(canvas._skyobsAnim);canvas._skyobsAnim=0}
   const ctx=canvas.getContext('2d'),colors=mapColors()
   canvas.skyobsRedraw=()=>draw(canvas,a,b,lines,point,english)
-  ctx.clearRect(0,0,canvas.width,canvas.height)
-  ctx.fillStyle=colors.bg;ctx.fillRect(0,0,canvas.width,canvas.height)
-  ctx.setLineDash([])
   const wrap=x=>((x+540)%360)-180
   const mid=a[4]+wrap(b[4]-a[4])/2
   const lat=(a[3]+b[3])/2
   const ratio=Math.max(.23,Math.cos(lat*Math.PI/180))
   const scale=Math.min(25,545/Math.max(.1,point?2*Math.abs(wrap(point[4]-mid))*ratio:0,Math.abs(wrap(a[4]-b[4]))*ratio),119/Math.max(.1,point?2*Math.abs(point[3]-lat):0,Math.abs(a[3]-b[3])))
   const xy=([x,y])=>[330+wrap(x-mid)*scale*ratio,103+(lat-y)*scale]
-  ctx.strokeStyle=colors.land;ctx.lineWidth=2.0
-  ctx.beginPath()
-  for(const line of lines){
-    let prev
-    for(const pt of line){
-      const [x,y]=xy(pt)
-      if(!prev || Math.abs(x-prev[0])>180*scale*ratio)ctx.moveTo(x,y)
-      else ctx.lineTo(x,y)
-      prev=[x,y]
+  const start=xy([a[4],a[3]]),end=xy([b[4],b[3]])
+  const intl=Boolean(a[6]&&b[6]&&a[6]!==b[6])
+  const coastCount=Math.min(127,lines.length)
+  const coasts=lines.slice(0,coastCount),borders=lines.slice(coastCount)
+
+  const paintBase=(pulseT=-1)=>{
+    ctx.clearRect(0,0,canvas.width,canvas.height)
+    ctx.fillStyle=colors.bg;ctx.fillRect(0,0,canvas.width,canvas.height)
+    ctx.setLineDash([])
+    // Filled land polygons (closed coastlines) over sea
+    ctx.fillStyle=colors.landFill
+    for(const line of coasts){
+      if(line.length<4)continue
+      const firstPt=line[0],lastPt=line[line.length-1]
+      const closed=Math.hypot(firstPt[0]-lastPt[0],firstPt[1]-lastPt[1])<2.2
+      if(!closed)continue
+      ctx.beginPath()
+      let prev,jump=false
+      for(const pt of line){
+        const [x,y]=xy(pt)
+        if(!prev)ctx.moveTo(x,y)
+        else if(Math.abs(x-prev[0])>180*scale*ratio){jump=true;break}
+        else ctx.lineTo(x,y)
+        prev=[x,y]
+      }
+      if(!jump){ctx.closePath();ctx.fill()}
+    }
+    // Political country borders
+    if(borders.length){
+      ctx.strokeStyle=colors.border;ctx.lineWidth=1.1
+      ctx.beginPath()
+      for(const line of borders){
+        let prev
+        for(const pt of line){
+          const [x,y]=xy(pt)
+          if(!prev || Math.abs(x-prev[0])>180*scale*ratio)ctx.moveTo(x,y)
+          else ctx.lineTo(x,y)
+          prev=[x,y]
+        }
+      }
+      ctx.stroke()
+    }
+    // Coastline strokes
+    ctx.strokeStyle=colors.land;ctx.lineWidth=1.6
+    ctx.beginPath()
+    for(const line of coasts){
+      let prev
+      for(const pt of line){
+        const [x,y]=xy(pt)
+        if(!prev || Math.abs(x-prev[0])>180*scale*ratio)ctx.moveTo(x,y)
+        else ctx.lineTo(x,y)
+        prev=[x,y]
+      }
+    }
+    ctx.stroke()
+    if(!point){
+      ctx.beginPath();ctx.moveTo(...start);ctx.lineTo(...end);ctx.lineWidth=3.2
+      ctx.setLineDash([10,7]);ctx.strokeStyle=colors.route;ctx.stroke();ctx.setLineDash([])
+      if(pulseT>=0){
+        const ease=0.5-0.5*Math.cos(Math.PI*pulseT)
+        const px=start[0]+(end[0]-start[0])*ease,py=start[1]+(end[1]-start[1])*ease
+        ctx.save()
+        ctx.globalAlpha=0.28;ctx.fillStyle=colors.to;ctx.beginPath();ctx.arc(px,py,11,0,2*Math.PI);ctx.fill()
+        ctx.globalAlpha=0.88;ctx.fillStyle=colors.to;ctx.beginPath();ctx.arc(px,py,4.5,0,2*Math.PI);ctx.fill()
+        ctx.restore()
+      }
+    }
+    for(const pt of [start,end]){
+      ctx.beginPath();ctx.arc(...pt,9,0,2*Math.PI);ctx.fillStyle=pt===start?colors.from:colors.to;ctx.fill()
+      ctx.lineWidth=2.5;ctx.strokeStyle=colors.halo;ctx.stroke()
+    }
+    if(point){
+      const [x,y]=xy([point[4],point[3]])
+      if(point[7]){
+        const rPx=Math.max(24,Math.min(54,scale*1.35))
+        ctx.save()
+        ctx.beginPath();ctx.arc(x,y,rPx,0,2*Math.PI)
+        ctx.fillStyle=colors.near;ctx.fill()
+        ctx.setLineDash([6,5]);ctx.strokeStyle=colors.to;ctx.lineWidth=2;ctx.stroke()
+        ctx.restore()
+      }
+      ctx.save();ctx.translate(x,y);ctx.rotate((point[5]??90)*Math.PI/180)
+      drawTu204(ctx,colors,Boolean(point[6]))
+      ctx.restore()
     }
   }
-  ctx.stroke()
-  const start=xy([a[4],a[3]]),end=xy([b[4],b[3]])
-  if(!point){
-    ctx.beginPath();ctx.moveTo(...start);ctx.lineTo(...end);ctx.lineWidth=4
-    ctx.setLineDash([12,8]);ctx.strokeStyle=colors.route;ctx.stroke();ctx.setLineDash([])
-  }
+  paintBase(-1)
   const labelSpecs=[]
   for(const pt of [start,end]){
-    ctx.beginPath();ctx.arc(...pt,10,0,2*Math.PI);ctx.fillStyle=pt===start?colors.from:colors.to;ctx.fill()
     const first=pt===start
     ctx.font='700 20px "Mulish", "Segoe UI", Arial, sans-serif'
     ctx.textAlign='left'
     ctx.textBaseline='alphabetic'
     const label=first?tr('Вылет','Departure',connectionLanguage(english)):tr('Прилёт','Arrival',connectionLanguage(english))
-    const text=label+' · '+(first?a:b)[0]
+    const flag=intl?countryFlag((first?a:b)[6]):''
+    const text=(flag?flag+' ':'')+label+' · '+(first?a:b)[0]
     const measured=ctx.measureText(text).width
     const w=Math.min(290,(measured>0?measured:text.length*11)+22)
     const left=Math.max(4,Math.min(656-w,pt[0]-w/2))
@@ -241,14 +314,14 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     }
   }
   if(typeof document!=='undefined'&&canvas.parentElement){
-    let wrap=canvas.parentElement
-    if(!wrap.classList?.contains('routeMapWrap')){
-      wrap=document.createElement('div')
-      wrap.className='routeMapWrap'
-      canvas.parentElement.insertBefore(wrap,canvas)
-      wrap.append(canvas)
+    let wrapEl=canvas.parentElement
+    if(!wrapEl.classList?.contains('routeMapWrap')){
+      wrapEl=document.createElement('div')
+      wrapEl.className='routeMapWrap'
+      canvas.parentElement.insertBefore(wrapEl,canvas)
+      wrapEl.append(canvas)
     }
-    wrap.querySelectorAll('.routeMapLabel').forEach(el=>el.remove())
+    wrapEl.querySelectorAll('.routeMapLabel').forEach(el=>el.remove())
     const ch=canvas.height||240
     for(const lbl of labelSpecs){
       const tag=document.createElement('span')
@@ -256,22 +329,18 @@ export function draw(canvas,a,b,lines,point=null,english=false){
       tag.textContent=lbl.text
       tag.style.left=(lbl.left/660*100).toFixed(2)+'%'
       tag.style.top=(lbl.y/ch*100).toFixed(2)+'%'
-      wrap.append(tag)
+      wrapEl.append(tag)
     }
-  }
-  if(point){
-    const [x,y]=xy([point[4],point[3]])
-    if(point[7]){
-      const rPx=Math.max(24,Math.min(54,scale*1.35))
-      ctx.save()
-      ctx.beginPath();ctx.arc(x,y,rPx,0,2*Math.PI)
-      ctx.fillStyle=colors.near;ctx.fill()
-      ctx.setLineDash([6,5]);ctx.strokeStyle=colors.to;ctx.lineWidth=2;ctx.stroke()
-      ctx.restore()
+    const reduced=typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    if(!point&&!reduced&&typeof requestAnimationFrame==='function'){
+      const t0=performance.now()
+      const step=now=>{
+        if(!canvas.isConnected){canvas._skyobsAnim=0;return}
+        paintBase(((now-t0)%3200)/3200)
+        canvas._skyobsAnim=requestAnimationFrame(step)
+      }
+      canvas._skyobsAnim=requestAnimationFrame(step)
     }
-    ctx.save();ctx.translate(x,y);ctx.rotate((point[5]??90)*Math.PI/180)
-    drawTu204(ctx,colors,Boolean(point[6]))
-    ctx.restore()
   }
 }
 

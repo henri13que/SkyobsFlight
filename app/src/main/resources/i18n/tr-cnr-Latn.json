@@ -1154,5 +1154,7 @@
   "✓ Sample cleared": "✓ Primjer obrisan",
   "✓ Sample loaded: 8 flights with transfers": "✓ Primjer učitan: 8 letova s presjedanjima",
   "✓ Ticket saved to Wallet, flight %1$s added to Flights": "✓ Karta je sačuvana u novčaniku, let %1$s je dodat",
-  "✓ Ticket saved to Wallet. Flight not added — specify flight number, route and date.": "✓ Karta je sačuvana u novčaniku. Let nije dodat. Unesite broj leta, rutu i datum."
+  "✓ Ticket saved to Wallet. Flight not added — specify flight number, route and date.": "✓ Karta je sačuvana u novčaniku. Let nije dodat. Unesite broj leta, rutu i datum.",
+  "FLIGHT PASSPORT": "PASOŠ LETOVA",
+  "to the Moon": "do Mjeseca"
 }

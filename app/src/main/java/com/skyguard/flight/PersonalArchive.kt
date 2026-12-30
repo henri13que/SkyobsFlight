@@ -333,7 +333,7 @@ private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolea
         val b = registry[row.to]
         row.km ?: if (a != null && b != null) haversineKm(a.lat,a.lon,b.lat,b.lon) else null
     } }
-    ProfileHeader(mine,distances,countries.size,codes.size,future)
+    ProfileHeader(mine, distances, countries.size, codes.size, future, countryCodes = countries)
     if (onOpenAirport != null && topAirports.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             topAirports.forEach { (code, count) ->
