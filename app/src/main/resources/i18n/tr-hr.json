@@ -443,6 +443,7 @@
   "From 3h before departure: boarding timer, gate, quick pass and arrival weather.": "3 h prije polijetanja: odbrojavanje ukrcaja, izlaz, brza karta i vrijeme na odredištu.",
   "From a file": "Iz datoteke",
   "Full terms ↗": "Cjeloviti uvjeti ↗",
+  "Full weather · %1$s ›": "Detaljna prognoza · %1$s ›",
   "Gate until ": "Izlaz do ",
   "Gate, terminal, delay > 15 min, cancellation and connection. Routine states stay in status bar.": "Izlaz, terminal, kašnjenje > 15 min, otkazivanje i presjedanje. Rutina ostaje u traci stanja.",
   "Generated on device with SkyObs Flight": "Generirano na uređaju pomoću SkyObs Flight",

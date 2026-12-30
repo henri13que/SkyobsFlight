@@ -442,9 +442,71 @@ export function openRichAirportDialog({ code, catalog, en = false, lang = null, 
         el(box, 'span', d.precip != null ? `${d.precip}%` : '—')
         box.onclick = () => paintDayDetail(idx)
       })
+      buildDailyOverlayChart(wxContent, days)
       paintDayDetail(selected)
     }
     el(wxContent, 'small', 'Open-Meteo · CC BY 4.0 · NOAA SWPC', 'muted')
+  }
+
+  function buildDailyOverlayChart(container, days) {
+    if (!days || days.length < 2) return
+    const all = days.flatMap(d => [d.max, d.min]).filter(v => v != null)
+    if (!all.length) return
+    const W = 340, H = 92, padT = 18, padB = 18, plotH = H - padT - padB
+    const hi = Math.max(...all), lo = Math.min(...all), span = Math.max(3, hi - lo)
+    const colW = W / days.length
+    const yFor = t => padT + (1 - (t - lo) / span) * plotH
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
+    svg.setAttribute('class', 'apForecastChart')
+    svg.style.width = '100%'
+    svg.style.height = '92px'
+    svg.style.marginTop = '6px'
+    const add = (tag, attrs, text) => {
+      const n = document.createElementNS(ns, tag)
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v))
+      if (text != null) n.textContent = text
+      svg.appendChild(n)
+      return n
+    }
+    for (let i = 1; i < days.length; i++) {
+      add('line', { x1: i * colW, y1: 8, x2: i * colW, y2: H - 10, stroke: 'currentColor', 'stroke-opacity': 0.14, 'stroke-width': 1 })
+    }
+    const maxWater = Math.max(4, ...days.map(d => (d.rainMm || 0) + (d.snowCm || 0) * 1.2))
+    const barW = Math.max(8, Math.min(20, colW * 0.34))
+    days.forEach((d, idx) => {
+      const pct = Math.max(0, Math.min(100, d.precip || 0))
+      const water = (d.rainMm || 0) + (d.snowCm || 0) * 1.2
+      if (pct > 0 || water >= 0.2) {
+        const share = Math.max((pct / 100) * 0.65, Math.min(1, water / maxWater) * 0.85)
+        const bh = Math.max(4, share * plotH * 0.72)
+        const cx = (idx + 0.5) * colW
+        const isSnow = (d.snowCm || 0) >= 0.2
+        add('rect', { x: cx - barW / 2, y: H - padB - bh, width: barW, height: bh, rx: 3, fill: isSnow ? '#9ec5fe' : 'var(--accent)', opacity: 0.42 })
+        if (pct >= 15) add('text', { x: cx, y: H - 4, 'text-anchor': 'middle', 'font-size': 9.5, fill: 'var(--accent)' }, `${pct}%`)
+      }
+    })
+    const smoothD = pts => {
+      if (!pts.length) return ''
+      let d = `M ${pts[0].x} ${pts[0].y}`
+      for (let i = 0; i < pts.length - 1; i++) {
+        const mx = (pts[i].x + pts[i + 1].x) / 2
+        d += ` C ${mx} ${pts[i].y}, ${mx} ${pts[i + 1].y}, ${pts[i + 1].x} ${pts[i + 1].y}`
+      }
+      return d
+    }
+    const hiPts = days.map((d, i) => d.max != null ? { i, t: d.max, x: (i + 0.5) * colW, y: yFor(d.max) } : null).filter(Boolean)
+    const loPts = days.map((d, i) => d.min != null ? { i, t: d.min, x: (i + 0.5) * colW, y: yFor(d.min) } : null).filter(Boolean)
+    if (hiPts.length >= 2) add('path', { d: smoothD(hiPts), fill: 'none', stroke: 'var(--warn)', 'stroke-width': 2.5, 'stroke-linecap': 'round' })
+    if (loPts.length >= 2) add('path', { d: smoothD(loPts), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-linecap': 'round' })
+    hiPts.forEach(p => add('circle', { cx: p.x, cy: p.y, r: 3, fill: 'var(--warn)' }))
+    loPts.forEach(p => add('circle', { cx: p.x, cy: p.y, r: 2.5, fill: 'var(--accent)' }))
+    const hiMax = hiPts.reduce((a, b) => (b.t > a.t ? b : a), hiPts[0])
+    const loMin = loPts.reduce((a, b) => (b.t < a.t ? b : a), loPts[0])
+    if (hiMax) add('text', { x: Math.max(16, Math.min(W - 16, hiMax.x)), y: Math.max(11, hiMax.y - 6), 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'var(--warn)' }, `${hiMax.t > 0 ? '+' : ''}${hiMax.t}°`)
+    if (loMin) add('text', { x: Math.max(16, Math.min(W - 16, loMin.x)), y: Math.min(H - 3, loMin.y + 13), 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'var(--accent)' }, `${loMin.t > 0 ? '+' : ''}${loMin.t}°`)
+    container.appendChild(svg)
   }
 
   const cached = airportWxCache.get(code)

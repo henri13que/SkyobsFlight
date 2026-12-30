@@ -791,7 +791,7 @@ test('interface shape parity: Stats/Journal and Settings surfaces follow clean/s
  assert.match(settingsHub,/fun HubTab[\s\S]*?\.clip\(shape\)/)
  assert.match(settingsHub,/fun HubCard[\s\S]*?shape = MaterialTheme\.shapes\.large/)
  const themeKt=readApp('ui/theme/Theme.kt')
- assert.match(themeKt,/SkyShapes = Shapes\(\s*extraSmall = RoundedCornerShape\(12\.dp\)/)
+ assert.match(themeKt,/SkyShapes = Shapes\(\s*extraSmall = RoundedCornerShape\(8\.dp\)/)
 })
 
 test('large-font layout parity: statuses wrap cleanly and chrome labels stay intact on Android and Web',async()=>{

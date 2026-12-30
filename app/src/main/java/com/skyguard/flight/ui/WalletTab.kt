@@ -818,7 +818,7 @@ fun WalletTab(
 }
 
 @Composable
-private fun walletAirport(code: String?): AirportEntry? {
+internal fun walletAirport(code: String?): AirportEntry? {
     val context = LocalContext.current
     val revision by AviationRegistry.airportRevision.collectAsStateWithLifecycle()
     val registered = remember(code, revision) { AviationRegistry.findAirport(code) }
@@ -871,29 +871,43 @@ internal fun BoardingPassRoute(
     val arrivalWeather = routeWeather(to, arrivalDate, includeCurrent, forecastHour, loadWeather)
     val locale = LocalContext.current.uiLocale()
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Triple(pass.fromIata, from, departureWeather), Triple(pass.toIata, to, arrivalWeather))
-                .forEachIndexed { index, (code, airport, weather) ->
-                    if (code != null && airport != null) {
-                        Card(onClick = { onOpenAirport(airport) }, modifier = Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                                Text(stringResource(if (index == 0) R.string.ui_from_upper else R.string.ui_to_upper),
-                                    style = MaterialTheme.typography.labelSmall)
-                                val city = airport.displayCity(locale)
-                                val name = airport.displayName(locale)
-                                Text(city, style = MaterialTheme.typography.labelLarge)
-                                if (name.isNotBlank() && !name.equals(city, ignoreCase = true)) {
-                                    Text(name, style = MaterialTheme.typography.bodySmall)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (flight != null && (flight.arrWeather != null || flight.depWeather != null || !flight.arrivalOutlook.isNullOrEmpty())) {
+            FlightWeatherCard(flight = flight, now = sourceClock(), onOpenAirport = onOpenAirport)
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Triple(pass.fromIata, from, departureWeather), Triple(pass.toIata, to, arrivalWeather))
+                    .forEachIndexed { index, (code, airport, weather) ->
+                        if (code != null && airport != null) {
+                            Card(onClick = { onOpenAirport(airport) }, modifier = Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                    Text(stringResource(if (index == 0) R.string.ui_from_upper else R.string.ui_to_upper),
+                                        style = MaterialTheme.typography.labelSmall)
+                                    val city = airport.displayCity(locale)
+                                    val name = airport.displayName(locale)
+                                    Text(city, style = MaterialTheme.typography.labelLarge)
+                                    if (name.isNotBlank() && !name.equals(city, ignoreCase = true)) {
+                                        Text(name, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    BoardingRouteConditions(
+                                        conditions = weather,
+                                        sun = if (index == 0) departureSun else arrivalSun,
+                                    )
                                 }
-                                BoardingRouteConditions(
-                                    conditions = weather,
-                                    sun = if (index == 0) departureSun else arrivalSun,
-                                )
                             }
                         }
                     }
-                }
+            }
+            if (to != null) {
+                DaylightTimelineBar(
+                    iata = to.iata,
+                    timeZoneId = arrivalZoneId,
+                    latitude = to.lat,
+                    longitude = to.lon,
+                    highlightTime = localArrival?.toLocalTime(),
+                    highlightLabel = localArrival?.toLocalTime()?.toString()?.take(5),
+                )
+            }
         }
         if (departureDaylight != null && arrivalDaylight != null) {
             val difference = arrivalDaylight - departureDaylight

@@ -442,6 +442,7 @@
   "From 3h before departure: boarding timer, gate, quick pass and arrival weather.": "Desde 3 h antes de la salida: temporizador de embarque, puerta, tarjeta rápida y clima en destino.",
   "From a file": "Desde un archivo",
   "Full terms ↗": "Condiciones completas ↗",
+  "Full weather · %1$s ›": "Clima completo · %1$s ›",
   "Gate until ": "Puerta hasta ",
   "Gate, terminal, delay > 15 min, cancellation and connection. Routine states stay in status bar.": "Puerta, terminal, retraso > 15 min, cancelación y conexión. Lo rutinario queda en la barra.",
   "Generated on device with SkyObs Flight": "Generado en el dispositivo con SkyObs Flight",
