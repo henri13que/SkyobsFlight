@@ -61,14 +61,17 @@ class ProBrandTest {
         }
     }
 
-    @Test fun liveNotificationsKeepStageIconsOnTracker() {
+    @Test fun liveNotificationsUseDistinctAppAndStageIcons() {
         val source = File("src/main/java/com/skyguard/flight")
         val live = source.resolve("FlightLiveNotifications.kt").readText()
         val smallIcon = ".setSmallIcon(R.drawable.ic_stat_skyobs)"
-        val largeIcon = ".setLargeIcon(Icon.createWithResource(context, R.drawable.ic_skyobs_mark))"
+        val largeIcon = ".setLargeIcon(Icon.createWithResource(context, stageIcon))"
         assertEquals(2, live.split(smallIcon).size - 1)
         assertEquals(2, live.split(largeIcon).size - 1)
-        assertTrue(".setProgressTrackerIcon(Icon.createWithResource(context, stageIcon))" in live)
+        assertTrue(".setProgressTrackerIcon(dotIcon)" in live)
+        assertTrue("R.drawable.ic_stat_boarding" in live)
+        assertTrue(File("src/main/res/drawable/ic_stat_boarding.xml").isFile)
+        assertFalse("R.drawable.ic_skyobs_mark" in live)
         assertTrue(smallIcon in source.resolve("Notifications.kt").readText())
         assertTrue(File("src/main/res/drawable/ic_stat_skyobs.xml").isFile)
         val mark = "res/drawable/ic_skyobs_mark.xml"

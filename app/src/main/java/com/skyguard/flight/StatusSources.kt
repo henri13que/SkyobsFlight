@@ -140,6 +140,7 @@ internal class StatusSources(
         askOag: (suspend (TrackedFlight) -> Fetch<OagFlightResponse>?)?,
         allowAero: () -> Boolean,
         pausedUntil: () -> Long?,
+        onAeroAttempt: () -> Unit = {},
     ): TrackedFlight {
         var original = flight
         val oagResponse = askOag?.invoke(original)
@@ -161,6 +162,7 @@ internal class StatusSources(
         }
 
         val aeroResult = if (refreshStatus && aeroConfigured && allowAero()) {
+            onAeroAttempt()
             findAeroFlights(number, date, allowNetwork = allowAero) { it.sameRoute(original) }
         } else null
         val aero = aeroResult?.let { selectRefreshLeg(it.value.orEmpty(), original) }

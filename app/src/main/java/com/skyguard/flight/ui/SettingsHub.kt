@@ -1,5 +1,8 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.Feed
+import com.skyguard.flight.FeedGroup
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -90,7 +93,7 @@ private enum class HubSection {
         KEYS -> tr("API и ключи", "APIs & keys")
         AGENT -> tr("Сервер Docker", "Docker server")
         DATA -> tr("Данные и копии", "Data & backups")
-        GUIDE -> tr("Справочник", "Guide")
+        GUIDE -> tr("Подключение", "Setup")
         LICENCES -> tr("Источники и лицензии", "Sources & licenses")
     }
     val title: String get() = when (this) {
@@ -98,7 +101,7 @@ private enum class HubSection {
         KEYS -> tr("Мои API", "My APIs")
         AGENT -> tr("Сервер Docker", "Docker server")
         DATA -> tr("Данные и копии", "Data & backups")
-        GUIDE -> tr("Справочник источников", "Source guide")
+        GUIDE -> tr("Источники и подключение", "Sources and setup")
         LICENCES -> tr("Источники и лицензии", "Sources & licenses")
     }
 }
@@ -265,6 +268,7 @@ private fun AppModule.text(): ModuleText {
         AppModule.LOGOS -> ModuleText(tr("Логотипы", "Logos"), tr("Эмблема авиакомпании рядом с номером рейса.", "The airline's emblem next to the flight number."), noKey)
         AppModule.YANDEX -> ModuleText(tr("Табло аэропорта", "Airport board"), tr("Вылеты и прилёты на выбранный день по расписанию.", "Scheduled departures and arrivals for a chosen day."), tr("Яндекс · личный ключ", "Yandex · your own key"))
         AppModule.SKY -> ModuleText(tr("Где самолёт", "Aircraft position"), tr("Последняя точка борта, если есть покрытие.", "The aircraft's last position, where coverage exists."), tr("ADSB.lol или OpenSky", "ADSB.lol or OpenSky"))
+        AppModule.SKYLINK -> ModuleText("SkyLink", tr("Статус рейса, терминалы, выход, стойки и лента багажа.", "Flight status, terminals, gate, check-in desks and baggage belt."), "Direct API")
         AppModule.OAG -> ModuleText(tr("Поиск и табло", "Flight search"), tr("Поиск рейса, статус и обновлённое время.", "Flight search, status and updated times."), "OAG, AeroDataBox")
         AppModule.VARIFLIGHT -> ModuleText("VariFlight MCP · API", tr("Обогащение рейсов, «Усилить данные» и живое табло через VariFlight MCP и VariFlight API.", "Flight enrichment, Boost data and live boards via VariFlight MCP and VariFlight API."), tr("Личные ключи", "Your own keys"))
         AppModule.VISA -> ModuleText(
@@ -508,7 +512,12 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
     MetroFold(tr("Квоты источников", "Source quotas"), quotasOpen, tr("Месяц / день", "Monthly / daily")) { quotasOpen = !quotasOpen }
     if (quotasOpen) {
         var quotaTick by remember { mutableStateOf(0) }
-        val quotaRows = remember(saved, quotaTick) { viewModel.monthlyQuotaRows() }
+        val quotaRows by produceState(viewModel.monthlyQuotaRows(), saved, quotaTick) {
+            while (true) {
+                value = viewModel.monthlyQuotaRows()
+                kotlinx.coroutines.delay(3_000L)
+            }
+        }
         var editingRow by remember { mutableStateOf<com.skyguard.flight.SourceQuotaRow?>(null) }
         var limitInput by remember { mutableStateOf("") }
         var usedInput by remember { mutableStateOf("") }
@@ -518,15 +527,21 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
                 tr("Нажмите на источник, чтобы задать свой расширенный лимит.", "Tap a source to set your own custom limit."),
                 style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted,
             )
-            quotaRows.forEach { row ->
+            quotaRows.forEachIndexed { index, row ->
+                val feed = Feed.forCounter(row.key)
+                if (feed != null && (index == 0 || Feed.forCounter(quotaRows[index - 1].key)?.group != feed.group)) {
+                    Text(feed.group.title(), style = MaterialTheme.typography.titleSmall)
+                }
                 val frac = (row.used.toFloat() / row.limit.coerceAtLeast(1)).coerceIn(0f, 1f)
                 val barColor = when {
                     frac >= 0.95f -> SkyTheme.colors.bad
                     frac >= 0.8f -> SkyTheme.colors.warn
                     else -> MaterialTheme.colorScheme.primary
                 }
-                val period = if (row.isDaily) tr("/день", "/day") else tr("/мес", "/mo")
+                val period = if (row.key == "skylink") "" else if (row.isDaily) tr("/день", "/day") else tr("/мес", "/mo")
                 val metaSuffix = listOfNotNull(
+                    tr("Оценка в единицах", "Estimated units").takeIf { feed == Feed.RAPID },
+                    tr("Лимит на 30 дней", "30-day limit").takeIf { row.key == "skylink" },
                     row.serverRemaining?.let { tr("ост. %1\$s", "left %1\$s").format(java.util.Locale.ROOT, it) },
                     row.resetDay?.let { tr("сброс %1\$s-го", "resets day %1\$s").format(java.util.Locale.ROOT, it) },
                 ).joinToString(" · ")
@@ -572,18 +587,18 @@ private fun KeysSection(viewModel: FlightDashboardViewModel, saved: ApiKeys, dra
                         androidx.compose.material3.OutlinedTextField(
                             value = limitInput,
                             onValueChange = { limitInput = it.filter(Char::isDigit).take(7) },
-                            label = { Text(if (target.isDaily) tr("Лимит в день", "Daily limit") else tr("Лимит в месяц", "Monthly limit")) },
+                            label = { Text(if (target.key == "skylink") tr("Лимит на 30 дней", "30-day limit") else if (target.isDaily) tr("Лимит в день", "Daily limit") else tr("Лимит в месяц", "Monthly limit")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         androidx.compose.material3.OutlinedTextField(
                             value = usedInput,
                             onValueChange = { usedInput = it.filter(Char::isDigit).take(7) },
-                            label = { Text(tr("Уже потрачено в этом периоде", "Already used this period")) },
+                            label = { Text(if (target.key == "skylink") tr("Использовано на этом устройстве", "Used on this device") else tr("Уже потрачено в этом периоде", "Already used this period")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        if (!target.isDaily) {
+                        if (!target.isDaily && target.key != "skylink") {
                             androidx.compose.material3.OutlinedTextField(
                                 value = resetDayInput,
                                 onValueChange = { resetDayInput = it.filter(Char::isDigit).take(2) },

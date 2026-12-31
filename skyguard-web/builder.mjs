@@ -1,5 +1,9 @@
 import {visaAvailable,visaScope} from './visa.mjs'
+import {tr} from './i18n.mjs'
+const skyLinkAbout=()=>tr('Статус рейса, терминалы, выход, стойки и лента багажа.', 'Flight status, terminals, gate, check-in desks and baggage belt.')
+const skyLinkTerms=()=>tr('Free — только для личного некоммерческого использования. Один запрос в секунду, 1 000 за 30 дней с первого запроса.', 'Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.')
 const modules={
+  get skylink(){return ['SkyLink',skyLinkAbout(),'Direct API',skyLinkTerms(),'https://skylinkapi.com/docs/']},
   calendar:['В календарь','Сохраните рейс файлом ICS. Изменения не синхронизируются.','Без ключа','Нажмите «В календарь» на сохранённом рейсе. Откройте файл ICS в календаре. Это копия плана без обновлений.'],
   map:['Схема пути','Увидите аэропорты и расстояние между ними. Это не трек самолёта.','Встроено','Схема между аэропортами из локального справочника. Координаты самолёта не запрашиваются.'],
   weather:['Погода','Проверьте температуру и ветер в обоих аэропортах. Повторное нажатие скроет прогноз.','Без ключа','Нажмите «Погода» в карточке. Open-Meteo получит координаты аэропортов. Кэш на 15 минут.','https://open-meteo.com/'],
@@ -12,7 +16,7 @@ const modules={
   visa:['Визы и документы','Офлайн-проверка виз, транзитных рисков, профиль документов и сверка MRZ. По умолчанию скрыто.','Без ключа','Локальный справочник (88 стран и территорий) и сверка MRZ без отправки данных на сервер. Пока модуль выключен, визовые элементы полностью скрыты из интерфейса.','https://www.iatatravelcentre.com/'],
   alerts:['Уведомления','Получайте сообщение в Telegram при изменении рейса. На публичном сайте недоступно.','Нужен сервер','Требуется разрешение владельца. В Mini App нажмите «Подписаться» в карточке. Для отключения откройте «Подписки Telegram». На локальном Node-стенде используйте /list и /stop. Отключение плитки только скрывает кнопку. Токен в браузер не вводите.','https://t.me/BotFather']
 }
-const presets={'Минимум':[],'В дороге':['map','weather','guest','logos','oag','variflight','yandex','sky'],'Все модули':Object.keys(modules)}
+const presets={'Минимум':[],'В дороге':['map','weather','guest','logos','oag','skylink','variflight','yandex','sky'],'Все модули':Object.keys(modules)}
 const storage='skyobs-modules-v1'
 const vfMigKey='skyobs-vf-independent-v1'
 const $=s=>document.querySelector(s)
@@ -22,12 +26,17 @@ try{
   if(Array.isArray(saved)){
     enabled.clear()
     for(const k of saved)if(Object.hasOwn(modules,k))enabled.add(k)
+    if(!localStorage.getItem('skyobs.skylink.enabled.v1')&&enabled.has('oag'))enabled.add('skylink')
     // One-time migration: until 4.0.40 VariFlight piggybacked on OAG. Keep it enabled once for existing keys/OAG users.
     if(!localStorage.getItem(vfMigKey)){
       const rawKeys=JSON.parse(localStorage.getItem('skyobs_keys_v1')||'{}')
       if(rawKeys?.variflight?.key||enabled.has('oag'))enabled.add('variflight')
       localStorage.setItem(storage,JSON.stringify([...enabled]))
       localStorage.setItem(vfMigKey,'1')
+    }
+    if(!localStorage.getItem('skyobs.skylink.enabled.v1')){
+      localStorage.setItem(storage,JSON.stringify([...enabled]))
+      localStorage.setItem('skyobs.skylink.enabled.v1','1')
     }
   }else if(!localStorage.getItem(vfMigKey)){
     localStorage.setItem(vfMigKey,'1')
@@ -43,7 +52,7 @@ export function setupBuilder(apply,hosted,hasKey,paint){
     $('#count').textContent=picks.length+' из '+available(Object.keys(modules)).length
     for(const el of $('#sample').querySelectorAll('[data-module]'))el.hidden=!picks.includes(el.dataset.module)
     $('#badges').replaceChildren()
-    for(const k of ['calendar','guest','logos','oag','variflight','yandex','sky','visa','alerts'])if(picks.includes(k)){
+    for(const k of ['calendar','guest','logos','oag','skylink','variflight','yandex','sky','visa','alerts'])if(picks.includes(k)){
       const part=document.createElement('span')
       part.textContent=modules[k][0]
       $('#badges').append(part)

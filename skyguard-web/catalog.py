@@ -125,7 +125,29 @@ for code,city_ru,name_ru in [
     read('airport-data-sources.txt')+'\n'+read('aviation-registry-sources.txt').split('Airline display accents')[0],encoding='utf8')
 print(len(airports),len(airlines),len(brands),len(marks),len(ru),len(lines))
 
-# Time zones alone, small enough for the Pages Worker, which has no access to the whole catalog.
+# Compact ICAO resolver for SkyLink status replies. Ignore ambiguous identifiers.
+def sky_link_codes(airports):
+    ids={}
+    for code,entry in airports.items():
+        ident=entry[5]
+        if re.fullmatch('[A-Z]{4}',ident or '') and re.fullmatch('[A-Z]{3}',code):
+            ids[ident]=code if ident not in ids else None
+    return ''.join(a+b for a,b in sorted(ids.items()) if b)
+
+def sky_link_resolver(airports):
+    return ("let skyLinkIds\n"
+            "export function skyLinkPort(raw){\n"
+            "  const code=String(raw??'').trim().toUpperCase()\n"
+            "  if(/^[A-Z]{3}$/.test(code))return airportZone(code)?code:null\n"
+            "  if(!skyLinkIds){\n"
+            "    const pairs='"+sky_link_codes(airports)+"'\n"
+            "    skyLinkIds=new Map()\n"
+            "    for(let i=0;i<pairs.length;i+=7)skyLinkIds.set(pairs.slice(i,i+4),pairs.slice(i+4,i+7))\n"
+            "  }\n"
+            "  return skyLinkIds.get(code)\n"
+            "}\n")
+
+# Time zones and ICAO aliases for the Pages Worker.
 zones={}
 for code,airport in airports.items(): zones.setdefault(airport[2],[]).append(code)
 (base/'airport-zones.mjs').write_text(
@@ -138,4 +160,4 @@ for code,airport in airports.items(): zones.setdefault(airport[2],[]).append(cod
     "    for(const [zone,codes] of Object.entries(zoneAirports))for(let i=0;i<codes.length;i+=3)zoneByAirport.set(codes.slice(i,i+3),zone)\n"
     "  }\n"
     "  return zoneByAirport.get(code)\n"
-    "}\n",'utf8')
+    "}\n"+sky_link_resolver(airports),'utf8')

@@ -1,0 +1,30 @@
+<ru-RU>
+Исправили поиск коротких номеров рейсов в SkyLink. Теперь TK2 и TK 0002 обрабатываются одинаково. Если рейс не найден, приложение подскажет, какую дату вылета проверить.
+
+Для рейсов SU 6000–6999 теперь показываем название и логотип авиакомпании «Россия». Посадочные SU и FV привязываются к рейсу при совпадении номера, даты и маршрута. Номер на талоне и штрихкод остаются прежними.
+</ru-RU>
+<en-US>
+Fixed searches for short flight numbers in SkyLink. TK2 and TK 0002 now work the same way. If no flight is found, the app tells you which departure date to check.
+
+Flights SU 6000–6999 now show the Rossiya Airlines name and logo. SU and FV boarding passes are linked when the flight digits, date and route match. The original flight number and barcode stay unchanged.
+</en-US>
+<de-DE>
+Die Suche nach kurzen Flugnummern in SkyLink wurde korrigiert. TK2 und TK 0002 werden jetzt gleich behandelt. Bei fehlenden Treffern hilft ein Hinweis zum Abflugdatum.
+
+Bei Flügen SU 6000–6999 erscheinen nun Name und Logo von Rossiya Airlines. SU- und FV-Bordkarten werden bei gleicher Ziffernfolge, gleichem Datum und gleicher Strecke zugeordnet. Flugnummer und Barcode auf der Bordkarte bleiben unverändert.
+</de-DE>
+<es-ES>
+Corregimos la búsqueda de números de vuelo cortos en SkyLink. TK2 y TK 0002 ahora se reconocen por igual. Si no hay resultados, la app indica qué fecha de salida comprobar.
+
+Los vuelos SU 6000–6999 muestran el nombre y el logotipo de Rossiya Airlines. Las tarjetas de embarque SU y FV se vinculan si coinciden las cifras del vuelo, la fecha y la ruta. El número original y el código de barras se conservan.
+</es-ES>
+<hr>
+Ispravili smo pretraživanje kratkih brojeva letova u SkyLinku. TK2 i TK 0002 sada se prepoznaju jednako. Ako let nije pronađen, aplikacija će vam pokazati koji datum polaska provjeriti.
+
+Letovi SU 6000–6999 sada prikazuju naziv i logotip tvrtke Rossiya Airlines. Ukrcajne propusnice SU i FV povezuju se s letom ako se podudaraju znamenke broja leta, datum i ruta. Izvorni broj leta i crtični kod ostaju isti.
+</hr>
+<sr>
+Исправили смо претрагу кратких бројева летова у сервису SkyLink. Ознаке TK2 и TK 0002 сада се препознају на исти начин. Ако лет није пронађен, апликација ће вам показати који датум поласка да проверите.
+
+Летови SU 6000–6999 сада приказују назив и логотип компаније Rossiya Airlines. Карте за укрцавање SU и FV повезују се са летом ако се подударају цифре броја лета, датум и рута. Изворни број лета и бар-код остају исти.
+</sr>

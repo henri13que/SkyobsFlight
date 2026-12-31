@@ -377,7 +377,7 @@
     <string name="flight_progress_estimate">U letu (procj. %1$d%%)</string>
     <string name="flight_removed">Let %1$s uklonjen</string>
     <string name="flight_restored">Let vraćen</string>
-    <string name="flight_search_enable_sources">Podesite AeroDataBox, AviationStack ili Yandex Schedules u podešavanjima izvora.</string>
+    <string name="flight_search_enable_sources">Podesite SkyLink, OAG, AeroDataBox / VariFlight u podešavanjima izvora.</string>
     <string name="flight_widget_desc">Aktivan let, traka napretka, izlaz/traka za prtljag, prebacivanje letova i karta za ukrcavanje jednim dodirom.</string>
     <string name="flight_widget_name">SkyObs · Let</string>
     <string name="fm_arr_marker">Dolazak · %1$s</string>

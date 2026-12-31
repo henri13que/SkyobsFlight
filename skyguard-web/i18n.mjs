@@ -87,6 +87,13 @@ export const WEB_DICT = {
 
 // Comprehensive RU -> EN phrase map for static HTML and dynamic DOM content.
 export const RU_TO_EN_EXACT = {
+  "Источники и подключение": "Sources and setup",
+  "Статус рейса, терминалы, выход, стойки и лента багажа.": "Flight status, terminals, gate, check-in desks and baggage belt.",
+  "Free — только для личного некоммерческого использования. Один запрос в секунду, 1 000 за 30 дней с первого запроса.": "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.",
+  "Введите личный ключ Direct API, номер рейса и дату вылета.": "Enter your personal Direct API key, flight number and departure date.",
+  "Лимит на 30 дней": "30-day limit",
+  "Использовано на этом устройстве": "Used on this device",
+  "Лимит исчерпан или источник временно на паузе.": "Limit reached or source temporarily paused.",
   'Форма интерфейса': 'Interface shape',
   'Чёткие линии': 'Clean lines',
   'Мягкие формы': 'Soft curves',
@@ -617,6 +624,7 @@ function syncObserver(doc, lang) {
 // title / placeholder / aria-label attributes are matched after whitespace is collapsed.
 // The settings dialogs (UNTRANSLATED_DIALOGS) are translated by translateTree instead.
 export const STATIC_EN = {
+  "Источники и подключение": "Sources and setup",
   'Аэропорты': 'Airports',
   'Политика конфиденциальности': 'Privacy Policy',
   'Сообщить об ошибке': 'Report an issue',

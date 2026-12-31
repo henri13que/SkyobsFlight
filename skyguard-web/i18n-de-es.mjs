@@ -132,3 +132,67 @@ Object.assign(DE_ES_PACKS["es"], {
   "Search with VariFlight": "Buscar con VariFlight",
   "Position updates do not use VariFlight. Manual searches and detail checks use your VariFlight quota.": "La posición se actualiza sin VariFlight. Las búsquedas manuales y las consultas de datos consumen tu cuota de VariFlight."
 })
+
+Object.assign(DE_ES_PACKS["de"],{"Until boarding starts": "Bis zum Boardingbeginn", "Until departure": "Bis Abflug", "Until arrival": "Bis Ankunft", "Offline": "Offline", "Saved status": "Gespeicherter Status", "No response from source": "Keine Antwort der Datenquelle", "Estimated time": "Geschätzte Zeit", "Seat": "Sitzplatz"})
+
+Object.assign(DE_ES_PACKS["es"],{"Until boarding starts": "Hasta el inicio del embarque", "Until departure": "Hasta la salida", "Until arrival": "Hasta la llegada", "Offline": "Sin conexión", "Saved status": "Estado guardado", "No response from source": "La fuente no responde", "Estimated time": "Hora estimada", "Seat": "Asiento"})
+
+Object.assign(DE_ES_PACKS["de"],{"Flight status, terminals, gate, check-in desks and baggage belt.": "Flugstatus, Terminals, Gate, Check-in-Schalter und Gepäckband.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.": "Free ist nur für private, nicht kommerzielle Zwecke. Eine Anfrage pro Sekunde, 1.000 in 30 Tagen ab der ersten Anfrage.", "Enter your personal Direct API key, flight number and departure date.": "Persönlichen Direct API-Schlüssel, Flugnummer und Abflugdatum eingeben.", "30-day limit": "Limit für 30 Tage", "Used on this device": "Auf diesem Gerät verbraucht", "Limit reached or source temporarily paused.": "Limit erreicht oder Quelle vorübergehend pausiert."})
+
+Object.assign(DE_ES_PACKS["es"],{"Flight status, terminals, gate, check-in desks and baggage belt.": "Estado del vuelo, terminales, puerta, mostradores y cinta de equipaje.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.": "Free es solo para uso personal y no comercial. Una consulta por segundo y 1.000 por cada 30 días desde la primera consulta.", "Enter your personal Direct API key, flight number and departure date.": "Introduce tu clave personal de Direct API, el número de vuelo y la fecha de salida.", "30-day limit": "Límite de 30 días", "Used on this device": "Consumo en este dispositivo", "Limit reached or source temporarily paused.": "Límite alcanzado o fuente en pausa temporal."})
+Object.assign(DE_ES_PACKS["de"],{
+  "No matching flight. Check the local departure date.": "Kein passender Flug. Prüfen Sie das Ortsdatum am Abflughafen.",
+  "Rossiya Airlines": "Rossiya Airlines",
+  "Sources and setup": "Datenquellen und Einrichtung",
+  "Free without a key": "Kostenlos ohne Schlüssel",
+  "Free with a key": "Kostenlos mit Schlüssel",
+  "Paid and trial plans": "Bezahl- und Testtarife",
+  "How flight details are updated": "So werden Flugdaten aktualisiert",
+  "Turning a source off stops new requests. Keys and saved data stay on this device.": "Beim Ausschalten stoppen neue Anfragen. Schlüssel und gespeicherte Daten bleiben auf diesem Gerät.",
+  "On Android, flight number search combines results from connected sources. On the web, you choose one source.": "Android kombiniert bei der Flugnummernsuche die Ergebnisse verbundener Quellen. Im Web wählen Sie eine Quelle aus.",
+  "We match the flight, date and route. An estimate never replaces a confirmed time.": "Flug, Datum und Strecke müssen übereinstimmen. Eine Prognose ersetzt keine bestätigte Zeit.",
+  "SkyLink checks the gate before departure, then departure, arrival and the baggage belt. Each stage allows one automatic check.": "SkyLink prüft vor dem Abflug das Gate, dann Abflug, Ankunft und Gepäckband. Pro Phase ist eine automatische Abfrage möglich.",
+  "Live positions. If one receiver network has no signal, we check the other.": "Live-Positionen. Fehlt einem Empfängernetz das Signal, prüfen wir das andere.",
+  "Airport observations, including visibility and wind.": "Messwerte am Flughafen, darunter Sichtweite und Wind.",
+  "Departure and arrival forecasts and air quality.": "Vorhersagen für Abflug und Ankunft sowie Luftqualität.",
+  "Schedules and airport boards, even before departure is confirmed.": "Flugpläne und Anzeigetafeln, auch vor Bestätigung des Abflugs.",
+  "Positions by aircraft address and flight history where available.": "Positionen über die Flugzeugadresse und Flugverlauf bei verfügbarem Zugriff.",
+  "Aircraft model and registration. Repeated automatic status checks are limited to save units.": "Flugzeugtyp und Kennzeichen. Automatische Statusabfragen werden begrenzt, um Einheiten zu sparen.",
+  "Scheduled and revised times, terminal and gate. Useful for schedule changes.": "Geplante und aktualisierte Zeiten, Terminal und Gate bei Flugplanänderungen.",
+  "Live boards and status updates when other sources lack details.": "Live-Anzeigen und Status, wenn Angaben anderer Quellen fehlen.",
+  "An extra manual flight check using credits.": "Zusätzliche manuelle Flugabfrage gegen Guthaben.",
+  "Connection options and airport reference data.": "Umsteigemöglichkeiten und Flughafendaten.",
+  "Source limits": "Limits der Datenquellen",
+  "Requests this session": "Anfragen dieser Sitzung",
+  "Setup": "Einrichtung",
+  "Access settings": "Zugriffseinstellungen",
+  "Estimated units": "Geschätzte Einheiten"
+})
+Object.assign(DE_ES_PACKS["es"],{
+  "No matching flight. Check the local departure date.": "No se ha encontrado el vuelo. Comprueba la fecha local de salida.",
+  "Rossiya Airlines": "Rossiya Airlines",
+  "Sources and setup": "Fuentes y configuración",
+  "Free without a key": "Gratis sin clave",
+  "Free with a key": "Gratis con clave",
+  "Paid and trial plans": "Planes de pago y de prueba",
+  "How flight details are updated": "Cómo se actualizan los datos del vuelo",
+  "Turning a source off stops new requests. Keys and saved data stay on this device.": "Al desactivar una fuente se detienen las nuevas consultas. Las claves y los datos guardados permanecen en el dispositivo.",
+  "On Android, flight number search combines results from connected sources. On the web, you choose one source.": "En Android, la búsqueda por número de vuelo combina las fuentes conectadas. En la web eliges una fuente.",
+  "We match the flight, date and route. An estimate never replaces a confirmed time.": "Comprobamos el vuelo, la fecha y la ruta. Una estimación nunca sustituye una hora confirmada.",
+  "SkyLink checks the gate before departure, then departure, arrival and the baggage belt. Each stage allows one automatic check.": "SkyLink comprueba la puerta antes de la salida, luego la salida, la llegada y la cinta de equipaje. Hay una consulta automática por etapa como máximo.",
+  "Live positions. If one receiver network has no signal, we check the other.": "Posiciones en directo. Si una red de receptores no tiene señal, consultamos la otra.",
+  "Airport observations, including visibility and wind.": "Observaciones del aeropuerto, incluidas la visibilidad y el viento.",
+  "Departure and arrival forecasts and air quality.": "Previsiones de salida y llegada y calidad del aire.",
+  "Schedules and airport boards, even before departure is confirmed.": "Horarios y paneles del aeropuerto, incluso antes de confirmar la salida.",
+  "Positions by aircraft address and flight history where available.": "Posiciones por dirección de aeronave e historial de vuelos según el acceso.",
+  "Aircraft model and registration. Repeated automatic status checks are limited to save units.": "Modelo y matrícula. Limitamos las consultas automáticas de estado para ahorrar unidades.",
+  "Scheduled and revised times, terminal and gate. Useful for schedule changes.": "Horas previstas y actualizadas, terminal y puerta cuando cambia el horario.",
+  "Live boards and status updates when other sources lack details.": "Paneles en directo y estado cuando faltan datos de otras fuentes.",
+  "An extra manual flight check using credits.": "Consulta manual adicional del vuelo con créditos.",
+  "Connection options and airport reference data.": "Opciones de conexión y datos de aeropuertos.",
+  "Source limits": "Límites de las fuentes",
+  "Requests this session": "Consultas de esta sesión",
+  "Setup": "Configuración",
+  "Access settings": "Ajustes de acceso",
+  "Estimated units": "Unidades estimadas"
+})

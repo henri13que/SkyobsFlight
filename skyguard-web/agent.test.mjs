@@ -1206,3 +1206,66 @@ test('4.0.39 Wave 1A: multicolor tail logos stay original with clash badge and d
  assert.equal(lhPx.tintable,true)
  assert.equal(carrierMarkNeedsLightBadge(lhPx,'#05164D'),false)
 })
+
+test('auto poll persists the shared budget across providers, ticks and failed attempts',async()=>{
+ const dep=Date.UTC(2026,11,23,15)
+ for(const mode of ['oag','vf','both','both-two']){
+  const both=mode.startsWith('both'),cap=mode==='both-two'?2:1
+  const {call,env,db}=await fixture({OAG_KEY:mode==='vf'?'':'fixture',VARIFLIGHT_MCP_KEY:mode==='oag'?'':'fixture-offline',AUTO_POLL_DAILY_CAP:String(cap)})
+  await call({op:'create',owner,token,code,card:{number:'TK414',from:'VKO',to:'IST',departure:dep,arrival:dep+14400000,updated:dep-21600000}},dep-21600000)
+  db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'555')
+  db.exec('UPDATE streams SET boarding_boost=1')
+  const calls=[]
+  for(const min of [60,40,20]){
+   await runAutoPoll(env.AGENT_DB,env,dep-min*60000,async(url,init)=>{
+    calls.push(init.body?JSON.parse(init.body).method:'oag')
+    return new Response(null,{status:503})
+   },async()=>true)
+  }
+  assert.deepEqual(calls,both&&cap===2?['oag','tools/call']:[mode==='vf'?'tools/call':'oag'])
+  assert.equal(db.prepare('SELECT count FROM auto_poll_quota').get().count,cap)
+  assert.equal(db.prepare('SELECT vf_polls FROM auto_poll').get().vf_polls,Number(calls.includes('tools/call')))
+ }
+})
+
+test('boarding, departure, arrival and offline labels on all ten locales',async()=>{
+ const {preFlightCountdown,liveWeatherWords,carrierMarkNeedsLightBadge}=await import('./agent.mjs')
+ const {tr,SUPPORTED_LANGS}=await import('./i18n.mjs')
+ const expected={"ru": ["До начала посадки", "До вылета", "До прилёта", "Без сети", "Сохранённый статус", "Нет ответа от источника", "Время расчётное", "Место"], "en": ["Until boarding starts", "Until departure", "Until arrival", "Offline", "Saved status", "No response from source", "Estimated time", "Seat"], "de": ["Bis zum Boardingbeginn", "Bis Abflug", "Bis Ankunft", "Offline", "Gespeicherter Status", "Keine Antwort der Datenquelle", "Geschätzte Zeit", "Sitzplatz"], "es": ["Hasta el inicio del embarque", "Hasta la salida", "Hasta la llegada", "Sin conexión", "Estado guardado", "La fuente no responde", "Hora estimada", "Asiento"], "hr": ["Do početka ukrcaja", "Do polijetanja", "Do dolaska", "Bez mreže", "Spremljeni status", "Izvor ne odgovara", "Procijenjeno vrijeme", "Sjedalo"], "bs": ["Do početka ukrcavanja", "Do polijetanja", "Do dolaska", "Bez mreže", "Sačuvani status", "Izvor ne odgovara", "Procijenjeno vrijeme", "Sjedište"], "sr-Latn": ["Do početka ukrcavanja", "Do poletanja", "Do dolaska", "Bez mreže", "Sačuvani status", "Izvor ne odgovara", "Procenjeno vreme", "Sedište"], "sr": ["До почетка укрцавања", "До полетања", "До доласка", "Без мреже", "Сачувани статус", "Извор не одговара", "Процењено време", "Седиште"], "cnr-Latn": ["Do početka ukrcavanja", "Do polijetanja", "Do dolaska", "Bez mreže", "Sačuvani status", "Izvor ne odgovara", "Procijenjeno vrijeme", "Sjedište"], "cnr-Cyrl": ["До почетка укрцавања", "До полијетања", "До доласка", "Без мреже", "Сачувани статус", "Извор не одговара", "Процијењено вријеме", "Сједиште"]}
+ for(const lang of SUPPORTED_LANGS){
+  const labels=expected[lang]
+  assert.ok(preFlightCountdown(3600000,0,'',lang).startsWith('≈ '+labels[0]+' · '),lang)
+  assert.ok(preFlightCountdown(3600000,0,'Boarding',lang).startsWith(labels[1]+' · '),lang)
+  assert.equal(preFlightCountdown(0,1,'',lang),'')
+  for(const i of [2,3,4])assert.equal(tr(expected.ru[i],expected.en[i],lang),labels[i])
+  assert.match(liveWeatherWords('🌨️ Небольшой снег · -2°C',lang),/^[\p{L}].*-2°C/u)
+ }
+ assert.equal(carrierMarkNeedsLightBadge({hasOpaqueCorners:true},'#005DAA'),false)
+})
+
+test('previously shared SU 6xxx links display Rossiya and keep the marketing number',async()=>{
+ const {forClient,showTracking,flightBrandCode,airlineBrand}=await import('./agent.mjs')
+ const {SUPPORTED_LANGS}=await import('./i18n.mjs')
+ const catalog={airports:{},airlines:{SU:'Aeroflot',FV:'Rossiya'}}
+ for(const n of ['SU6000','su 06123','SU6999','SU-6999A','FV6123','AFL6123','SDM6123']){
+  assert.equal(flightBrandCode(n),'FV')
+  assert.deepEqual(airlineBrand(n,'Aeroflot',catalog),airlineBrand('FV6123','Rossiya',catalog))
+ }
+ for(const n of ['SU5999','SU7000','SU600','SU61234','SU60'])assert.equal(flightBrandCode(n),'SU')
+ const shared=forClient({...card,number:'SU6123'},catalog)
+ assert.equal(shared.airline,'Rossiya')
+ assert.equal(shared.number,'SU6123')
+ const prev=globalThis.document
+ try{
+  for(const lang of SUPPORTED_LANGS){
+   const fields=[]
+   const node=()=>({append(el){fields.push(el)},prepend(el){fields.push(el)},style:{setProperty(){}}})
+   globalThis.document={createElement:node}
+   showTracking(node(),{...shared,airline:'Aeroflot',operatingCarrier:'FV'},catalog,'',false,{lang,logos:false,map:false})
+   const text=fields.map(e=>e.textContent).join(' ')
+   assert.match(text,/SU6123/)
+   assert.equal(text.split(lang==='ru'?'Россия':'Rossiya Airlines').length,2,lang)
+   assert.doesNotMatch(text,/Aeroflot/)
+  }
+ }finally{globalThis.document=prev}
+})

@@ -20,3 +20,13 @@ test('boarding shortcut keeps every passenger and the matching connection', () =
   assert.deepEqual(matches.map(p=>p.seat),['12A','14C'])
   assert.equal(connection.seat,'12A')
 })
+
+test('Rossiya SU/FV pass aliases preserve the actual leg and original barcode', () => {
+  const su = {...pass,number:'SU 06123'}
+  const fv = {...row,number:'FV6123'}
+  assert.deepEqual(passesForFlight([su],fv,date),[su])
+  assert.deepEqual(passesForFlight([{...pass,number:'SDM6123'}],su,date).map(p=>p.raw),[pass.raw])
+  for(const changes of [{number:'SU6124'},{number:'SU6123A'},{date:'2030-02-17'},{from:'ORY'},{to:'SIN'},{archivedAt:1}])
+    assert.deepEqual(passesForFlight([{...su,...changes}],fv,date),[])
+  assert.deepEqual(passesForFlight([{...pass,number:'SU5999'}],{...row,number:'FV5999'},date),[])
+})

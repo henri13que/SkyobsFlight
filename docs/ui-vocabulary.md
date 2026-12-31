@@ -137,3 +137,13 @@
 - Для проверки указываем платформу, язык, светлую или тёмную тему, форму Clean или Soft и размер шрифта.
 
 В Android общие элементы находятся в [UiKit.kt](../app/src/main/java/com/skyguard/flight/ui/UiKit.kt) и [Metro.kt](../app/src/main/java/com/skyguard/flight/ui/Metro.kt), оформление — в [ui/theme](../app/src/main/java/com/skyguard/flight/ui/theme). В Web ориентиры — [index.html](../skyguard-web/index.html), [style.css](../skyguard-web/style.css) и [theme.js](../skyguard-web/theme.js). Названия в этом словаре служат для обсуждения и не меняют надписи в приложении.
+
+## Статус рейса · 4.0.42
+
+| Компонент | Назначение | Реализация |
+|---|---|---|
+| Капсула рейса | Самая узкая системная строка с выходом и местом | Android LiveChipRotation и formatLiveChipText. На Web персональное место в общую ссылку не передаётся |
+| Значок этапа | Посадка, полёт, снижение, багаж | Android FlightLiveNotifications и ic_stat_boarding. На Web этап обозначен текстом в showTracking |
+| Актуальность рейса | Отдельно состояние сети и время получения статуса | LiveStatus.kt, FlightFreshnessAndGrouping.kt, agent.mjs |
+| Погода в статусе | Описание словами и температура в аэропорту текущего этапа | liveWords, liveWeatherWords |
+| Счётчик SkyLink | Локальный расход и редактируемый предел запросов за 30 дней | SettingsHub.kt, RequestBudgetInterceptor.kt, sources.mjs, api-client.mjs |

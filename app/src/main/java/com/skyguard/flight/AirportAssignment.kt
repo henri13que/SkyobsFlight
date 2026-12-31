@@ -3,7 +3,7 @@ package com.skyguard.flight
 import java.util.concurrent.TimeUnit
 
 enum class AirportAssignmentSource {
-    AERODATABOX, AVIATIONSTACK, YANDEX, VARIFLIGHT, OAG;
+    AERODATABOX, AVIATIONSTACK, YANDEX, VARIFLIGHT, OAG, SKYLINK;
 
     internal val isOperational: Boolean get() = this != YANDEX
 }

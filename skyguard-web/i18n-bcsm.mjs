@@ -559,3 +559,195 @@ Object.assign(BCSM_PACKS["sr"], {
   "Search with VariFlight": "Претражи преко услуге VariFlight",
   "Position updates do not use VariFlight. Manual searches and detail checks use your VariFlight quota.": "Положај авиона ажурира се без услуге VariFlight. Ручне претраге и провере података троше квоту услуге VariFlight."
 })
+
+Object.assign(BCSM_PACKS["hr"],{"Until boarding starts": "Do početka ukrcaja", "Until departure": "Do polijetanja", "Until arrival": "Do dolaska", "Offline": "Bez mreže", "Saved status": "Spremljeni status", "No response from source": "Izvor ne odgovara", "Estimated time": "Procijenjeno vrijeme", "Seat": "Sjedalo"})
+
+Object.assign(BCSM_PACKS["bs"],{"Until boarding starts": "Do početka ukrcavanja", "Until departure": "Do polijetanja", "Until arrival": "Do dolaska", "Offline": "Bez mreže", "Saved status": "Sačuvani status", "No response from source": "Izvor ne odgovara", "Estimated time": "Procijenjeno vrijeme", "Seat": "Sjedište"})
+
+Object.assign(BCSM_PACKS["sr-Latn"],{"Until boarding starts": "Do početka ukrcavanja", "Until departure": "Do poletanja", "Until arrival": "Do dolaska", "Offline": "Bez mreže", "Saved status": "Sačuvani status", "No response from source": "Izvor ne odgovara", "Estimated time": "Procenjeno vreme", "Seat": "Sedište"})
+
+Object.assign(BCSM_PACKS["sr"],{"Until boarding starts": "До почетка укрцавања", "Until departure": "До полетања", "Until arrival": "До доласка", "Offline": "Без мреже", "Saved status": "Сачувани статус", "No response from source": "Извор не одговара", "Estimated time": "Процењено време", "Seat": "Седиште"})
+
+Object.assign(BCSM_PACKS["cnr-Latn"],{"Until boarding starts": "Do početka ukrcavanja", "Until departure": "Do polijetanja", "Until arrival": "Do dolaska", "Offline": "Bez mreže", "Saved status": "Sačuvani status", "No response from source": "Izvor ne odgovara", "Estimated time": "Procijenjeno vrijeme", "Seat": "Sjedište"})
+
+Object.assign(BCSM_PACKS["cnr-Cyrl"],{"Until boarding starts": "До почетка укрцавања", "Until departure": "До полијетања", "Until arrival": "До доласка", "Offline": "Без мреже", "Saved status": "Сачувани статус", "No response from source": "Извор не одговара", "Estimated time": "Процијењено вријеме", "Seat": "Сједиште"})
+
+Object.assign(BCSM_PACKS["hr"],{"Flight status, terminals, gate, check-in desks and baggage belt.": "Status leta, terminali, izlaz, šalteri za prijavu i traka za prtljagu.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.": "Free je samo za osobnu, nekomercijalnu upotrebu. Jedan upit u sekundi, 1.000 u 30 dana od prvog upita.", "Enter your personal Direct API key, flight number and departure date.": "Unesite osobni ključ za Direct API, broj leta i datum polaska.", "30-day limit": "Ograničenje za 30 dana", "Used on this device": "Iskorišteno na ovom uređaju", "Limit reached or source temporarily paused.": "Dosegnuto je ograničenje ili izvor privremeno nije dostupan."})
+
+Object.assign(BCSM_PACKS["bs"],{"Flight status, terminals, gate, check-in desks and baggage belt.": "Status leta, terminali, izlaz, šalteri za prijavu i traka za prtljag.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.": "Free je samo za ličnu, nekomercijalnu upotrebu. Jedan upit u sekundi, 1.000 u 30 dana od prvog upita.", "Enter your personal Direct API key, flight number and departure date.": "Unesite lični ključ za Direct API, broj leta i datum polaska.", "30-day limit": "Ograničenje za 30 dana", "Used on this device": "Iskorišteno na ovom uređaju", "Limit reached or source temporarily paused.": "Dostignuto je ograničenje ili je izvor privremeno pauziran."})
+
+Object.assign(BCSM_PACKS["sr-Latn"],{"Flight status, terminals, gate, check-in desks and baggage belt.": "Status leta, terminali, izlaz, šalteri za prijavu i traka za prtljag.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.": "Free je samo za ličnu, nekomercijalnu upotrebu. Jedan zahtev u sekundi, 1.000 tokom 30 dana od prvog zahteva.", "Enter your personal Direct API key, flight number and departure date.": "Unesite lični ključ za Direct API, broj leta i datum polaska.", "30-day limit": "Ograničenje za 30 dana", "Used on this device": "Iskorišćeno na ovom uređaju", "Limit reached or source temporarily paused.": "Dostignuto je ograničenje ili je izvor privremeno pauziran."})
+
+Object.assign(BCSM_PACKS["sr"],{"Flight status, terminals, gate, check-in desks and baggage belt.": "Статус лета, терминали, излаз, шалтери за пријаву и трака за пртљаг.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.": "Free је само за личну, некомерцијалну употребу. Један захтев у секунди, 1.000 током 30 дана од првог захтева.", "Enter your personal Direct API key, flight number and departure date.": "Унесите лични кључ за Direct API, број лета и датум поласка.", "30-day limit": "Ограничење за 30 дана", "Used on this device": "Искоришћено на овом уређају", "Limit reached or source temporarily paused.": "Достигнуто је ограничење или је извор привремено паузиран."})
+
+Object.assign(BCSM_PACKS["cnr-Latn"],{"Flight status, terminals, gate, check-in desks and baggage belt.": "Status leta, terminali, izlaz, šalteri za prijavu i traka za prtljag.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.": "Free je samo za ličnu, nekomercijalnu upotrebu. Jedan zahtjev u sekundi, 1.000 tokom 30 dana od prvog zahtjeva.", "Enter your personal Direct API key, flight number and departure date.": "Unesite lični ključ za Direct API, broj leta i datum polaska.", "30-day limit": "Ograničenje za 30 dana", "Used on this device": "Iskorišćeno na ovom uređaju", "Limit reached or source temporarily paused.": "Dostignuto je ograničenje ili je izvor privremeno pauziran."})
+
+Object.assign(BCSM_PACKS["cnr-Cyrl"],{"Flight status, terminals, gate, check-in desks and baggage belt.": "Статус лета, терминали, излаз, шалтери за пријаву и трака за пртљаг.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.": "Free је само за личну, некомерцијалну употребу. Један захтјев у секунди, 1.000 током 30 дана од првог захтјева.", "Enter your personal Direct API key, flight number and departure date.": "Унесите лични кључ за Direct API, број лета и датум поласка.", "30-day limit": "Ограничење за 30 дана", "Used on this device": "Искоришћено на овом уређају", "Limit reached or source temporarily paused.": "Достигнуто је ограничење или је извор привремено паузиран."})
+Object.assign(BCSM_PACKS["hr"],{
+  "No matching flight. Check the local departure date.": "Let nije pronađen. Provjerite lokalni datum polaska.",
+  "Rossiya Airlines": "Rossiya Airlines",
+  "Sources and setup": "Izvori i postavljanje",
+  "Free without a key": "Besplatno bez ključa",
+  "Free with a key": "Besplatno s ključem",
+  "Paid and trial plans": "Plaćeni i probni paketi",
+  "How flight details are updated": "Kako se ažuriraju podaci o letu",
+  "Turning a source off stops new requests. Keys and saved data stay on this device.": "Isključivanjem izvora zaustavljaju se novi upiti. Ključevi i spremljeni podaci ostaju na uređaju.",
+  "On Android, flight number search combines results from connected sources. On the web, you choose one source.": "Na Androidu pretraga po broju leta spaja rezultate povezanih izvora. Na webu birate jedan izvor.",
+  "We match the flight, date and route. An estimate never replaces a confirmed time.": "Provjeravamo let, datum i rutu. Procjena ne zamjenjuje potvrđeno vrijeme.",
+  "SkyLink checks the gate before departure, then departure, arrival and the baggage belt. Each stage allows one automatic check.": "SkyLink prije polaska provjerava izlaz, zatim polazak, dolazak i traku za prtljagu. U svakoj je fazi moguća jedna automatska provjera.",
+  "Live positions. If one receiver network has no signal, we check the other.": "Položaji uživo. Ako jedna mreža prijamnika nema signal, provjeravamo drugu.",
+  "Airport observations, including visibility and wind.": "Mjerenja u zračnoj luci, uključujući vidljivost i vjetar.",
+  "Departure and arrival forecasts and air quality.": "Prognoza za polazak i dolazak te kvaliteta zraka.",
+  "Schedules and airport boards, even before departure is confirmed.": "Raspored i ploče letova i prije potvrde polaska.",
+  "Positions by aircraft address and flight history where available.": "Položaj prema adresi zrakoplova i povijest letova ako je dostupna.",
+  "Aircraft model and registration. Repeated automatic status checks are limited to save units.": "Model i registracija zrakoplova. Ograničavamo ponovljene automatske provjere statusa radi uštede jedinica.",
+  "Scheduled and revised times, terminal and gate. Useful for schedule changes.": "Planirana i ažurirana vremena, terminal i izlaz pri promjeni rasporeda.",
+  "Live boards and status updates when other sources lack details.": "Ploče uživo i status kad nedostaju podaci iz drugih izvora.",
+  "An extra manual flight check using credits.": "Dodatna ručna provjera leta uz potrošnju bodova.",
+  "Connection options and airport reference data.": "Mogućnosti presjedanja i podaci o zračnim lukama.",
+  "Source limits": "Ograničenja izvora",
+  "Requests this session": "Upiti u ovoj sesiji",
+  "Setup": "Postavljanje",
+  "Access settings": "Postavke pristupa",
+  "Estimated units": "Procijenjene jedinice"
+})
+Object.assign(BCSM_PACKS["sr-Latn"],{
+  "No matching flight. Check the local departure date.": "Let nije pronađen. Proverite lokalni datum polaska.",
+  "Rossiya Airlines": "Rossiya Airlines",
+  "Sources and setup": "Izvori i povezivanje",
+  "Free without a key": "Besplatno bez ključa",
+  "Free with a key": "Besplatno sa ključem",
+  "Paid and trial plans": "Plaćeni i probni paketi",
+  "How flight details are updated": "Kako se ažuriraju podaci o letu",
+  "Turning a source off stops new requests. Keys and saved data stay on this device.": "Isključivanjem izvora zaustavljaju se novi upiti. Ključevi i sačuvani podaci ostaju na uređaju.",
+  "On Android, flight number search combines results from connected sources. On the web, you choose one source.": "Na Androidu pretraga po broju leta spaja rezultate povezanih izvora. Na vebu birate jedan izvor.",
+  "We match the flight, date and route. An estimate never replaces a confirmed time.": "Proveravamo let, datum i rutu. Procena ne zamenjuje potvrđeno vreme.",
+  "SkyLink checks the gate before departure, then departure, arrival and the baggage belt. Each stage allows one automatic check.": "SkyLink pre polaska proverava izlaz, zatim polazak, dolazak i traku za prtljag. U svakoj fazi moguća je jedna automatska provera.",
+  "Live positions. If one receiver network has no signal, we check the other.": "Položaji uživo. Ako jedna mreža prijemnika nema signal, proveravamo drugu.",
+  "Airport observations, including visibility and wind.": "Merenja na aerodromu, uključujući vidljivost i vetar.",
+  "Departure and arrival forecasts and air quality.": "Prognoza za polazak i dolazak i kvalitet vazduha.",
+  "Schedules and airport boards, even before departure is confirmed.": "Red letenja i aerodromske table i pre potvrde polaska.",
+  "Positions by aircraft address and flight history where available.": "Položaj prema adresi aviona i istorija letova ako je dostupna.",
+  "Aircraft model and registration. Repeated automatic status checks are limited to save units.": "Model i registracija aviona. Ograničavamo ponovljene automatske provere statusa radi uštede jedinica.",
+  "Scheduled and revised times, terminal and gate. Useful for schedule changes.": "Planirana i ažurirana vremena, terminal i izlaz pri promeni reda letenja.",
+  "Live boards and status updates when other sources lack details.": "Table uživo i status kada nedostaju podaci iz drugih izvora.",
+  "An extra manual flight check using credits.": "Dodatna ručna provera leta uz potrošnju bodova.",
+  "Connection options and airport reference data.": "Mogućnosti presedanja i podaci o aerodromima.",
+  "Source limits": "Ograničenja izvora",
+  "Requests this session": "Upiti u ovoj sesiji",
+  "Setup": "Povezivanje",
+  "Access settings": "Podešavanja pristupa",
+  "Estimated units": "Procenjene jedinice"
+})
+Object.assign(BCSM_PACKS["cnr-Latn"],{
+  "No matching flight. Check the local departure date.": "Let nije pronađen. Provjerite lokalni datum polaska.",
+  "Rossiya Airlines": "Rossiya Airlines",
+  "Sources and setup": "Izvori i povezivanje",
+  "Free without a key": "Besplatno bez ključa",
+  "Free with a key": "Besplatno sa ključem",
+  "Paid and trial plans": "Plaćeni i probni paketi",
+  "How flight details are updated": "Kako se ažuriraju podaci o letu",
+  "Turning a source off stops new requests. Keys and saved data stay on this device.": "Isključivanjem izvora zaustavljaju se novi upiti. Ključevi i sačuvani podaci ostaju na uređaju.",
+  "On Android, flight number search combines results from connected sources. On the web, you choose one source.": "Na Androidu pretraga po broju leta spaja rezultate povezanih izvora. Na vebu birate jedan izvor.",
+  "We match the flight, date and route. An estimate never replaces a confirmed time.": "Provjeravamo let, datum i rutu. Procjena ne zamjenjuje potvrđeno vrijeme.",
+  "SkyLink checks the gate before departure, then departure, arrival and the baggage belt. Each stage allows one automatic check.": "SkyLink prije polaska provjerava izlaz, zatim polazak, dolazak i traku za prtljag. U svakoj fazi moguća je jedna automatska provjera.",
+  "Live positions. If one receiver network has no signal, we check the other.": "Položaji uživo. Ako jedna mreža prijemnika nema signal, provjeravamo drugu.",
+  "Airport observations, including visibility and wind.": "Mjerenja na aerodromu, uključujući vidljivost i vjetar.",
+  "Departure and arrival forecasts and air quality.": "Prognoza za polazak i dolazak i kvalitet vazduha.",
+  "Schedules and airport boards, even before departure is confirmed.": "Red letenja i aerodromske table i prije potvrde polaska.",
+  "Positions by aircraft address and flight history where available.": "Položaj prema adresi aviona i istorija letova ako je dostupna.",
+  "Aircraft model and registration. Repeated automatic status checks are limited to save units.": "Model i registracija aviona. Ograničavamo ponovljene automatske provjere statusa radi uštede jedinica.",
+  "Scheduled and revised times, terminal and gate. Useful for schedule changes.": "Planirana i ažurirana vremena, terminal i izlaz pri promjeni reda letenja.",
+  "Live boards and status updates when other sources lack details.": "Table uživo i status kada nedostaju podaci iz drugih izvora.",
+  "An extra manual flight check using credits.": "Dodatna ručna provjera leta uz potrošnju bodova.",
+  "Connection options and airport reference data.": "Mogućnosti presijedanja i podaci o aerodromima.",
+  "Source limits": "Ograničenja izvora",
+  "Requests this session": "Upiti u ovoj sesiji",
+  "Setup": "Povezivanje",
+  "Access settings": "Podešavanja pristupa",
+  "Estimated units": "Procijenjene jedinice"
+})
+Object.assign(BCSM_PACKS["bs"],{
+  "No matching flight. Check the local departure date.": "Let nije pronađen. Provjerite lokalni datum polaska.",
+  "Rossiya Airlines": "Rossiya Airlines",
+  "Sources and setup": "Izvori i povezivanje",
+  "Free without a key": "Besplatno bez ključa",
+  "Free with a key": "Besplatno s ključem",
+  "Paid and trial plans": "Plaćeni i probni paketi",
+  "How flight details are updated": "Kako se ažuriraju podaci o letu",
+  "Turning a source off stops new requests. Keys and saved data stay on this device.": "Isključivanjem izvora zaustavljaju se novi upiti. Ključevi i sačuvani podaci ostaju na uređaju.",
+  "On Android, flight number search combines results from connected sources. On the web, you choose one source.": "Na Androidu pretraga po broju leta spaja rezultate povezanih izvora. Na webu birate jedan izvor.",
+  "We match the flight, date and route. An estimate never replaces a confirmed time.": "Provjeravamo let, datum i rutu. Procjena ne zamjenjuje potvrđeno vrijeme.",
+  "SkyLink checks the gate before departure, then departure, arrival and the baggage belt. Each stage allows one automatic check.": "SkyLink prije polaska provjerava izlaz, zatim polazak, dolazak i traku za prtljag. U svakoj fazi moguća je jedna automatska provjera.",
+  "Live positions. If one receiver network has no signal, we check the other.": "Položaji uživo. Ako jedna mreža prijemnika nema signal, provjeravamo drugu.",
+  "Airport observations, including visibility and wind.": "Mjerenja na aerodromu, uključujući vidljivost i vjetar.",
+  "Departure and arrival forecasts and air quality.": "Prognoza za polazak i dolazak i kvalitet zraka.",
+  "Schedules and airport boards, even before departure is confirmed.": "Red letenja i aerodromske table i prije potvrde polaska.",
+  "Positions by aircraft address and flight history where available.": "Položaj prema adresi aviona i historija letova ako je dostupna.",
+  "Aircraft model and registration. Repeated automatic status checks are limited to save units.": "Model i registracija aviona. Ograničavamo ponovljene automatske provjere statusa radi uštede jedinica.",
+  "Scheduled and revised times, terminal and gate. Useful for schedule changes.": "Planirana i ažurirana vremena, terminal i izlaz pri promjeni reda letenja.",
+  "Live boards and status updates when other sources lack details.": "Table uživo i status kada nedostaju podaci iz drugih izvora.",
+  "An extra manual flight check using credits.": "Dodatna ručna provjera leta uz potrošnju bodova.",
+  "Connection options and airport reference data.": "Mogućnosti presjedanja i podaci o aerodromima.",
+  "Source limits": "Ograničenja izvora",
+  "Requests this session": "Upiti u ovoj sesiji",
+  "Setup": "Povezivanje",
+  "Access settings": "Postavke pristupa",
+  "Estimated units": "Procijenjene jedinice"
+})
+Object.assign(BCSM_PACKS["cnr-Cyrl"],{
+  "No matching flight. Check the local departure date.": "Лет није пронађен. Провјерите локални датум поласка.",
+  "Rossiya Airlines": "Rossiya Airlines",
+  "Sources and setup": "Извори и повезивање",
+  "Free without a key": "Бесплатно без кључа",
+  "Free with a key": "Бесплатно са кључем",
+  "Paid and trial plans": "Плаћени и пробни пакети",
+  "How flight details are updated": "Како се ажурирају подаци о лету",
+  "Turning a source off stops new requests. Keys and saved data stay on this device.": "Искључивањем извора заустављају се нови упити. Кључеви и сачувани подаци остају на уређају.",
+  "On Android, flight number search combines results from connected sources. On the web, you choose one source.": "На Андроиду претрага по броју лета спаја резултате повезаних извора. На вебу бирате један извор.",
+  "We match the flight, date and route. An estimate never replaces a confirmed time.": "Провјеравамо лет, датум и руту. Процјена не замјењује потврђено вријеме.",
+  "SkyLink checks the gate before departure, then departure, arrival and the baggage belt. Each stage allows one automatic check.": "SkyLink прије поласка провјерава излаз, затим полазак, долазак и траку за пртљаг. У свакој фази могућа је једна аутоматска провјера.",
+  "Live positions. If one receiver network has no signal, we check the other.": "Положаји уживо. Ако једна мрежа пријемника нема сигнал, провјеравамо другу.",
+  "Airport observations, including visibility and wind.": "Мјерења на аеродрому, укључујући видљивост и вјетар.",
+  "Departure and arrival forecasts and air quality.": "Прогноза за полазак и долазак и квалитет ваздуха.",
+  "Schedules and airport boards, even before departure is confirmed.": "Ред летења и аеродромске табле и прије потврде поласка.",
+  "Positions by aircraft address and flight history where available.": "Положај према адреси авиона и историја летова ако је доступна.",
+  "Aircraft model and registration. Repeated automatic status checks are limited to save units.": "Модел и регистрација авиона. Ограничавамо поновљене аутоматске провјере статуса ради уштеде јединица.",
+  "Scheduled and revised times, terminal and gate. Useful for schedule changes.": "Планирана и ажурирана времена, терминал и излаз при промјени реда летења.",
+  "Live boards and status updates when other sources lack details.": "Табле уживо и статус када недостају подаци из других извора.",
+  "An extra manual flight check using credits.": "Додатна ручна провјера лета уз потрошњу бодова.",
+  "Connection options and airport reference data.": "Могућности пресиједања и подаци о аеродромима.",
+  "Source limits": "Ограничења извора",
+  "Requests this session": "Упити у овој сесији",
+  "Setup": "Повезивање",
+  "Access settings": "Подешавања приступа",
+  "Estimated units": "Процијењене јединице"
+})
+Object.assign(BCSM_PACKS["sr"],{
+  "No matching flight. Check the local departure date.": "Лет није пронађен. Проверите локални датум поласка.",
+  "Rossiya Airlines": "Rossiya Airlines",
+  "Sources and setup": "Извори и повезивање",
+  "Free without a key": "Бесплатно без кључа",
+  "Free with a key": "Бесплатно са кључем",
+  "Paid and trial plans": "Плаћени и пробни пакети",
+  "How flight details are updated": "Како се ажурирају подаци о лету",
+  "Turning a source off stops new requests. Keys and saved data stay on this device.": "Искључивањем извора заустављају се нови упити. Кључеви и сачувани подаци остају на уређају.",
+  "On Android, flight number search combines results from connected sources. On the web, you choose one source.": "На Андроиду претрага по броју лета спаја резултате повезаних извора. На вебу бирате један извор.",
+  "We match the flight, date and route. An estimate never replaces a confirmed time.": "Проверавамо лет, датум и руту. Процена не замењује потврђено време.",
+  "SkyLink checks the gate before departure, then departure, arrival and the baggage belt. Each stage allows one automatic check.": "SkyLink пре поласка проверава излаз, затим полазак, долазак и траку за пртљаг. У свакој фази могућа је једна аутоматска провера.",
+  "Live positions. If one receiver network has no signal, we check the other.": "Положаји уживо. Ако једна мрежа пријемника нема сигнал, проверавамо другу.",
+  "Airport observations, including visibility and wind.": "Мерења на аеродрому, укључујући видљивост и ветар.",
+  "Departure and arrival forecasts and air quality.": "Прогноза за полазак и долазак и квалитет ваздуха.",
+  "Schedules and airport boards, even before departure is confirmed.": "Ред летења и аеродромске табле и пре потврде поласка.",
+  "Positions by aircraft address and flight history where available.": "Положај према адреси авиона и историја летова ако је доступна.",
+  "Aircraft model and registration. Repeated automatic status checks are limited to save units.": "Модел и регистрација авиона. Ограничавамо поновљене аутоматске провере статуса ради уштеде јединица.",
+  "Scheduled and revised times, terminal and gate. Useful for schedule changes.": "Планирана и ажурирана времена, терминал и излаз при промени реда летења.",
+  "Live boards and status updates when other sources lack details.": "Табле уживо и статус када недостају подаци из других извора.",
+  "An extra manual flight check using credits.": "Додатна ручна провера лета уз потрошњу бодова.",
+  "Connection options and airport reference data.": "Могућности преседања и подаци о аеродромима.",
+  "Source limits": "Ограничења извора",
+  "Requests this session": "Упити у овој сесији",
+  "Setup": "Повезивање",
+  "Access settings": "Подешавања приступа",
+  "Estimated units": "Процењене јединице"
+})

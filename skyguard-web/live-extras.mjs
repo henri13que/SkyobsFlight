@@ -1,3 +1,4 @@
+import {feedOn,trackRequest} from './feed-settings.mjs'
 import { km } from './routes.mjs'
 import { tr } from './i18n.mjs'
 
@@ -192,7 +193,7 @@ function compatiblePosition(f,p,kind,value,queries,departurePort) {
 
 export async function locateAircraft(flight, fetcher=fetch, now=Date.now(), departurePort=null) {
   const proxy=typeof location!=='undefined' && /^https?:/.test(location.protocol)
-  const providers=proxy?['adsb.fi','adsb.lol']:['adsb.lol','adsb.fi']
+  const providers=(proxy?['adsb.fi','adsb.lol']:['adsb.lol','adsb.fi']).filter(p=>feedOn(p==='adsb.fi'?'fi':'adsb'))
   const pauses=pauseTable(fetcher), queries=skyQueries(flight)
   let approx, success=false, quota=false, failed=false, retryAt=0
   const blocked=new Set()
@@ -211,6 +212,7 @@ export async function locateAircraft(flight, fetcher=fetch, now=Date.now(), depa
       const url=proxy?'/api/v1/adsb-live?kind='+kind+'&q='+val+'&provider='+provider:
         (fi?'https://opendata.adsb.fi/api':'https://api.adsb.lol')+'/v2/'+path+'/'+val
       try {
+        if(!trackRequest(fi?'fi':'adsb'))continue
         const res=await fetcher(url,{signal:AbortSignal.timeout(10000),cache:'no-store'})
         if(!res.ok) {
           failed=true
@@ -308,6 +310,7 @@ export async function fetchMetar(icao, fetcher = fetch) {
   const code = String(icao || '').trim().toUpperCase()
   if (!/^[A-Z0-9]{4}$/.test(code)) return null
   try {
+    if(!trackRequest('metar'))return null
     const r = await fetcher(`/api/v1/metar?icao=${code}`, { signal: AbortSignal.timeout(8000), cache: 'no-store' })
     if (r.ok) {
       const data = await r.json().catch(() => null)
@@ -497,6 +500,7 @@ export async function fetchAirportForecast(lat, lon, fetcher = fetch) {
     forecast_days: '5',
   })
   try {
+    if(!trackRequest('meteo'))return null
     const res = await fetcher('https://api.open-meteo.com/v1/forecast?' + params, { signal: AbortSignal.timeout(9000) })
     if (!res.ok) return null
     const data = await res.json()
@@ -546,6 +550,7 @@ export async function fetchAirportAirQuality(lat, lon, fetcher = fetch) {
     timezone: 'auto',
   })
   try {
+    if(!trackRequest('air'))return null
     const res = await fetcher('https://air-quality-api.open-meteo.com/v1/air-quality?' + params, { signal: AbortSignal.timeout(7000) })
     if (!res.ok) return null
     const c = (await res.json())?.current
@@ -568,6 +573,7 @@ export async function fetchAirportAirQuality(lat, lon, fetcher = fetch) {
 export async function fetchAuroraChance(lat, lon, fetcher = fetch) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) < 55) return null
   try {
+    if(!trackRequest('aurora'))return null
     const res = await fetcher('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', { signal: AbortSignal.timeout(7000) })
     if (!res.ok) return null
     const coords = (await res.json())?.coordinates

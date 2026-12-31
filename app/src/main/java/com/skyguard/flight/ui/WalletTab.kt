@@ -125,6 +125,7 @@ import com.skyguard.flight.BarcodeImportResult
 import com.skyguard.flight.BoardingPass
 import com.skyguard.flight.ProfileLoungeCode
 import com.skyguard.flight.TrackedFlight
+import com.skyguard.flight.displayCarrierCode
 import com.skyguard.flight.matchesBoardingPass
 import com.skyguard.flight.hasDeparted
 import com.skyguard.flight.isCompletedForWallet
@@ -1563,9 +1564,7 @@ internal fun BoardingPassFace(
     val from = walletAirport(pass.fromIata)
     val to = walletAirport(pass.toIata)
     val issued = pass.pkPassFlightFields
-    val carrierCode = pass.carrierCode?.takeIf(String::isNotBlank)
-        ?: pass.flightNumber?.takeWhile(Char::isLetter)?.takeIf { it.length == 3 }
-        ?: pass.flightNumber?.take(2)
+    val carrierCode = pass.displayCarrierCode()
     val palette by AviationRegistry.airlineBrandAccents.collectAsStateWithLifecycle()
     val suppliedName = issued?.carrierName ?: trackedFlight?.airlineName
     val brandCode = com.skyguard.flight.boardingBrand(carrierCode, suppliedName)
@@ -1588,6 +1587,8 @@ internal fun BoardingPassFace(
         maxOf(a, b) / minOf(a, b) >= 4.5f
     } ?: foreground
     val carrier = if (ambiguous) com.skyguard.flight.internationalName(suppliedName, "Air Montenegro".takeIf { colors != null }, carrierCode)
+        else if (com.skyguard.flight.FlightIdentity.rossiyaLeg(pass.flightNumber) != null)
+            com.skyguard.flight.rossiyaDisplayName(locale)
         else com.skyguard.flight.carrierLabel(carrierCode, suppliedName)
     val baggageBadge = com.skyguard.flight.localizedBaggageAllowance(pass.baggageInfo, locale).takeUnless { pass.baggageInfo.isNullOrBlank() }
     val badges = listOfNotNull(issued?.membershipStatus, issued?.priorityStatus, issued?.fareClass ?: context.localizedCabin(pass), baggageBadge)

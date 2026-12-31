@@ -6,6 +6,10 @@ import android.content.res.Configuration
 class SkyObsApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        FeedSettings.load(this)
+        val budget = RequestBudgetInterceptor(this)
+        VariFlightDirectClient.onRequest = budget::recordExternalRequest
+        weatherRequestObserver = budget::recordExternalRequest
         appLanguageLocale = resources.configuration.locales[0]
     }
 

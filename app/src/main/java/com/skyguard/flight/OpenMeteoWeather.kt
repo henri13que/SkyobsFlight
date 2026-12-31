@@ -116,9 +116,20 @@ interface OpenMeteoApiService {
     ): OpenMeteoForecastResponse
 }
 
+@Volatile internal var weatherRequestObserver: ((String) -> Unit)? = null
+
+private val meteoHttp by lazy {
+    okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+        Feed.requireEnabled(chain.request().url.host)
+        weatherRequestObserver?.invoke(chain.request().url.host)
+        chain.proceed(chain.request())
+    }.build()
+}
+
 object OpenMeteoClient {
     val api: OpenMeteoApiService by lazy {
         Retrofit.Builder()
+            .client(meteoHttp)
             .baseUrl("https://api.open-meteo.com/")
             .addConverterFactory(GsonConverterFactory.create())
             .build()
@@ -335,6 +346,7 @@ interface OpenMeteoAirQualityService {
 object OpenMeteoAirQualityClient {
     val api: OpenMeteoAirQualityService by lazy {
         Retrofit.Builder()
+            .client(meteoHttp)
             .baseUrl("https://air-quality-api.open-meteo.com/")
             .addConverterFactory(GsonConverterFactory.create())
             .build()

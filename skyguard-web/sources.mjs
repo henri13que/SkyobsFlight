@@ -1,7 +1,8 @@
-import {uiFormat} from './i18n.mjs'
+import {feedGroups,feedNames,feedOn,guideCopy,sessionRequests,setFeed} from './feed-settings.mjs'
+import {uiFormat,statusLabel,intlLocale,getWebLang} from './i18n.mjs'
 import {encodeApiKeys,decodeApiKeys} from './skyobs-backup.mjs'
 const LOCAL_KEYS_STORE='skyobs_keys_v1'
-const PERSIST_SOURCES=['oag','rapid','yandex','sky','variflight','variflight_mcp']
+const PERSIST_SOURCES=['oag','rapid','yandex','sky','variflight','variflight_mcp','skylink']
 export function readLocalKeys(storage=globalThis.localStorage){
   try{
     const raw=JSON.parse(storage?.getItem(LOCAL_KEYS_STORE)||'{}')
@@ -43,7 +44,7 @@ export function removeLocalKey(source,storage=globalThis.localStorage){
 export function deviceStore(tg){
   if(!tg?.initData||!tg.isVersionAtLeast?.('9.0')||!tg.SecureStorage)return null
   return (method,source,value)=>new Promise((resolve,reject)=>{
-    if(!['oag','rapid','yandex','sky','variflight','variflight_mcp'].includes(source))return reject(Error('source'))
+    if(!['oag','rapid','yandex','sky','variflight','variflight_mcp','skylink'].includes(source))return reject(Error('source'))
     const id='skyobs_v1_'+source
     const timer=setTimeout(()=>reject(Error('timeout')),8000)
     const done=(error,result)=>{
@@ -59,7 +60,7 @@ export function deviceStore(tg){
 }
 import {validKey} from './personal-api.mjs'
 import {tr} from './i18n.mjs'
-import {positionText,explain,providerLabels} from './api-client.mjs'
+import {positionText,explain,providerLabels,skyLinkBudget,setSkyLinkBudget} from './api-client.mjs'
 export function transportHelp(k,direct,hostname){
   const local=hostname==='127.0.0.1'||hostname==='localhost'
   const blocked=['skyobs.fly','skyobs.pages.dev'].includes(hostname)&&['oag','yandex','sky'].includes(k)
@@ -99,13 +100,106 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   const transport=$('#transport')
   const store=()=>deviceStore(getTelegram())
   const directory=$('#directory'),filter=$('#findSource')
+  const make=(tag,text)=>{
+    const el=document.createElement(tag)
+    if(text)el.textContent=text
+    return el
+  }
+  function tools(host,withCounts){
+    const copy=guideCopy()
+    host.replaceChildren()
+    function fold(title){
+      const d=make('details')
+      d.append(make('summary',title))
+      host.append(d)
+      return d
+    }
+    const switches=fold(copy.access)
+    switches.append(make('p',copy.notice))
+    const usage=withCounts?fold(copy.counts):null
+    feedGroups.forEach((ids,i)=>{
+      switches.append(make('strong',copy.groups[i]))
+      usage?.append(make('strong',copy.groups[i]))
+      for(const id of ids){
+        const label=make('label'),box=make('input')
+        label.className='feedToggle'
+        box.type='checkbox'
+        box.checked=feedOn(id)
+        box.onchange=()=>{
+          try{setFeed(id,box.checked)}
+          catch{box.checked=feedOn(id);noticeStorage.hidden=false;return}
+          onChange(id)
+          if(dialog.open)renderSourceChips()
+        }
+        label.append(box,make('span',feedNames[id]))
+        switches.append(label)
+        if(usage){
+          const item=make('p')
+          item.dataset.feed=id
+          usage.append(item)
+        }
+      }
+    })
+    const noticeStorage=make('p',tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'))
+    noticeStorage.hidden=true
+    switches.prepend(noticeStorage)
+    if(usage)usage.ontoggle=()=>{
+      if(!usage.open)return
+      for(const el of usage.querySelectorAll('[data-feed]')){
+        const id=el.dataset.feed,n=sessionRequests(id)
+        el.textContent=feedNames[id]+' · '+n+(id==='rapid'?' · '+copy.units+' '+(2*n):'')
+      }
+    }
+    const how=fold(copy.how)
+    for(const step of copy.steps)how.append(make('p',step))
+  }
+
   const sections=[...directory.querySelectorAll('details')]
+  const grouped=[]
+  const original=sections.filter(el=>!el.id)
+  const groups=[
+    [$('#guide-adsb'),...original.slice(0,3)],
+    ['skylink','yandex','sky','rapid'].map(k=>$('#guide-'+k)),
+    ['oag','extras','varmcp','var'].map(k=>$('#guide-'+k)),
+    original.slice(3)
+  ]
+  for(const items of groups){
+    const title=make('h3')
+    $('#noSource').before(title,...items)
+    grouped.push({title,items})
+    for(const item of items){
+      const id=({varmcp:'variflight_mcp',var:'variflight'})[item.id.slice(6)]||item.id.slice(6)
+      if(!id)continue
+      const note=make('p')
+      note.dataset.benefit=id
+      note.textContent=guideCopy().benefits[id]
+      item.querySelector('summary').after(note)
+    }
+  }
+  const directoryTools=make('section'),keyTools=make('section')
+  directoryTools.className=keyTools.className='feedTools'
+  filter.before(directoryTools)
+  $('#sourceChips').before(keyTools)
+  const probeAdsb=make('button','ADSB.lol · ICAO24')
+  probeAdsb.type='button'
+  probeAdsb.className='quiet'
+  probeAdsb.onclick=()=>{directory.close();open('adsb')}
+  $('#guide-adsb').append(probeAdsb)
   filter.oninput=()=>{
     const query=filter.value.toLowerCase().trim()
-    for(const section of sections)section.hidden=!section.textContent.toLowerCase().includes(query)
+    for(const {title,items} of grouped){
+      for(const item of items)item.hidden=!(title.textContent+' '+item.textContent).toLowerCase().includes(query)
+      title.hidden=items.every(item=>item.hidden)
+    }
     $('#noSource').hidden=sections.some(s=>!s.hidden)
   }
   $('#allSources').onclick=$('#guideOpen').onclick=()=>{
+    const copy=guideCopy()
+    tools(directoryTools,false)
+    probeAdsb.hidden=!active('adsb')
+    grouped.forEach(({title},i)=>title.textContent=copy.groups[i]||copy.setup)
+    for(const note of directory.querySelectorAll('[data-benefit]'))note.textContent=copy.benefits[note.dataset.benefit]
+    $('#guide-skylink p:not([data-benefit])').textContent=tr("Введите личный ключ Direct API, номер рейса и дату вылета.", "Enter your personal Direct API key, flight number and departure date.")
     filter.value='';filter.oninput()
     for(const section of sections)section.open=false
     directory.showModal();directory.scrollTop=0
@@ -113,16 +207,24 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   let generation=0
   let pending=false
   const show=msg=>{state.textContent=msg}
-  const isFlight=k=>k==='oag'||k==='rapid'||k==='variflight'||k==='variflight_mcp'
-  const shortNames={oag:'OAG',rapid:'AeroDataBox',variflight_mcp:'VariFlight MCP',variflight:'VariFlight API',yandex:'Яндекс Расписания',adsb:'ADSB.lol',sky:'OpenSky'}
+  const isFlight=k=>k==='skylink'||k==='oag'||k==='rapid'||k==='variflight'||k==='variflight_mcp'
+  const shortNames={skylink:'SkyLink',oag:'OAG',rapid:'AeroDataBox',variflight_mcp:'VariFlight MCP',variflight:'VariFlight API',yandex:'Яндекс Расписания',adsb:'ADSB.lol',sky:'OpenSky'}
   function renderSourceChips(){
     const host=$('#sourceChips')
     if(!host)return
     host.replaceChildren()
-    for(const opt of picker.options){
+    const copy=guideCopy()
+    const plain=make('small',copy.groups[0]+' · '+feedGroups[0].filter(feedOn).map(id=>feedNames[id]).join(', '))
+    host.append(plain)
+    for(const [index,ids] of feedGroups.entries()){
+      if(!index)continue
+      const options=ids.map(id=>Array.from(picker.options).find(o=>o.value===id)).filter(o=>o&&!o.disabled)
+      if(!options.length)continue
+      host.append(make('strong',copy.groups[index]))
+      for(const opt of options){
       if(opt.disabled)continue
       const k=opt.value
-      const ready=k==='adsb'||client.has(k)||Boolean(readLocalKeys()[k]?.key)
+      const ready=feedOn(k)&&(client.has(k)||Boolean(readLocalKeys()[k]?.key))
       const btn=document.createElement('button')
       btn.type='button'
       btn.className='sourceChip'+(k===picker.value?' is-active':'')+(ready?' is-ready':'')
@@ -135,6 +237,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
         display()
       }
       host.append(btn)
+      }
     }
   }
   function badge(){
@@ -163,7 +266,37 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     $('#transportNote').classList.toggle('directWarning',transport.value==='direct')
   }
   let previousSource=''
+  function showLinkBudget(){
+    const host=$('#skyLinkBudget')
+    if(!host)return
+    host.hidden=picker.value!=='skylink'
+    host.replaceChildren()
+    if(host.hidden)return
+    let b
+    try{b=skyLinkBudget()}catch{host.textContent=tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused.");return}
+    const input=(name,value,min)=>{
+      const label=document.createElement('label'),el=document.createElement('input')
+      label.textContent=name
+      el.type='number';el.min=min;el.max=9999999;el.step=1;el.value=value;el.required=true
+      label.append(el);host.append(label);return el
+    }
+    const meter=document.createElement('progress')
+    meter.max=b.limit;meter.value=Math.min(b.used,b.limit);meter.setAttribute('aria-label','SkyLink')
+    host.append(meter)
+    const limit=input(tr("Лимит на 30 дней", "30-day limit"),b.limit,1)
+    const used=input(tr("Использовано на этом устройстве", "Used on this device"),b.used,0)
+    const save=document.createElement('button')
+    save.type='button';save.textContent=tr('Применить','Apply')
+    save.onclick=async()=>{
+      if(!limit.reportValidity()||!used.reportValidity())return
+      try{await setSkyLinkBudget(limit.valueAsNumber,used.valueAsNumber);showLinkBudget()}
+      catch{report(tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused."))}
+    }
+    host.append(save)
+  }
+  globalThis.window?.addEventListener('skyobs-budget',()=>{if(picker.value==='skylink')showLinkBudget()})
   function display(){
+    showLinkBudget()
     generation++
     const k=picker.value,position=k==='sky'||k==='adsb'
     field.value=''
@@ -183,11 +316,15 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     const guideId=k==='variflight_mcp'?'varmcp':k==='variflight'?'var':k
     const guide=$('#guide-'+guideId).cloneNode(true)
     guide.removeAttribute('id')
+    guide.querySelector('button')?.remove()
+    const benefit=guide.querySelector('[data-benefit]')
+    if(benefit)benefit.textContent=guideCopy().benefits[k]
+    if(k==='skylink'){guide.querySelector('p:not([data-benefit])').textContent=tr("Введите личный ключ Direct API, номер рейса и дату вылета.", "Enter your personal Direct API key, flight number and departure date.");$('#cost').textContent=tr("Free — только для личного некоммерческого использования. Один запрос в секунду, 1 000 за 30 дней с первого запроса.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.")}
     guide.querySelector('summary').textContent='Как подключить и проверить'
     $('#selectedGuide').replaceChildren(guide)
     $('#credentialFields').hidden=k==='adsb'
     $('#device').hidden=!store()||k==='adsb'
-    $('#credential').textContent=({oag:'OAG · Subscription Key',rapid:'AeroDataBox · X-RapidAPI-Key',variflight_mcp:tr('VariFlight MCP · Bearer-токен (vf_usr_…)','VariFlight MCP · Bearer token (vf_usr_…)'),variflight:tr('VariFlight API · X-API-Key (ai.variflight.com)','VariFlight API · X-API-Key (ai.variflight.com)'),sky:'OpenSky · временный access_token',yandex:'Яндекс Расписания · API-ключ'})[k]||''
+    $('#credential').textContent=({skylink:'SkyLink · x-api-key',oag:'OAG · Subscription Key',rapid:'AeroDataBox · X-RapidAPI-Key',variflight_mcp:tr('VariFlight MCP · Bearer-токен (vf_usr_…)','VariFlight MCP · Bearer token (vf_usr_…)'),variflight:tr('VariFlight API · X-API-Key (ai.variflight.com)','VariFlight API · X-API-Key (ai.variflight.com)'),sky:'OpenSky · временный access_token',yandex:'Яндекс Расписания · API-ключ'})[k]||''
     $('#skyTerms').hidden=k!=='sky';$('#skyRights').checked=false
     $('#adsbCredit').hidden=k!=='adsb'
     attribution($('#probeCredit'),null)
@@ -205,6 +342,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     if(source&&active(source))picker.value=source
     if(!active(picker.value))picker.value=Array.from(picker.options).find(o=>!o.disabled)?.value||''
     if(!picker.value)return
+    tools(keyTools,true)
     display();dialog.showModal();dialog.scrollTop=0
   }
   $('#settings').onclick=()=>open()
@@ -410,6 +548,8 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     const args=isMcpStation?{station:id,date,event:'departure'}:isFlight(k)?{date,number:id}:k==='yandex'?{station:yandexStation,date,event:'departure'}:{hex:id.toLowerCase()}
     const result=await client.run(k,args)
     if(!valid())return
+    if(k==='skylink'&&(result.status===404||result.data?.rows?.length===0))
+      return report(tr('Рейс не найден. Проверьте дату вылета по времени аэропорта отправления.','No matching flight. Check the local departure date.'))
     if(result.error)return report(explain(k,result,client.mode(k)))
     const data=result.data
     if(isMcpStation){
@@ -419,6 +559,10 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       return report(tr('VariFlight MCP · живое табло ','VariFlight MCP · live board ')+id+' ('+count+')\n'+sample)
     }
     if(isFlight(k)){
+      if(quick&&k==='skylink'){
+        const row=data.rows[0]
+        return report([row.number,row.from+' → '+row.to,new Date(date+'T12:00Z').toLocaleDateString(intlLocale(getWebLang()),{timeZone:'UTC'}),statusLabel(row.status,getWebLang())].filter(Boolean).join(' · '))
+      }
       if(quick)return report(tr('Источник ответил. Подключение работает.','Source responded. Connection verified.'))
       if(!data.rows.length)return report('Доступ подтверждён. На эту дату совпадений нет.')
       dialog.close()

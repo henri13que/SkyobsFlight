@@ -102,6 +102,10 @@ internal suspend fun restoreClientLinks(c:Context,saved:Map<String,String?>?):Un
 }
 private fun token()=ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 private fun identity(f:TrackedFlight)=listOf(f.flightNumber,f.departure?.iata,f.arrival?.iata,f.departure?.scheduledInstant).joinToString("/")
+// A personal SkyLink account must not be used to power a client feed.
+internal fun hasSkyLinkClientStream(context: Context, flight: TrackedFlight) =
+    runCatching { ClientStreams.findForFlight(context, flight) != null }.getOrDefault(true)
+
 private object ClientStreams {
     val lock=Mutex()
     val gson=Gson()

@@ -377,7 +377,7 @@
     <string name="flight_progress_estimate">Im Flug (ca. %1$d%%)</string>
     <string name="flight_removed">Flug %1$s entfernt</string>
     <string name="flight_restored">Flug wiederhergestellt</string>
-    <string name="flight_search_enable_sources">Richte AeroDataBox, AviationStack oder Yandex Schedules in den Quelleneinstellungen ein.</string>
+    <string name="flight_search_enable_sources">Richte SkyLink, OAG, AeroDataBox / VariFlight in den Quelleneinstellungen ein.</string>
     <string name="flight_widget_desc">Aktiver Flug, Fortschrittsbalken, Gate/Gepäckband, Flugwechsler und Bordkarte per Tippen.</string>
     <string name="flight_widget_name">SkyObs · Flug</string>
     <string name="fm_arr_marker">Ankunft · %1$s</string>

@@ -73,6 +73,7 @@ internal object ApiKeysBackup {
         keys.oagKey.trim().takeIf(String::isNotEmpty)?.let { put("oag", KeyEntry(it)) }
         keys.rapidApi.trim().takeIf(String::isNotEmpty)?.let { put("rapid", KeyEntry(it)) }
         keys.yandex.trim().takeIf(String::isNotEmpty)?.let { put("yandex", KeyEntry(it)) }
+        keys.skyLinkKey.trim().takeIf(String::isNotEmpty)?.let { put("skylink", KeyEntry(it)) }
         keys.variFlightKey.trim().takeIf(String::isNotEmpty)?.let { put("variflight", KeyEntry(it)) }
         keys.variFlightMcpKey.trim().takeIf(String::isNotEmpty)?.let { put("variflight_mcp", KeyEntry(it)) }
     }
@@ -82,6 +83,7 @@ internal object ApiKeysBackup {
         imported["oag"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(oagKey = it, oagEnabled = true) }
         imported["rapid"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(rapidApi = it) }
         imported["yandex"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(yandex = it) }
+        imported["skylink"]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { out = out.copy(skyLinkKey = it) }
         val importedMcp = imported["variflight_mcp"]?.key?.trim()?.takeIf(String::isNotEmpty)
         val importedApi = imported["variflight"]?.key?.trim()?.takeIf(String::isNotEmpty)
         if (importedMcp != null) {
@@ -123,7 +125,7 @@ internal object ApiKeysBackup {
 
     private fun encodeMap(map: Map<String, KeyEntry>, password: String, minPasswordLength: Int): ByteArray {
         val clean = buildMap {
-            listOf("oag", "rapid", "yandex", "variflight", "variflight_mcp").forEach { id ->
+            listOf("oag", "rapid", "yandex", "variflight", "variflight_mcp", "skylink").forEach { id ->
                 map[id]?.key?.trim()?.takeIf(String::isNotEmpty)?.let { put(id, KeyEntry(it, map[id]?.mode ?: "gateway")) }
             }
         }
@@ -168,6 +170,7 @@ internal object ApiKeysBackup {
                 "oag" -> "OAG"
                 "rapid" -> "AeroDataBox"
                 "yandex" -> tr("Яндекс", "Yandex")
+                "skylink" -> "SkyLink"
                 "variflight" -> "VariFlight API"
                 "variflight_mcp" -> "VariFlight MCP"
                 else -> it.uppercase()

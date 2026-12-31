@@ -162,7 +162,7 @@ internal fun carrierPalette(code: String?, name: String?): CarrierPalette? {
 
 internal fun TrackedFlight.brandStyle(accents: Map<String, AirlineBrandAccent>): FlightBrandStyle? {
     val clean = flightNumber.trim().uppercase()
-    val rawCode = clean.takeWhile(Char::isLetter).takeIf { it.length == 3 } ?: clean.take(2)
+    val rawCode = if (FlightIdentity.rossiyaLeg(clean) != null) "FV" else clean.takeWhile(Char::isLetter).takeIf { it.length == 3 } ?: clean.take(2)
     if (rawCode.isBlank()) return null
     val brandCode = boardingBrand(rawCode, airlineName)
     val colors = carrierPalette(brandCode, airlineName)

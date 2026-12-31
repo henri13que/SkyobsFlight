@@ -171,7 +171,7 @@ internal fun shouldTintCarrierMarkArgb(width: Int, height: Int, argbAt: (Int, In
 
 internal fun carrierMarkNeedsLightBadge(analysis: CarrierMarkAnalysis, headerPrimaryArgb: Int?): Boolean {
     if (analysis.tintable) return false
-    if (analysis.hasOpaqueCorners) return true
+    if (analysis.hasOpaqueCorners) return false
     val dom = analysis.dominantRgb ?: return false
     val bg = headerPrimaryArgb ?: return false
     val dr = ((dom ushr 16) and 0xFF) - ((bg ushr 16) and 0xFF)
@@ -280,7 +280,8 @@ internal fun CarrierLogo(
         val useKnockout = when {
             onBrand == null -> false
             isWatermark -> detected?.hasOpaqueCorners != true
-            forceKnockout == false -> false
+            iata == "FJ" && detected?.hasOpaqueCorners == false -> true
+        forceKnockout == false -> false
             forceKnockout == true -> detected?.tintable != false
             else -> detected?.tintable == true
         }
@@ -290,7 +291,8 @@ internal fun CarrierLogo(
         val needsBadge = !isWatermark && onBrand != null && !useKnockout &&
             detected != null && carrierMarkNeedsLightBadge(detected, headerPrimaryArgb)
         val tile = when {
-            needsBadge -> Modifier
+            onBrand != null && iata in setOf("AS", "UA", "FJ") -> Modifier.size(28.dp)
+        needsBadge -> Modifier
                 .height(28.dp)
                 .widthIn(max = 96.dp)
                 .clip(RoundedCornerShape(7.dp))
@@ -318,7 +320,12 @@ internal fun CarrierLogo(
                 contentDescription = null,
                 modifier = tile,
                 contentScale = ContentScale.Fit,
-                colorFilter = if (useKnockout) ColorFilter.tint(onBrand!!) else null,
+                alignment = androidx.compose.ui.Alignment.Center,
+                colorFilter = when {
+                    useKnockout && iata == "FJ" && !isWatermark && headerPrimaryArgb == 0x382B1F -> ColorFilter.tint(Color.White)
+                    useKnockout -> ColorFilter.tint(onBrand!!)
+                    else -> null
+                },
                 onSuccess = { state ->
                     if (onBrand != null) {
                         val updated = analyzeDrawableMark(state.result.drawable)

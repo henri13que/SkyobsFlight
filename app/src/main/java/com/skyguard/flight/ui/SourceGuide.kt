@@ -1,5 +1,8 @@
 package com.skyguard.flight.ui
 
+import com.skyguard.flight.Feed
+import com.skyguard.flight.FeedGroup
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,11 +29,13 @@ internal data class GuideEntry(
     val note: String,
     val steps: List<String>,
     val links: List<Pair<String, String>> = emptyList(),
+    val group: FeedGroup = source?.feed?.group ?: FeedGroup.OTHER,
 )
 
 /** Справочник источников: тексты сайта, исправленные под приложение. */
 internal fun sourceGuides(play: Boolean = Edition.play): List<GuideEntry> =
-    if (play) allSourceGuides(true).filter { it.source == null || it.source in ApiSource.offered(true) } else allSourceGuides(false)
+    allSourceGuides(play).filter { it.source == null || it.source in ApiSource.offered(play) }
+        .sortedWith(compareBy<GuideEntry> { it.group }.thenBy { it.source?.feed?.ordinal ?: Int.MAX_VALUE })
 
 private fun allSourceGuides(play: Boolean): List<GuideEntry> {
     val access = tr("Инструкция и доступ ↗", "Instructions and access ↗")
@@ -41,6 +46,10 @@ private fun allSourceGuides(play: Boolean): List<GuideEntry> {
             tr("Вставьте ключ, нажмите «Применить», затем укажите номер и дату в пробном поиске.", "Paste the key, tap Apply, then enter a flight number and date in the trial search."),
             if (play) tr("По условиям OAG сервис предоставляется только бизнесу. Проверьте, подходит ли ваш случай.", "OAG's terms make the service available to businesses only. Check whether your case qualifies.") else null,
         ), listOf(access to "https://developers.oag.com/")),
+        GuideEntry(ApiSource.SKYLINK, "SkyLink", tr("Статус рейса, терминалы, выход, стойки и лента багажа.", "Flight status, terminals, gate, check-in desks and baggage belt."), listOf(
+            tr("Free — только для личного некоммерческого использования. Один запрос в секунду, 1 000 за 30 дней с первого запроса.", "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request."),
+            tr("Введите личный ключ Direct API, номер рейса и дату вылета.", "Enter your personal Direct API key, flight number and departure date."),
+        ), listOf(access to "https://skylinkapi.com/docs/getting-started/")),
         GuideEntry(ApiSource.RAPID, tr("Борт и статус · AeroDataBox", "Aircraft and status · AeroDataBox"), tr("RapidAPI · личный ключ", "RapidAPI · your own key"), listOf(
             tr("Создайте аккаунт RapidAPI, откройте AeroDataBox и выберите подписку.", "Create a RapidAPI account, open AeroDataBox and choose a subscription."),
             tr("В примере запроса найдите X-RapidAPI-Key, вставьте его и нажмите «Применить».", "Find X-RapidAPI-Key in the sample request, paste it and tap Apply."),
@@ -79,14 +88,14 @@ private fun allSourceGuides(play: Boolean): List<GuideEntry> {
         ), listOf(access to "https://developers.oag.com/")),
         GuideEntry(null, tr("Погода и METAR", "Weather and METAR"), tr("Без личного ключа", "No key needed"), listOf(
             tr("Open-Meteo даёт прогноз по координатам аэропорта, AviationWeather показывает наблюдение METAR. Бесплатный Open-Meteo предназначен для некоммерческого использования.", "Open-Meteo provides a forecast for the airport's coordinates, and AviationWeather shows the METAR observation. Free Open-Meteo access is for non-commercial use."),
-        ), listOf("Open-Meteo ↗" to "https://open-meteo.com/en/terms", "AviationWeather ↗" to "https://aviationweather.gov/data/metar/")),
+        ), listOf("Open-Meteo ↗" to "https://open-meteo.com/en/terms", "AviationWeather ↗" to "https://aviationweather.gov/data/metar/"), group = FeedGroup.PUBLIC),
         GuideEntry(null, tr("Карта, аэропорты и авиакомпании", "Map, airports and airlines"), tr("Встроенные данные", "Built-in data"), listOf(
             tr("Карта OpenStreetMap. Справочники OurAirports и OpenTravelData дают коды, часовые пояса и координаты. Данные неофициальные и не подходят для навигации.", "OpenStreetMap map. OurAirports and OpenTravelData provide codes, time zones and coordinates. The data is unofficial and not for navigation."),
-        ), listOf("OpenTravelData ↗" to "https://github.com/opentraveldata/opentraveldata", "CC BY 4.0 ↗" to "https://creativecommons.org/licenses/by/4.0/", "OurAirports ↗" to "https://ourairports.com/data/")),
+        ), listOf("OpenTravelData ↗" to "https://github.com/opentraveldata/opentraveldata", "CC BY 4.0 ↗" to "https://creativecommons.org/licenses/by/4.0/", "OurAirports ↗" to "https://ourairports.com/data/"), group = FeedGroup.PUBLIC),
         GuideEntry(null, tr("Фотографии самолётов", "Aircraft photos"), tr("Автоматически", "Automatic"), listOf(
             if (play) tr("Снимок ищется в Planespotters, затем в Airport-Data и Wikimedia Commons. Права принадлежат авторам: имя указано рядом, нажатие открывает оригинал. Для неизвестного борта фотографии может не быть.", "The photo is looked up on Planespotters, then Airport-Data and Wikimedia Commons. Photos belong to their authors: the name is shown next to the photo, and a tap opens the original. An unknown aircraft may have no photo.")
             else tr("По регистрации проверяется Planespotters, по адресу борта Airport-Data, затем AeroDataBox и Wikimedia Commons. Для неизвестного борта фотографии может не быть.", "Planespotters is checked by registration and Airport-Data by aircraft address, then AeroDataBox and Wikimedia Commons. An unknown aircraft may have no photo."),
-        )),
+        ), group = FeedGroup.PUBLIC),
         GuideEntry(null, tr("Личная статистика · myFlightradar24", "Personal statistics · myFlightradar24"), tr("Импорт CSV без ключа", "CSV import, no key"), listOf(
             tr("Скачайте CSV в своём профиле и откройте «Итоги» → «Данные».", "Download the CSV from your profile and open Stats → Data."),
         ), listOf(tr("Скачать CSV ↗", "Download CSV ↗") to "https://my.flightradar24.com/settings/export")),
@@ -124,7 +133,7 @@ internal fun SourceDirectory() {
     var open by rememberSaveable { mutableStateOf("") }
     val query = filter.trim()
     val entries = sourceGuides().filter { entry ->
-        query.isEmpty() || (listOf(entry.title, entry.note) + entry.steps).any { it.contains(query, ignoreCase = true) }
+        query.isEmpty() || (listOf(entry.title, entry.note, entry.source?.feed?.benefit().orEmpty(), entry.group.title()) + entry.steps).any { it.contains(query, ignoreCase = true) }
     }
     Text(tr("Для ручного ввода, импорта и статистики ключи не нужны. Чтобы подключить источник, включите его в «Модулях» и введите ключ в разделе «API и ключи».",
         "You don't need keys for manual entry, import or statistics. To connect a source, turn it on in Modules and enter its key in APIs & keys."),
@@ -133,10 +142,29 @@ internal fun SourceDirectory() {
         value = filter, onValueChange = { filter = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
         label = { Text(tr("Например, погода или OAG", "For example, weather or OAG")) },
     )
-    if (Edition.play && query.isEmpty()) FreeLimitsGuide()
-    entries.forEach { entry ->
+    if (query.isEmpty()) {
+        SourceControls()
+        EnrichmentGuide()
+        FreeLimitsGuide()
+    }
+    entries.forEachIndexed { index, entry ->
+        if (index == 0 || entries[index - 1].group != entry.group) {
+            Text(entry.group.title(), style = MaterialTheme.typography.titleSmall)
+        }
         MetroFold(entry.title, open == entry.title, entry.note) { open = if (open == entry.title) "" else entry.title }
-        if (open == entry.title) GuideBody(entry)
+        if (open == entry.title) {
+            entry.source?.let { Text(it.feed.benefit(), style = MaterialTheme.typography.bodyMedium) }
+            GuideBody(entry)
+        }
     }
     if (entries.isEmpty()) Text(tr("Совпадений нет. Попробуйте название сервиса.", "No matches. Try the name of the service."))
+}
+
+@Composable
+internal fun EnrichmentGuide() {
+    var open by rememberSaveable { mutableStateOf(false) }
+    MetroFold(tr("Как уточняются данные рейса", "How flight details are updated"), open) { open = !open }
+    if (open) com.skyguard.flight.enrichmentSteps().forEach {
+        Text("• $it", style = MaterialTheme.typography.bodyMedium, color = SkyTheme.colors.body)
+    }
 }

@@ -1,0 +1,18 @@
+<ru-RU>
+В уведомлении о рейсе теперь видны города и понятно, сколько осталось до начала посадки, вылета или прилёта. У номера выхода больше нет лишней буквы G. Во время посадки выход и место из талона показываются по очереди. Погода описана словами. Без интернета видно, когда обновлялись данные. Исправили счётчики запросов и отображение логотипов авиакомпаний.
+</ru-RU>
+<en-US>
+Flight notifications now show city names and tell you how long until boarding, departure or arrival. Gate numbers appear without an extra G. During boarding, the compact display alternates between your gate and the seat on your boarding pass. Weather conditions are spelled out. When you’re offline, you can see when your flight details were updated. We also fixed request counters and airline logos.
+</en-US>
+<de-DE>
+Flugbenachrichtigungen zeigen jetzt die Städtenamen und die Zeit bis zum Boarding, Abflug oder zur Ankunft. Die Gatenummer erscheint ohne zusätzliches G. Beim Boarding wechseln sich Gate und Sitzplatz von der Bordkarte in der Statusleiste ab. Das Wetter wird in Worten beschrieben. Offline sehen Sie den Stand der Flugdaten. Wir haben auch die Anfragezähler und die Darstellung der Airline-Logos korrigiert.
+</de-DE>
+<es-ES>
+Las notificaciones muestran las ciudades y cuánto falta para el embarque, la salida o la llegada. La puerta aparece sin la G adicional. Durante el embarque, la barra de estado alterna entre la puerta y el asiento de tu tarjeta de embarque. El tiempo se describe con palabras. Incluso sin conexión, puedes ver la hora de la última actualización. También corregimos los contadores de consultas y los logotipos de las aerolíneas.
+</es-ES>
+<hr>
+Obavijesti o letu sada prikazuju nazive gradova i preostalo vrijeme do ukrcaja, polijetanja ili dolaska. Uz broj izlaza više nema dodatnog slova G. Tijekom ukrcaja na statusnoj se traci izmjenjuju broj izlaza i sjedalo s ukrcajne propusnice. Vremenske prilike opisane su riječima. I bez interneta možete vidjeti kada su podaci zadnji put ažurirani. Ispravili smo brojače upita i prikaz logotipa aviokompanija.
+</hr>
+<sr>
+У обавештењу о лету сада видите називе градова и колико је времена остало до укрцавања, полетања или доласка. Уз број излаза више нема додатног слова G. Током укрцавања на статусној траци се смењују број излаза и седиште са карте за укрцавање. Временски услови су описани речима. И без интернета видите када су подаци ажурирани. Исправили смо бројаче упита и приказ логотипа авио-компанија.
+</sr>

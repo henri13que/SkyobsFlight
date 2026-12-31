@@ -441,7 +441,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                     state.keys.rapidApi.isBlank() &&
                         state.keys.oagKey.isBlank() &&
                         state.keys.variFlightKey.isBlank() &&
-                        state.keys.variFlightMcpKey.isBlank() &&
+                        state.keys.variFlightMcpKey.isBlank() && state.keys.skyLinkKey.isBlank() &&
                         !(state.keys.variFlightUseProxy && state.keys.variFlightProxy != null)
                     )
             ) null else viewModel::boostFlightData,

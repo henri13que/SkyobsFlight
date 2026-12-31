@@ -1,12 +1,12 @@
 // Same request contract in the browser, the local Node stand and the Pages Worker.
 // Never accept hostnames, arbitrary headers, forwarding URLs or raw provider responses.
 import {canonical,parseFlights,oagQuery} from './normalize.mjs'
-import {airportZone} from './airport-zones.mjs'
+import {airportZone,skyLinkPort} from './airport-zones.mjs'
 
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
-export const siteVersion='1.0.2'
+export const siteVersion='1.0.5'
 export const personalVersion='0.7.5'
-export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp'])
+export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp','skylink'])
 const iata=/^[A-Z]{3}$/
 const dayOK=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s
 const short=(v,n=60)=>typeof v==='string'?v.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,n):''
@@ -15,6 +15,7 @@ const success=data=>({status:200,data})
 
 export function validKey(provider,key){
   if(typeof key!=='string')return false
+  if(provider==='skylink')return /^[-a-zA-Z0-9_+.~]{8,254}$/.test(key)
   if(provider==='adsb')return key===''
   if(provider==='sky')return !key||/^[A-Za-z0-9._~+/-]{6,8188}={0,2}$/.test(key)
   if(provider==='variflight'||provider==='variflight_mcp'){
@@ -24,10 +25,22 @@ export function validKey(provider,key){
   return ['oag','yandex','rapid'].includes(provider)&&/^[-a-zA-Z0-9_+.~]{5,254}={0,2}$/.test(key)
 }
 
+// Normalize both sides of the provider boundary. Keep ICAO aliases out of global flight IDs.
+const skyLinkIata = new Map(Object.entries({
+  THY:'TK',AFL:'SU',SDM:'FV',BAW:'BA',DLH:'LH',AFR:'AF',AAL:'AA',DAL:'DL',UAL:'UA',QTR:'QR',UAE:'EK',
+  SVR:'U6',SBI:'S7',PBD:'DP',UTA:'UT',NWS:'N4',RWZ:'WZ',LLM:'YC',AZO:'A4',AUL:'5N',RLU:'7R',
+  IZA:'I8',SYL:'R3',DRU:'6R',FDB:'FZ',UZB:'HY',KZR:'KC',PGT:'PC',AHY:'J2',BRU:'B2'
+}))
+function skyLinkNumber(raw){
+  const m=/^([A-Z]{3}|[A-Z][A-Z0-9]|\d[A-Z])\s*[\p{Pd}\u2212]?\s*(0?\d{1,4})$/u.exec(String(raw??'').normalize('NFKC').trim().toUpperCase())
+  if(!m||!Number(m[2]))return ''
+  return (skyLinkIata.get(m[1])||m[1])+Number(m[2])
+}
+
 export function requestFor(provider,args,key){
   if(!endpointNames.includes(provider))return fail(404,'endpoint')
   if(!args||typeof args!=='object'||Array.isArray(args))return fail(400,'input')
-  const keys=provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:provider==='variflight_mcp'?['number','date','from','to','reg','station','event']:provider==='variflight'?['number','date','from','to','reg','station','event']:['number','date','from','to']
+  const keys=provider==='skylink'?['number','date','from','to','reg']:provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:provider==='variflight_mcp'?['number','date','from','to','reg','station','event']:provider==='variflight'?['number','date','from','to','reg','station','event']:['number','date','from','to']
   if(Object.keys(args).some(k=>!keys.includes(k)||typeof args[k]!=='string'||args[k].length>16))return fail(400,'input')
   if(!validKey(provider,key))return fail(key?400:401,key?'credential':'missing_key')
   if(provider==='sky'||provider==='adsb'){
@@ -37,6 +50,11 @@ export function requestFor(provider,args,key){
       ?{url:'https://api.adsb.lol/v2/hex/'+hex,headers:{},hex}
       :{url:'https://opensky-network.org/api/states/all?extended=1&icao24='+hex,
          headers:key?{Authorization:'Bearer '+key}:{},hex}
+  }
+  if(provider==='skylink'&&args.reg){
+    const reg=args.reg.trim().toUpperCase()
+    if(!/^[A-Z0-9-]{3,12}$/.test(reg)||Object.keys(args).length!==1)return fail(400,'input')
+    return {url:'https://data.skylinkapi.com/v3.1/aircraft/registration/'+reg,headers:{'x-api-key':key},q:{reg}}
   }
   if(!dayOK(args.date))return fail(400,'date')
   if(provider==='yandex'){
@@ -60,6 +78,14 @@ export function requestFor(provider,args,key){
     if(q.from&&q.from===q.to)return fail(400,'flight')
     const keys=key.split(',').map(s=>s.trim()).filter(Boolean)
     return {url:isMcp?'https://c-gw.variflight.com/chat_message/mcp/api':'https://ai.variflight.com/servers/aviation/mcp',headers:{},keys,isMcp,q:{...q,reg}}
+  }
+  if(provider==='skylink'){
+    q.number=skyLinkNumber(args.number)
+    if(!dayOK(q.date)||!/^[A-Z0-9]{2,3}[0-9]{1,4}$/.test(q.number||'')||q.from&&!iata.test(q.from)||q.to&&!iata.test(q.to)||q.from&&q.from===q.to)return fail(400,'flight')
+    const params=new URLSearchParams({date:q.date})
+    if(q.from)params.set('origin',q.from)
+    if(q.to)params.set('destination',q.to)
+    return {url:'https://data.skylinkapi.com/v3.1/flight_status/'+q.number+'?'+params,headers:{'x-api-key':key},q}
   }
   const params=oagQuery(q)
   if(!params||q.from&&q.from===q.to)return fail(400,'flight')
@@ -89,7 +115,62 @@ function observation(provider,raw,hex){
   return success({position:{hex,lat,lon,at:Math.floor(timestamp),callsign:short(sky?item[1]:item.flight,12)}})
 }
 
+// SkyLink 3.1 uses local airport clocks and often omits the year (e.g. "31 Dec").
+function skyLinkClock(data,prefix,day,port){
+  const stamp=short(data?.[prefix+'_date'],20).replace(/^(\d\d)-(\d\d)-(\d{4})$/,'$3-$2-$1')
+  const time=short(data?.[prefix+'_time'],8).replace(/^(\d):/,'0$1:')
+  if(!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time))return
+  const m=/^(\d\d?) ([A-Za-z]{3})$/.exec(stamp)
+  const month=m?'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].toLowerCase())+1:0
+  for(let delta=-1;delta<=3;delta++){
+    const iso=new Date(Date.parse(day)+delta*86400000).toISOString().slice(0,10)
+    if(stamp===iso||m&&Number(iso.slice(5,7))===month&&Number(iso.slice(8))===Number(m[1])){
+      // No UTC offset in this feed. Ignore nonexistent and repeated local hours.
+      const zone=airportZone(port)
+      if(!zone)return
+      const ref=Date.parse(iso+'T'+time+'Z')
+      const offsets=[...new Set([zoneOffset(ref-86400000,zone),zoneOffset(ref+86400000,zone)])]
+      const valid=offsets.filter(o=>zoneOffset(ref-o,zone)===o)
+      if(valid.length===1)return {day:iso,time:ref-valid[0]}
+      return
+    }
+  }
+}
+
+function skyLinkResponse(raw,q){
+  if(q.reg){
+    const reg=short(raw?.aircraft?.registration,12).toUpperCase()
+    const hex=short(raw?.aircraft?.icao24,12).toLowerCase()
+    const match=raw?.found===true&&reg.replaceAll('-','')===q.reg.replaceAll('-','')&&/^[0-9a-f]{6}$/.test(hex)&&!['000000','ffffff'].includes(hex)
+    return success({hex:match?hex:null})
+  }
+  const none=()=>success({rows:[],count:0})
+  const d=raw?.departure,a=raw?.arrival
+  if(!d||!a||!raw.flight_number)return fail(502,'format')
+  const number=skyLinkNumber(raw.flight_number)
+  const from=skyLinkPort(d.airport),to=skyLinkPort(a.airport)
+  if(!from||!to||from===to||number!==q.number||q.from&&from!==q.from||q.to&&to!==q.to)return none()
+  const plan=skyLinkClock(d,'scheduled',q.date,from),departure=plan?.time,arrival=skyLinkClock(a,'scheduled',q.date,to)?.time
+  if(!departure||!arrival||plan.day!==q.date||arrival<=departure||arrival-departure>86400000)return none()
+  const status=variFlightStatus(raw.status)
+  const disrupted=/отмен|изменён маршрут/i.test(status)
+  const airborne=/в полёте|вылетел|приземлился|прибыл/i.test(status)
+  const dt=skyLinkClock(d,'actual',q.date,from)?.time,at=skyLinkClock(a,'estimated',q.date,to)?.time
+  const text=(v,n=16)=>{const value=short(String(v??''),n);return /^(-|--|null|unknown|n\/a)$/i.test(value)?'':value}
+  const terminal=value=>{
+    const t=text(value).toUpperCase().replace(/^TERMINAL\s*/,'')
+    return /^[A-Z0-9-]{1,6}$/.test(t)?t:''
+  }
+  const row={number,from,to,departure,arrival,status,source:'SkyLink',updated:Date.now(),
+    airline:text(raw.airline,60),departureTerminal:terminal(d.terminal),gate:text(d.gate),checkIn:text(d.checkin,40),
+    terminal:disrupted?'':terminal(a.terminal),baggage:disrupted?'':text(a.baggage)}
+  if(!disrupted&&dt&&(dt!==departure||airborne))row.dep={time:dt,actual:airborne&&dt<=row.updated}
+  if(!disrupted&&at&&at!==arrival)row.arr={time:at,actual:false}
+  return success({rows:[row],count:1})
+}
+
 function parseResponse(provider,raw,request){
+  if(provider==='skylink')return skyLinkResponse(raw,request.q)
   if(provider==='sky'||provider==='adsb')return observation(provider,raw,request.hex)
   if(provider==='yandex'){
     if(!Array.isArray(raw?.schedule))return fail(502,'format')

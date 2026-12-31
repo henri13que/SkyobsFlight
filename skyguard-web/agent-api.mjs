@@ -916,6 +916,15 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
   // Only active streams that actually have at least one subscribed Telegram or WhatsApp recipient.
   const {results:streams}=await db.prepare('SELECT DISTINCT s.id, s.card, s.revision, s.expires, coalesce(s.boarding_boost,0) boarding_boost FROM streams s JOIN viewers v ON v.stream=s.id JOIN notes n ON n.viewer=v.id WHERE s.expires>? AND (n.chat IS NOT NULL OR n.wa_phone IS NOT NULL)').bind(now).all()
   let polled=0,notified=0,updated=0,vfPolled=0
+  // Reserve each upstream attempt atomically, including retries and secondary keys.
+  async function reserve(){
+    if(polled>=maxPerTick||usedToday>=dailyCap)return false
+    const row=await db.prepare('INSERT INTO auto_poll_quota(day,count) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET count=count+1 WHERE count<? RETURNING count').bind(day,dailyCap).first()
+    if(!row){usedToday=dailyCap;return false}
+    polled++
+    usedToday=row.count
+    return true
+  }
   for(const s of streams||[]){
     if(polled>=maxPerTick||usedToday>=dailyCap)break
     let card
@@ -944,9 +953,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
       let currentLeg=leg
       if(key){
         const q=oagQuery({number:leg.number,date:dateIso,from:leg.from,to:leg.to})
-        if(q){
-          polled++;usedToday++
-          await db.prepare('INSERT INTO auto_poll_quota(day,count) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET count=count+1').bind(day).run()
+        if(q&&await reserve()){
           let res,raw
           try{
             res=await fetcher('https://api.oag.com/flight-instances/?'+q,{method:'GET',redirect:'error',headers:{'Subscription-Key':key},signal:AbortSignal.timeout(12000)})
@@ -970,10 +977,19 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
       }
       // Subscriber-only VariFlight boarding boost: only when opted in on the link, inside T-75..T-15m, max 3 polls, stops on Boarding.
       if(Number(s.boarding_boost)&&vfKey&&shouldPollVariFlightBoarding(currentLeg,vfCount,now)){
-        vfPolled++;if(!key){polled++;usedToday++}
-        await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls,vf_polls) VALUES(?,?,?,0,1,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,vf_polls=coalesce(vf_polls,0)+1').bind(s.id,i,now).run()
+        let attempts=vfCount
+        const countedFetch=async(url,init)=>{
+          if(JSON.parse(init.body).method==='tools/call'){
+            if(attempts>=3||!await reserve())return new Response(null,{status:429})
+            const row=await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls,vf_polls) VALUES(?,?,?,0,1,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,vf_polls=coalesce(vf_polls,0)+1 WHERE coalesce(vf_polls,0)<3 RETURNING vf_polls').bind(s.id,i,now).first()
+            if(!row)return new Response(null,{status:429})
+            attempts=row.vf_polls
+            vfPolled++
+          }
+          return fetcher(url,init)
+        }
         try{
-          const vfRes=await personalRequest(vfProv,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},vfKey,fetcher)
+          const vfRes=await personalRequest(vfProv,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},vfKey,countedFetch)
           const rows=Array.isArray(vfRes?.data?.rows)?vfRes.data.rows:[]
           const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
             .sort((a,b)=>Math.abs(a.departure-leg.departure)-Math.abs(b.departure-leg.departure))[0]

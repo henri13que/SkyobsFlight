@@ -6,7 +6,7 @@ import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 // validating carrier lookup (airlineNumericCode), offline seat/sun hint, live binding,
 // and local ICAO 9303 MRZ + visa/self-transfer verification.
 
-import { airlineBrand, createCarrierLogo, resolveBrandCssVars } from './agent.mjs'
+import { rossiyaLeg, flightBrandName, flightBrandCode, airlineBrand, createCarrierLogo, resolveBrandCssVars } from './agent.mjs'
 import { openRichAirportDialog, renderPassArrivalWeather } from './airport-card.mjs'
 import { wall } from './routes.mjs'
 import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
@@ -605,12 +605,17 @@ function el(parent, tag, text = '', cls = '') {
 
 // A shortcut must identify a particular leg, even for a multi-segment pass.
 // Never guess from just the flight number or show an archived barcode.
+function samePassNumber(leg, row) {
+  if (normNum(leg.number) === normNum(row.number)) return true
+  const key = rossiyaLeg(leg.number)
+  return Boolean(key && leg.from && leg.to && leg.date && key === rossiyaLeg(row.number))
+}
 export function passesForFlight(passes, row, localDay) {
   if (!row.from || !row.to || !row.number || !localDay) return []
   return passes.flatMap(pass => {
     if (pass.archivedAt || !pass.raw) return []
     const legs = pass.segments?.length ? pass.segments : [pass]
-    return legs.filter(leg => normNum(leg.number) === normNum(row.number) &&
+    return legs.filter(leg => samePassNumber(leg, row) &&
       leg.from === row.from && leg.to === row.to && leg.date === localDay)
       .map(leg => ({ ...pass, ...leg }))
   })
@@ -947,7 +952,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     }
 
     const isLegPast = leg => {
-      const m = rows.find(r => normNum(r.number) === normNum(leg.number) && (!leg.from || r.from === leg.from) && (!leg.to || r.to === leg.to) && (!leg.date || wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10) === leg.date))
+      const m = rows.find(r => samePassNumber(leg, r) && (!leg.from || r.from === leg.from) && (!leg.to || r.to === leg.to) && (!leg.date || wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10) === leg.date))
       if (m) {
         const arrMs = m.arr?.actual ? m.arr.time : (m.arr?.time ?? m.arrival)
         const finished = Boolean(m.arr?.actual || /прибыл|приземлился|отмен|arrived|landed|cancel/i.test(m.status || ''))
@@ -987,11 +992,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const spineBox = el(container, 'div', '', 'walletDeckSpines')
       for (const grp of rearGroups) {
         const rep = grp.items[0]
-        const repCode = rep.number.match(/^[A-Z]{3}(?=\d)/)?.[0] || rep.number.slice(0, 2)
+        const repCode = flightBrandCode(rep.number)
         const repBrand = airlineBrand(rep.number, catalog?.airlines?.[repCode] || '', catalog)
         const btn = el(spineBox, 'button', '', 'walletSpine')
         btn.type = 'button'
-        const spineVars = resolveBrandCssVars(repBrand, rep.passBg, rep.passFg)
+        const spineVars = rossiyaLeg(rep.number) ? resolveBrandCssVars(repBrand) : resolveBrandCssVars(repBrand, rep.passBg, rep.passFg)
         if (spineVars) {
           btn.style.setProperty('--brand-bg', spineVars.bg)
           btn.style.setProperty('--brand-primary', spineVars.primary)
@@ -999,7 +1004,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           if (spineVars.accent) btn.style.setProperty('--brand-accent', spineVars.accent)
         }
         const spineLeft = el(btn, 'span', '', 'walletSpineLeft')
-        const repLogoCode = String(rep.carrier || repCode || '').trim().toUpperCase()
+        const repLogoCode = rossiyaLeg(rep.number) ? 'FV' : String(rep.carrier || repCode || '').trim().toUpperCase()
         const sLogo = createCarrierLogo(repLogoCode, repBrand, catalog, 'walletSpineLogo', spineVars ? spineVars.fg : '')
         if (sLogo) spineLeft.append(sLogo)
         el(spineLeft, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
@@ -1019,7 +1024,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const seg = pass.segments?.[segIdx] || null
       const view = seg ? { ...pass, ...seg } : pass
       const matched = rows.find(r => {
-        if (normNum(r.number) !== normNum(view.number)) return false
+        if (!samePassNumber(view, r)) return false
         if (view.from && r.from !== view.from) return false
         if (view.to && r.to !== view.to) return false
         if (view.date) {
@@ -1028,9 +1033,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
         return true
       })
-      const opCode = view.number.match(/^[A-Z]{3}(?=\d)/)?.[0] || view.number.slice(0, 2)
-      const passLogoCode = String(view.carrier || opCode || '').trim().toUpperCase()
-      const airlineName = catalog?.airlines?.[opCode] || catalog?.airlines?.[passLogoCode] || ''
+      const opCode = flightBrandCode(view.number)
+      const isRossiya = Boolean(rossiyaLeg(view.number))
+      const passLogoCode = isRossiya ? 'FV' : String(view.carrier || opCode || '').trim().toUpperCase()
+      const airlineName = flightBrandName(view.number, catalog?.airlines?.[opCode] || catalog?.airlines?.[passLogoCode] || '', lang)
       const brand = airlineBrand(view.number, airlineName, catalog)
       const fromCode = view.from || matched?.from || ''
       const toCode = view.to || matched?.to || ''
@@ -1068,7 +1074,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         : '')
 
       // --- 1. BoardingPassFace (full-bleed brand gradient ticket, 1:1 with Android TicketShape) ---
-      const faceVars = resolveBrandCssVars(brand, pass.passBg, pass.passFg)
+      const faceVars = isRossiya ? resolveBrandCssVars(brand) : resolveBrandCssVars(brand, pass.passBg, pass.passFg)
       const faceWrap = el(list, 'div', '', 'passFaceShadow')
       const face = el(faceWrap, 'article', '', 'passFace' + (faceVars ? ' branded' : ''))
       const isWizz = /^(W6|W4|W9|5W|WZZ|WMT|WUK|WAZ)$/.test(passLogoCode)
@@ -1115,7 +1121,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
       // Authentic halftone watermark: real airline logo, large, upright (no rotation), varied placement per airline (skipped for wordmark carriers using speedlines)
       if (faceVars && typeof document !== 'undefined' && !isWordmarkCarrier) {
-        const wmEl = pass.passLogo
+        const wmEl = !isRossiya && pass.passLogo
           ? Object.assign(document.createElement('img'), { src: pass.passLogo, alt: '', className: 'passWatermarkLogo' })
           : createCarrierLogo(passLogoCode, brand, catalog, 'passWatermarkLogo', faceVars.heading)
         if (wmEl) {
@@ -1131,7 +1137,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
 
       const top = el(face, 'div', '', 'passFaceTop')
       const left = el(top, 'div', '', 'passBrandLeft')
-      if (pass.passLogo) {
+      if (!isRossiya && pass.passLogo) {
         const img = document.createElement('img')
         img.src = pass.passLogo
         img.alt = ''

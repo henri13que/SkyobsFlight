@@ -79,6 +79,7 @@ import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.WalletTicket
 import com.skyguard.flight.boardingBrand
 import com.skyguard.flight.carrierPalette
+import com.skyguard.flight.displayCarrierCode
 import com.skyguard.flight.matchesBoardingPass
 
 // ============================ CameraX + ML Kit Сканер ============================
@@ -271,9 +272,7 @@ internal fun resolvePassBrandColors(
     trackedFlight: TrackedFlight?,
 ): Triple<Color, Color, String?> {
     val issued = pass.pkPassFlightFields
-    val carrierCode = pass.carrierCode?.takeIf(String::isNotBlank)
-        ?: pass.flightNumber?.takeWhile(Char::isLetter)?.takeIf { it.length == 3 }
-        ?: pass.flightNumber?.take(2)
+    val carrierCode = pass.displayCarrierCode()
     val palette by AviationRegistry.airlineBrandAccents.collectAsStateWithLifecycle()
     val suppliedName = issued?.carrierName ?: trackedFlight?.airlineName
     val brandCode = boardingBrand(carrierCode, suppliedName)

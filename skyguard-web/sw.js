@@ -1,12 +1,13 @@
 // SkyObs offline shell Service Worker (iOS Safari PWA / Desktop / Android Web).
 // Never caches /api/v1/* or cross-origin live data — only same-origin static assets.
-const CACHE = 'skyobs-shell-v1'
+const CACHE = 'skyobs-shell-v1.0.5'
 const CORE_ASSETS = [
   '/',
   '/index.html',
   '/style.css',
   '/theme.js',
   '/app.mjs',
+  '/feed-settings.mjs',
   '/wallet.mjs',
   '/journal.mjs',
   '/stats.mjs',

@@ -68,6 +68,13 @@ class FlightLiveNotificationsTest {
         try {
             for (tag in tags) {
                 appLanguageLocale = Locale.forLanguageTag(tag)
+                val expected = mapOf(
+                    "ru" to "До начала посадки", "en" to "Until boarding starts", "de" to "Bis zum Boardingbeginn",
+                    "es" to "Hasta el inicio del embarque", "hr" to "Do početka ukrcaja",
+                    "bs" to "Do početka ukrcavanja", "bs-ME" to "Do početka ukrcavanja", "sr-ME" to "До почетка укрцавања",
+                    "sr-Latn" to "Do početka ukrcavanja", "sr" to "До почетка укрцавања",
+                )
+                assertEquals(expected[tag], liveCountdownHeaderLabel(false, false, states.first(), true))
                 for (st in states) {
                     val label = liveCountdownHeaderLabel(departed = false, hasEta = false, preState = st, hasDepTarget = true)
                     assertNotNull("Missing label for $tag / ${st.phase}", label)

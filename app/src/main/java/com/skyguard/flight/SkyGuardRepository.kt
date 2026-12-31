@@ -86,6 +86,7 @@ data class ApiKeys(
     val oagConnectionsKey: String = "",
     val oagMasterDataKey: String = "",
     val openSkyUseProxy: Boolean = false,
+    val skyLinkKey: String = "",
 ) {
     internal val variFlightAviationDirect: VariFlightDirectConfig?
         get() = if (variFlightUseProxy) null else VariFlightDirectConfig.aviation(variFlightKey)
@@ -173,7 +174,7 @@ class SkyGuardRepository(context: Context) {
     // ---------------- Ключи API ----------------
 
     /** Ключи для запросов: без источников, чей модуль выключен. */
-    val keys: ApiKeys get() = storedKeys.forModules(AppModules.current(appContext), AppModules.agent.value)
+    val keys: ApiKeys get() = FeedSettings.filtered(storedKeys.forModules(AppModules.current(appContext), AppModules.agent.value))
 
     /** Всё, что человек сохранил в настройках. */
     var storedKeys: ApiKeys
@@ -192,6 +193,7 @@ class SkyGuardRepository(context: Context) {
                 variFlightProxyUrl = prefs.getString(KEY_VARIFLIGHT_URL, null).orEmpty(),
                 variFlightProxyToken = secretStorage.get(KEY_VARIFLIGHT_TOKEN),
                 variFlightKey = secretStorage.get(KEY_VARIFLIGHT_KEY),
+                skyLinkKey = secretStorage.get("key_skylink"),
                 variFlightMcpKey = secretStorage.get(KEY_VARIFLIGHT_MCP_KEY),
                 variFlightUseProxy = prefs.getBoolean(KEY_VARIFLIGHT_USE_PROXY, false),
                 oagEnabled = prefs.getBoolean("oag_enabled", false),
@@ -215,6 +217,7 @@ class SkyGuardRepository(context: Context) {
             putString(KEY_VARIFLIGHT_URL, value.variFlightProxyUrl.trim())
             secretStorage.put(this, KEY_VARIFLIGHT_TOKEN, value.variFlightProxyToken)
             secretStorage.put(this, KEY_VARIFLIGHT_KEY, value.variFlightKey.trim())
+            secretStorage.put(this, "key_skylink", value.skyLinkKey.trim())
             secretStorage.put(this, KEY_VARIFLIGHT_MCP_KEY, value.variFlightMcpKey.trim())
             putBoolean(KEY_VARIFLIGHT_USE_PROXY, value.variFlightUseProxy)
             putBoolean("oag_enabled", value.oagEnabled)
@@ -345,6 +348,49 @@ class SkyGuardRepository(context: Context) {
             .build()
             .create(T::class.java)
 
+    private val skyLinkApi: SkyLinkApi by lazy {
+        val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS)
+            .addInterceptor { requestBudget.skyLinkRequest(it) }.build()
+        api("https://data.skylinkapi.com/v3.1/", client)
+    }
+
+    private suspend fun findSkyLink(
+        key: String, number: String, date: String, route: Pair<String, String>? = null,
+    ): Fetch<List<TrackedFlight>> {
+        val normalized = skyLinkNumber(number) ?: return Fetch(null, statusCode = 400)
+        if (key.isBlank() || runCatching { LocalDate.parse(date) }.isFailure
+        ) return Fetch(null, statusCode = 400)
+        return try {
+            val result = skyLinkApi.status(key.trim(), normalized, date, route?.first, route?.second)
+            val now = result.raw().receivedResponseAtMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
+            val row = result.body()?.let { skyLinkFlight(it, normalized, date, route, now) }
+            when {
+                result.code() == 404 -> Fetch(emptyList(), statusCode = 404, receivedAt = now)
+                result.code() == 429 -> Fetch(null, skyLinkPause(), 429)
+                !result.isSuccessful -> Fetch(null, "SkyLink HTTP ${result.code()}", result.code())
+                else -> Fetch(listOfNotNull(row), statusCode = result.code(), receivedAt = now)
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: RequestDeferredException) {
+            Fetch(null, skyLinkPause(), 429)
+        } catch (_: Exception) {
+            Fetch(null, SKY_LINK, 502)
+        }
+    }
+
+    private suspend fun skyLinkUpdate(flight: TrackedFlight): TrackedFlight? {
+        val dep = variFlightIata(flight.departure) ?: return null
+        val arr = variFlightIata(flight.arrival) ?: return null
+        val date = flight.departure?.scheduledDate ?: flight.date ?: return null
+        val item = findSkyLink(keys.skyLinkKey, flight.flightNumber, date, dep to arr).value?.singleOrNull() ?: return null
+        if (item.departure?.scheduledInstant != flight.departure?.scheduledInstant) return null
+        return mergeFresh(flight, item).copy(id = flight.id)
+    }
+
+    private fun skyLinkPause() = tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused.")
+
     private val aeroApi: AeroDataBoxApi = api("https://aerodatabox.p.rapidapi.com/", aeroClient)
 
     private val oagApi: OagFlightInfoApi = api("https://api.oag.com/", baseClient.newBuilder()
@@ -394,6 +440,7 @@ class SkyGuardRepository(context: Context) {
             if (providers.oagKey.isNotBlank()) add {
                 findOagFlights(providers.oagKey, number, date, route = route)
             }
+            if (providers.skyLinkKey.isNotBlank()) add { findSkyLink(providers.skyLinkKey, number, date, route) }
             if (providers.rapidApi.isNotBlank()) add {
                 findAeroFlights(number, date) { it.matchesSearchRoute(route) }
             }
@@ -502,6 +549,7 @@ class SkyGuardRepository(context: Context) {
         if (runCatching { LocalDate.parse(date) }.isFailure) return@withContext tr("Укажите дату в виде 2026-12-24.", "Enter the date as 2026-12-24.")
         val result: Fetch<List<TrackedFlight>> = when (source) {
             TrialSource.OAG -> findOagFlights(settings.oagKey, number, date)
+            TrialSource.SKYLINK -> findSkyLink(settings.skyLinkKey, number, date)
             TrialSource.RAPID -> findAeroFlights(number, date)
             TrialSource.YANDEX -> findYandexFlights(number, date, null)
             TrialSource.VARIFLIGHT_MCP -> trialVariFlightDirect(
@@ -523,6 +571,7 @@ class SkyGuardRepository(context: Context) {
         if (flights.isNotEmpty() || result.error == null) verified()
         if (flights.isEmpty()) {
             if (result.error != null) trialFailure(result.statusCode, result.error)
+            else if (source == TrialSource.SKYLINK) tr("Рейс не найден. Проверьте дату вылета по времени аэропорта отправления.", "No matching flight. Check the local departure date.")
             else if (source == TrialSource.YANDEX) tr("Рейс не найден в расписании хабов авиакомпании. Яндекс ищет по аэропортам — попробуйте маршрут, например SVO-LED.", "Flight not found in the airline hub schedule. Yandex searches by airports — try a route like SVO-LED.")
             else tr("Источник ответил, но рейса с таким номером на эту дату нет.", "The source responded, but it has no flight with this number on this date.")
         } else tr("Найдено рейсов: %1\$s", "Flights found: %1\$s").format(java.util.Locale.ROOT, flights.size) + "\n" + flights.take(5).joinToString("\n") { flight ->
@@ -1057,7 +1106,7 @@ class SkyGuardRepository(context: Context) {
         val queries = flight.skyQueries(knownHex)
         for (q in queries) {
             for (fi in listOf(true, false)) {
-                if (fi in blocked) continue
+                if (fi in blocked || !(if (fi) Feed.FI else Feed.ADSB).enabled) continue
                 // During a dropout spend the reserve on the confirmed HEX only.
                 if (!fi && flight.live?.openSky?.icao24.openSkyHex() == knownHex && knownHex != null &&
                     q.kind != "hex" && !flight.hasManualTracker) continue
@@ -1192,6 +1241,18 @@ class SkyGuardRepository(context: Context) {
         flight.effectiveModeS?.let { return it }
 
         val reg = flight.aircraftReg?.let(::normalizeRegKey)?.takeIf { it.matches(Regex("[A-Z0-9]{3,10}")) }
+        if (paid && reg != null && keys.skyLinkKey.isNotBlank() && allocationCandidate(flight.aircraftReg) == null &&
+            !hasSkyLinkClientStream(appContext, flight)) {
+            lookupTrackingHex(flight, paid = false)?.let { return it }
+            val registration = flight.aircraftReg?.trim()?.uppercase()?.takeIf { it.matches(Regex("[A-Z0-9-]{3,12}")) }
+            if (registration != null) try {
+                skyLinkApi.aircraft(keys.skyLinkKey, registration).body()?.let { data ->
+                    skyLinkAircraftHex(data, registration)?.let { return it }
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) { /* continue with the existing fallback */ }
+        }
         if (paid && reg != null && keys.rapidApi.isNotBlank() && allocationCandidate(flight.aircraftReg) == null) {
             val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, System.currentTimeMillis())
             if (quota != ProviderQuota.LOW && quota != ProviderQuota.EXHAUSTED) {
@@ -1248,13 +1309,24 @@ class SkyGuardRepository(context: Context) {
                 val now = System.currentTimeMillis()
                 val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, now)
                 val state = readFlightPollState(flight)
-                val pollingQuota = if (keys.oagKey.isNotBlank()) ProviderQuota.UNKNOWN else quota
+                val pollingQuota = if (keys.oagKey.isNotBlank() || quota == ProviderQuota.HIGH) ProviderQuota.UNKNOWN else quota
                 val statusDue = FlightPolling.due(flight, state, now, force, pollingQuota)
                 val scheduleDue = FlightPolling.scheduleDue(flight, state, now, force)
                 val oagEarly = statusDue && !force && (keys.oagKey.isNotBlank() || keys.oagEnabled) &&
                     !isLiveWindow(flight) && FlightPolling.oagEarlyDue(flight, state, now)
+                val stage = if (statusDue && !flight.isDemo && keys.skyLinkKey.isNotBlank() &&
+                    (flight.status?.isFinal != true || flight.needsArrivalDetails(now))) {
+                    val landed = flight.hasLandedAtDestination(now)
+                    skyLinkStage(now, flight.departure?.expectedInstant?.toEpochMilli(),
+                        if (landed) flight.landingAnchor(now) else flight.arrival?.expectedInstant?.toEpochMilli(),
+                        landed || flight.hasDeparted(now), flight.departure?.displayGate, flight.arrival?.baggageBelt)
+                } else null
+                val trySkyLink = stage != null && stage !in state.skyLinkStages.orEmpty() && requestBudget.skyLinkAvailable(now) &&
+                    !hasSkyLinkClientStream(appContext, flight)
+                val skyLink = if (trySkyLink) skyLinkUpdate(flight) else null
                 val stateAfterDue = state.copy(
-                    oagAttemptedAt = if (oagEarly) now else state.oagAttemptedAt,
+                    skyLinkStages = if (trySkyLink) state.skyLinkStages.orEmpty() + requireNotNull(stage) else state.skyLinkStages,
+                    oagAttemptedAt = if (oagEarly && skyLink == null) now else state.oagAttemptedAt,
                     attemptedAt = if (statusDue) now else state.attemptedAt,
                     scheduleAttemptedAt = if (scheduleDue) now else state.scheduleAttemptedAt,
                 )
@@ -1262,7 +1334,7 @@ class SkyGuardRepository(context: Context) {
                     queried = true
                     saveFlightPollState(flight, stateAfterDue)
                 }
-                val fetched = if (statusDue || scheduleDue) refreshSchedule(
+                val fetched = skyLink ?: if (statusDue || scheduleDue) refreshSchedule(
                     flight, trackedRefresh = true, manual = force, refreshStatus = true, oagEarly = oagEarly,
                     nearest = flight.id == nearest,
                 ) else flight.copy(live = freshLive(flight))
@@ -1275,7 +1347,7 @@ class SkyGuardRepository(context: Context) {
                 ) else fetched
                 // VariFlight Universal MCP participates in the regular status enrichment chain
                 // (never on radar-only ticks; gated by statusDue + 15-min cooldown unless forced).
-                val (candidate, pollState) = if (statusDue && keys.variFlightMcpDirect != null) {
+                val (candidate, pollState) = if (skyLink == null && statusDue && keys.variFlightMcpDirect != null) {
                     supplementVariFlightMcp(refreshed, now, stateAfterDue, force = force)
                 } else refreshed to stateAfterDue
                 if (pollState != stateAfterDue) {
@@ -1430,8 +1502,32 @@ class SkyGuardRepository(context: Context) {
             var current = original
             val settings = keys
 
+            // Personal MCP is queried at most once in this manual cascade. Play keeps its primary provider.
+            suspend fun tryMcp() {
+                val dep = variFlightIata(current.departure) ?: return
+                val arr = variFlightIata(current.arrival) ?: return
+                val number = variFlightQueryNumber(current)?.let(::variFlightProviderNumber) ?: return
+                val date = current.date ?: current.departure?.scheduledDate ?: return
+                settings.variFlightMcpDirect?.let { mcpCfg ->
+                    val mcpRes = VariFlightDirectClient.lookupStatus(mcpCfg, number, date, dep, arr)
+                    recordVariFlightUsage(manual = true)
+                    if (mcpRes.value != null) {
+                        sourcesUsed += "VariFlight MCP"
+                        current = mcpRes.value.applyTo(current, sourceLabel = "VariFlight MCP")
+                    } else {
+                        val err = mcpRes.statusCode?.let { "HTTP $it" } ?: tr("ошибка сети", "network error")
+                        sourcesUsed += "VariFlight MCP ($err)"
+                    }
+                }
+            }
+            if (!Edition.play && gaps.needsScheduleOrStatus) tryMcp()
+            if (settings.skyLinkKey.isNotBlank() && !hasSkyLinkClientStream(appContext, current) &&
+                flightDataGaps(current, System.currentTimeMillis()).let { it.needsStatus || it.needsGate }) {
+                skyLinkUpdate(current)?.let { current = it; sourcesUsed += SKY_LINK }
+            }
+
             // 1. OAG / AeroDataBox (only when status, gate or aircraft is missing/stale)
-            if (gaps.needsScheduleOrStatus && (settings.oagKey.isNotBlank() || settings.oagEnabled || settings.rapidApi.isNotBlank())) {
+            if (flightDataGaps(current, now = System.currentTimeMillis()).needsScheduleOrStatus && (settings.oagKey.isNotBlank() || settings.oagEnabled || settings.rapidApi.isNotBlank())) {
                 val afterPrimary = refreshSchedule(current, trackedRefresh = true, manual = true, refreshStatus = true)
                 if (afterPrimary != current) {
                     if (settings.oagKey.isNotBlank() || settings.oagEnabled) sourcesUsed += "OAG"
@@ -1448,17 +1544,7 @@ class SkyGuardRepository(context: Context) {
                 val number = variFlightQueryNumber(current)?.let(::variFlightProviderNumber)
                 val date = current.date ?: current.departure?.scheduledDate
                 if (dep != null && arr != null && number != null && date != null) {
-                    settings.variFlightMcpDirect?.let { mcpCfg ->
-                        val mcpRes = VariFlightDirectClient.lookupStatus(mcpCfg, number, date, dep, arr)
-                        recordVariFlightUsage(manual = true)
-                        if (mcpRes.value != null) {
-                            sourcesUsed += "VariFlight MCP"
-                            current = mcpRes.value.applyTo(current, sourceLabel = "VariFlight MCP")
-                        } else {
-                            val err = mcpRes.statusCode?.let { "HTTP $it" } ?: tr("ошибка сети", "network error")
-                            sourcesUsed += "VariFlight MCP ($err)"
-                        }
-                    }
+                    if (Edition.play) tryMcp()
                     if (flightDataGaps(current, System.currentTimeMillis()).needsScheduleOrStatus) {
                         val apiCfg = settings.variFlightAviationDirect
                         val proxyCfg = settings.variFlightProxy
@@ -1605,6 +1691,12 @@ class SkyGuardRepository(context: Context) {
             if (keys.oagKey.isNotBlank()) {
                 candidates += findOagFlights(keys.oagKey, number, day).value.orEmpty().filter { it.canComplete(flight) }
             }
+            // With only an arrival date there are up to three possible days. Do not spend three status calls guessing.
+            if (day == departureDay && keys.skyLinkKey.isNotBlank() && candidates.none { it.canComplete(flight) } &&
+                !hasSkyLinkClientStream(appContext, flight)) {
+                val route = if (from != null && to != null) from to to else null
+                candidates += findSkyLink(keys.skyLinkKey, number, day, route).value.orEmpty().filter { it.canComplete(flight) }
+            }
             if (keys.rapidApi.isNotBlank() && allowAeroDataBox() &&
                 candidates.none { it.date == day && it.canComplete(flight) }
             ) {
@@ -1665,9 +1757,12 @@ class SkyGuardRepository(context: Context) {
         if ((flight.hasLandedAtDestination() && !flight.needsArrivalDetails(System.currentTimeMillis())) || flight.status == FlightStatus.CANCELED) return flight
         val now = System.currentTimeMillis()
         val keys = keys
+        val aeroStamp = "adb_auto_" + FlightPolling.key(flight)
+        val automatic = trackedRefresh && !manual
+        val aeroDue = !automatic || aeroStatusDue(flight, now, prefs.getLong(aeroStamp, 0L))
         val allowAeroDataBox = {
             val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, System.currentTimeMillis())
-            !trackedRefresh || (if (manual) quota != ProviderQuota.EXHAUSTED else quota.allowsAutomaticStatus(flight, now) &&
+            !trackedRefresh || (if (manual) quota != ProviderQuota.EXHAUSTED else aeroDue && quota.allowsAutomaticStatus(flight, now) &&
                 (nearest || !Economy.on || !Economy.inReserve(requestBudget.aeroDataBoxObservation(keys.rapidApi))))
         }
         if (!flight.hasCompleteLeg) {
@@ -1690,7 +1785,9 @@ class SkyGuardRepository(context: Context) {
             }
         }
         val oagEligible = refreshStatus && (keys.oagKey.isNotBlank() || keys.oagEnabled) && (manual || oagEarly || original.needsArrivalDetails(now) || isLiveWindow(original))
+        if (!aeroDue && !oagEligible) return original
         return statusSources.refresh(
+            onAeroAttempt = { prefs.edit { putLong(aeroStamp, now) } },
             flight = original, number = number, date = date, now = now,
             oagChannel = if (keys.oagKey.isBlank()) "OAG · Docker" else "OAG",
             oagConfigured = keys.oagKey.isNotBlank() || keys.oagEnabled,
@@ -1983,7 +2080,7 @@ class SkyGuardRepository(context: Context) {
         if (combined.resolvedAge == null) accept(lookupInTar1090Db(cleanReg, cleanModeS))
         if (combined.resolvedAge == null && cleanReg != null && !Edition.play) accept(fetchFromPlanespotters(cleanReg))
         if (combined.resolvedAge != null) return@withContext combined
-        if (keys.rapidApi.isNotBlank()) {
+        if (keys.rapidApi.isNotBlank() && !Economy.inReserve(requestBudget.aeroDataBoxObservation(keys.rapidApi))) {
             val queries = buildList {
                 cleanReg?.let { add("reg" to it) }
                 cleanModeS?.let { add("icao24" to it) }
@@ -3473,7 +3570,6 @@ class SkyGuardRepository(context: Context) {
                 cached ?: CachedOpenMeteoForecast(0, null, lastAttempt, SourceIssue.UNAVAILABLE)
             } else {
                 val response = try {
-                    requestBudget.recordExternalRequest("api.open-meteo.com")
                     OpenMeteoClient.api.getForecast(airport.lat, airport.lon, timezone = "auto")
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e

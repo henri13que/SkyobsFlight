@@ -86,7 +86,12 @@ class NotificationReliabilityTest {
     }
 
     @Test fun liveChipFormatsNumericGateWithPrefixAndTracksNearTermWindow() {
-        assertEquals("G14", formatLiveChipText("14", "12:00", "SU2404", departed = false))
+        assertEquals("G14", formatLiveChipText("G14", null, "SU2404", false))
+        assertNull(boardingSeatChip("14", "006B", false))
+        assertNull(boardingSeatChip(null, "006B", true))
+        assertNull(boardingSeatChip("14", "-", true))
+        assertEquals("\uD83D\uDCBA6B", boardingSeatChip("14", "006B", true))
+        assertEquals("14", formatLiveChipText("14", "12:00", "SU2404", departed = false))
         assertEquals("C14", formatLiveChipText("C14", "12:00", "SU2404", departed = false))
         assertEquals("12:00", formatLiveChipText(null, "12:00", "SU2404", departed = false))
         assertEquals("SU2404", formatLiveChipText("14", "12:00", "SU2404", departed = true))

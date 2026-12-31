@@ -398,8 +398,15 @@ internal fun normalizedBcbpPassengerName(value: String?): String? {
     return listOf(givenNames, surname).filter(String::isNotBlank).joinToString(" ").takeIf(String::isNotBlank)
 }
 
+internal fun BoardingPass.displayCarrierCode(): String? =
+    if (FlightIdentity.rossiyaLeg(flightNumber) != null) "FV"
+    else carrierCode?.takeIf(String::isNotBlank)
+        ?: flightNumber?.takeWhile(Char::isLetter)?.takeIf { it.length == 3 }
+        ?: flightNumber?.take(2)
+
 fun TrackedFlight.matchesBoardingPass(pass: BoardingPass): Boolean =
-    matchesFlightNumber(pass.flightNumber.orEmpty()) &&
+    (matchesFlightNumber(pass.flightNumber.orEmpty()) ||
+        FlightIdentity.rossiyaLeg(flightNumber)?.let { it == FlightIdentity.rossiyaLeg(pass.flightNumber) } == true) &&
         pass.flightDateIso != null && date == pass.flightDateIso &&
         pass.fromIata != null && departure.airportKey() == pass.fromIata &&
         pass.toIata != null && arrival.airportKey() == pass.toIata

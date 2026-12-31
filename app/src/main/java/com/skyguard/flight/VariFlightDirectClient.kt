@@ -93,6 +93,7 @@ internal data class VariFlightDirectResult<T>(
 )
 
 internal object VariFlightDirectClient {
+    @Volatile internal var onRequest: ((String) -> Unit)? = null
     private val gson = Gson()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val gate = Mutex()
@@ -159,9 +160,9 @@ internal object VariFlightDirectClient {
             gate = matched.str("BoardGate"),
             desk = matched.str("CheckinTable") ?: matched.str("CheckInTable"),
             arrivalTerminal = matched.str("FlightTerminal"),
-            estimated = matched.str("FlightDeptimeReadyDate"),
+            estimated = matched.str("FlightDeptimeReadyDate") ?: matched.str("VeryZhunReadyDeptimeDate"),
             actual = matched.str("FlightDeptimeDate"),
-            arrivalEstimated = matched.str("FlightArrtimeReadyDate"),
+            arrivalEstimated = matched.str("FlightArrtimeReadyDate") ?: matched.str("VeryZhunReadyArrtimeDate"),
             arrivalActual = matched.str("FlightArrtimeDate"),
             baggage = matched.str("BaggageID"),
             aircraftReg = matched.str("AircraftNumber") ?: matched.str("Registration"),
@@ -399,6 +400,12 @@ internal object VariFlightDirectClient {
         mcpSessions[sessionKey]?.let { reqBuilder.header("Mcp-Session-Id", it) }
         val req = reqBuilder.build()
         return try {
+            Feed.requireEnabled(if (isUniversal) "variflight_mcp" else "variflight_api")
+            onRequest?.invoke(when {
+                method != "tools/call" -> "variflight_health"
+                isUniversal -> "variflight_mcp"
+                else -> "variflight_api"
+            })
             client.newCall(req).execute().use { resp ->
                 resp.header("Mcp-Session-Id")?.trim()?.takeIf(String::isNotEmpty)?.let {
                     mcpSessions[sessionKey] = it

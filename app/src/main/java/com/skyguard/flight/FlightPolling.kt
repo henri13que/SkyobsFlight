@@ -69,6 +69,7 @@ internal data class FlightPollState(
     val scheduleAttemptedAt: Long = 0,
     val openSkyAttemptedAt: Long = 0,
     val oagAttemptedAt: Long = 0,
+    val skyLinkStages: Set<String>? = null,
 )
 
 internal fun TrackedFlight.hasLandedAtDestination(now: Long = System.currentTimeMillis()): Boolean {

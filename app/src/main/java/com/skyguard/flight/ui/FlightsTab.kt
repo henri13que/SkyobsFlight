@@ -119,6 +119,8 @@ import com.skyguard.flight.scheduledClock
 import com.skyguard.flight.skyChannel
 import com.skyguard.flight.countdownDuration
 import com.skyguard.flight.airportAssignmentDetails
+import com.skyguard.flight.liveDataNote
+import com.skyguard.flight.preDepartureLiveState
 import com.skyguard.flight.isSavedStatus
 import com.skyguard.flight.statusSourceDetails
 import com.skyguard.flight.weatherSourceDetails
@@ -665,7 +667,9 @@ private fun FlightCardContent(
                 depBestMs != null && now >= depBestMs && (arrBestMs == null || now < arrBestMs)
             val arrivalTime = flight.arrival?.actualInstant?.toEpochMilli()?.takeIf { it <= now }
             val revised = flight.departure?.revisedInstant
-            val countdownAnchor = if (landed) arrivalTime else depBestMs
+            val boardingTarget = if (depBestMs != null && depBestMs - now in 1..10_800_000L && !landed && !departed)
+                flight.preDepartureLiveState(now).countdownTargetMs?.takeIf { it < depBestMs } else null
+            val countdownAnchor = if (landed) arrivalTime else boardingTarget ?: depBestMs
             val countdownEnabled = countdownAnchor != null && flight.archivedByEstimate != true && !awaitingDeparture &&
                 (landed || (flight.status?.isFinal != true && !departed &&
                     arrBestMs?.let { it > now } != false))
@@ -806,6 +810,11 @@ private fun FlightCardContent(
             if (!atAirport && !landed) {
                 shortcut?.invoke()
             }
+            if (detailed && !landed && !isDisrupted) {
+                flight.liveDataNote(rememberOnlineState(), now)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (countdownEnabled) {
                 val delta = requireNotNull(countdownAnchor) - now
                 val minutes = (if (delta > 0) (delta + 59_999L) / 60_000L else -delta / 60_000L)
@@ -817,7 +826,13 @@ private fun FlightCardContent(
                     delta > 0 -> R.string.scheduled_departure_countdown
                     else -> R.string.scheduled_departure_elapsed
                 }
-                Text(stringResource(label, LocalContext.current.countdownDuration(minutes)), style = MaterialTheme.typography.bodySmall)
+                val duration = context.countdownDuration(minutes)
+                val text = when {
+                    boardingTarget != null -> "≈ " + com.skyguard.flight.tr("До начала посадки", "Until boarding starts") + " · " + duration
+                    delta > 0 && !landed -> com.skyguard.flight.tr("До вылета", "Until departure") + " · " + duration
+                    else -> stringResource(label, duration)
+                }
+                Text(text, style = MaterialTheme.typography.bodySmall)
             }
             if (!atAirport && !landed) {
                 renderFactsGrid(factItems)

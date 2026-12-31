@@ -47,6 +47,11 @@ internal object FlightIdentity {
     )
     private val fallbackIcaoToIata = fallbackIataToIcao.entries.associate { (iata, icao) -> icao to iata }
 
+    // Display and pass matching only. Keep the published flight number and callsign intact.
+    private val rossiyaSeries = Regex("""(?:SU|AFL|FV|SDM)[\s\p{Zs}]*[\p{Pd}\u2212]?[\s\p{Zs}]*0?(6[0-9]{3}[A-Z]?)""")
+    fun rossiyaLeg(raw: String?): String? =
+        raw?.trim()?.uppercase()?.let { rossiyaSeries.matchEntire(it)?.groupValues?.get(1) }
+
     fun normalize(raw: String): String = parse(raw)?.iataNumber.orEmpty()
 
     fun parse(raw: String): FlightNumberParts? {

@@ -64,6 +64,7 @@ internal class RequestBudgetInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val host = request.url.host
+        if (host != OAG_HOST) Feed.requireEnabled(host)
         // Direct OAuth and REST must never enter the generic response cache.
         val sky = skyRequestType(host, request.url.encodedPath)
         if (sky != null) {
@@ -76,6 +77,14 @@ internal class RequestBudgetInterceptor(
                 }
                 count(sky, "network")
                 return chain.proceed(request).also { response ->
+                    if (host == "opensky-network.org") {
+                        response.header("X-Rate-Limit-Remaining")?.trim()?.toIntOrNull()?.takeIf { it >= 0 }?.let { rem ->
+                            prefs.edit {
+                                putInt("opensky_remaining", rem)
+                                putLong("opensky_remaining_at", System.currentTimeMillis())
+                            }
+                        }
+                    }
                     if (response.code == 429) prefs.edit {
                         putLong("sky_pause", now + RequestBackoff.delayMillis(429, response.header("X-Rate-Limit-Retry-After-Seconds") ?: response.header("Retry-After"), 1, now))
                     }
@@ -85,6 +94,7 @@ internal class RequestBudgetInterceptor(
         if (host !in sources || request.method != "GET") return chain.proceed(request)
         val oag = if (host == OAG_HOST) OagProduct.of(request.url.encodedPath) else null
         val counter = oag?.counter ?: host
+        if (host == OAG_HOST) Feed.requireEnabled(counter)
         val providerKey = when (host) {
             // У продуктов OAG свои подписки: отказ одного не должен останавливать остальные.
             OAG_HOST -> oag?.keyPrefix.orEmpty() + request.header("Subscription-Key").orEmpty()
@@ -132,27 +142,26 @@ internal class RequestBudgetInterceptor(
                 throw RequestDeferredException(tr("Исчерпана бесплатная квота", "The free quota is used up") + " · " + oag.label)
             }
             prefs.edit { putString(stateKey, gson.toJson(previous.copy(attemptedAt = now))) }
-            count(counter, "network")
+            if (host == AERODATABOX_HOST) {
+                val units = aeroUnits(request.url.encodedPath)
+                synchronized(counterLock) {
+                    val row = monthlyQuotaRows().first { it.key == host }
+                    if (row.used + units > row.limit) {
+                        count(counter, "blocked")
+                        throw RequestDeferredException("AeroDataBox 429")
+                    }
+                    count(counter, "network", units)
+                }
+            } else count(counter, "network")
             val response = try {
                 chain.proceed(request)
             } catch (error: IOException) {
                 recordNetworkFailure(stateKey, previous, now)
                 throw error
             }
-            if (host == AERODATABOX_HOST && request.url.pathSegments.let {
-                    it.size == 4 && it[0] == "flights" && (it[1] == "number" || it[1] == "airports")
-                }
-            ) {
+            if (host == AERODATABOX_HOST) {
                 val apiKey = response.request.header("X-RapidAPI-Key").orEmpty()
                 recordAeroDataBoxQuota(apiKey, response, System.currentTimeMillis())
-            }
-            if (host == "opensky-network.org") {
-                response.header("X-Rate-Limit-Remaining")?.trim()?.toIntOrNull()?.takeIf { it >= 0 }?.let { rem ->
-                    prefs.edit {
-                        putInt("opensky_remaining", rem)
-                        putLong("opensky_remaining_at", System.currentTimeMillis())
-                    }
-                }
             }
             val code = response.code
             if (code == 429 || code == 401 || code == 403 || code >= 500) {
@@ -191,7 +200,7 @@ internal class RequestBudgetInterceptor(
                     host.contains("airplanes") -> 60_000L
                     host == "api.planespotters.net" -> 3_600_000L
                     host == "commons.wikimedia.org" || host.contains("planespotters") || host.contains("airfleets") || request.url.encodedPath.startsWith("/aircrafts/") -> 86_400_000L
-                    host == AERODATABOX_HOST && request.url.encodedPath.startsWith("/flights/number/") -> 30_000L
+                    host == AERODATABOX_HOST && request.url.encodedPath.startsWith("/flights/number/") -> 120_000L
                     else -> 120_000L
                 }
                 val rebuilt = guardedResponse.newBuilder().body(bytes.toResponseBody(body.contentType())).build()
@@ -216,6 +225,14 @@ internal class RequestBudgetInterceptor(
             attemptedAt = now, failures = failures,
             nextAllowedAt = now + RequestBackoff.delayMillis(null, null, failures, now),
         ))) }
+    }
+
+    // The daily activity counter counts calls. Billing periods count estimated API units.
+    internal fun aeroUnits(path: String): Int = when {
+        path.startsWith("/aircrafts/") -> 1
+        path.startsWith("/flights/airports/") -> 2
+        path.trim('/').split('/').size >= 5 -> 6
+        else -> 2
     }
 
     private fun recordAeroDataBoxQuota(apiKey: String, response: Response, now: Long) {
@@ -269,6 +286,7 @@ internal class RequestBudgetInterceptor(
     fun proxyPause(kind: String) = prefs.getLong("proxy_pause_$kind", 0L).takeIf { it > System.currentTimeMillis() }
 
     fun proxyRequest(kind: String, chain: Interceptor.Chain): Response {
+        Feed.requireEnabled(kind)
         if (proxyPause(kind) != null) {
             count(kind, "blocked")
             throw RequestDeferredException("HTTP 429")
@@ -283,9 +301,72 @@ internal class RequestBudgetInterceptor(
         }
     }
 
+    private fun skyLinkUsed(now: Long): Long {
+        val start = prefs.getLong("skylink_start", 0)
+        return if (start > 0 && now - start >= SKY_LINK_WINDOW) 0 else prefs.getLong("skylink_used", 0)
+    }
+
+    internal fun skyLinkAvailable(now: Long): Boolean = synchronized(counterLock) {
+        skyLinkUsed(now) < prefs.getInt("custom_limit:skylink", 1000) && now >= prefs.getLong("skylink_next", 0)
+    }
+
+    internal fun reserveSkyLink(now: Long): Boolean = synchronized(counterLock) {
+        val used = skyLinkUsed(now)
+        val limit = prefs.getInt("custom_limit:skylink", 1000)
+        if (used >= limit || now < prefs.getLong("skylink_next", 0)) {
+            count("skylink", "blocked")
+            return@synchronized false
+        }
+        val start = prefs.getLong("skylink_start", 0)
+        val anchor = if (start == 0L) now else start + (now - start).coerceAtLeast(0) / SKY_LINK_WINDOW * SKY_LINK_WINDOW
+        prefs.edit {
+            putLong("skylink_start", anchor)
+            putLong("skylink_used", used + 1)
+            putLong("skylink_next", now + 1000)
+        }
+        count("skylink", "network")
+        true
+    }
+
+    internal fun skyLinkRequest(chain: Interceptor.Chain): Response {
+        val req = chain.request()
+        Feed.requireEnabled("skylink")
+        require(req.url.host == "data.skylinkapi.com" && req.url.isHttps)
+        val lock = locks[(req.url.hashCode() and Int.MAX_VALUE) % locks.size]
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val id = digest(req.url.toString() + "|" + req.header("x-api-key"))
+            val cached = cache.get(id)
+            if (cached != null && now - cached.at in 0 until cached.ttl) {
+                count("skylink", "cache")
+                return cached.response.newBuilder().request(req)
+                    .body(cached.bytes.toResponseBody(cached.response.body?.contentType())).build()
+            }
+            if (!reserveSkyLink(now)) throw RequestDeferredException("SkyLink 429")
+            val response = chain.proceed(req)
+            if (response.code in listOf(401, 403, 429)) synchronized(counterLock) {
+                val pause = response.header("Retry-After")?.toLongOrNull()?.coerceIn(1L, 86_400L) ?: 60L
+                prefs.edit {
+                    if (response.code == 401) putLong("skylink_used", (skyLinkUsed(now) - 1).coerceAtLeast(0))
+                    if (response.code == 429) putLong("skylink_next", System.currentTimeMillis() + pause * 1000)
+                }
+            }
+            if (response.isSuccessful) {
+                val bytes = response.peekBody(256 * 1024L).bytes()
+                if (bytes.size in 1 until 256 * 1024) {
+                    val ttl = if (req.url.encodedPath.contains("/aircraft/")) 86_400_000L else 60_000L
+                    val safe = response.newBuilder().request(req.newBuilder().removeHeader("x-api-key").build())
+                        .body(bytes.toResponseBody(response.body?.contentType())).build()
+                    cache.put(id, CachedResponse(safe, bytes, now, ttl))
+                }
+            }
+            return response
+        }
+    }
+
     fun recordExternalRequest(host: String) { count(host, "network") }
 
-    private fun count(host: String, kind: String) = synchronized(counterLock) {
+    private fun count(host: String, kind: String, units: Int = 1) = synchronized(counterLock) {
         val nowMs = System.currentTimeMillis()
         val day = nowMs / 86_400_000L
         val month = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString().take(7)
@@ -303,12 +384,22 @@ internal class RequestBudgetInterceptor(
             if (kind == "network") {
                 val sameMonth = prefs.getString("counter_month", null) == month
                 if (!sameMonth) {
-                    defaultQuotas.forEach { q -> putLong("month:${q.key}", 0) }
+                    defaultQuotas.forEach { q -> q.hosts.forEach { putLong("month:$it", 0) } }
                     putLong("month:$host", 0)
                     putString("counter_month", month)
                 }
+                defaultQuotas.firstOrNull { !it.isDaily && host in it.hosts }?.let { quota ->
+                    val reset = prefs.getInt("reset_day:${quota.key}", 1)
+                    if (reset > 1) {
+                        val cycle = billingPeriodKey(nowMs, false, reset)
+                        val id = "cycle:${quota.key}"
+                        val prev = if (prefs.getString(id, null) == cycle) prefs.getLong("$id:used", 0) else 0L
+                        putString(id, cycle)
+                        putLong("$id:used", prev + units)
+                    }
+                }
                 val mKey = "month:$host"
-                putLong(mKey, if (sameMonth) prefs.getLong(mKey, 0) + 1 else 1)
+                putLong(mKey, if (sameMonth) prefs.getLong(mKey, 0) + units else units.toLong())
             }
         }
     }
@@ -331,24 +422,27 @@ internal class RequestBudgetInterceptor(
             .takeIf { it >= 0 && prefs.getLong("opensky_remaining_at", 0L) / 86_400_000L == day }
         defaultQuotas
             .filter { q -> !Edition.play || absentInPlay.none { it in q.key } }
+            .sortedBy { Feed.forCounter(it.key)?.ordinal ?: -1 }
             .map { q ->
                 val resetDay = if (q.isDaily) null else prefs.getInt("reset_day:${q.key}", -1).takeIf { it in 1..28 }
                 val periodKey = billingPeriodKey(nowMs, q.isDaily, resetDay)
-                val rawUsed = if (q.isDaily) {
+                val rawUsed = if (resetDay != null && resetDay > 1) {
+                    if (prefs.getString("cycle:${q.key}", null) == periodKey) prefs.getLong("cycle:${q.key}:used", 0) else 0L
+                } else if (q.isDaily) {
                     if (sameDay) q.hosts.sumOf { prefs.getLong("$it:network", 0) } else 0L
                 } else {
                     if (sameMonth) q.hosts.sumOf { prefs.getLong("month:$it", 0) } else 0L
                 }
                 val offset = if (prefs.getString("used_offset_period:${q.key}", null) == periodKey) {
-                    prefs.getLong("used_offset:${q.key}", 0L).coerceAtLeast(0L)
+                    prefs.getLong("used_offset:${q.key}", 0L)
                 } else 0L
                 val custom = prefs.getInt("custom_limit:${q.key}", -1).takeIf { it > 0 }
                 val limit = custom ?: q.defaultLimit
                 val srvRem = if (q.key == "opensky_states") openSkyRem else null
-                val used = if (srvRem != null) {
+                val used = if (q.key == "skylink") skyLinkUsed(nowMs) else if (srvRem != null) {
                     (limit - srvRem).coerceAtLeast(0).toLong()
                 } else {
-                    rawUsed + offset
+                    (rawUsed + offset).coerceAtLeast(0L)
                 }
                 SourceQuotaRow(
                     key = q.key,
@@ -366,26 +460,41 @@ internal class RequestBudgetInterceptor(
     internal fun setCustomQuotaLimit(key: String, limit: Int?) = setQuotaSettings(key, limit, null, null)
 
     internal fun setQuotaSettings(key: String, limit: Int?, usedNow: Int?, resetDay: Int?) = synchronized(counterLock) {
+        if (key == "skylink") {
+            prefs.edit {
+                if (limit != null && limit > 0) putInt("custom_limit:skylink", limit) else remove("custom_limit:skylink")
+                if (usedNow != null && usedNow >= 0) {
+                    val now = System.currentTimeMillis()
+                    val start = prefs.getLong("skylink_start", 0L)
+                    if (usedNow > 0 && (start == 0L || now - start >= SKY_LINK_WINDOW)) putLong("skylink_start", now)
+                    putLong("skylink_used", usedNow.toLong())
+                }
+            }
+            return@synchronized
+        }
         val q = defaultQuotas.firstOrNull { it.key == key }
         val nowMs = System.currentTimeMillis()
         val day = nowMs / 86_400_000L
         val month = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString().take(7)
         val sameDay = prefs.getLong("counter_day", -1) == day
         val sameMonth = prefs.getString("counter_month", null) == month
-        val rawUsed = if (q == null) 0L else if (q.isDaily) {
+        val calendarUsed = if (q == null) 0L else if (q.isDaily) {
             if (sameDay) q.hosts.sumOf { prefs.getLong("$it:network", 0) } else 0L
         } else {
             if (sameMonth) q.hosts.sumOf { prefs.getLong("month:$it", 0) } else 0L
         }
         val cleanResetDay = if (q?.isDaily == true) null else resetDay?.takeIf { it in 1..28 }
         val periodKey = billingPeriodKey(nowMs, q?.isDaily == true, cleanResetDay)
+        val rawUsed = if ((cleanResetDay ?: 1) > 1) {
+            if (prefs.getString("cycle:$key", null) == periodKey) prefs.getLong("cycle:$key:used", 0) else 0L
+        } else calendarUsed
         prefs.edit {
             if (limit != null && limit > 0) putInt("custom_limit:$key", limit)
             else remove("custom_limit:$key")
             if (cleanResetDay != null && cleanResetDay > 1) putInt("reset_day:$key", cleanResetDay)
             else remove("reset_day:$key")
             if (usedNow != null && usedNow >= 0) {
-                putLong("used_offset:$key", (usedNow.toLong() - rawUsed).coerceAtLeast(0L))
+                putLong("used_offset:$key", usedNow.toLong() - rawUsed)
                 putString("used_offset_period:$key", periodKey)
             } else if (limit == null && resetDay == null) {
                 remove("used_offset:$key")
@@ -396,14 +505,14 @@ internal class RequestBudgetInterceptor(
 
     fun summary(): String = synchronized(counterLock) {
         if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return tr("Сегодня запросов ещё нет", "No requests yet today")
-        visibleSources.entries.joinToString("\n") { (host, label) ->
+        visibleSources.entries.sortedBy { Feed.forCounter(it.key)?.ordinal ?: -1 }.joinToString("\n") { (host, label) ->
             usageLine(prefs, label, host)
         }
     }
 
     fun positioningSummary(): String = synchronized(counterLock) {
         if (prefs.getLong("counter_day", -1) != System.currentTimeMillis() / 86_400_000L) return tr("Сегодня запросов позиционирования ещё нет", "No position requests yet today")
-        visibleSources.entries.filter { (host, _) -> host in positioningSources }.joinToString("\n") { (host, label) ->
+        visibleSources.entries.filter { (host, _) -> host in positioningSources }.sortedBy { Feed.forCounter(it.key)?.ordinal ?: -1 }.joinToString("\n") { (host, label) ->
             usageLine(prefs, label, host)
         }
     }
@@ -451,8 +560,10 @@ internal class RequestBudgetInterceptor(
             QuotaSpec("oag_connections", listOf("oag_connections"), 1000, false) { OAG_CONNECTIONS_SOURCE },
             QuotaSpec("oag_master", listOf("oag_master"), 100, false) { OAG_MASTER_SOURCE },
             QuotaSpec(AERODATABOX_HOST, listOf(AERODATABOX_HOST), 400, false) { "AeroDataBox" },
-            QuotaSpec("api.aviationstack.com", listOf("api.aviationstack.com"), 100, false) { "AviationStack" },
-            QuotaSpec("variflight_search", listOf("variflight_search", "variflight_proxy"), 100, false) { "VariFlight MCP" },
+            QuotaSpec("skylink", listOf("skylink"), 1000, false) { SKY_LINK },
+            QuotaSpec("variflight_mcp", listOf("variflight_mcp"), 100, false) { "VariFlight MCP" },
+            QuotaSpec("variflight_api", listOf("variflight_api"), 100, false) { "VariFlight API" },
+            QuotaSpec("variflight_search", listOf("variflight_search", "variflight_status"), 100, false) { "VariFlight · Docker" },
             QuotaSpec("api.rasp.yandex-net.ru", listOf("api.rasp.yandex-net.ru", "api.rasp.yandex.net"), 500, true) { tr("Яндекс Расписания", "Yandex Schedules") },
             QuotaSpec("opensky_states", listOf("opensky_states", "opensky_tracks", "opensky_flights"), 4000, true) { "OpenSky Network" },
         )
@@ -467,7 +578,7 @@ internal class RequestBudgetInterceptor(
             SkyGuardRepository.OPEN_SKY_STATISTICS,
             "opensky_health",
         )
-        private val absentInPlay = listOf("oag_status", "opensky_health", SkyGuardRepository.OPEN_SKY_STATISTICS, "variflight", "board_proxy", "www.planespotters", "airfleets")
+        private val absentInPlay = listOf("oag_status", "opensky_health", SkyGuardRepository.OPEN_SKY_STATISTICS, "variflight_search", "variflight_status", "variflight_health", "board_proxy", "www.planespotters", "airfleets")
         /** Источники, которых в этой версии приложения нет, в статистике не показываются. */
         private val visibleSources: Map<String, String> get() =
             if (Edition.play) sources.filterKeys { host -> absentInPlay.none { it in host } } else sources
@@ -485,6 +596,10 @@ internal class RequestBudgetInterceptor(
             "api.rasp.yandex.net" to tr("Яндекс", "Yandex"),
             "api.rasp.yandex-net.ru" to tr("Яндекс", "Yandex"),
             "api.airplanes.live" to "airplanes.live",
+            "skylink" to SKY_LINK,
+            "variflight_mcp" to "VariFlight MCP",
+            "variflight_api" to "VariFlight API",
+            "air-quality-api.open-meteo.com" to "Open-Meteo · AQI",
             "variflight_search" to tr("VariFlight: поиск через прокси", "VariFlight: search via proxy"),
             "variflight_status" to tr("VariFlight: обновление карточки через прокси", "VariFlight: card refresh via proxy"),
             "board_proxy" to tr("Табло · Docker", "Boards · Docker"),

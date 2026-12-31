@@ -1,6 +1,7 @@
+import {feedOn,trackRequest,aeroStatusDue,guideCopy} from './feed-settings.mjs'
 import {uiFormat} from './i18n.mjs'
 import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
-import {airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
+import {flightBrandCode,flightBrandName,airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate} from './agent.mjs'
 document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
 // Native Telegram Mini App integration (safe no-op outside Telegram WebView).
 ;(function initTgMiniApp(){
@@ -59,7 +60,7 @@ import {visaAvailable,visaScope,VISA_OPTIONS,visaOptionLabel,loadDocsProfile,sav
 import {setupJournal} from './journal.mjs'
 import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
-import {createPersonalClient,explain,providerLabels} from './api-client.mjs'
+import {createPersonalClient,explain,providerLabels,skyLinkStage,skyLinkAvailable,skyLinkAttempt} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
 import {identifyLegs,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
@@ -452,7 +453,7 @@ function show(row,passes=[]){
   put('departure',local(row.departure,row.from))
   put('arrival',local(row.arrival,row.to))
   const a=localPort(catalog,row.from,getWebLang()),b=localPort(catalog,row.to,getWebLang())
-  const carrier=row.number.match(/^[A-Z]{3}(?=\d)/)?.[0]||row.number.slice(0,2)
+  const carrier=flightBrandCode(row.number)
   const brand=airlineBrand(row.number,catalog.airlines[carrier],catalog)
   const topBar=card.querySelector('.bar')
   if(brand&&topBar){
@@ -468,7 +469,7 @@ function show(row,passes=[]){
     const logo=createCarrierLogo(carrier,brand,catalog,'cardCarrierLogo')
     if(logo)card.querySelector('.number').prepend(logo)
   }
-  put('carrier',[catalog.airlines[carrier],a?.[0],b?.[0]].filter(Boolean).join(' · '))
+  put('carrier',[flightBrandName(row.number,catalog.airlines[carrier],getWebLang()),a?.[0],b?.[0]].filter(Boolean).join(' · '))
   const canvas=card.querySelector('canvas')
   if(a&&b&&enabled.has('map')){
     canvas.hidden=false
@@ -596,10 +597,10 @@ function show(row,passes=[]){
   }else{
     if(!row.demo){
       if(!standalone&&enabled.has('alerts'))btnTo(gShare,tr('Подписаться','Subscribe'),()=>subscribe(row),'quiet')
-      const available=enabled.has('oag')||enabled.has('variflight')
+      const available=enabled.has('skylink')||enabled.has('oag')||enabled.has('variflight')
       const channel=standalone?tr('Уведомления · только в открытом окне','Notifications · only while the window is open'):enabled.has('alerts')?tr('Подписка · Telegram','Subscription · Telegram'):tr('Подписка выключена','Subscription off')
-      const hasStatusKey=(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&(client.has('variflight_mcp')||client.has('variflight')))
-      const reason=!available?tr('Модуль поиска выключен','The search module is off'):!hasStatusKey?tr('Для статуса подключите OAG, AeroDataBox или VariFlight','Connect OAG, AeroDataBox or VariFlight to get the status'):!row.updated?tr('Статус ещё не запрашивался','Status not requested yet'):''
+      const hasStatusKey=(enabled.has('skylink')&&client.has('skylink'))||(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&(client.has('variflight_mcp')||client.has('variflight')))
+      const reason=!available?tr('Модуль поиска выключен','The search module is off'):!hasStatusKey?tr('Подключите источник в «Мои API» или введите рейс вручную.','Connect a source in My APIs or enter the flight manually.'):!row.updated?tr('Статус ещё не запрашивался','Status not requested yet'):''
       put('meta',[lastCheckText(row),reason,channel].filter(Boolean).join(' · '))
       if(available)btnTo(gPrimary,tr('Обновить статус','Update status'),()=>update(row),'tonal')
       btnTo(gPrimary,tr('Найти в небе','Find in the sky'),()=>findInSky(row),'tonal')
@@ -1220,8 +1221,19 @@ function queueAircraftPhoto(row){
 async function findInSky(row){
   notice(uiFormat(tr('Ищу %1$s в небе (adsb.lol)…','Looking for %1$s in the sky (adsb.lol)…'),row.number))
   const identity=skyIdentity(row)
-  const {position,error}=await locateAircraft(row,fetch,Date.now(),port(row.from))
+  let {position,error}=await locateAircraft(row,fetch,Date.now(),port(row.from))
   row=rows.find(r=>skyIdentity(r)===identity)
+  if(row&&!position&&!['network','quota'].includes(error)&&!row.manualModeS&&!row.manualCallsign&&
+      !row.hex&&!row.aircraftModeS&&row.registration&&active('skylink')&&client.has('skylink')&&!hasActiveStream(row)){
+    const registry=await client.run('skylink',{reg:row.registration})
+    row=rows.find(r=>skyIdentity(r)===identity)
+    if(row&&registry.data?.hex){
+      const located=await locateAircraft({...row,manualModeS:registry.data.hex},fetch,Date.now(),port(row.from))
+      row=rows.find(r=>skyIdentity(r)===identity)
+      position=located.position
+      error=located.error
+    }
+  }
   if(!row)return
   if(!position){
     const at=Date.now()
@@ -1301,6 +1313,7 @@ function wmoWeather(code){
   return [glyph,ru]
 }
 function queueWeather(row){
+  if(!feedOn('meteo'))return
   const need=[row.from,row.to].filter(code=>port(code)&&!wxPending.has(code)&&!(forecasts.get(code)?.until>Date.now()))
   if(!need.length)return
   for(const code of need)wxPending.add(code)
@@ -1313,6 +1326,7 @@ async function weather(code){
   if(forecasts.get(code)?.until>Date.now())return
   const [,,,latitude,longitude]=port(code)
   const params=new URLSearchParams({latitude,longitude,current:'temperature_2m,wind_speed_10m,weather_code',timeformat:'unixtime'})
+  if(!trackRequest('meteo'))return
   const r=await fetch('https://api.open-meteo.com/v1/forecast?'+params,{signal:AbortSignal.timeout(10000)})
   if(!r.ok)return
   const {current:c}=await r.json()
@@ -1347,7 +1361,7 @@ function guest(row){
 const finder=$('#finder'),file=$('#file'),selectProvider=$('#findProvider')
 const client=createPersonalClient()
 const active=k=>k==='visa'?visaAvailable()&&enabled.has(k):enabled.has(({rapid:'oag',adsb:'sky',variflight_mcp:'variflight'})[k]||k)
-const supported=()=>['oag','rapid','variflight_mcp','variflight','yandex'].filter(active)
+const supported=()=>['oag','rapid','skylink','variflight_mcp','variflight','yandex'].filter(active)
 const routeName=k=>client.mode(k)==='gateway'?tr('через SkyObs','via SkyObs'):tr('напрямую','directly')
 let requestId=0
 function clearResults(){
@@ -1373,7 +1387,7 @@ const sources=setupSources({
 function configure(){
   sources.clearInactive()
   $('#search').hidden=!supported().length
-  $('#settings').hidden=!['oag','yandex','sky'].some(active)
+  $('#settings').hidden=!['oag','skylink','yandex','sky'].some(active)
   if(!active('weather')){forecasts.clear();expandedWeather.clear()}
   const docsFold=$('#docsProfileFold')
   if(docsFold){docsFold.hidden=!active('visa');if(!active('visa'))docsFold.open=false}
@@ -1381,7 +1395,7 @@ function configure(){
   render()
   if($('#walletSection')&&!$('#walletSection').hidden)renderWallet()
 }
-const refreshVisa=setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid'),canvas=>{
+const refreshVisa=setupBuilder(configure,!standalone,()=>client.has('oag')||client.has('rapid')||client.has('skylink'),canvas=>{
   if(port('CDG')&&port('HKG'))draw(canvas,localPort(catalog,'CDG',getWebLang()),localPort(catalog,'HKG',getWebLang()),catalog.lines,null,getWebLang())
 })
 configure()
@@ -1402,6 +1416,7 @@ function setProvider(){
   $('#findHelp').textContent=({
     oag:tr('Номер рейса, маршрут или аэропорт. Для табло прилёта укажите только «Куда». До 10 участков.','Flight number, route or airport. For an arrivals board fill in only To. Up to 10 legs.'),
     rapid:tr('Укажите номер рейса и дату вылета. Один запрос расходует квоту RapidAPI.','Enter a flight number and departure date. Each request uses your RapidAPI quota.'),
+    skylink:tr("Введите личный ключ Direct API, номер рейса и дату вылета.", "Enter your personal Direct API key, flight number and departure date."),
     variflight_mcp:tr('Укажите номер рейса и дату вылета (VariFlight MCP · c-gw.variflight.com).','Enter a flight number and departure date (VariFlight MCP · c-gw.variflight.com).'),
     variflight:tr('Укажите номер рейса и дату вылета (VariFlight API · ai.variflight.com · 1–2 ключа).','Enter a flight number and departure date (VariFlight API · ai.variflight.com · 1–2 keys).'),
     yandex:tr('Укажите один аэропорт. «Откуда» — вылеты, «Куда» — прилёты. Это расписание без подтверждения факта.','Enter one airport. From shows departures, To shows arrivals. This is a timetable without confirmed actual times.')
@@ -1509,28 +1524,41 @@ $('#find').onsubmit=async e=>{
 }
 const statusTried=new Map(),statusBlocked=new Map()
 let statusRunning=false
+const aeroLastAttempt=new Map()
 const statusBlock=k=>{const b=statusBlocked.get(k);return b&&b.key===client.forDevice(k)&&b.until>Date.now()}
 async function autoRefreshStatuses(returned=false){
-  const hasAutoSource=(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&client.has('variflight_mcp'))
+  const hasAutoSource=(enabled.has('skylink')&&client.has('skylink'))||(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&client.has('variflight_mcp'))
   if(statusRunning||viewKey||document.hidden||navigator.onLine===false||!hasAutoSource)return
   const now=Date.now()
   const due=rows.filter(r=>{
     if(r.demo)return false
     const pause=statusPauseMs(r,now,returned)
-    return pause!==null&&now-Math.max(r.updated||0,statusTried.get(checkKey(r))||0)>=pause
+    const elapsed=now-Math.max(r.updated||0,statusTried.get(checkKey(r))||0)
+    if(pause===null)return active('skylink')&&client.has('skylink')&&skyLinkStage(r,now)==='belt'&&elapsed>=300000
+    return elapsed>=pause
   }).sort((a,b)=>a.departure-b.departure)
   if(!due.length)return
   statusRunning=true
   try{
-    for(const {number,from,to,departure,source} of due){
+    for(const candidate of due){
+      const {number,from,to,departure,source}=candidate
       const key=checkKey({number,from,to,departure})
-      const preferred=source==='AeroDataBox'?'rapid':source==='VariFlight MCP'?'variflight_mcp':'oag'
-      const order=[preferred,'oag','rapid','variflight_mcp'].filter((x,i,a)=>a.indexOf(x)===i&&active(x)&&client.has(x)&&!statusBlock(x))
+      const preferred=source==='VariFlight MCP'?'variflight_mcp':'oag'
+      const order=[preferred,'oag','rapid','variflight_mcp'].filter((x,i,a)=>a.indexOf(x)===i&&active(x)&&feedOn(x)&&client.has(x)&&!statusBlock(x)&&
+        (x!=='rapid'||aeroStatusDue(candidate,now,aeroLastAttempt.get(key))))
+      const slot=skyLinkStage(candidate,now)
+      const attempt=slot&&'skylink/'+key+'/'+slot
+      const record=attempt&&feedOn('skylink')&&active('skylink')&&!hasActiveStream(candidate)&&client.has('skylink')&&!statusBlock('skylink')&&skyLinkAvailable()&&
+        !statusTried.has(attempt)&&await skyLinkAttempt(attempt,now)
+      if(record)order.unshift('skylink')
+      else if(statusPauseMs(candidate,now,returned)===null)continue
       const k=order[0]
       if(!k)continue
       const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(departure,tz(from)).slice(0,10)}))
       // The client allows five requests a minute. The rest of the list waits for the next pass.
-      if(data.error==='local_limit')continue
+      if(data.error==='local_limit'||data.error==='skylink_budget')continue
+      if(k==='rapid')aeroLastAttempt.set(key,Date.now())
+      if(k==='skylink'){record();statusTried.set(attempt,Date.now())}
       const at=Date.now()
       statusTried.set(key,at)
       if(data.error){
@@ -1563,8 +1591,8 @@ async function autoRefreshStatuses(returned=false){
 async function update(row){
   const {number,from,to}=row
   const preferred=row.source==='AeroDataBox'?'rapid':row.source==='VariFlight MCP'?'variflight_mcp':row.source==='VariFlight'?'variflight':'oag'
-  const order=[preferred,'oag','rapid','variflight_mcp','variflight'].filter((x,i,a)=>a.indexOf(x)===i&&active(x))
-  const ready=order.filter(p=>client.has(p))
+  const order=['variflight_mcp','skylink',preferred,'oag','rapid','variflight'].filter((x,i,a)=>a.indexOf(x)===i&&active(x))
+  const ready=order.filter(p=>feedOn(p)&&client.has(p)&&(p!=='skylink'||!hasActiveStream(row)))
   if(!ready.length){sources.open(order[0]||'oag');return}
   let used=ready[0],lastErr=null,item=null,fromCache=false
   for(const k of ready){
@@ -1587,6 +1615,12 @@ async function update(row){
   }
   const prev=row
   const merged=mergeFacts(row,{...item,imported:false,timeUnknown:false})
+  if(used!=='skylink'&&!hasActiveStream(row)&&active('skylink')&&client.has('skylink')&&enabled.has('sky')&&
+      !merged.manualModeS&&!merged.hex&&merged.registration&&!/отмен|изменён маршрут|приземлился/i.test(merged.status||'')){
+    const registry=await client.run('skylink',{reg:merged.registration})
+    if(!rows.includes(row))return
+    if(registry.data?.hex)merged.hex=registry.data.hex
+  }
   const changes=[]
   const at=Date.now()
   for(const [field,oldVal,newVal] of [
@@ -1767,7 +1801,7 @@ function ensureFlightsForPass(pass){
     notice(missingTime
       ? tr('Добавлено в «Рейсы». Впишите время вылета из билета: ','Added to Flights. Enter departure time from your ticket: ')+added.map(r=>r.number).join(', ')
       : tr('Автоматически добавлено в «Рейсы»: ','Added to Flights automatically: ')+added.map(r=>r.number).join(', '))
-    if(client.has('oag')||client.has('rapid')){
+    if(client.has('oag')||client.has('rapid')||active('skylink')&&client.has('skylink')){
       for(const r of added)update(r).catch(()=>{})
     }
   }
@@ -1993,7 +2027,7 @@ function setInlineMode(mode){
   if(prov){
     if(mode==='board'&&active('yandex'))prov.value='yandex'
     else if(mode==='route'&&active('oag'))prov.value='oag'
-    else if(mode==='number'&&prov.value==='yandex')prov.value=client.has('oag')?'oag':client.has('rapid')?'rapid':'oag'
+    else if(mode==='number'&&prov.value==='yandex')prov.value=supported().find(k=>k!=='yandex'&&client.has(k))||'oag'
   }
   renderInlineSearchState()
 }
@@ -2002,9 +2036,9 @@ function renderInlineSearchState(){
   if(!form||!prov)return
   if(!form.elements.date.value)form.elements.date.value=wall(Date.now(),zone).slice(0,10)
   for(const opt of prov.options){
-    const hideYandex=inlineSearchMode!=='board'&&opt.value==='yandex'
-    opt.hidden=hideYandex
-    opt.disabled=!active(opt.value)||hideYandex
+    const unsupported=(inlineSearchMode!=='board'&&opt.value==='yandex')||(inlineSearchMode!=='number'&&opt.value==='skylink')
+    opt.hidden=unsupported
+    opt.disabled=!active(opt.value)||unsupported
   }
   if(prov.options[prov.selectedIndex]?.disabled){
     const fallback=[...prov.options].find(o=>!o.disabled)
@@ -2032,6 +2066,7 @@ function renderInlineSearchState(){
     :({
       oag:tr('Номер рейса или маршрут (до 10 участков).','Flight number or route (up to 10 legs).'),
       rapid:tr('Поиск по номеру и дате вылета (AeroDataBox · RapidAPI).','Search by number and departure date (AeroDataBox · RapidAPI).'),
+      skylink:tr("Введите личный ключ Direct API, номер рейса и дату вылета.", "Enter your personal Direct API key, flight number and departure date."),
       variflight_mcp:tr('Поиск по номеру и дате вылета (VariFlight MCP · живой статус).','Search by number and departure date (VariFlight MCP · live status).'),
       variflight:tr('Поиск по номеру и дате вылета (VariFlight API · 1–2 ключа).','Search by number and departure date (VariFlight API · 1–2 keys).'),
       yandex:tr('Выберите аэропорт и направление табло.','Choose an airport and the board direction.'),
@@ -2446,7 +2481,7 @@ function setupSettingsHub(){
     ['builder','Модули',()=>{$('#custom')?.click()}],
     ['keys','API и ключи',()=>{$('#settings')?.click()}],
     ['dataHub','Данные и копии',()=>{openDataHub()}],
-    ['directory','Справочник',()=>{$('#guideOpen')?.click()}],
+    ['directory',guideCopy().setup,()=>{$('#guideOpen')?.click()}],
   ]
   const attachNav=dialogId=>{
     const dlg=document.getElementById(dialogId)
