@@ -1,6 +1,7 @@
 import {feedGroups,feedNames,feedOn,guideCopy,sessionRequests,setFeed} from './feed-settings.mjs'
 import {uiFormat,statusLabel,intlLocale,getWebLang} from './i18n.mjs'
 import {encodeApiKeys,decodeApiKeys} from './skyobs-backup.mjs'
+import {defaultTransportMode,isNativeIos,mirrorIosStorage} from './ios-bridge.mjs'
 const LOCAL_KEYS_STORE='skyobs_keys_v1'
 const PERSIST_SOURCES=['oag','rapid','yandex','sky','variflight','variflight_mcp','skylink']
 export function readLocalKeys(storage=globalThis.localStorage){
@@ -8,10 +9,11 @@ export function readLocalKeys(storage=globalThis.localStorage){
     const raw=JSON.parse(storage?.getItem(LOCAL_KEYS_STORE)||'{}')
     if(!raw||typeof raw!=='object')return {}
     const out={}
+    const forceDirect=isNativeIos()
     for(const k of PERSIST_SOURCES){
       const entry=raw[k]
       if(entry&&typeof entry==='object'&&typeof entry.key==='string'&&validKey(k,entry.key)){
-        out[k]={key:entry.key,mode:entry.mode==='direct'?'direct':'gateway'}
+        out[k]={key:entry.key,mode:forceDirect||entry.mode==='direct'?'direct':'gateway'}
       }
     }
     // One-time split migration: move vf_usr_ / sk-user- from variflight into variflight_mcp.
@@ -23,12 +25,14 @@ export function readLocalKeys(storage=globalThis.localStorage){
     return out
   }catch{return {}}
 }
-export function saveLocalKey(source,key,mode='gateway',storage=globalThis.localStorage){
+export function saveLocalKey(source,key,mode=defaultTransportMode(),storage=globalThis.localStorage){
   if(!PERSIST_SOURCES.includes(source)||!validKey(source,key))return false
   try{
     const all=readLocalKeys(storage)
-    all[source]={key,mode:mode==='direct'?'direct':'gateway'}
-    storage.setItem(LOCAL_KEYS_STORE,JSON.stringify(all))
+    all[source]={key,mode:isNativeIos()||mode==='direct'?'direct':'gateway'}
+    const json=JSON.stringify(all)
+    storage.setItem(LOCAL_KEYS_STORE,json)
+    mirrorIosStorage(LOCAL_KEYS_STORE,json)
     return true
   }catch{return false}
 }
@@ -36,8 +40,14 @@ export function removeLocalKey(source,storage=globalThis.localStorage){
   try{
     const all=readLocalKeys(storage)
     delete all[source]
-    if(Object.keys(all).length)storage.setItem(LOCAL_KEYS_STORE,JSON.stringify(all))
-    else storage.removeItem(LOCAL_KEYS_STORE)
+    if(Object.keys(all).length){
+      const json=JSON.stringify(all)
+      storage.setItem(LOCAL_KEYS_STORE,json)
+      mirrorIosStorage(LOCAL_KEYS_STORE,json)
+    }else{
+      storage.removeItem(LOCAL_KEYS_STORE)
+      mirrorIosStorage(LOCAL_KEYS_STORE,'')
+    }
     return true
   }catch{return false}
 }

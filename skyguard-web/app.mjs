@@ -65,6 +65,7 @@ import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './mo
 import {identifyLegs,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
+import {isNativeIos,initIosNative,iosHaptic,iosShare,mirrorIosStorage,syncIosReminders} from './ios-bridge.mjs'
 const $=s=>document.querySelector(s)
 const fragment=new URLSearchParams(location.hash.slice(1))
 const standalone=document.documentElement.dataset.mode==='local'
@@ -92,6 +93,7 @@ const notice=text=>{
   const display=isOk&&!text.startsWith('✓')?'✓ '+text:text
   el.textContent=display
   el.classList.toggle('noticeOk',isOk)
+  if(display)iosHaptic(isOk?'success':ERR_NOTICE_RE.test(text)?'warning':'light')
   clearTimeout(noticeTimer)
   if(display)noticeTimer=setTimeout(()=>{el.textContent='';el.classList.remove('noticeOk')},4500)
 }
@@ -146,9 +148,12 @@ else if(storedFlights.damaged.length)notice(tr('Не удалось прочит
 function save(next){
   next=identifyLegs(next)
   if(saveBlocked){notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
-  try{localStorage.setItem(store,JSON.stringify(next))}
+  const json=JSON.stringify(next)
+  try{localStorage.setItem(store,json)}
   catch {notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
+  mirrorIosStorage(store,json)
   rows=next
+  if(isNativeIos())syncIosReminders(rows,loadTripEvents(),getWebLang())
   if(canPublish)for(const row of rows)syncPublication(clientRow(row),catalog,rows.map(clientRow))
   render()
   return true
@@ -290,14 +295,17 @@ function preview(row){
   const telegram=standalone && tg && typeof tg.openTelegramLink==='function'
   if(telegram)$('#summary').textContent=location.origin+'/\n'+text
   const send=$('#send')
-  send.hidden=!telegram && !navigator.share
+  send.hidden=!telegram && !navigator.share && !isNativeIos()
   send.textContent=telegram?tr('Выбрать чат…','Choose a chat…'):tr('Поделиться…','Share…')
   send.onclick=async()=>{
     try{
       if(telegram){
         const query=new URLSearchParams({url:location.origin+'/',text})
         tg.openTelegramLink('https://t.me/share/url?'+query)
-      }else await navigator.share({text})
+      }else{
+        const shared=await iosShare({title:'SkyObs',text})
+        if(!shared)$('#copied').textContent=tr('Скопируйте текст и вставьте его в чат.','Copy the text and paste it into a chat.')
+      }
     }catch(e){
       if(e.name!=='AbortError')$('#copied').textContent=tr('Скопируйте текст и вставьте его в чат.','Copy the text and paste it into a chat.')
     }
@@ -877,7 +885,7 @@ function show(row,passes=[]){
     if(!row.demo){
       if(!standalone&&enabled.has('alerts'))btnTo(gShare,tr('Подписаться','Subscribe'),()=>subscribe(row),'quiet')
       const available=enabled.has('skylink')||enabled.has('oag')||enabled.has('variflight')
-      const channel=standalone?tr('Уведомления · только в открытом окне','Notifications · only while the window is open'):enabled.has('alerts')?tr('Подписка · Telegram','Subscription · Telegram'):tr('Подписка выключена','Subscription off')
+      const channel=isNativeIos()?tr('Уведомления · локальные iOS','Notifications · local iOS'):standalone?tr('Уведомления · только в открытом окне','Notifications · only while the window is open'):enabled.has('alerts')?tr('Подписка · Telegram','Subscription · Telegram'):tr('Подписка выключена','Subscription off')
       const hasStatusKey=(enabled.has('skylink')&&client.has('skylink'))||(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&(client.has('variflight_mcp')||client.has('variflight')))
       const reason=!available?tr('Модуль поиска выключен','The search module is off'):!hasStatusKey?tr('Подключите источник в «Мои API» или введите рейс вручную.','Connect a source in My APIs or enter the flight manually.'):!row.updated?tr('Статус ещё не запрашивался','Status not requested yet'):''
       put('meta',[lastCheckText(row),reason,channel].filter(Boolean).join(' · '))
@@ -2155,6 +2163,7 @@ let currentTab='flights',inlineSearchMode='number',inlineReqId=0
 const pageTitle=tab=>'SkyObs · '+tKey('nav.'+tab)
 function switchTab(tab){
   if(viewKey)return
+  if(currentTab!==tab)iosHaptic('light')
   currentTab=tab
   document.body.dataset.tab=tab
   for(const btn of document.querySelectorAll('#mainTabs [data-tab-btn]')){
@@ -3144,6 +3153,7 @@ window.skyobsApplyLang=(lang=getWebLang())=>{
   if($('#langSelect'))$('#langSelect').value=lang
   if(currentTab==='boards')renderBoards()
   if(currentTab==='wallet')renderWallet()
+  if(isNativeIos())syncIosReminders(rows,loadTripEvents(),lang)
 }
 if($('#langSelect'))$('#langSelect').onchange=e=>{
   const next=setWebLang(e.target.value)
@@ -3152,6 +3162,10 @@ if($('#langSelect'))$('#langSelect').onchange=e=>{
 if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just created
 configure()
 start()
+initIosNative({
+  onResume:()=>{pollApproachingFlights();if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();autoRefreshStatuses(true)},
+  onRestored:()=>{location.reload()},
+}).then(active=>{if(active)syncIosReminders(rows,loadTripEvents(),getWebLang())})
 pollApproachingFlights()
 setInterval(pollApproachingFlights,15000)
 setInterval(()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();autoRefreshStatuses()}},30000)

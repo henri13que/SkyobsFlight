@@ -15,9 +15,20 @@
     "scrollEnabled": true
   },
   "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
     "StatusBar": {
       "overlaysWebView": false,
       "style": "DEFAULT"
+    },
+    "LocalNotifications": {
+      "iconColor": "#38BDF8"
+    },
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 350,
+      "backgroundColor": "#0B1220"
     }
   }
 }
