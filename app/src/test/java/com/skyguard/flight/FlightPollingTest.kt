@@ -293,4 +293,62 @@ class FlightPollingTest {
         assertNull("Diverted flight clears planned airport baggage belt", afterDivert.arrival?.baggageBelt)
         assertNull("Diverted flight clears planned airport terminal", afterDivert.arrival?.terminal)
     }
+
+    @Test fun monotonicFlowPreventsSameSourceAndIntermediateStageRollbackAndFlagsConflict() {
+        val depUtc = Instant.ofEpochMilli(now - 30 * 60_000L).toString()
+        val base = TrackedFlight(
+            id = "ju664", flightNumber = "JU664",
+            status = FlightStatus.GATE_CLOSED,
+            statusSource = "OAG Flight Info",
+            statusUpdatedAt = now - 60_000L,
+            departure = FlightEndpoint(iata = "BEG", scheduledUtc = depUtc),
+            arrival = FlightEndpoint(iata = "TGD"),
+        )
+        // Intermediate stage rollback (GATE_CLOSED -> BOARDING / CHECK_IN / DELAYED without >=20m push) is blocked
+        val sameSourceBoarding = base.copy(status = FlightStatus.BOARDING, statusUpdatedAt = now)
+        val keptGateClosed = SkyGuardRepository.mergeFresh(base, sameSourceBoarding)
+        assertEquals(FlightStatus.GATE_CLOSED, keptGateClosed.status)
+        assertEquals("OAG Flight Info", keptGateClosed.statusConflictSource)
+
+        val otherSourceCheckIn = base.copy(status = FlightStatus.CHECK_IN, statusSource = "AeroDataBox", statusUpdatedAt = now)
+        val keptOverOther = SkyGuardRepository.mergeFresh(base, otherSourceCheckIn)
+        assertEquals(FlightStatus.GATE_CLOSED, keptOverOther.status)
+        assertEquals("AeroDataBox", keptOverOther.statusConflictSource)
+
+        // Genuine >=20m pre-departure reschedule allows GATE_CLOSED -> DELAYED and clears conflict
+        val pushedDelayed = base.copy(
+            status = FlightStatus.DELAYED,
+            statusSource = "OAG Flight Info",
+            statusUpdatedAt = now + 60_000L,
+            departure = FlightEndpoint(iata = "BEG", scheduledUtc = depUtc, revisedUtc = Instant.ofEpochMilli(now + 10 * 60_000L).toString()),
+        )
+        val afterPush = SkyGuardRepository.mergeFresh(keptOverOther, pushedDelayed)
+        assertEquals(FlightStatus.DELAYED, afterPush.status)
+        assertNull(afterPush.statusConflictSource)
+
+        // Same-source airborne rollback (EN_ROUTE -> DEPARTED / BOARDING / EXPECTED) is blocked
+        val airborne = base.copy(
+            status = FlightStatus.EN_ROUTE,
+            statusSource = "VariFlight MCP",
+            statusUpdatedAt = now - 30_000L,
+            departure = FlightEndpoint(iata = "BEG", scheduledUtc = depUtc, actualUtc = depUtc),
+        )
+        val regressedSame = airborne.copy(status = FlightStatus.BOARDING, statusUpdatedAt = now)
+        val keptAirborne = SkyGuardRepository.mergeFresh(airborne, regressedSame)
+        assertEquals(FlightStatus.EN_ROUTE, keptAirborne.status)
+        assertEquals("VariFlight MCP", keptAirborne.statusConflictSource)
+
+        val regressedDeparted = airborne.copy(status = FlightStatus.DEPARTED, statusSource = "SkyLink", statusUpdatedAt = now)
+        val keptEnRoute = SkyGuardRepository.mergeFresh(airborne, regressedDeparted)
+        assertEquals(FlightStatus.EN_ROUTE, keptEnRoute.status)
+        assertEquals("SkyLink", keptEnRoute.statusConflictSource)
+
+        // Confirmed ARRIVED cannot even be overridden by lagging CANCELED/DIVERTED
+        val arrived = airborne.copy(
+            status = FlightStatus.ARRIVED,
+            arrival = FlightEndpoint(iata = "TGD", actualUtc = Instant.ofEpochMilli(now - 10_000L).toString()),
+        )
+        val staleCancel = arrived.copy(status = FlightStatus.CANCELED, statusSource = "AeroDataBox", statusUpdatedAt = now + 10_000L)
+        assertEquals(FlightStatus.ARRIVED, SkyGuardRepository.mergeFresh(arrived, staleCancel).status)
+    }
 }

@@ -1,6 +1,6 @@
 // Only the Pages worker imports this file. Optional server-side OAG auto-poll uses env.OAG_KEY secret only.
 import {formatCountryTip,formatCountryShortTip,isRuAirportCode} from './country-info.mjs'
-import {oagQuery,parseFlights} from './normalize.mjs'
+import {oagQuery,parseFlights,flightStageRank} from './normalize.mjs'
 import {personalRequest} from './personal-api.mjs'
 import {statusEn,normalizePublicStatus,weatherEn,WEATHER_EN_TERMS,aircraftAgeText} from './terms.mjs'
 import {botIntlLocale,botTr,normalizeBotLang} from './bot-i18n.mjs'
@@ -847,42 +847,57 @@ export function autoPollIntervalForLeg(leg,now=Date.now()){
   if(now>eta+AUTO_POLL_LANDING_TAIL_MS)return null
   return criticalStatus(leg.status)==='diverted'?AUTO_POLL_DIVERTED_MS:AUTO_POLL_LANDING_MS
 }
-function mergeOagIntoLeg(oldLeg,hit,now){
+function mergeOagIntoLegWithConflict(oldLeg,hit,now){
   const next={...oldLeg,updated:now}
   const hitCrit=criticalStatus(hit.status)
   const hitUnknown=!hit.status||/^статус не/i.test(String(hit.status))
-  const hitIsPreDep=/по расписанию|ожидается|посадка|задержан|scheduled|expected|boarding|delayed/i.test(String(hit.status||''))
-  const hitIsArrived=/приземлился|прибыл|у гейта|landed|arrived/i.test(String(hit.status||''))
+  const normOldStatus=normalizePublicStatus(oldLeg.status)||oldLeg.status||''
+  const normHitStatus=normalizePublicStatus(hit.status)||hit.status||''
+  const oldConfirmedRank=Math.max(
+    flightStageRank(normOldStatus),
+    oldLeg.arrActual?7:-1,
+    oldLeg.depActual?4:-1,
+    oldLeg.airborne===true?5:-1,
+  )
+  const allowDivert=hitCrit==='diverted'&&oldConfirmedRank<7
   if(hit.dep?.actual)next.depActual=hit.dep.time
   else if(hit.dep?.time&&!oldLeg.depActual){
     const oldDelayed=Boolean(oldLeg.depEstimate&&oldLeg.departure&&oldLeg.depEstimate>oldLeg.departure)
     const keepOldDelay=oldDelayed&&hitUnknown&&hit.dep.time<=oldLeg.departure
     if(!keepOldDelay)next.depEstimate=hit.dep.time
   }
-  if(hitCrit==='diverted'){
+  if(allowDivert){
     delete next.arrActual;delete next.arrEstimate;delete next.arrivalTerminal;delete next.baggage
   }else if(hit.arr?.actual){
     next.arrActual=hit.arr.time
   }else if(hit.arr?.time&&!oldLeg.arrActual){
     next.arrEstimate=hit.arr.time
   }
-  if(!hitUnknown){
-    const blockRegress=!hitCrit&&(
-      (oldLeg.arrActual&&!hitIsArrived)||
-      (oldLeg.depActual&&hitIsPreDep)
-    )
-    if(!blockRegress)next.status=hit.status
-  }
+  const confirmedRank=Math.max(oldConfirmedRank,next.arrActual?7:-1,next.depActual?4:-1)
+  const hitRank=flightStageRank(normHitStatus)
+  const oldDep=Number(oldLeg.depEstimate)||Number(oldLeg.departure)||0
+  const newDep=Number(hit.dep?.time)||0
+  const pushedLater=Boolean(oldDep&&newDep&&newDep-oldDep>=20*60000)
+  const allowedReschedule=confirmedRank>=1&&confirmedRank<=3&&(normHitStatus==='По расписанию'||normHitStatus==='Ожидается'||normHitStatus==='Задержан')&&pushedLater
+  const blockRegress=!hitUnknown&&(
+    (confirmedRank>=7&&hitRank<7)||
+    (!hitCrit&&!allowedReschedule&&confirmedRank>=1&&hitRank>=0&&hitRank<confirmedRank)
+  )
+  if(!hitUnknown&&!blockRegress)next.status=hit.status
+  if(next.arrActual&&flightStageRank(normalizePublicStatus(next.status)||next.status||'')<7&&!criticalStatus(next.status))next.status='Прибыл'
   if(hit.gate)next.gate=hit.gate
   if(hit.checkIn)next.checkIn=hit.checkIn
   if(hit.departureTerminal)next.departureTerminal=hit.departureTerminal
-  if(hitCrit!=='diverted'){
+  if(!allowDivert){
     if(hit.terminal)next.arrivalTerminal=hit.terminal
     if(hit.baggage)next.baggage=hit.baggage
   }
   if(hit.registration)next.registration=hit.registration
   if(hit.model)next.model=hit.model
-  return publicFlight(next,now)
+  return {leg:publicFlight(next,now),conflict:blockRegress}
+}
+function mergeOagIntoLeg(oldLeg,hit,now){
+  return mergeOagIntoLegWithConflict(oldLeg,hit,now).leg
 }
 export function formatLiveCardText(cardOrLegs,lang='ru',now=Date.now(),includeStop=true){
   const activeLang=normalizeBotLang(lang)
@@ -1089,6 +1104,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
       let currentLeg=leg
       let legDirty=false
       let oagMatched=false
+      let oagConflict=false
       if(key&&baseInterval){
         const q=oagQuery({number:leg.number,date:dateIso,from:leg.from,to:leg.to})
         if(q&&await reserve()){
@@ -1107,8 +1123,9 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
             if(hit){
               oagMatched=true
               try{
-                const merged=mergeOagIntoLeg(currentLeg,hit,now)
-                currentLeg=merged;nextLegs[i]=merged;legDirty=true
+                const resMerge=mergeOagIntoLegWithConflict(currentLeg,hit,now)
+                oagConflict=resMerge.conflict
+                currentLeg=resMerge.leg;nextLegs[i]=resMerge.leg;legDirty=true
               }catch{}
             }
           }
@@ -1116,12 +1133,13 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
       }
       // Subscriber-only autonomous VariFlight MCP:
       // - When OAG is absent, failed, or returned no matching leg: full lifecycle within vfLegCap.
-      // - When OAG matched: targeted boarding boost (T-75..T-15m, capped by min(3, vfLegCap)) or +35m baggage belt fill.
+      // - When OAG matched: targeted boarding boost (T-75..T-15m, capped by min(3, vfLegCap)), +35m baggage belt fill,
+      //   or 1 bounded cross-check when OAG tried to regress an already confirmed flight stage.
       const boardingCap=Math.min(VF_BOARDING_MAX_POLLS,vfLegCap)
       const vfAutonomous=vfLegCap>0&&Boolean(vfKey)&&(!key||!oagMatched)&&shouldPollVariFlightAutonomous(currentLeg,vfCount,now,vfLegCap)
-      const vfSupplement=vfLegCap>0&&Boolean(vfKey)&&oagMatched&&((boardingCap>0&&shouldPollVariFlightBoarding(currentLeg,vfCount,now)&&vfCount<boardingCap)||shouldPollVariFlightBaggage(currentLeg,vfCount,now,vfLegCap))
+      const vfSupplement=vfLegCap>0&&Boolean(vfKey)&&oagMatched&&(oagConflict||(boardingCap>0&&shouldPollVariFlightBoarding(currentLeg,vfCount,now)&&vfCount<boardingCap)||shouldPollVariFlightBaggage(currentLeg,vfCount,now,vfLegCap))
       if(vfAutonomous||vfSupplement){
-        const activeCap=vfAutonomous||baggageMode?vfLegCap:boardingCap
+        const activeCap=vfAutonomous||baggageMode||oagConflict?vfLegCap:boardingCap
         let attempts=vfCount
         let vfFailed=false
         const countedFetch=async(url,init)=>{

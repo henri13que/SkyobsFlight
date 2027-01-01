@@ -60,6 +60,8 @@ internal fun TrackedFlight.hasDeparted(now: Long): Boolean =
     status == FlightStatus.DEPARTED || status == FlightStatus.EN_ROUTE || status == FlightStatus.APPROACHING ||
         departure?.actualInstant?.toEpochMilli()?.let { it <= now } == true
 
+internal const val CONFLICT_CROSS_CHECK_COOLDOWN_MS = 15 * 60_000L
+
 internal data class FlightPollState(
     val attemptedAt: Long = 0,
     val variFlightAttemptedAt: Long = 0,
@@ -70,6 +72,7 @@ internal data class FlightPollState(
     val openSkyAttemptedAt: Long = 0,
     val oagAttemptedAt: Long = 0,
     val skyLinkStages: Set<String>? = null,
+    val conflictCrossCheckAt: Long = 0,
 )
 
 internal fun TrackedFlight.hasLandedAtDestination(now: Long = System.currentTimeMillis()): Boolean {
