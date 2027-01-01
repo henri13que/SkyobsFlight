@@ -1756,7 +1756,8 @@ async function weather(code){
     const [glyph,desc]=wmoWeather(c.weather_code)
     const windMs=Math.round(c.wind_speed_10m/3.6)
     const chip=[glyph,Math.round(c.temperature_2m)+' °C',desc,windMs+' м/с'].filter(Boolean).join(' ')
-    forecasts.set(code,{hourly,temp:c.temperature_2m,at:c.time*1000,until:Date.now()+900000,text:code+' '+chip})
+    const isRain=Number.isFinite(c.weather_code)&&((c.weather_code>=51&&c.weather_code<=67)||(c.weather_code>=80&&c.weather_code<=82)||c.weather_code>=95)
+    forecasts.set(code,{hourly,temp:c.temperature_2m,windMs,rain:isRain,at:c.time*1000,until:Date.now()+900000,text:code+' '+chip})
   }
 }
 function buildClientConcierge(row){
@@ -1800,13 +1801,19 @@ function buildClientConcierge(row){
   const landed=Boolean(row.arr?.actual||/прибыл|приземлился|arrived|landed/i.test(row.status||''))
   if(!landed&&active('weather')){
     const arrWx=forecasts.get(row.to),depWx=forecasts.get(row.from)
-    if(arrWx?.until>now&&Array.isArray(arrWx.hourly?.time)&&Number.isFinite(arr)){
-      const idx=arrWx.hourly.time.indexOf(Math.round(arr/3600000)*3600)
-      const temp=arrWx.hourly.temperature_2m?.[idx],base=depWx?.until>now?depWx.temp:null
+    if(arrWx?.until>now){
+      const base=depWx?.until>now?depWx.temp:null
+      const idx=Array.isArray(arrWx.hourly?.time)&&Number.isFinite(arr)?arrWx.hourly.time.indexOf(Math.round(arr/3600000)*3600):-1
+      const outlookTemp=idx>=0?arrWx.hourly.temperature_2m?.[idx]:undefined
+      const hasOutlook=Number.isFinite(outlookTemp)
+      // Use arrival-time forecast exclusively when available; fall back to current airport weather only if absent (Android parity).
+      const temp=hasOutlook?outlookTemp:arrWx.temp
+      const hasRain=hasOutlook?arrWx.hourly.precipitation_probability?.[idx]>=40:Boolean(arrWx.rain)
+      const windMs=hasOutlook?Math.round((arrWx.hourly.wind_speed_10m?.[idx]||0)/3.6):(arrWx.windMs||0)
       if(Number.isFinite(temp)){
-        const tip=arrWx.hourly.precipitation_probability?.[idx]>=40&&temp>1?'rain':
+        const tip=hasRain&&temp>1?'rain':
           temp<=5||(Number.isFinite(base)&&temp<=base-8)?'warm_layer':
-          arrWx.hourly.wind_speed_10m?.[idx]>=36?'wind':
+          windMs>=10?'wind':
           Number.isFinite(base)&&temp>=base+8?'lighter':null
         if(tip)out.arrivalTip=tip
       }
@@ -2005,7 +2012,7 @@ $('#find').onsubmit=async e=>{
     if(finder.open&&selectProvider.value===k)showAccess(k)
   }
 }
-const statusTried=new Map(),statusBlocked=new Map(),conflictCrossChecked=new Map()
+const statusTried=new Map(),statusBlocked=new Map(),conflictCrossChecked=new Map(),conflictCrossCheckIdx=new Map()
 let statusRunning=false
 const aeroLastAttempt=new Map()
 const statusBlock=k=>{const b=statusBlocked.get(k);return b&&b.key===client.forDevice(k)&&b.until>Date.now()}
@@ -2016,12 +2023,22 @@ async function crossCheckStatusConflict(row,conflictingKey,at){
   conflictCrossChecked.set(key,at)
   let verified=row
   const date=wall(row.departure,tz(row.from)).slice(0,10)
-  const alts=['oag','variflight_mcp','skylink','rapid'].filter(p=>p!==conflictingKey&&active(p)&&feedOn(p)&&client.has(p)&&!statusBlock(p)&&(p!=='skylink'||(!hasActiveStream(row)&&skyLinkAvailable())))
-  for(const alt of alts){
+  const alts=['oag','variflight_mcp','skylink','rapid'].filter(p=>p!==conflictingKey&&active(p)&&feedOn(p)&&client.has(p)&&!statusBlock(p)&&
+    (p!=='skylink'||(!hasActiveStream(row)&&skyLinkAvailable()))&&
+    (p!=='rapid'||aeroStatusDue(row,at,aeroLastAttempt.get(key))))
+  // Limit each conflict cross-check cycle to AT MOST ONE alternative provider; rotate to the next provider on the next 15-min cycle.
+  if(alts.length){
+    const idx=(conflictCrossCheckIdx.get(key)||0)%alts.length
+    conflictCrossCheckIdx.set(key,idx+1)
+    const alt=alts[idx]
+    if(alt==='rapid')aeroLastAttempt.set(key,at)
     const res=await client.run(alt,flightArgs(alt,{number:row.number,from:row.from,to:row.to,date}))
-    if(res?.error)continue
-    const m=(res.data?.rows||[]).filter(r=>r.from===row.from&&r.to===row.to&&canonical(r.number)===canonical(row.number)&&r.departure===row.departure)
-    if(m.length===1){verified=mergeFacts(verified,{...m[0],imported:false});break}
+    if(res?.error){
+      if([401,403,429].includes(res.status))statusBlocked.set(alt,{key:client.forDevice(alt),until:at+(res.status===429&&res.retry?res.retry*1000:3600000)})
+    }else{
+      const m=(res.data?.rows||[]).filter(r=>r.from===row.from&&r.to===row.to&&canonical(r.number)===canonical(row.number)&&r.departure===row.departure)
+      if(m.length===1)verified=mergeFacts(verified,{...m[0],imported:false})
+    }
   }
   checksByFlight.set(key,()=>providerLabels[conflictingKey]+tr(' · проверка ',' · checked ')+format(at)+' · '+tr('Конфликт источников — сохранён подтверждённый этап, выполнена перепроверка.','Source conflict — confirmed stage kept, cross-check completed.'))
   return verified

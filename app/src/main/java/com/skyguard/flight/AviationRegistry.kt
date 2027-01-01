@@ -876,10 +876,64 @@ object AviationRegistry {
         }
     }
 
+    private val skyLinkAmbiguousCities = setOf(
+        "new york", "london", "moscow", "st petersburg", "paris", "tokyo", "milan", "rome",
+        "istanbul", "chicago", "houston", "dallas", "washington", "beijing", "shanghai",
+        "seoul", "stockholm", "buenos aires", "sao paulo", "bangkok", "taipei", "osaka",
+        "berlin", "bucharest", "warsaw", "belo horizonte", "rio de janeiro", "mexico city",
+        "toronto", "los angeles", "san francisco", "miami", "dubai", "tehran", "chengdu",
+    )
+
+    private val skyLinkCommercialSingleCities = mapOf(
+        "belgrade" to "BEG",
+        "podgorica" to "TGD",
+        "tivat" to "TIV",
+        "yuzhno sakhalinsk" to "UUS",
+        "sochi" to "AER",
+        "kaliningrad" to "KGD",
+        "vladivostok" to "VVO",
+        "ekaterinburg" to "SVX",
+        "novosibirsk" to "OVB",
+        "kazan" to "KZN",
+        "samara" to "KUF",
+        "mineralnye vody" to "MRV",
+        "tbilisi" to "TBS",
+        "yerevan" to "EVN",
+        "baku" to "GYD",
+        "almaty" to "ALA",
+        "astana" to "NQZ",
+        "tashkent" to "TAS",
+        "dubrovnik" to "DBV",
+        "split" to "SPU",
+        "zagreb" to "ZAG",
+        "sarajevo" to "SJJ",
+        "skopje" to "SKP",
+        "tirana" to "TIA",
+        "sofia" to "SOF",
+        "athens" to "ATH",
+        "vienna" to "VIE",
+        "prague" to "PRG",
+        "budapest" to "BUD",
+        "munich" to "MUC",
+        "frankfurt" to "FRA",
+        "zurich" to "ZRH",
+        "geneva" to "GVA",
+        "amsterdam" to "AMS",
+        "lisbon" to "LIS",
+        "madrid" to "MAD",
+        "barcelona" to "BCN",
+        "dublin" to "DUB",
+        "helsinki" to "HEL",
+        "copenhagen" to "CPH",
+        "oslo" to "OSL",
+        "doha" to "DOH",
+        "singapore" to "SIN",
+        "hong kong" to "HKG",
+    )
+
     /** Однозначный поиск аэропорта по полному англоязычному названию из SkyLink (без ложного выбора города с несколькими аэропортами). */
     internal fun findAirportUnambiguousBySkyLinkTitle(rawTitle: String?): AirportEntry? {
         val raw = rawTitle?.trim()?.takeIf { it.length > 4 } ?: return null
-        findAirport(null, null, raw)?.takeIf { it.iata.isNotBlank() }?.let { return it }
         fun norm(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKD)
             .replace(Regex("\\p{M}+"), "")
             .lowercase(java.util.Locale.ROOT)
@@ -892,7 +946,8 @@ object AviationRegistry {
         val normed = norm(raw)
         val hasAirportWord = normed.split(" ").any { it in setOf("airport", "international", "intl", "airfield", "aerodrome", "aeroport", "havalimani", "flughafen", "aeropuerto", "aeroporto") }
         val cleaned = core(raw)
-        if (cleaned.length < 4) return null
+        if (cleaned.length < 4 || cleaned in skyLinkAmbiguousCities) return null
+        findAirport(null, null, raw)?.takeIf { it.iata.isNotBlank() }?.let { return it }
         val entries = index.entries.filter { it.iata.isNotBlank() }
         // 1) Exact match against core(nameEn), core(cityEn + nameEn), or core(nameEn + cityEn)
         entries.filter { ap ->
@@ -901,8 +956,11 @@ object AviationRegistry {
             cleaned == nEn ||
                 (cEn.isNotEmpty() && nEn.isNotEmpty() && (cleaned == "$cEn $nEn" || cleaned == "$nEn $cEn"))
         }.distinctBy { it.iata }.singleOrNull()?.let { return it }
-        // 2) Explicit airport title matching a unique single-airport city (e.g. "Yuzhno-Sakhalinsk Airport" -> UUS)
+        // 2) Explicit airport title matching a curated single-airport commercial city (matches Web parity before/after catalog load)
         if (hasAirportWord) {
+            skyLinkCommercialSingleCities[cleaned]?.let { code ->
+                findAirport(code)?.let { return it }
+            }
             entries.filter { ap ->
                 val cEn = core(ap.cityEn)
                 cEn.length >= 4 && cleaned == cEn
@@ -920,7 +978,7 @@ object AviationRegistry {
             if (hasAirportWord) {
                 entries.filter { ap ->
                     val cEn = core(ap.cityEn)
-                    cEn.length >= 5 && padded.contains(" $cEn ")
+                    cEn.length >= 5 && cEn !in skyLinkAmbiguousCities && padded.contains(" $cEn ")
                 }.distinctBy { it.iata }.singleOrNull()?.let { return it }
             }
         }

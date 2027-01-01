@@ -70,10 +70,20 @@ internal enum class TripBookingStatus(val wire: String) {
 }
 
 internal fun sanitizeTripCardLabel(raw: String?): String? {
-    val clean = raw?.trim()?.take(24)?.takeIf(String::isNotBlank) ?: return null
-    // Never allow anything resembling a payment card PAN (8+ digits).
-    val digits = clean.count(Char::isDigit)
-    return if (digits >= 8) null else clean
+    val trimmed = raw?.trim()?.takeIf(String::isNotBlank) ?: return null
+    // Count all Unicode decimal digits (including astral blocks like U+1D7CE..U+1D7FF) BEFORE truncating.
+    val digits = trimmed.codePoints().filter { Character.isDigit(it) }.count()
+    if (digits >= 8L) return null
+    val sb = StringBuilder()
+    var count = 0
+    var i = 0
+    while (i < trimmed.length && count < 24) {
+        val cp = trimmed.codePointAt(i)
+        sb.appendCodePoint(cp)
+        i += Character.charCount(cp)
+        count++
+    }
+    return sb.toString().trim().takeIf(String::isNotBlank)
 }
 
 internal fun sanitizeTripExternalUrl(raw: String?): String? {
@@ -386,11 +396,29 @@ internal object TripEventStore {
         if (bytes.isEmpty()) return false
         val ext = safeExt(fileName, mime)
         return when (ext) {
-            "png" -> bytes.size >= 8 &&
-                bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
-            "jpg", "jpeg" -> bytes.size >= 3 &&
-                bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
-            "webp" -> bytes.size >= 12 &&
+            "png" -> {
+                if (bytes.size < 8) return false
+                val fullSig = bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+                    bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte() &&
+                    bytes[4] == 0x0D.toByte() && bytes[5] == 0x0A.toByte() &&
+                    bytes[6] == 0x1A.toByte() && bytes[7] == 0x0A.toByte()
+                if (!fullSig) return false
+                if (bytes.size >= 24) {
+                    val isIhdr = bytes[12] == 0x49.toByte() && bytes[13] == 0x48.toByte() &&
+                        bytes[14] == 0x44.toByte() && bytes[15] == 0x52.toByte()
+                    if (!isIhdr) return false
+                    val w = ((bytes[16].toInt() and 0xFF) shl 24) or ((bytes[17].toInt() and 0xFF) shl 16) or
+                        ((bytes[18].toInt() and 0xFF) shl 8) or (bytes[19].toInt() and 0xFF)
+                    val h = ((bytes[20].toInt() and 0xFF) shl 24) or ((bytes[21].toInt() and 0xFF) shl 16) or
+                        ((bytes[22].toInt() and 0xFF) shl 8) or (bytes[23].toInt() and 0xFF)
+                    if (w !in 1..16384 || h !in 1..16384) return false
+                }
+                true
+            }
+            "jpg", "jpeg" -> bytes.size >= 4 &&
+                bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() &&
+                (bytes[3].toInt() and 0xFF) in 0xC0..0xFE
+            "webp" -> bytes.size >= 16 &&
                 bytes[0] == 0x52.toByte() && bytes[1] == 0x49.toByte() && bytes[2] == 0x46.toByte() && bytes[3] == 0x46.toByte() &&
                 bytes[8] == 0x57.toByte() && bytes[9] == 0x45.toByte() && bytes[10] == 0x42.toByte() && bytes[11] == 0x50.toByte()
             "pdf" -> bytes.size >= 5 &&

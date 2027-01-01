@@ -4,7 +4,7 @@
   "webDir": "../build/ios-web",
   "bundledWebRuntime": false,
   "server": {
-    "iosScheme": "https",
+    "iosScheme": "capacitor",
     "hostname": "skyobs.local"
   },
   "ios": {

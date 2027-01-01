@@ -264,7 +264,7 @@ export function applySkyPosition(f,p) {
     heading:p.heading,altitudeM:p.altitudeM,speedKmh:p.speedKmh,onGround:p.onGround}
   if(p.approx) return next
   return {...next,skyPath:profileSamples(f,p),hex:p.hex,trackedHex:p.hex,registration:p.registration||f.registration,
-    airborne:p.onGround===true?false:p.onGround===false && p.speedKmh>=180?true:f.airborne}
+    airborne:p.onGround===true?false:(p.onGround===false&&(Number(p.altitudeM||0)>=150||Number(p.speedKmh||0)>=180))?true:f.airborne}
 }
 
 export async function fetchAircraftPhoto({ registration, hex }, fetcher = fetch) {

@@ -2,7 +2,7 @@
 import {formatCountryTip,formatCountryShortTip,isRuAirportCode} from './country-info.mjs'
 import {oagQuery,parseFlights,flightStageRank} from './normalize.mjs'
 import {personalRequest} from './personal-api.mjs'
-import {statusEn,normalizePublicStatus,weatherEn,WEATHER_EN_TERMS,aircraftAgeText} from './terms.mjs'
+import {statusEn,normalizePublicStatus,weatherEn,WEATHER_EN_TERMS,aircraftAgeText,sanitizePublicWeather} from './terms.mjs'
 import {botIntlLocale,botTr,normalizeBotLang} from './bot-i18n.mjs'
 const agentDay=86400000
 const PRE_5H_WINDOW_MS=5*3600000
@@ -181,6 +181,10 @@ export function publicFlight(raw,now){
   if(out.status){
     if(!normalizePublicStatus(out.status))out.status='Статус не получен'
   }
+  const origWx=sanitizePublicWeather(out.originWeather,Number.isInteger(raw.originWeatherCode)||Number.isFinite(raw.originTempC)?{code:raw.originWeatherCode,tempC:raw.originTempC,windMs:raw.originWindMs}:null)
+  if(origWx)out.originWeather=origWx;else delete out.originWeather
+  const destWx=sanitizePublicWeather(out.destinationWeather,Number.isInteger(raw.destinationWeatherCode)||Number.isFinite(raw.destinationTempC)?{code:raw.destinationWeatherCode,tempC:raw.destinationTempC,windMs:raw.destinationWindMs}:null)
+  if(destWx)out.destinationWeather=destWx;else delete out.destinationWeather
   for(const key of ['departure','arrival','updated','depEstimate','arrEstimate','depActual','arrActual','signal']){
     const v=raw[key]
     if(Number.isSafeInteger(v)&&v>0&&v<4102444800000)out[key]=v
@@ -511,8 +515,10 @@ function briefDuration(ms,lang){
 }
 const alertWeatherPattern=new RegExp('(?<![a-z])('+WEATHER_EN_TERMS.map(term=>term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?![a-z])','gi')
 function alertWeather(raw,lang){
-  if(lang==='ru')return raw
-  return weatherEn(raw).replace(alertWeatherPattern,match=>{
+  const safe=sanitizePublicWeather(raw)
+  if(!safe)return ''
+  if(lang==='ru')return safe
+  return weatherEn(safe).replace(alertWeatherPattern,match=>{
     const term=WEATHER_EN_TERMS.find(key=>key.toLowerCase()===match.toLowerCase())
     return botTr(match,term||match,lang)
   })
@@ -750,8 +756,10 @@ export function formatPre5hBriefText(leg,lang='ru'){
   if(facts.length)lines.push(facts.join(' · '))
   const acLine=[leg.model,leg.registration,youngAircraftAge(leg.age,activeLang)].filter(Boolean).join(' · ')
   if(acLine)lines.push('🛩 '+t('Борт: ','Aircraft: ')+acLine)
-  if(leg.originWeather)lines.push(t('Погода в ','Weather in ')+leg.from+': '+alertWeather(leg.originWeather,activeLang))
-  if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+alertWeather(leg.destinationWeather,activeLang))
+  const origWxLine=leg.originWeather?alertWeather(leg.originWeather,activeLang):''
+  if(origWxLine)lines.push(t('Погода в ','Weather in ')+leg.from+': '+origWxLine)
+  const destWxLine=leg.destinationWeather?alertWeather(leg.destinationWeather,activeLang):''
+  if(destWxLine)lines.push(t('Погода в ','Weather in ')+leg.to+': '+destWxLine)
   const c=leg.concierge
   if(c&&typeof c==='object'){
     const cParts=[]
@@ -796,17 +804,23 @@ export async function sendPre5hBriefIfDue(db,owner,legs,env,now=Date.now(),sendF
     const uniqueByChat=new Map()
     for(const r of results)if(!uniqueByChat.has(r.chat)||r.link_enc)uniqueByChat.set(r.chat,r)
     let allDelivered=true
+    const RETRY_BACKOFF_MS=60000
+    const PENDING_LEASE_MS=5*60000
     for(const r of uniqueByChat.values()){
       const chatId=String(r.chat)
-      const prev=await db.prepare('SELECT status,updated_at,attempts FROM pre5_sent_chat WHERE stream=? AND leg_idx=? AND chat=?').bind(owner,i,chatId).first()
-      if(prev?.status==='sent')continue
-      if(prev?.status==='failed'&&(Number(prev.attempts||0)>=3||now-Number(prev.updated_at||0)<60000)){
-        allDelivered=false
+      // Single atomic claim per (stream, leg_idx, chat) prevents concurrent cron runs from sending duplicate T-5h briefs.
+      const claim=await db.prepare(
+        'INSERT INTO pre5_sent_chat(stream,leg_idx,chat,status,updated_at,attempts) VALUES(?,?,?,\'pending\',?,1) '+
+        'ON CONFLICT(stream,leg_idx,chat) DO UPDATE SET status=\'pending\',updated_at=excluded.updated_at,attempts=pre5_sent_chat.attempts+1 '+
+        'WHERE (pre5_sent_chat.status=\'failed\' AND pre5_sent_chat.attempts<3 AND ?-pre5_sent_chat.updated_at>=?) '+
+        'OR (pre5_sent_chat.status=\'pending\' AND ?-pre5_sent_chat.updated_at>=?)'
+      ).bind(owner,i,chatId,now,now,RETRY_BACKOFF_MS,now,PENDING_LEASE_MS).run()
+      const claimed=Number(claim?.meta?.changes??claim?.changes??0)>0
+      if(!claimed){
+        const cur=await db.prepare('SELECT status FROM pre5_sent_chat WHERE stream=? AND leg_idx=? AND chat=?').bind(owner,i,chatId).first()
+        if(cur?.status!=='sent')allDelivered=false
         continue
       }
-      const nextAttempts=Number(prev?.attempts||0)+1
-      await db.prepare('INSERT INTO pre5_sent_chat(stream,leg_idx,chat,status,updated_at,attempts) VALUES(?,?,?,?,?,?) ON CONFLICT(stream,leg_idx,chat) DO UPDATE SET status=excluded.status,updated_at=excluded.updated_at,attempts=excluded.attempts')
-        .bind(owner,i,chatId,'pending',now,nextAttempts).run()
       let ok=false
       try{
         const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
@@ -859,6 +873,22 @@ function mergeOagIntoLegWithConflict(oldLeg,hit,now){
     oldLeg.depActual?4:-1,
     oldLeg.airborne===true?5:-1,
   )
+  const hitRank=flightStageRank(normHitStatus)
+  const hitEffectiveRank=Math.max(hitRank,hit.arr?.actual?7:-1,hit.dep?.actual?4:-1)
+  const oldDep=Number(oldLeg.depEstimate)||Number(oldLeg.departure)||0
+  const newDep=Number(hit.dep?.time)||0
+  const pushedLater=Boolean(oldDep&&newDep&&newDep-oldDep>=20*60000)
+  const allowedReschedule=oldConfirmedRank>=1&&oldConfirmedRank<=3&&(normHitStatus==='По расписанию'||normHitStatus==='Ожидается'||normHitStatus==='Задержан')&&pushedLater
+  const blockRegress=!hitUnknown&&(
+    (oldConfirmedRank>=7&&hitEffectiveRank<7)||
+    (!hitCrit&&!allowedReschedule&&oldConfirmedRank>=1&&hitEffectiveRank>=0&&hitEffectiveRank<oldConfirmedRank)
+  )
+  if(blockRegress){
+    // Keep all confirmed times and airport assignments untouched when rejecting a regressive/conflicting status.
+    if(!next.registration&&hit.registration)next.registration=hit.registration
+    if(!next.model&&hit.model)next.model=hit.model
+    return {leg:publicFlight(next,now),conflict:true}
+  }
   const allowDivert=hitCrit==='diverted'&&oldConfirmedRank<7
   if(hit.dep?.actual)next.depActual=hit.dep.time
   else if(hit.dep?.time&&!oldLeg.depActual){
@@ -873,18 +903,9 @@ function mergeOagIntoLegWithConflict(oldLeg,hit,now){
   }else if(hit.arr?.time&&!oldLeg.arrActual){
     next.arrEstimate=hit.arr.time
   }
-  const confirmedRank=Math.max(oldConfirmedRank,next.arrActual?7:-1,next.depActual?4:-1)
-  const hitRank=flightStageRank(normHitStatus)
-  const oldDep=Number(oldLeg.depEstimate)||Number(oldLeg.departure)||0
-  const newDep=Number(hit.dep?.time)||0
-  const pushedLater=Boolean(oldDep&&newDep&&newDep-oldDep>=20*60000)
-  const allowedReschedule=confirmedRank>=1&&confirmedRank<=3&&(normHitStatus==='По расписанию'||normHitStatus==='Ожидается'||normHitStatus==='Задержан')&&pushedLater
-  const blockRegress=!hitUnknown&&(
-    (confirmedRank>=7&&hitRank<7)||
-    (!hitCrit&&!allowedReschedule&&confirmedRank>=1&&hitRank>=0&&hitRank<confirmedRank)
-  )
-  if(!hitUnknown&&!blockRegress)next.status=hit.status
+  if(!hitUnknown&&(hitCrit||allowedReschedule||hitRank>=oldConfirmedRank||oldConfirmedRank<1))next.status=hit.status
   if(next.arrActual&&flightStageRank(normalizePublicStatus(next.status)||next.status||'')<7&&!criticalStatus(next.status))next.status='Прибыл'
+  else if(next.depActual&&flightStageRank(normalizePublicStatus(next.status)||next.status||'')<4&&!criticalStatus(next.status))next.status='В полёте'
   if(hit.gate)next.gate=hit.gate
   if(hit.checkIn)next.checkIn=hit.checkIn
   if(hit.departureTerminal)next.departureTerminal=hit.departureTerminal
@@ -894,7 +915,7 @@ function mergeOagIntoLegWithConflict(oldLeg,hit,now){
   }
   if(hit.registration)next.registration=hit.registration
   if(hit.model)next.model=hit.model
-  return {leg:publicFlight(next,now),conflict:blockRegress}
+  return {leg:publicFlight(next,now),conflict:false}
 }
 function mergeOagIntoLeg(oldLeg,hit,now){
   return mergeOagIntoLegWithConflict(oldLeg,hit,now).leg
@@ -937,7 +958,8 @@ export function formatLiveCardText(cardOrLegs,lang='ru',now=Date.now(),includeSt
     if(facts.length)lines.push(facts.join(' · '))
     const acLine=[leg.model,leg.registration,youngAircraftAge(leg.age,activeLang)].filter(Boolean).join(' · ')
     if(acLine)lines.push('🛩 '+acLine)
-    if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+alertWeather(leg.destinationWeather,activeLang))
+    const liveWx=leg.destinationWeather?alertWeather(leg.destinationWeather,activeLang):''
+    if(liveWx)lines.push(t('Погода в ','Weather in ')+leg.to+': '+liveWx)
   }
   const updZone=first.zone||'UTC'
   lines.push('🔄 '+t('Обновлено ','Updated ')+hm(now,updZone,activeLang)+(includeStop?' · /stop':''))
@@ -1230,7 +1252,8 @@ export function formatSubscriptionSummary(card,lang='ru'){
     if(facts.length)lines.push(facts.join(' · '))
     const acLine=[leg.model,leg.registration,youngAircraftAge(leg.age,activeLang)].filter(Boolean).join(' · ')
     if(acLine)lines.push('🛩 '+acLine)
-    if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+alertWeather(leg.destinationWeather,activeLang))
+    const liveWx=leg.destinationWeather?alertWeather(leg.destinationWeather,activeLang):''
+    if(liveWx)lines.push(t('Погода в ','Weather in ')+leg.to+': '+liveWx)
   }
   lines.push(t('Отключить все уведомления — /stop','To turn off all notifications, send /stop'))
   return lines.join('\n')

@@ -61,7 +61,12 @@ internal data class InsightFlightItem(
     val arrTime: String? = null,
     val statusKey: String? = null,
     val registration: String? = null,
-)
+    val depEpochMs: Long? = null,
+    val arrEpochMs: Long? = null,
+) {
+    fun displayDepTime(): String? = resolveEpochClock(depEpochMs, from) ?: depTime
+    fun displayArrTime(): String? = resolveEpochClock(arrEpochMs, to) ?: arrTime
+}
 
 internal data class InsightStrategy(
     val highlights: List<String>,
@@ -369,16 +374,31 @@ private fun extractClockHHmm(raw: String?): String? {
     return "${match.groupValues[1]}:${match.groupValues[2]}"
 }
 
-private fun formatEpochClock(rawNum: Double?, airportIata: String): Pair<String, String>? {
+private fun epochMillisFromRaw(rawNum: Double?): Long? {
     val v = rawNum?.takeIf { it.isFinite() && it > 946_684_800.0 } ?: return null
-    val ms = if (v < 10_000_000_000.0) (v * 1000.0).toLong() else v.toLong()
-    val zoneId = airportIata.takeIf { it.length == 3 }
+    return if (v < 10_000_000_000.0) (v * 1000.0).toLong() else v.toLong()
+}
+
+internal fun resolveEpochClock(epochMs: Long?, airportIata: String): String? {
+    val ms = epochMs ?: return null
+    val resolvedZone = airportIata.takeIf { it.length == 3 }
         ?.let { AviationRegistry.findAirport(it)?.timeZoneId }
         ?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
-        ?: java.time.ZoneOffset.UTC
+    val zoneId = resolvedZone ?: java.time.ZoneOffset.UTC
+    val zdt = java.time.Instant.ofEpochMilli(ms).atZone(zoneId)
+    val hhmm = "%02d:%02d".format(java.util.Locale.ROOT, zdt.hour, zdt.minute)
+    return if (resolvedZone == null) "$hhmm UTC" else hhmm
+}
+
+private fun formatEpochClock(rawNum: Double?, airportIata: String): Pair<String, String>? {
+    val ms = epochMillisFromRaw(rawNum) ?: return null
+    val resolvedZone = airportIata.takeIf { it.length == 3 }
+        ?.let { AviationRegistry.findAirport(it)?.timeZoneId }
+        ?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+    val zoneId = resolvedZone ?: java.time.ZoneOffset.UTC
     val zdt = java.time.Instant.ofEpochMilli(ms).atZone(zoneId)
     val date = "%04d-%02d-%02d".format(java.util.Locale.ROOT, zdt.year, zdt.monthValue, zdt.dayOfMonth)
-    val clock = "%02d:%02d".format(java.util.Locale.ROOT, zdt.hour, zdt.minute)
+    val clock = "%02d:%02d".format(java.util.Locale.ROOT, zdt.hour, zdt.minute) + if (resolvedZone == null) " UTC" else ""
     return date to clock
 }
 
@@ -519,12 +539,16 @@ internal fun parseInsightFlights(
             val to = insightStr(obj, "FlightArrcode", "arrivalCode", "arrCode", "arr_code", "arr", "destination", "to", "arrAirportCode", "arrAirport", "arr_airport", "arrIata")?.uppercase()?.takeIf { Regex("^[A-Z]{3}$").matches(it) }.orEmpty()
             val depRaw = insightStr(obj, "FlightDeptimeReadyDate", "FlightDeptimeDate", "FlightDeptimePlanDate", "departureActualTime", "departureEstimateTime", "departurePlanTime", "depTime", "dep_time", "planDepTime", "plan_dep_time", "depPlanTime", "dep_plan_time", "scheduledDepTime", "scheduled_dep_time", "estDepTime", "actualDepTime", "departureTime", "departure_time", "std", "etd", "atd", "scheduledDeparture")
             val depPlanRaw = insightStr(obj, "FlightDeptimePlanDate", "departurePlanTime", "planDepTime", "plan_dep_time", "depPlanTime", "dep_plan_time", "depDate", "dep_date", "flightDate", "flight_date", "date", "scheduledDeparture") ?: depRaw
-            val depEpoch = formatEpochClock(insightNum(obj, "departureActualTimestamp", "departureEstimateTimestamp", "departurePlanTimestamp"), from)
+            val depRawNum = insightNum(obj, "departureActualTimestamp", "departureEstimateTimestamp", "departurePlanTimestamp")
+            val arrRawNum = insightNum(obj, "arrivalActualTimestamp", "arrivalEstimateTimestamp", "arrivalPlanTimestamp")
+            val depEpoch = formatEpochClock(depRawNum, from)
             val depPlanEpoch = formatEpochClock(insightNum(obj, "departurePlanTimestamp"), from) ?: depEpoch
-            val arrEpoch = formatEpochClock(insightNum(obj, "arrivalActualTimestamp", "arrivalEstimateTimestamp", "arrivalPlanTimestamp"), to)
-            val depTime = extractClockHHmm(depRaw) ?: depEpoch?.second
+            val arrEpoch = formatEpochClock(arrRawNum, to)
+            val depTimeDirect = extractClockHHmm(depRaw)
+            val arrTimeDirect = extractClockHHmm(insightStr(obj, "FlightArrtimeReadyDate", "FlightArrtimeDate", "FlightArrtimePlanDate", "arrivalActualTime", "arrivalEstimateTime", "arrivalPlanTime", "arrTime", "arr_time", "planArrTime", "plan_arr_time", "arrPlanTime", "arr_plan_time", "scheduledArrTime", "scheduled_arr_time", "estArrTime", "actualArrTime", "arrivalTime", "arrival_time", "sta", "eta", "ata", "scheduledArrival"))
+            val depTime = depTimeDirect ?: depEpoch?.second
             val depDate = extractIsoDate(depPlanRaw) ?: depPlanEpoch?.first
-            val arrTime = extractClockHHmm(insightStr(obj, "FlightArrtimeReadyDate", "FlightArrtimeDate", "FlightArrtimePlanDate", "arrivalActualTime", "arrivalEstimateTime", "arrivalPlanTime", "arrTime", "arr_time", "planArrTime", "plan_arr_time", "arrPlanTime", "arr_plan_time", "scheduledArrTime", "scheduled_arr_time", "estArrTime", "actualArrTime", "arrivalTime", "arrival_time", "sta", "eta", "ata", "scheduledArrival")) ?: arrEpoch?.second
+            val arrTime = arrTimeDirect ?: arrEpoch?.second
             val statusKey = normalizeInsightStatusKey(insightStr(obj, "FlightState", "flightState", "flight_state", "flightStatus", "flight_status", "statusName", "status_name", "status", "state"))
             val airline = insightStr(obj, "FlightCompany", "airline", "carrier", "airlineName", "airline_name", "airlinesName")?.take(40)
             val reg = insightStr(obj, "AircraftNumber", "aircraftNumber", "aircraft_number", "Registration", "registration", "reg", "tailNumber", "tail_number", "acReg")
@@ -538,6 +562,8 @@ internal fun parseInsightFlights(
                 arrTime = arrTime,
                 statusKey = statusKey,
                 registration = reg,
+                depEpochMs = if (depTimeDirect == null) epochMillisFromRaw(depRawNum) else null,
+                arrEpochMs = if (arrTimeDirect == null) epochMillisFromRaw(arrRawNum) else null,
             ) to depDate
         }
         for (k in listOf("predecessorFlights", "currentFlight", "successorFlights", "aircraftFlights", "item", "entity", "detail", "flights", "flight_list", "flightList", "candidates", "rotation", "rotations", "rotation_chain", "rotationChain", "preceding_flights", "precedingFlights", "preFlights", "nextFlights", "chain", "before", "after", "inbound", "outbound", "flightInfo", "legs", "segments", "previous", "next", "data", "result", "results", "items", "list")) {

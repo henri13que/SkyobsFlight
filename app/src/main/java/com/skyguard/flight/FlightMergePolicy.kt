@@ -34,6 +34,61 @@ internal fun flightStageRank(status: FlightStatus?): Int = when (status) {
     FlightStatus.CANCELED, FlightStatus.DIVERTED, FlightStatus.INCIDENT, FlightStatus.UNKNOWN, null -> -1
 }
 
+private const val RADAR_FRESHNESS_MS = 30 * 60_000L
+
+private fun parseIsoUtcMillis(raw: String?): Long? =
+    raw?.trim()?.takeIf(String::isNotEmpty)?.let { s ->
+        runCatching { java.time.Instant.parse(s).toEpochMilli() }.getOrNull()
+    }
+
+private fun radarCallsignConflictsWithFlight(callsign: String?, flightNumber: String?): Boolean {
+    val cs = callsign?.trim()?.uppercase()?.replace(Regex("[^A-Z0-9]"), "") ?: return false
+    val fn = flightNumber?.trim()?.uppercase()?.replace(Regex("[^A-Z0-9]"), "") ?: return false
+    val csDigits = Regex("(\\d+)").find(cs)?.groupValues?.getOrNull(1)?.trimStart('0').orEmpty()
+    val fnDigits = Regex("(\\d+)").find(fn)?.groupValues?.getOrNull(1)?.trimStart('0').orEmpty()
+    return csDigits.isNotEmpty() && fnDigits.isNotEmpty() && csDigits != fnDigits
+}
+
+/**
+ * Shared confirmed landing check used across merge policy, flight progress, notifications and polling.
+ */
+internal fun TrackedFlight.hasConfirmedLanding(now: Long = Long.MAX_VALUE): Boolean {
+    if (status == FlightStatus.CANCELED || status == FlightStatus.DIVERTED) return false
+    if (status == FlightStatus.ARRIVED) return true
+    if (arrival?.actualInstant?.toEpochMilli()?.let { it <= now } == true) return true
+    if (parseIsoUtcMillis(touchdownUtc)?.let { it <= now } == true) return true
+    if (parseIsoUtcMillis(atGateUtc)?.let { it <= now } == true) return true
+    return false
+}
+
+/**
+ * Shared confirmed airborne ADS-B radar check with freshness, flight-window and callsign ownership guard.
+ */
+internal fun TrackedFlight.hasConfirmedAirborneRadar(now: Long = Long.MAX_VALUE): Boolean {
+    if (status == FlightStatus.CANCELED || hasConfirmedLanding(now)) return false
+    val obs = live ?: return false
+    if (obs.receiverArea || obs.onGround != false || (obs.altitudeM ?: 0) < 150) return false
+    if (radarCallsignConflictsWithFlight(obs.openSky?.callsign, flightNumber)) return false
+    if (now != Long.MAX_VALUE && obs.fetchedAt > 0L && now - obs.fetchedAt > RADAR_FRESHNESS_MS) return false
+    val depPlanned = departure?.scheduledInstant?.toEpochMilli()
+    if (depPlanned != null && obs.fetchedAt > 0L && obs.fetchedAt < depPlanned - 60 * 60_000L) return false
+    return true
+}
+
+/**
+ * Shared confirmed takeoff / in-flight check (not including ARRIVED; use hasConfirmedDeparture for monotonic floor).
+ */
+internal fun TrackedFlight.hasConfirmedTakeoff(now: Long = Long.MAX_VALUE): Boolean {
+    if (status == FlightStatus.CANCELED) return false
+    if (status == FlightStatus.DEPARTED || status == FlightStatus.EN_ROUTE || status == FlightStatus.APPROACHING) return true
+    if (departure?.actualInstant?.toEpochMilli()?.let { it <= now } == true) return true
+    if (parseIsoUtcMillis(takeoffUtc)?.let { it <= now } == true) return true
+    return false
+}
+
+internal fun TrackedFlight.hasConfirmedDeparture(now: Long = Long.MAX_VALUE): Boolean =
+    hasConfirmedLanding(now) || hasConfirmedTakeoff(now)
+
 internal fun decideStatus(old: TrackedFlight, fresh: TrackedFlight): StatusDecision {
     fun currentObservation(flight: TrackedFlight): FlightStatusObservation? {
         val source = flight.statusSource?.trim()?.takeIf(String::isNotEmpty) ?: return null
@@ -52,21 +107,17 @@ internal fun decideStatus(old: TrackedFlight, fresh: TrackedFlight): StatusDecis
     val oldDep = old.departure?.expectedInstant?.toEpochMilli()
     val newDep = fresh.departure?.expectedInstant?.toEpochMilli()
     val pushedLater = oldDep != null && newDep != null && newDep - oldDep >= 20 * 60_000L
+    val refNow = listOfNotNull(old.statusUpdatedAt, fresh.statusUpdatedAt, old.lastUpdated, fresh.lastUpdated, old.live?.fetchedAt)
+        .maxOrNull() ?: Long.MAX_VALUE
 
-    val hasConfirmedArrival = old.arrival?.actualInstant != null ||
-        old.touchdownUtc != null || old.atGateUtc != null ||
-        (!incomingIsOlder && (fresh.arrival?.actualInstant != null || fresh.touchdownUtc != null || fresh.atGateUtc != null)) ||
-        old.status == FlightStatus.ARRIVED
-    val hasConfirmedAirborneRadar = old.live?.let {
-        !it.receiverArea && it.onGround == false && (it.altitudeM ?: 0) >= 150
-    } == true
+    val hasConfirmedArrival = old.hasConfirmedLanding(refNow) || (!incomingIsOlder && fresh.hasConfirmedLanding(refNow))
+    val hasConfirmedAirborne = old.hasConfirmedAirborneRadar(refNow)
     val hasConfirmedDeparture = hasConfirmedArrival ||
-        old.departure?.actualInstant != null || old.takeoffUtc != null ||
-        (!incomingIsOlder && (fresh.departure?.actualInstant != null || fresh.takeoffUtc != null)) ||
-        flightStageRank(old.status) >= 4
+        old.hasConfirmedDeparture(refNow) ||
+        (!incomingIsOlder && fresh.hasConfirmedDeparture(refNow))
     val confirmedFloor = maxOf(
         if (hasConfirmedArrival) 7 else -1,
-        if (hasConfirmedAirborneRadar) 5 else -1,
+        if (hasConfirmedAirborne) 5 else -1,
         if (hasConfirmedDeparture) 4 else -1,
         flightStageRank(old.status),
     )

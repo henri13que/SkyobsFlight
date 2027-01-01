@@ -346,9 +346,100 @@ class FlightPollingTest {
         // Confirmed ARRIVED cannot even be overridden by lagging CANCELED/DIVERTED
         val arrived = airborne.copy(
             status = FlightStatus.ARRIVED,
-            arrival = FlightEndpoint(iata = "TGD", actualUtc = Instant.ofEpochMilli(now - 10_000L).toString()),
+            arrival = FlightEndpoint(iata = "TGD", actualUtc = Instant.ofEpochMilli(now - 10_000L).toString(), terminal = "T", baggageBelt = "4"),
         )
-        val staleCancel = arrived.copy(status = FlightStatus.CANCELED, statusSource = "AeroDataBox", statusUpdatedAt = now + 10_000L)
-        assertEquals(FlightStatus.ARRIVED, SkyGuardRepository.mergeFresh(arrived, staleCancel).status)
+        val staleCancel = arrived.copy(
+            status = FlightStatus.CANCELED,
+            statusSource = "AeroDataBox",
+            statusUpdatedAt = now + 10_000L,
+            arrival = FlightEndpoint(iata = "TGD", terminal = "X", baggageBelt = "7"),
+        )
+        val afterStaleCancel = SkyGuardRepository.mergeFresh(arrived, staleCancel)
+        assertEquals(FlightStatus.ARRIVED, afterStaleCancel.status)
+        assertEquals("T", afterStaleCancel.arrival?.terminal)
+        assertEquals("4", afterStaleCancel.arrival?.baggageBelt)
+    }
+
+    @Test fun unifiedConfirmedTakeoffAndLandingHelpersAgreeWithMergePolicy() {
+        val depPlanned = Instant.ofEpochMilli(now - 40 * 60_000L).toString()
+        val withTakeoffOnly = TrackedFlight(
+            id = "tk1", flightNumber = "TK1",
+            status = FlightStatus.BOARDING,
+            statusSource = "OAG Flight Info",
+            statusUpdatedAt = now - 10 * 60_000L,
+            takeoffUtc = Instant.ofEpochMilli(now - 5 * 60_000L).toString(),
+            departure = FlightEndpoint(iata = "IST", scheduledUtc = depPlanned),
+            arrival = FlightEndpoint(iata = "JFK"),
+        )
+        assertTrue("takeoffUtc must mark flight departed in polling", withTakeoffOnly.hasDeparted(now))
+        val regressPre = withTakeoffOnly.copy(status = FlightStatus.CHECK_IN, statusSource = "AeroDataBox", statusUpdatedAt = now)
+        assertEquals(FlightStatus.DEPARTED, SkyGuardRepository.mergeFresh(withTakeoffOnly, regressPre).status)
+
+        val withTouchdownOnly = withTakeoffOnly.copy(
+            status = FlightStatus.EN_ROUTE,
+            touchdownUtc = Instant.ofEpochMilli(now - 60_000L).toString(),
+        )
+        assertTrue("touchdownUtc must mark flight landed in polling", withTouchdownOnly.hasLandedAtDestination(now))
+        val withAtGateOnly = withTakeoffOnly.copy(
+            status = FlightStatus.EN_ROUTE,
+            atGateUtc = Instant.ofEpochMilli(now - 30_000L).toString(),
+        )
+        assertTrue("atGateUtc must mark flight landed in polling", withAtGateOnly.hasLandedAtDestination(now))
+    }
+
+    @Test fun stabilization4052CardLabelAstralDigitsPngSignatureSkyLinkAndConciergeParity() {
+        // P1-06: Astral Unicode mathematical bold digits U+1D7D8..U+1D7DF and digits past char 24 must be rejected
+        val astralPan = buildString {
+            for (cp in 0x1D7D8..0x1D7DF) appendCodePoint(cp)
+        }
+        assertNull(sanitizeTripCardLabel(astralPan))
+        assertNull(sanitizeTripCardLabel("My Travel Corporate Card 12345678"))
+        assertEquals("Visa ••1234", sanitizeTripCardLabel("Visa ••1234"))
+        val sanitizedEv = TripEvent(
+            id = "e1", kind = TripEventKind.HOTEL.wire, title = "Hotel", startDate = "2027-02-01",
+            cardLabel = astralPan,
+        ).sanitized()
+        assertNull(sanitizedEv.cardLabel)
+
+        // P2-04: Full 8-byte PNG signature & IHDR dimensions
+        assertFalse(TripEventStore.hasValidDocSignature(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, 0, 0, 0), "a.png", "image/png"))
+        val validPng24 = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+            0, 0, 0, 100, 0, 0, 0, 80,
+        )
+        assertTrue(TripEventStore.hasValidDocSignature(validPng24, "a.png", "image/png"))
+        val zeroDimPng = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+            0, 0, 0, 0, 0, 0, 0, 80,
+        )
+        assertFalse(TripEventStore.hasValidDocSignature(zeroDimPng, "a.png", "image/png"))
+
+        // P2-02: SkyLink Belgrade Airport matches BEG; multi-airport cities return null
+        assertEquals("BEG", AviationRegistry.findAirportUnambiguousBySkyLinkTitle("Belgrade Airport")?.iata)
+        assertEquals("LED", AviationRegistry.findAirportUnambiguousBySkyLinkTitle("Saint Petersburg Pulkovo Airport")?.iata)
+        assertEquals("SVO", AviationRegistry.findAirportUnambiguousBySkyLinkTitle("Moscow Sheremetyevo International Airport")?.iata)
+        assertEquals("UUS", AviationRegistry.findAirportUnambiguousBySkyLinkTitle("Yuzhno-Sakhalinsk Khomutovo Airport")?.iata)
+        for (amb in listOf("Moscow", "Moscow Airport", "Saint Petersburg", "Saint Petersburg Airport", "London", "London Airport", "New York", "New York Airport", "Paris", "Paris Airport")) {
+            assertNull("Expected $amb to be rejected", AviationRegistry.findAirportUnambiguousBySkyLinkTitle(amb))
+        }
+
+        // P2-05: Current airport rain must NOT trigger raincoat advice when arrival-time forecast is dry (10%)
+        val flight = TrackedFlight(
+            id = "ju664", flightNumber = "JU664",
+            status = FlightStatus.EXPECTED,
+            departure = FlightEndpoint(iata = "BEG", scheduledUtc = Instant.ofEpochMilli(now + 2 * 3_600_000L).toString(), timeZoneId = "Europe/Belgrade"),
+            arrival = FlightEndpoint(iata = "TGD", scheduledUtc = Instant.ofEpochMilli(now + 3 * 3_600_000L).toString(), timeZoneId = "Europe/Podgorica"),
+            depWeather = AirportWeatherSummary(iata = "BEG", tempC = 15, windMs = 3, weatherDescription = "Ясно"),
+            arrWeather = AirportWeatherSummary(iata = "TGD", tempC = 15, windMs = 3, weatherDescription = "Сильный дождь"),
+            arrivalOutlook = listOf("К прилёту: +15 °C, осадки 10%, ветер 3 м/с"),
+        )
+        val concierge = flight.clientConciergeSnapshot(now)
+        assertNull("Dry arrival outlook must not emit rain tip from current rain", concierge?.get("arrivalTip"))
+
+        // Fallback to current rain ONLY when arrival forecast is absent
+        val withoutOutlook = flight.copy(arrivalOutlook = null)
+        assertEquals("rain", withoutOutlook.clientConciergeSnapshot(now)?.get("arrivalTip"))
     }
 }
