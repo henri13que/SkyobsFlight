@@ -37,3 +37,16 @@ npm run ios:sync
 ### Безопасность и паритет
 - `prepare-web.py` переиспользует белый список файлов из `skyguard-web/pages.py`, проверяет все импорты ES-модулей и исключает серверные файлы (`server.mjs`, `gateway.mjs`, `bot.mjs`, `.env`, тесты).
 - Все ключи пользователя (BYOK) и данные хранятся локально на устройстве; совместимость бэкапов `.skyobs`, `.skyobs-wallet` и `.skyobs-keys` между Android, Web и iOS полная.
+
+### Облачная сборка TestFlight без Mac (GitHub Actions)
+- **Сборка и загрузка `.ipa`:** `.github/workflows/ios-testflight.yml` (раннер `macos-26` / Xcode 26 SDK, запасной `macos-26-intel`).
+  - Конфигурирует `ios-capacitor/configure-ios.py`: `iosScheme: "capacitor"`, `CFBundleDevelopmentRegion = en`, `CFBundleLocalizations` и 8 физических `.lproj/InfoPlist.strings` в бандле приложения, непрозрачная иконка `1024×1024` RGB (`icon-1024.png`).
+  - Автоматическая облачная подпись через **Apple Cloud Managed Distribution** (`-allowProvisioningUpdates` + ключ App Store Connect API `.p8` из GitHub Secrets: `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`).
+- **Синхронизация витрины и TestFlight через REST API:** `.github/workflows/ios-asc-metadata.yml` (`ios-capacitor/sync-asc-metadata.py`).
+  - Идемпотентно синхронизирует метаданные App Store и TestFlight на 5 витринных локалях (`en-US` основной, `ru`, `de-DE`, `es-ES`, `hr`), управляет внешней группой `SkyObs Public Beta` и умеет отправлять актуальную сборку на Beta App Review (`submit_beta_review=true`).
+  - Локальная проверка без секретов: `python ios-capacitor/sync-asc-metadata.py --validate-only`.
+- **Требования Apple App Store Connect к скриншотам (2026/2027):**
+  - Все PNG/JPEG строго 8-bit RGB **без альфа-канала (`ColorType: 2`)**.
+  - Обязательный iPhone (`iPhone с Dynamic Island · средний дисплей`): **`1206 × 2622 px`** (или `1179 × 2556 px`).
+  - Обязательный iPad (при `TARGETED_DEVICE_FAMILY = "1,2"`): **`iPad · Дисплей 13 дюймов`** — **`2064 × 2752 px`**.
+  - Верхний блок `Заголовок | Результаты поиска` — необязательный промо-заголовок, не скриншоты.
