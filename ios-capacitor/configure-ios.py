@@ -40,19 +40,72 @@ def patch_icon(icon_src: Path, app_dir: Path) -> None:
     (iconset / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n", encoding="utf8")
 
 
+IOS_BUNDLE_LOCALIZATIONS = ("en", "ru", "de", "es", "hr", "bs", "sr", "sr-Latn")
+
+INFO_PLIST_STRINGS = {
+    "en": (
+        "SkyObs uses the camera locally on your iPhone to scan boarding pass barcodes and passport MRZ lines. Images are never uploaded.",
+        "SkyObs reads screenshots or booking files you choose to attach to your trips locally on your iPhone.",
+    ),
+    "ru": (
+        "SkyObs использует камеру локально на iPhone для сканирования штрихкодов посадочных талонов и строк MRZ. Изображения никуда не отправляются.",
+        "SkyObs открывает выбранные вами скриншоты и файлы броней локально на iPhone для прикрепления к поездкам.",
+    ),
+    "de": (
+        "SkyObs nutzt die Kamera lokal auf deinem iPhone zum Scannen von Bordkarten-Barcodes und Pass-MRZ-Zeilen. Bilder werden niemals hochgeladen.",
+        "SkyObs liest ausgewählte Screenshots oder Buchungsdateien lokal auf deinem iPhone für deine Reisen.",
+    ),
+    "es": (
+        "SkyObs usa la cámara de forma local en tu iPhone para escanear códigos de tarjetas de embarque y líneas MRZ. Las imágenes nunca se suben.",
+        "SkyObs lee capturas o archivos de reserva que elijas adjuntar a tus viajes de forma local en tu iPhone.",
+    ),
+    "hr": (
+        "SkyObs lokalno koristi kameru na vašem iPhoneu za skeniranje crtičnih kodova ukrcajnih propusnica i MRZ redaka. Slike se nikad ne šalju.",
+        "SkyObs lokalno čita snimke zaslona ili datoteke rezervacija koje priložite putovanjima na svom iPhoneu.",
+    ),
+    "bs": (
+        "SkyObs lokalno koristi kameru na vašem iPhoneu za skeniranje barkodova ukrcajnih propusnica i MRZ redova. Slike se nikad ne šalju.",
+        "SkyObs lokalno čita snimke ekrana ili fajlove rezervacija koje priložite putovanjima na svom iPhoneu.",
+    ),
+    "sr": (
+        "SkyObs локално користи камеру на вашем iPhone-у за скенирање бар-кодова карата за укрцавање и MRZ редова. Слике се никад не шаљу.",
+        "SkyObs локално чита снимке екрана или фајлове резервација које приложите путовањима на свом iPhone-у.",
+    ),
+    "sr-Latn": (
+        "SkyObs lokalno koristi kameru na vašem iPhone-u za skeniranje bar-kodova karata za ukrcavanje i MRZ redova. Slike se nikad ne šalju.",
+        "SkyObs lokalno čita snimke ekrana ili fajlove rezervacija koje priložite putovanjima na svom iPhone-u.",
+    ),
+}
+
+
+def write_lproj_strings(out_dir: Path) -> None:
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for lang in IOS_BUNDLE_LOCALIZATIONS:
+        cam, photo = INFO_PLIST_STRINGS[lang]
+        lproj = out_dir / f"{lang}.lproj"
+        lproj.mkdir(parents=True, exist_ok=True)
+        escaped_cam = cam.replace('"', '\\"')
+        escaped_photo = photo.replace('"', '\\"')
+        content = (
+            f'"NSCameraUsageDescription" = "{escaped_cam}";\n'
+            f'"NSPhotoLibraryUsageDescription" = "{escaped_photo}";\n'
+        )
+        (lproj / "InfoPlist.strings").write_text(content, encoding="utf8")
+
+
 def patch_info_plist(plist_path: Path, version: str, build_number: str) -> None:
     with plist_path.open("rb") as f:
         plist = plistlib.load(f)
     plist["CFBundleDisplayName"] = "SkyObs"
+    plist["CFBundleDevelopmentRegion"] = "en"
+    plist["CFBundleLocalizations"] = list(IOS_BUNDLE_LOCALIZATIONS)
     plist["CFBundleShortVersionString"] = version
     plist["CFBundleVersion"] = build_number
     plist["ITSAppUsesNonExemptEncryption"] = False
-    plist["NSCameraUsageDescription"] = (
-        "SkyObs uses the camera locally on your iPhone to scan boarding pass barcodes and passport MRZ lines. Images are never uploaded."
-    )
-    plist["NSPhotoLibraryUsageDescription"] = (
-        "SkyObs reads screenshots or booking files you choose to attach to your trips locally on your iPhone."
-    )
+    plist["NSCameraUsageDescription"] = INFO_PLIST_STRINGS["en"][0]
+    plist["NSPhotoLibraryUsageDescription"] = INFO_PLIST_STRINGS["en"][1]
     plist["UIStatusBarStyle"] = "UIStatusBarStyleLightContent"
     plist["UIViewControllerBasedStatusBarAppearance"] = True
     with plist_path.open("wb") as f:
@@ -113,9 +166,10 @@ def configure_ios(ios_cap_dir: Path, team_id: str, version: str, build_number: s
 
     patch_icon(icon_src, app_dir)
     patch_info_plist(plist_path, version, build_number)
+    write_lproj_strings(ios_cap_dir / "lproj")
     patch_pbxproj(pbx_path, team_id, "com.skyobs.flight", version, build_number)
     write_export_options(ios_cap_dir / "ExportOptions.plist", team_id, upload)
-    print(f"Configured iOS Xcode project: com.skyobs.flight v{version} ({build_number}), upload={upload}")
+    print(f"Configured iOS Xcode project: com.skyobs.flight v{version} ({build_number}), upload={upload}, locales={len(IOS_BUNDLE_LOCALIZATIONS)}")
 
 
 def main() -> None:

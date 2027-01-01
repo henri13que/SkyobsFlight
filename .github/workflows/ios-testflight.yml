@@ -130,6 +130,14 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Bundle localized .lproj resources into .xcarchive before distribution signing
+        run: |
+          set -euo pipefail
+          APP_BUNDLE="$RUNNER_TEMP/SkyObs.xcarchive/Products/Applications/App.app"
+          test -d "$APP_BUNDLE"
+          cp -R ios-capacitor/lproj/*.lproj "$APP_BUNDLE/"
+          ls -d "$APP_BUNDLE"/*.lproj
+
       - name: Export & Upload to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

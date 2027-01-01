@@ -138,8 +138,20 @@ test('configure-ios.py patches mock Xcode project, Info.plist, AppIcon and Expor
 
     const plist = readFileSync(join(appDir, 'Info.plist'), 'utf8')
     assert.match(plist, /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/)
+    assert.match(plist, /<key>CFBundleDevelopmentRegion<\/key>\s*<string>en<\/string>/)
+    assert.match(plist, /<key>CFBundleLocalizations<\/key>/)
+    assert.match(plist, /<string>ru<\/string>/)
+    assert.match(plist, /<string>hr<\/string>/)
     assert.match(plist, /<key>NSCameraUsageDescription<\/key>/)
     assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>1\.0\.0<\/string>/)
+
+    for (const loc of ['en', 'ru', 'de', 'es', 'hr', 'bs', 'sr', 'sr-Latn']) {
+      const stringsPath = join(tmp, 'lproj', `${loc}.lproj`, 'InfoPlist.strings')
+      assert.ok(existsSync(stringsPath), `missing localized InfoPlist.strings for ${loc}`)
+      const content = readFileSync(stringsPath, 'utf8')
+      assert.match(content, /"NSCameraUsageDescription"/)
+      assert.match(content, /"NSPhotoLibraryUsageDescription"/)
+    }
 
     const exp = readFileSync(join(tmp, 'ExportOptions.plist'), 'utf8')
     assert.match(exp, /<string>app-store-connect<\/string>/)
@@ -151,7 +163,7 @@ test('configure-ios.py patches mock Xcode project, Info.plist, AppIcon and Expor
     rmSync(tmp, { recursive: true, force: true })
   }
 
-  // Verify GitHub Actions workflow uses macos-26 (Xcode 26 SDK), all 4 secrets, and cleans up .p8
+  // Verify GitHub Actions workflows reference secrets cleanly and clean up .p8
   const wf = readFileSync(join(rootDir, '.github', 'workflows', 'ios-testflight.yml'), 'utf8')
   for (const secret of ['APPLE_TEAM_ID', 'ASC_KEY_ID', 'ASC_ISSUER_ID', 'ASC_KEY_P8']) {
     assert.match(wf, new RegExp(`secrets\\.${secret}`), `workflow missing secret ${secret}`)
@@ -160,11 +172,39 @@ test('configure-ios.py patches mock Xcode project, Info.plist, AppIcon and Expor
   assert.match(wf, /runs-on:\s*\$\{\{\s*inputs\.runner \|\| 'macos-26'\s*\}\}/)
   assert.match(wf, /xcodebuild -version/)
   assert.match(wf, /CODE_SIGNING_ALLOWED=NO/)
+  assert.match(wf, /cp -R ios-capacitor\/lproj\/\*\.lproj/)
   assert.match(wf, /if:\s*always\(\)/)
   assert.match(wf, /rm -rf "\$RUNNER_TEMP\/asc"/)
+
+  const ascWf = readFileSync(join(rootDir, '.github', 'workflows', 'ios-asc-metadata.yml'), 'utf8')
+  for (const secret of ['ASC_KEY_ID', 'ASC_ISSUER_ID', 'ASC_KEY_P8']) {
+    assert.match(ascWf, new RegExp(`secrets\\.${secret}`), `ASC workflow missing secret ${secret}`)
+  }
+  assert.match(ascWf, /if:\s*always\(\)/)
+  assert.match(ascWf, /rm -rf "\$RUNNER_TEMP\/asc"/)
+
+  // Validate App Store Connect metadata limits offline (all 5 storefront locales)
+  const ascOut = execFileSync(py, [join(rootDir, 'ios-capacitor', 'sync-asc-metadata.py'), '--validate-only'], { encoding: 'utf8' })
+  assert.match(ascOut, /ASC metadata validation OK: 5 locales/)
 
   // Privacy policy bundled for skyobs.fly/privacy.html must cover iOS as well as Android
   const privacy = readFileSync(join(rootDir, 'docs', 'play', 'privacy.html'), 'utf8')
   assert.match(privacy, /Android и iOS \(com\.skyobs\.flight\)/)
   assert.match(privacy, /Android and iOS app \(com\.skyobs\.flight\)/)
+})
+
+test('iOS first-launch language detection defaults to English and maps all 10 supported device locales', async () => {
+  const { detectSystemLang } = await import('./i18n.mjs')
+  assert.equal(detectSystemLang('en-US'), 'en')
+  assert.equal(detectSystemLang('fr-FR'), 'en')
+  assert.equal(detectSystemLang(''), 'en')
+  assert.equal(detectSystemLang('ru-RU'), 'ru')
+  assert.equal(detectSystemLang('de-DE'), 'de')
+  assert.equal(detectSystemLang('es-ES'), 'es')
+  assert.equal(detectSystemLang('hr-HR'), 'hr')
+  assert.equal(detectSystemLang('bs-BA'), 'bs')
+  assert.equal(detectSystemLang('sr-RS'), 'sr')
+  assert.equal(detectSystemLang('sr-Latn-RS'), 'sr-Latn')
+  assert.equal(detectSystemLang('cnr-ME'), 'cnr-Latn')
+  assert.equal(detectSystemLang('cnr-Cyrl-ME'), 'cnr-Cyrl')
 })
