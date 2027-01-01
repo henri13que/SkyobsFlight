@@ -3,10 +3,11 @@ import {uiFormat} from './i18n.mjs'
 import {personalRequest,personalVersion,requestFor,validKey,endpointNames,MCP_CATALOG_GROUPS} from './personal-api.mjs'
 import {flight} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
+import {defaultTransportMode} from './ios-bridge.mjs'
 
 export const providerLabels={skylink:'SkyLink',oag:'OAG Flight Info',rapid:'AeroDataBox',get yandex(){return tr('Яндекс Расписания','Yandex Schedules')},sky:'OpenSky',adsb:'ADSB.lol',variflight:'VariFlight API',variflight_mcp:'VariFlight MCP'}
 const viaLabel=mode=>mode==='direct'?tr('напрямую','directly'):tr('через SkyObs','via SkyObs')
-const session=()=>({key:'',mode:'gateway',items:new Map(),last:null,calls:[],retry:0})
+const session=()=>({key:'',mode:defaultTransportMode(),items:new Map(),last:null,calls:[],retry:0})
 const unavailable=(status,error)=>({status,error})
 const measured=(data,t)=>({...data,checkedAt:t})
 

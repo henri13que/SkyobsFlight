@@ -1,11 +1,11 @@
 {
   "name": "skyobs-ios",
-  "version": "4.0.41",
+  "version": "1.0.0",
   "private": true,
-  "description": "Capacitor iOS shell wrapping SkyObs Web (offline-first flight tracker, boarding pass wallet, logbook)",
+  "description": "Capacitor iOS shell wrapping SkyObs (offline-first flight tracker, boarding pass wallet, multimodal trip hub & flight logbook)",
   "scripts": {
     "prepare:web": "python3 prepare-web.py",
-    "ios:init": "npm run prepare:web && npx cap add ios",
+    "ios:init": "npm run prepare:web && npx cap add ios --packagemanager SPM",
     "ios:sync": "npm run prepare:web && npx cap sync ios",
     "ios:open": "npx cap open ios"
   },
@@ -14,7 +14,10 @@
     "@capacitor/core": "^7.0.0",
     "@capacitor/filesystem": "^7.0.0",
     "@capacitor/haptics": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0",
+    "@capacitor/preferences": "^7.0.0",
     "@capacitor/share": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0",
     "@capacitor/status-bar": "^7.0.0"
   },
   "devDependencies": {

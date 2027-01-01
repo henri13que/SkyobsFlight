@@ -1,0 +1,133 @@
+"""Patch generated Capacitor iOS Xcode project for App Store / TestFlight cloud signing."""
+import argparse
+import json
+import plistlib
+import re
+import shutil
+import struct
+from pathlib import Path
+
+
+def verify_app_store_icon(icon_path: Path) -> None:
+    data = icon_path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", f"Not a PNG: {icon_path}"
+    w, h, bit_depth, color_type = struct.unpack(">IIBB", data[16:26])
+    assert (w, h) == (1024, 1024), f"App Store icon must be 1024x1024, got {w}x{h}"
+    assert bit_depth == 8 and color_type == 2, (
+        f"App Store icon must be 8-bit opaque RGB (color_type=2), got bit_depth={bit_depth}, color_type={color_type}"
+    )
+
+
+def patch_icon(icon_src: Path, app_dir: Path) -> None:
+    verify_app_store_icon(icon_src)
+    iconset = app_dir / "Assets.xcassets" / "AppIcon.appiconset"
+    iconset.mkdir(parents=True, exist_ok=True)
+    for old in iconset.glob("*.png"):
+        old.unlink()
+    dst = iconset / "AppIcon-512@2x.png"
+    shutil.copy2(icon_src, dst)
+    contents = {
+        "images": [
+            {
+                "filename": "AppIcon-512@2x.png",
+                "idiom": "universal",
+                "platform": "ios",
+                "size": "1024x1024",
+            }
+        ],
+        "info": {"author": "xcode", "version": 1},
+    }
+    (iconset / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n", encoding="utf8")
+
+
+def patch_info_plist(plist_path: Path, version: str, build_number: str) -> None:
+    with plist_path.open("rb") as f:
+        plist = plistlib.load(f)
+    plist["CFBundleDisplayName"] = "SkyObs"
+    plist["CFBundleShortVersionString"] = version
+    plist["CFBundleVersion"] = build_number
+    plist["ITSAppUsesNonExemptEncryption"] = False
+    plist["NSCameraUsageDescription"] = (
+        "SkyObs uses the camera locally on your iPhone to scan boarding pass barcodes and passport MRZ lines. Images are never uploaded."
+    )
+    plist["NSPhotoLibraryUsageDescription"] = (
+        "SkyObs reads screenshots or booking files you choose to attach to your trips locally on your iPhone."
+    )
+    plist["UIStatusBarStyle"] = "UIStatusBarStyleLightContent"
+    plist["UIViewControllerBasedStatusBarAppearance"] = True
+    with plist_path.open("wb") as f:
+        plistlib.dump(plist, f, sort_keys=True)
+
+
+def patch_pbxproj(pbx_path: Path, team_id: str, bundle_id: str, version: str, build_number: str) -> None:
+    text = pbx_path.read_text(encoding="utf8")
+    text = re.sub(r"PRODUCT_BUNDLE_IDENTIFIER = [^;]+;", f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id};", text)
+    text = re.sub(r"MARKETING_VERSION = [^;]+;", f"MARKETING_VERSION = {version};", text)
+    text = re.sub(r"CURRENT_PROJECT_VERSION = [^;]+;", f"CURRENT_PROJECT_VERSION = {build_number};", text)
+    text = re.sub(r"IPHONEOS_DEPLOYMENT_TARGET = [^;]+;", "IPHONEOS_DEPLOYMENT_TARGET = 15.0;", text)
+    if re.search(r"DEVELOPMENT_TEAM = [^;]*;", text):
+        text = re.sub(r"DEVELOPMENT_TEAM = [^;]*;", f"DEVELOPMENT_TEAM = {team_id};", text)
+    else:
+        text = re.sub(
+            r"(PRODUCT_BUNDLE_IDENTIFIER = [^;]+;)",
+            rf"\1\n\t\t\t\tDEVELOPMENT_TEAM = {team_id};",
+            text,
+        )
+    if re.search(r"CODE_SIGN_STYLE = [^;]+;", text):
+        text = re.sub(r"CODE_SIGN_STYLE = [^;]+;", "CODE_SIGN_STYLE = Automatic;", text)
+    else:
+        text = re.sub(
+            r"(PRODUCT_BUNDLE_IDENTIFIER = [^;]+;)",
+            r"\1\n\t\t\t\tCODE_SIGN_STYLE = Automatic;",
+            text,
+        )
+    pbx_path.write_text(text, encoding="utf8")
+
+
+def write_export_options(out_path: Path, team_id: str, upload: bool) -> None:
+    opts = {
+        "method": "app-store-connect",
+        "destination": "upload" if upload else "export",
+        "signingStyle": "automatic",
+        "teamID": team_id,
+        "stripSwiftSymbols": True,
+        "uploadSymbols": True,
+    }
+    with out_path.open("wb") as f:
+        plistlib.dump(opts, f, sort_keys=True)
+
+
+def configure_ios(ios_cap_dir: Path, team_id: str, version: str, build_number: str, upload: bool) -> None:
+    assert re.fullmatch(r"[A-Z0-9]{10}", team_id), "APPLE_TEAM_ID must be a 10-character alphanumeric Team ID"
+    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", version), f"Invalid marketing version: {version}"
+    assert re.fullmatch(r"\d+", build_number), f"Invalid build number: {build_number}"
+
+    app_dir = ios_cap_dir / "ios" / "App" / "App"
+    plist_path = app_dir / "Info.plist"
+    pbx_path = ios_cap_dir / "ios" / "App" / "App.xcodeproj" / "project.pbxproj"
+    icon_src = ios_cap_dir / "icon-1024.png"
+
+    assert plist_path.exists(), f"Missing {plist_path}"
+    assert pbx_path.exists(), f"Missing {pbx_path}"
+    assert icon_src.exists(), f"Missing {icon_src}"
+
+    patch_icon(icon_src, app_dir)
+    patch_info_plist(plist_path, version, build_number)
+    patch_pbxproj(pbx_path, team_id, "com.skyobs.flight", version, build_number)
+    write_export_options(ios_cap_dir / "ExportOptions.plist", team_id, upload)
+    print(f"Configured iOS Xcode project: com.skyobs.flight v{version} ({build_number}), upload={upload}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ios-dir", default=str(Path(__file__).resolve().parent))
+    parser.add_argument("--team-id", required=True)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--build", required=True)
+    parser.add_argument("--upload", choices=("true", "false"), default="true")
+    args = parser.parse_args()
+    configure_ios(Path(args.ios_dir), args.team_id.strip(), args.version.strip(), args.build.strip(), args.upload == "true")
+
+
+if __name__ == "__main__":
+    main()

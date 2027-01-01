@@ -1,0 +1,143 @@
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: 'iOS Marketing Version (CFBundleShortVersionString)'
+        required: false
+        default: '1.0.0'
+        type: string
+      upload_to_testflight:
+        description: 'Upload signed archive directly to App Store Connect / TestFlight'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload:
+    name: Build & Upload iOS TestFlight
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      MARKETING_VERSION: ${{ inputs.marketing_version || '1.0.0' }}
+      UPLOAD_TO_TESTFLIGHT: ${{ inputs.upload_to_testflight }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Apple signing secrets are configured
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required repository secret: $name"
+              exit 1
+            fi
+          done
+          echo "All 4 Apple Cloud Signing secrets are present."
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Stage offline-first iOS web bundle
+        run: python3 ios-capacitor/prepare-web.py
+
+      - name: Install Capacitor iOS dependencies & sync (SPM)
+        working-directory: ios-capacitor
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          rm -rf ios
+          npx cap add ios --packagemanager SPM
+          npx cap sync ios
+
+      - name: Configure Xcode project, App Icon & Info.plist
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          python3 ios-capacitor/configure-ios.py \
+            --team-id "$APPLE_TEAM_ID" \
+            --version "$MARKETING_VERSION" \
+            --build "${{ github.run_number }}" \
+            --upload "$UPLOAD_TO_TESTFLIGHT"
+
+      - name: Write App Store Connect API key (.p8) to temporary storage
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/asc"
+          KEY_PATH="$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Archive iOS app with Apple Cloud Managed Signing
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          PROJECT_ARGS=(-project ios-capacitor/ios/App/App.xcodeproj)
+          if [ -d ios-capacitor/ios/App/App.xcworkspace ]; then
+            PROJECT_ARGS=(-workspace ios-capacitor/ios/App/App.xcworkspace)
+          fi
+          xcodebuild archive \
+            "${PROJECT_ARGS[@]}" \
+            -scheme App \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/SkyObs.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Export & Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/SkyObs.xcarchive" \
+            -exportOptionsPlist ios-capacitor/ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Clean up temporary API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
+
+      - name: Write build summary
+        if: success()
+        run: |
+          {
+            echo "### SkyObs iOS Build Summary"
+            echo "- **Bundle ID:** \`com.skyobs.flight\`"
+            echo "- **Version:** \`$MARKETING_VERSION (${{ github.run_number }})\`"
+            echo "- **Uploaded to TestFlight:** \`$UPLOAD_TO_TESTFLIGHT\`"
+          } >> "$GITHUB_STEP_SUMMARY"

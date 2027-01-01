@@ -1,4 +1,5 @@
 """Stage static offline-first skyguard-web assets into build/ios-web for Capacitor iOS."""
+import ast
 import json
 import re
 import shutil
@@ -16,7 +17,6 @@ assets_match = re.search(r"^assets\s*=\s*(\([^)]+\))", pages_text, re.M)
 binary_match = re.search(r"^binary_assets\s*=\s*(\([^)]+\))", pages_text, re.M)
 assert assets_match and binary_match, "Could not parse asset tuples from skyguard-web/pages.py"
 
-import ast
 text_assets = ast.literal_eval(assets_match.group(1))
 binary_assets = ast.literal_eval(binary_match.group(1))
 all_assets = set(text_assets) | set(binary_assets)
@@ -25,14 +25,17 @@ if out.exists():
     shutil.rmtree(out)
 out.mkdir(parents=True, exist_ok=True)
 
-forbidden = {"provider.mjs", "bot.mjs", "server.mjs", "gateway.mjs", ".env"}
+forbidden = {"provider.mjs", "bot.mjs", "server.mjs", "gateway.mjs", "agent-api.mjs", ".env"}
 assert not forbidden.intersection(all_assets), "Forbidden server/secret files in iOS bundle"
+assert "ios-bridge.mjs" in all_assets, "Missing ios-bridge.mjs in iOS bundle"
 
 for name in text_assets:
     data = (web / name).read_text(encoding="utf8")
     if name == "index.html":
         data = data.replace('<html lang="ru">', '<html lang="ru" data-mode="local" data-platform="ios">')
+        data = data.replace('<small id="host">WEB</small>', '<small id="host">iOS</small>')
         assert 'data-platform="ios"' in data
+        assert '<small id="host">iOS</small>' in data
     assert "staging-skyobs-backend-" not in data
     assert not re.search(r"\b[0-9]{8,12}:[a-zA-Z0-9_-]{30,}\b", data)
     for imported in re.findall(r"from ['\"]\./([^'\"]+)['\"]", data):
