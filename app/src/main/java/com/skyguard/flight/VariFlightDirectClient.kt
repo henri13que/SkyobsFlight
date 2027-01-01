@@ -134,7 +134,7 @@ internal object VariFlightDirectClient {
         if (!Feed.VARIFLIGHT_MCP.enabled || Edition.play) return null
         return withContext(Dispatchers.IO) {
             try {
-                insights.loadPayload(accountId(stream.key), kind, target) { method, params ->
+                insights.loadPayload(accountId(stream.key), kind, target, onDiag = ::logNet) { method, params ->
                     gate.withLock {
                         if (!Feed.VARIFLIGHT_MCP.enabled || !insightAllowed()) VariFlightDirectResult(null, 429)
                         else executeSingle(stream.endpoint, stream.key, true, method, params, allowSessionInit = true)
@@ -205,22 +205,25 @@ internal object VariFlightDirectClient {
         val matched = rows.firstOrNull { row ->
             matchesFlight(row, number, date, dep, arr)
         // Код-шеринг приходит под номером перевозчика. Дата и маршрут должны совпасть и тогда.
-        } ?: rows.singleOrNull { row -> matchesFlight(row, row.str("FlightNo").orEmpty(), date, dep, arr) } ?: return VariFlightDirectResult(null, 204, null)
+        } ?: rows.singleOrNull { row -> matchesFlight(row, row.anyStr("FlightNo", "fnum", "flightNo", "flight_no", "flightNumber").orEmpty(), date, dep, arr) } ?: run {
+            logNet("VariFlight MCP status $number $dep-$arr code=204 raw=${rows.size} shape=${summarizeInsightShape(root.get("structuredContent")?.takeIf { !it.isJsonNull } ?: root.getAsJsonArray("content")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.str("text")?.let(::parseInsightTextJson) ?: root)}")
+            return VariFlightDirectResult(null, 204, null)
+        }
         val obs = VariFlightObservation(
             observedAt = System.currentTimeMillis() / 1_000L,
-            scheduled = matched.str("FlightDeptimePlanDate"),
-            status = matched.str("FlightState"),
-            terminal = matched.str("FlightHTerminal"),
-            gate = matched.str("BoardGate"),
-            desk = matched.str("CheckinTable") ?: matched.str("CheckInTable"),
-            arrivalTerminal = matched.str("FlightTerminal"),
-            estimated = matched.str("FlightDeptimeReadyDate") ?: matched.str("VeryZhunReadyDeptimeDate"),
-            actual = matched.str("FlightDeptimeDate"),
-            arrivalEstimated = matched.str("FlightArrtimeReadyDate") ?: matched.str("VeryZhunReadyArrtimeDate"),
-            arrivalActual = matched.str("FlightArrtimeDate"),
-            baggage = matched.str("BaggageID"),
-            aircraftReg = matched.str("AircraftNumber") ?: matched.str("Registration"),
-            aircraftModeS = matched.str("Icao24") ?: matched.str("ModeS"),
+            scheduled = matched.anyStr("FlightDeptimePlanDate", "planDepTime", "plan_dep_time", "depPlanTime", "depTime", "dep_time", "std"),
+            status = matched.anyStr("FlightState", "flightState", "flight_state", "flightStatus", "flight_status", "status", "state"),
+            terminal = matched.anyStr("FlightHTerminal", "depTerminal", "dep_terminal"),
+            gate = matched.anyStr("BoardGate", "gate", "boardGate", "depGate"),
+            desk = matched.anyStr("CheckinTable", "CheckInTable", "checkIn", "checkin", "checkInDesk"),
+            arrivalTerminal = matched.anyStr("FlightTerminal", "arrTerminal", "arr_terminal"),
+            estimated = matched.anyStr("FlightDeptimeReadyDate", "VeryZhunReadyDeptimeDate", "estDepTime", "est_dep_time", "etd"),
+            actual = matched.anyStr("FlightDeptimeDate", "actualDepTime", "actual_dep_time", "atd"),
+            arrivalEstimated = matched.anyStr("FlightArrtimeReadyDate", "VeryZhunReadyArrtimeDate", "estArrTime", "est_arr_time", "eta"),
+            arrivalActual = matched.anyStr("FlightArrtimeDate", "actualArrTime", "actual_arr_time", "ata"),
+            baggage = matched.anyStr("BaggageID", "baggage", "baggageBelt", "baggage_belt"),
+            aircraftReg = matched.anyStr("AircraftNumber", "aircraftNumber", "aircraft_number", "Registration", "registration", "reg"),
+            aircraftModeS = matched.anyStr("Icao24", "icao24", "ModeS", "modeS", "hex"),
         )
         return VariFlightDirectResult(obs, 200, null)
     }
@@ -308,8 +311,14 @@ internal object VariFlightDirectClient {
             return VariFlightDirectResult(null, res.statusCode, res.error)
         }
         val receivedAt = System.currentTimeMillis()
-        val items = mapBoardRows(extractRows(root), station, isDeparture, receivedAt)
-        logNet("VariFlight MCP board $station out=$outFlag code=200 rows=${items.size} ms=${receivedAt - started}")
+        val rawRows = extractRows(root)
+        val items = mapBoardRows(rawRows, station, isDeparture, receivedAt)
+        val shapeHint = if (items.isEmpty()) " shape=" + summarizeInsightShape(
+            root.get("structuredContent")?.takeIf { !it.isJsonNull }
+                ?: root.getAsJsonArray("content")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.str("text")?.let(::parseInsightTextJson)
+                ?: root,
+        ) else ""
+        logNet("VariFlight MCP board $station out=$outFlag code=200 raw=${rawRows.size} rows=${items.size} ms=${receivedAt - started}$shapeHint")
         return VariFlightDirectResult(
             AirportBoardPage(items, nextOffset = null, total = items.size, receivedAt = receivedAt),
             200,
@@ -323,20 +332,20 @@ internal object VariFlightDirectClient {
         isDeparture: Boolean,
         receivedAt: Long,
     ): List<AdbFidsItemDto> = rows.mapNotNull { row ->
-        val num = row.str("FlightNo") ?: return@mapNotNull null
-        val depCode = row.str("FlightDepcode")?.uppercase()
-        val arrCode = row.str("FlightArrcode")?.uppercase()
+        val num = row.anyStr("FlightNo", "fnum", "flightNo", "flight_no", "flightNumber") ?: return@mapNotNull null
+        val depCode = row.anyStr("FlightDepcode", "depCode", "dep_code", "dep", "depAirportCode", "origin")?.uppercase()
+        val arrCode = row.anyStr("FlightArrcode", "arrCode", "arr_code", "arr", "arrAirportCode", "destination")?.uppercase()
         val otherCode = (if (isDeparture) arrCode else depCode)?.takeIf(AviationRegistry::isValidIata)
         val otherEntry = otherCode?.let { AviationRegistry.findAirport(it) }
-        val otherName = if (isDeparture) row.str("FlightArrAirport") ?: row.str("FlightArr") else row.str("FlightDepAirport") ?: row.str("FlightDep")
-        val schedLocal = (if (isDeparture) row.str("FlightDeptimePlanDate") else row.str("FlightArrtimePlanDate"))?.replace(' ', 'T')
-        val revLocal = (if (isDeparture) row.str("FlightDeptimeReadyDate") ?: row.str("VeryZhunReadyDeptimeDate") else row.str("FlightArrtimeReadyDate") ?: row.str("VeryZhunReadyArrtimeDate"))?.replace(' ', 'T')
-        val actLocal = (if (isDeparture) row.str("FlightDeptimeDate") else row.str("FlightArrtimeDate"))?.replace(' ', 'T')
-        val oppSched = (if (isDeparture) row.str("FlightArrtimePlanDate") else row.str("FlightDeptimePlanDate"))?.replace(' ', 'T')
-        val terminal = knownField(if (isDeparture) row.str("FlightHTerminal") else row.str("FlightTerminal"))
-        val gate = knownField(row.str("BoardGate"))
-        val desk = knownField(row.str("CheckinTable") ?: row.str("CheckInTable"))
-        val belt = knownField(row.str("BaggageID"))
+        val otherName = if (isDeparture) row.anyStr("FlightArrAirport", "FlightArr", "arrAirport", "arrName") else row.anyStr("FlightDepAirport", "FlightDep", "depAirport", "depName")
+        val schedLocal = (if (isDeparture) row.anyStr("FlightDeptimePlanDate", "planDepTime", "plan_dep_time", "depPlanTime", "depTimePlan", "depTime", "dep_time", "std") else row.anyStr("FlightArrtimePlanDate", "planArrTime", "plan_arr_time", "arrPlanTime", "arrTimePlan", "arrTime", "arr_time", "sta"))?.replace(' ', 'T')
+        val revLocal = (if (isDeparture) row.anyStr("FlightDeptimeReadyDate", "VeryZhunReadyDeptimeDate", "estDepTime", "est_dep_time", "etd") else row.anyStr("FlightArrtimeReadyDate", "VeryZhunReadyArrtimeDate", "estArrTime", "est_arr_time", "eta"))?.replace(' ', 'T')
+        val actLocal = (if (isDeparture) row.anyStr("FlightDeptimeDate", "actualDepTime", "actual_dep_time", "atd") else row.anyStr("FlightArrtimeDate", "actualArrTime", "actual_arr_time", "ata"))?.replace(' ', 'T')
+        val oppSched = (if (isDeparture) row.anyStr("FlightArrtimePlanDate", "planArrTime", "plan_arr_time", "arrPlanTime", "arrTime", "arr_time", "sta") else row.anyStr("FlightDeptimePlanDate", "planDepTime", "plan_dep_time", "depPlanTime", "depTime", "dep_time", "std"))?.replace(' ', 'T')
+        val terminal = knownField(if (isDeparture) row.anyStr("FlightHTerminal", "depTerminal", "dep_terminal") else row.anyStr("FlightTerminal", "arrTerminal", "arr_terminal"))
+        val gate = knownField(row.anyStr("BoardGate", "gate", "boardGate", "depGate"))
+        val desk = knownField(row.anyStr("CheckinTable", "CheckInTable", "checkIn", "checkin", "checkInDesk"))
+        val belt = knownField(row.anyStr("BaggageID", "baggage", "baggageBelt", "baggage_belt"))
         val movement = AdbMovementDto(
             airport = if (otherCode != null || otherName != null) {
                 AdbAirportDto(
@@ -373,26 +382,26 @@ internal object VariFlightDirectClient {
 
     private fun mapSearchRows(rows: List<JsonObject>, fallbackNumber: String, observed: Long): List<VariFlightSearchFlight> =
         rows.mapNotNull { row ->
-            val depCode = row.str("FlightDepcode") ?: return@mapNotNull null
-            val arrCode = row.str("FlightArrcode") ?: return@mapNotNull null
-            val num = row.str("FlightNo") ?: fallbackNumber.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val depCode = row.anyStr("FlightDepcode", "depCode", "dep_code", "dep", "depAirportCode", "origin")?.uppercase() ?: return@mapNotNull null
+            val arrCode = row.anyStr("FlightArrcode", "arrCode", "arr_code", "arr", "arrAirportCode", "destination")?.uppercase() ?: return@mapNotNull null
+            val num = row.anyStr("FlightNo", "fnum", "flightNo", "flight_no", "flightNumber") ?: fallbackNumber.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             VariFlightSearchFlight(
                 flightNumber = num,
                 departureIata = depCode,
                 arrivalIata = arrCode,
-                departureScheduled = row.str("FlightDeptimePlanDate"),
-                departureActual = row.str("FlightDeptimeDate"),
-                arrivalScheduled = row.str("FlightArrtimePlanDate"),
-                arrivalActual = row.str("FlightArrtimeDate"),
-                status = row.str("FlightState"),
-                departureTerminal = row.str("FlightHTerminal"),
-                departureGate = row.str("BoardGate"),
-                checkInDesk = row.str("CheckinTable") ?: row.str("CheckInTable"),
-                departureEstimated = row.str("FlightDeptimeReadyDate"),
-                arrivalEstimated = row.str("FlightArrtimeReadyDate"),
-                arrivalTerminal = row.str("FlightTerminal"),
-                aircraftReg = row.str("AircraftNumber") ?: row.str("Registration"),
-                aircraftModeS = row.str("Icao24") ?: row.str("ModeS"),
+                departureScheduled = row.anyStr("FlightDeptimePlanDate", "planDepTime", "plan_dep_time", "depPlanTime", "depTime", "dep_time", "std"),
+                departureActual = row.anyStr("FlightDeptimeDate", "actualDepTime", "actual_dep_time", "atd"),
+                arrivalScheduled = row.anyStr("FlightArrtimePlanDate", "planArrTime", "plan_arr_time", "arrPlanTime", "arrTime", "arr_time", "sta"),
+                arrivalActual = row.anyStr("FlightArrtimeDate", "actualArrTime", "actual_arr_time", "ata"),
+                status = row.anyStr("FlightState", "flightState", "flight_state", "flightStatus", "flight_status", "status", "state"),
+                departureTerminal = row.anyStr("FlightHTerminal", "depTerminal", "dep_terminal"),
+                departureGate = row.anyStr("BoardGate", "gate", "boardGate", "depGate"),
+                checkInDesk = row.anyStr("CheckinTable", "CheckInTable", "checkIn", "checkin", "checkInDesk"),
+                departureEstimated = row.anyStr("FlightDeptimeReadyDate", "VeryZhunReadyDeptimeDate", "estDepTime", "est_dep_time", "etd"),
+                arrivalEstimated = row.anyStr("FlightArrtimeReadyDate", "VeryZhunReadyArrtimeDate", "estArrTime", "est_arr_time", "eta"),
+                arrivalTerminal = row.anyStr("FlightTerminal", "arrTerminal", "arr_terminal"),
+                aircraftReg = row.anyStr("AircraftNumber", "aircraftNumber", "aircraft_number", "Registration", "registration", "reg"),
+                aircraftModeS = row.anyStr("Icao24", "icao24", "ModeS", "modeS", "hex"),
                 observedAt = observed,
             )
         }
@@ -575,16 +584,19 @@ internal object VariFlightDirectClient {
 
     internal fun extractRows(result: JsonObject): List<JsonObject> {
         val out = mutableListOf<JsonObject>()
+        fun isFlightRow(obj: JsonObject): Boolean =
+            obj.has("FlightNo") || obj.has("FlightDepcode") ||
+                obj.has("fnum") || obj.has("flightNo") || obj.has("flight_no") || obj.has("flightNumber")
         fun collect(el: JsonElement?) {
             if (el == null || el.isJsonNull) return
             when {
                 el.isJsonArray -> el.asJsonArray.forEach(::collect)
                 el.isJsonObject -> {
                     val obj = el.asJsonObject
-                    if (obj.has("FlightNo") || obj.has("FlightDepcode")) {
+                    if (isFlightRow(obj)) {
                         out += obj
                     } else {
-                        for (k in listOf("data", "flights", "results", "list", "items", "result")) {
+                        for (k in listOf("item", "entity", "data", "flights", "flight_list", "flightList", "results", "list", "items", "result", "board", "records")) {
                             if (obj.has(k)) collect(obj.get(k))
                         }
                     }
@@ -595,10 +607,7 @@ internal object VariFlightDirectClient {
         if (out.isEmpty() && result.has("content") && result.get("content").isJsonArray) {
             for (block in result.getAsJsonArray("content")) {
                 val text = block.takeIf { it.isJsonObject }?.asJsonObject?.str("text") ?: continue
-                // Бывает «Flight details: {'code': 200, …}». Gson читает и одинарные кавычки.
-                val payload = text.trim().removePrefix("Flight details:").trim()
-                    .replace(Regex("^```\\w*\\s*|\\s*```$"), "")
-                runCatching { JsonParser.parseString(payload) }.getOrNull()?.let(::collect)
+                parseInsightTextJson(text)?.let(::collect)
             }
         }
         // При уходе на запасной приходят и дополнительные участки (LegFlag 1 и 2) рядом с плановым.
@@ -606,18 +615,21 @@ internal object VariFlightDirectClient {
     }
 
     private fun matchesFlight(row: JsonObject, number: String, date: String, dep: String, arr: String): Boolean {
-        val rowNum = FlightIdentity.normalize(row.str("FlightNo").orEmpty())
+        val rowNum = FlightIdentity.normalize(row.anyStr("FlightNo", "fnum", "flightNo", "flight_no", "flightNumber").orEmpty())
         val expectedNum = FlightIdentity.normalize(number)
         if (rowNum.isNotEmpty() && rowNum != expectedNum) return false
-        val rowDep = row.str("FlightDepcode")?.uppercase()
-        val rowArr = row.str("FlightArrcode")?.uppercase()
+        val rowDep = row.anyStr("FlightDepcode", "depCode", "dep_code", "dep", "depAirportCode", "origin")?.uppercase()
+        val rowArr = row.anyStr("FlightArrcode", "arrCode", "arr_code", "arr", "arrAirportCode", "destination")?.uppercase()
         if (rowDep != null && rowDep != dep.uppercase()) return false
         if (rowArr != null && rowArr != arr.uppercase()) return false
-        val rowDate = row.str("FlightDeptimePlanDate")?.take(10)
+        val rowDate = row.anyStr("FlightDeptimePlanDate", "planDepTime", "plan_dep_time", "depPlanTime", "depDate", "date")?.take(10)
         if (rowDate != null && rowDate != date) return false
         return true
     }
 
     private fun JsonObject.str(name: String): String? =
         get(name)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() && it != "None" }
+
+    private fun JsonObject.anyStr(vararg names: String): String? =
+        names.firstNotNullOfOrNull { str(it) }
 }

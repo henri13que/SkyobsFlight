@@ -4,7 +4,7 @@ import {canonical,parseFlights,oagQuery} from './normalize.mjs'
 import {airportZone,skyLinkPort,skyLinkTitle} from './airport-zones.mjs'
 
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
-export const siteVersion='1.4.1'
+export const siteVersion='1.4.2'
 export const personalVersion='0.7.5'
 export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp','skylink'])
 const iata=/^[A-Z]{3}$/
@@ -40,7 +40,7 @@ function skyLinkNumber(raw){
 export function requestFor(provider,args,key){
   if(!endpointNames.includes(provider))return fail(404,'endpoint')
   if(!args||typeof args!=='object'||Array.isArray(args))return fail(400,'input')
-  const keys=provider==='skylink'?['number','date','from','to','reg']:provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:provider==='variflight_mcp'?['insight','plan','number','date','from','to','reg','station','event']:provider==='variflight'?['number','date','from','to','reg','station','event']:['number','date','from','to']
+  const keys=provider==='skylink'?['number','date','from','to','reg']:provider==='sky'||provider==='adsb'?['hex']:provider==='yandex'?['station','date','event']:provider==='variflight_mcp'?['insight','plan','number','date','from','to','reg','station','event','country']:provider==='variflight'?['number','date','from','to','reg','station','event']:['number','date','from','to']
   if(Object.keys(args).some(k=>!keys.includes(k)||typeof args[k]!=='string'||args[k].length>16))return fail(400,'input')
   if(!validKey(provider,key))return fail(key?400:401,key?'credential':'missing_key')
   if(provider==='sky'||provider==='adsb'){
@@ -294,21 +294,47 @@ function parseVariFlightMcpBody(text){
 
 // The tool may answer with a text block: "Flight details: {'code': 200, 'data': [...]}", a Python literal and not JSON.
 function parseVariFlightText(text){
-  const body=text.trim().replace(/^Flight details:\s*/,'').replace(/^```\w*\s*|\s*```$/g,'')
-  try{return JSON.parse(body)}catch{}
+  const body=text.trim().replace(/^Flight details:\s*/,'').replace(/^```\w*\s*|\s*```$/g,'').trim()
   const literals={None:'null',True:'true',False:'false'}
-  try{
-    return JSON.parse(body.replace(/'((?:[^'\\]|\\.)*)'|"(?:[^"\\]|\\.)*"|\b(?:None|True|False)\b/gs,(token,quoted)=>
-      quoted===undefined?literals[token]||token:JSON.stringify(quoted.replace(/\\(['"\\])/g,'$1'))))
-  }catch{return null}
+  const tryJson=raw=>{
+    const s=String(raw||'').trim()
+    if(!s)return null
+    try{const v=JSON.parse(s);if(v&&typeof v==='object')return v}catch{}
+    try{
+      const v=JSON.parse(s.replace(/'((?:[^'\\]|\\.)*)'|"(?:[^"\\]|\\.)*"|\b(?:None|True|False)\b/gs,(token,quoted)=>
+        quoted===undefined?literals[token]||token:JSON.stringify(quoted.replace(/\\(['"\\])/g,'$1'))))
+      if(v&&typeof v==='object')return v
+    }catch{}
+    return null
+  }
+  const direct=tryJson(body)
+  if(direct)return direct
+  const marker=/(?:结果数据\s*[（(]JSON[)）]\s*[：:]|JSON\s*[：:])\s*([\s\S]+)/i.exec(body)
+  if(marker?.[1]){
+    const after=marker[1].trim()
+    const mHit=tryJson(after)
+    if(mHit)return mHit
+    const end=Math.max(after.lastIndexOf('}'),after.lastIndexOf(']'))
+    if(end>0){const hit=tryJson(after.slice(0,end+1));if(hit)return hit}
+  }
+  const starts=[]
+  for(let i=body.indexOf('{');i>=0&&starts.length<8;i=body.indexOf('{',i+1))starts.push([i,'}'])
+  for(let i=body.indexOf('[');i>=0&&starts.length<12;i=body.indexOf('[',i+1))starts.push([i,']'])
+  for(const [start,closer] of starts){
+    const hit=tryJson(body.slice(start))
+    if(hit)return hit
+    const end=body.lastIndexOf(closer)
+    if(end>start){const hit2=tryJson(body.slice(start,end+1));if(hit2)return hit2}
+  }
+  return null
 }
 function collectVariFlightRows(result){
   const out=[]
   const walk=el=>{
     if(!el||typeof el!=='object')return
     if(Array.isArray(el)){el.forEach(walk);return}
-    if(el.FlightNo||el.FlightDepcode){out.push(el);return}
-    for(const k of ['data','flights','results','list','items','result'])if(el[k])walk(el[k])
+    if(el.FlightNo||el.FlightDepcode||el.fnum||el.flightNo||el.flight_no||el.flightNumber){out.push(el);return}
+    for(const k of ['item','entity','data','flights','flight_list','flightList','results','list','items','result','board','records'])if(el[k])walk(el[k])
   }
   if(result?.structuredContent)walk(result.structuredContent)
   if(!out.length&&Array.isArray(result?.content)){
@@ -361,13 +387,14 @@ function mapVariFlightRows(rawRows,q,sourceName='VariFlight'){
   // A diverted flight also comes as extra legs (LegFlag 1 and 2) next to the planned one.
   const plannedLegs=rawRows.filter(r=>!['1','2'].includes(String(r.LegFlag??'')))
   for(const r of plannedLegs.length?plannedLegs:rawRows){
-    const from=String(r.FlightDepcode||'').trim().toUpperCase()
-    const to=String(r.FlightArrcode||'').trim().toUpperCase()
+    const pick=(...keys)=>keys.map(k=>r[k]).find(v=>v!=null&&String(v).trim()&&String(v).trim()!=='None')
+    const from=String(pick('FlightDepcode','depCode','dep_code','dep','depAirportCode','origin')||'').trim().toUpperCase()
+    const to=String(pick('FlightArrcode','arrCode','arr_code','arr','arrAirportCode','destination')||'').trim().toUpperCase()
     if(!iata.test(from)||!iata.test(to)||from===to)continue
     if(q.from&&from!==q.from)continue
     if(q.to&&to!==q.to)continue
     const depTime=v=>airportLocalTime(v,from,r.org_timezone),arrTime=v=>airportLocalTime(v,to,r.dst_timezone)
-    let departure=depTime(r.FlightDeptimePlanDate),arrival=arrTime(r.FlightArrtimePlanDate)
+    let departure=depTime(pick('FlightDeptimePlanDate','planDepTime','plan_dep_time','depPlanTime','depTimePlan','depTime','dep_time','std')),arrival=arrTime(pick('FlightArrtimePlanDate','planArrTime','plan_arr_time','arrPlanTime','arrTimePlan','arrTime','arr_time','sta'))
     if(q.board){
       if(!departure&&arrival)departure=arrival-7200000
       if(!arrival&&departure)arrival=departure+7200000
@@ -379,12 +406,12 @@ function mapVariFlightRows(rawRows,q,sourceName='VariFlight'){
         if(time&&Math.abs(time-plan)<=3*86400000)return {time,actual:isActual}
       }
     }
-    let status=variFlightStatus(r.FlightState)
-    const dep=moment(depTime,departure,r.FlightDeptimeDate,r.FlightDeptimeReadyDate,r.VeryZhunReadyDeptimeDate)
+    let status=variFlightStatus(pick('FlightState','flightState','flight_state','flightStatus','flight_status','status','state'))
+    const dep=moment(depTime,departure,pick('FlightDeptimeDate','actualDepTime','actual_dep_time','atd'),pick('FlightDeptimeReadyDate','estDepTime','est_dep_time','etd'),r.VeryZhunReadyDeptimeDate)
     const diverted=status==='Изменён маршрут'
-    const arr=diverted?undefined:moment(arrTime,arrival,r.FlightArrtimeDate,r.FlightArrtimeReadyDate,r.VeryZhunReadyArrtimeDate)
+    const arr=diverted?undefined:moment(arrTime,arrival,pick('FlightArrtimeDate','actualArrTime','actual_arr_time','ata'),pick('FlightArrtimeReadyDate','estArrTime','est_arr_time','eta'),r.VeryZhunReadyArrtimeDate)
     if(['По расписанию','Статус не получен'].includes(status))status=arr?.actual?'Приземлился':dep?.actual?'В полёте':status
-    const num=canonical(r.FlightNo||q.number)||q.number
+    const num=canonical(pick('FlightNo','fnum','flightNo','flight_no','flightNumber')||q.number)||q.number
     if(!num)continue
     out.push({
       number:num,from,to,departure,arrival,dep,arr,
@@ -468,27 +495,45 @@ const vfFields={
   to:['arr','arrCode','arrAirportCode','destination','to'],
   station:['local','airportCode','iata','airport','airportIata','code'],
   reg:['aircraftNumber','registration','reg','tailNumber'],
+  country:['country','countryCode','region'],
+  flightStr:['flightStr'],
+  isFull:['isFull'],
+  out:['out'],
 }
 const vfAllFields=Object.values(vfFields).flat()
 function vfPlan(kind,schema){
   if(!schema?.properties||schema.type!=='object'||schema.oneOf||schema.anyOf||schema.allOf)return null
   const airport=vfAirportKinds.has(kind)
-  const fieldOrder=airport?['station']:kind==='plan_b'?['from','to','date']:kind==='rotation_reg'?['reg','date']:['number','date','from','to']
+  const fieldOrder=kind==='strategy'?['country','station']
+    :kind==='operations'?['station','out']
+    :airport?['station']
+    :kind==='plan_b'?['from','to','date']
+    :kind==='track_line'?['flightStr','number','date','from','to']
+    :kind==='track'?['number','date','from','to','isFull']
+    :kind==='rotation_reg'?['reg','date']
+    :['number','date','from','to']
   const keys=[]
   for(const field of fieldOrder){
     const key=vfFields[field].find(k=>{
       const spec=schema.properties[k]
-      return spec?.type==='string'&&!spec.enum&&!spec.pattern&&(!spec.format||spec.format==='date'&&field==='date')
+      if(!spec)return false
+      if(field==='isFull')return spec.type==='integer'||spec.type==='string'
+      if(field==='out')return spec.type==='string'&&!spec.enum
+      return spec.type==='string'&&!spec.enum&&(!spec.format||spec.format==='date'&&field==='date')
     })
     if(key)keys.push(key)
   }
-  const hasRequiredAnchor=airport
-    ?keys.some(k=>vfFields.station.includes(k))
-    :kind==='plan_b'
-      ?keys.some(k=>vfFields.from.includes(k))&&keys.some(k=>vfFields.to.includes(k))
-      :kind==='rotation_reg'
-        ?keys.some(k=>vfFields.reg.includes(k))
-        :keys.some(k=>vfFields.number.includes(k))
+  const hasRequiredAnchor=kind==='strategy'
+    ?keys.some(k=>vfFields.country.includes(k)||vfFields.station.includes(k))
+    :airport
+      ?keys.some(k=>vfFields.station.includes(k))
+      :kind==='plan_b'
+        ?keys.some(k=>vfFields.from.includes(k))&&keys.some(k=>vfFields.to.includes(k))
+        :kind==='track_line'
+          ?keys.some(k=>vfFields.flightStr.includes(k)||vfFields.number.includes(k))
+          :kind==='rotation_reg'
+            ?keys.some(k=>vfFields.reg.includes(k))
+            :keys.some(k=>vfFields.number.includes(k))
   if(!hasRequiredAnchor||!(schema.required||[]).every(k=>keys.includes(k)))return null
   return keys.map(k=>vfAllFields.indexOf(k).toString(36)).join('')
 }
@@ -497,20 +542,33 @@ function vfArguments(q){
   for(const c of q.plan){
     const key=vfAllFields[parseInt(c,36)]
     const field=Object.keys(vfFields).find(f=>vfFields[f].includes(key))
-    if(!field||!q[field])return null
+    if(!field)return null
+    if(field==='isFull'){args[key]=1;continue}
+    if(field==='out'){args[key]='2';continue}
+    if(field==='flightStr'){
+      if(!q.number||!q.from||!q.to||!q.date)return null
+      args[key]=`${q.number}_${q.from}_${q.to}_${q.date}_0`
+      continue
+    }
+    if(!q[field])return null
     args[key]=q[field]
   }
   return args
 }
 function vfInsightRequest(args,key){
-  const {insight,plan='',station='',from='',to='',date='',number='',reg=''}=args
+  const {insight,plan='',station='',from='',to='',date='',number='',reg='',country=''}=args
   const keys=[key.split(',')[0].trim()]
   const cleanReg=String(reg||'').trim().toUpperCase()
-  const q={insight,plan,station,from,to,date,number:canonical(number),reg:cleanReg}
+  const cleanCountry=String(country||'').trim().toUpperCase()
+  const q={insight,plan,station,from,to,date,number:canonical(number),reg:cleanReg,country:cleanCountry}
   if(insight!=='catalog'){
-    if(!Object.hasOwn(vfTools,insight)||!(/^[0-9a-z]{1,5}$/).test(plan))return fail(400,'input')
+    if(!Object.hasOwn(vfTools,insight)||!(/^[0-9a-z]{1,6}$/).test(plan))return fail(400,'input')
     const airport=vfAirportKinds.has(insight)
-    if(airport){
+    if(insight==='strategy'){
+      const okCountry=/^[A-Z]{2}$/.test(cleanCountry)
+      const okStation=iata.test(station)
+      if((!okCountry&&!okStation)||from||to||number||date||cleanReg)return fail(400,'input')
+    }else if(airport){
       if(!iata.test(station)||from||to||number||date||cleanReg)return fail(400,'input')
     }else if(insight==='plan_b'){
       if(station||!iata.test(from)||!iata.test(to)||from===to||!dayOK(date))return fail(400,'input')
@@ -520,46 +578,114 @@ function vfInsightRequest(args,key){
       if(station||!iata.test(from)||!iata.test(to)||from===to||!dayOK(date)||!/^[A-Z0-9]{2}\d{1,4}$/.test(q.number))return fail(400,'input')
     }
     const values=vfArguments(q)
-    const okAnchor=values&&(airport
-      ?Object.keys(values).some(k=>vfFields.station.includes(k))
-      :insight==='plan_b'
-        ?Object.keys(values).some(k=>vfFields.from.includes(k))&&Object.keys(values).some(k=>vfFields.to.includes(k))
-        :insight==='rotation_reg'
-          ?Object.keys(values).some(k=>vfFields.reg.includes(k))
-          :Object.keys(values).some(k=>vfFields.number.includes(k)))
+    const okAnchor=values&&(insight==='strategy'
+      ?Object.keys(values).some(k=>vfFields.country.includes(k)||vfFields.station.includes(k))
+      :airport
+        ?Object.keys(values).some(k=>vfFields.station.includes(k))
+        :insight==='plan_b'
+          ?Object.keys(values).some(k=>vfFields.from.includes(k))&&Object.keys(values).some(k=>vfFields.to.includes(k))
+          :insight==='track_line'
+            ?Object.keys(values).some(k=>vfFields.flightStr.includes(k)||vfFields.number.includes(k))
+            :insight==='rotation_reg'
+              ?Object.keys(values).some(k=>vfFields.reg.includes(k))
+              :Object.keys(values).some(k=>vfFields.number.includes(k)))
     if(!okAnchor)return fail(400,'input')
   }
   return {url:'https://c-gw.variflight.com/chat_message/mcp/api',headers:{},keys,isMcp:true,q}
 }
 const vfStats={
- service:{wifi:['wifi','hasWifi','wifiAvailable'],meal:['meal','hasMeal','mealAvailable']},
- punctual:{rate:['onTimeRate','punctualityRate','depOnTimeRate'],delay:['averageDelayMinutes','avgDelayMinutes']},
- operations:{rate:['onTimeRate','departureOnTimeRate'],cancel:['cancelledFlights','canceledFlights','cancelCount'],delay:['averageDelayMinutes','avgDelayMinutes']},
- brief:{visibility:['visibilityMeters','visibilityM'],wind:['windSpeedMps','windMps'],temp:['temperatureC','tempC']}
+ service:{
+  wifi:['wifi','hasWifi','has_wifi','wifiAvailable','wifi_available','isWifi','wifiFlag','wifiStatus','wlan','hasWlan','internet'],
+  meal:['meal','hasMeal','has_meal','mealAvailable','meal_available','food','hasFood','catering','mealFlag','mealStatus','dining','mealType','foodType'],
+  comfort:['comfortScore','comfort_score','comfortIndex','comfort_index'],
+  remoteStand:['arrivalRemoteStandRate','arrival_remote_stand_rate','remoteStandRate','remote_stand_rate']
+ },
+ punctual:{
+  rate:['onTimeRate','on_time_rate','punctualityRate','punctuality_rate','depOnTimeRate','dep_on_time_rate','ontimeRate','historyOnTimeRate','arrOnTimeRate','onTimePercent','normalRate','normal_rate','onTimeProb'],
+  delay:['averageDelayMinutes','avgDelayMinutes','avg_delay_minutes','avgDelay','avg_delay','delayMinutes','delay_minutes','averageDelay','depAvgDelay','expectedDelay'],
+  cancelRisk:['cancelRisk','cancel_risk','cancellationRisk','cancellation_risk_level'],
+  advisoryRisk:['advisoryRisk','advisory_risk','delayRisk','delay_risk','delay_risk_level']
+ },
+ operations:{
+  rate:['onTimeRate','on_time_rate','onTimePercent','departureOnTimeRate','depOnTimeRate','dep_on_time_rate','normalRate','normal_rate','punctualityRate','punctuality_rate'],
+  cancel:['cancelledFlights','canceledFlights','cancelCount','cancel_count','cancelled_flights','canceled_flights','cancelNum','cancel_num'],
+  delay:['averageDelayMinutes','avgDelayMinutes','avg_delay_minutes','avgDelay','avg_delay','delayMinutes','delay_minutes']
+ },
+ brief:{
+  visibility:['visibilityMeters','visibilityM','visibility_m','visibility','seefar','vis'],
+  wind:['windSpeedMps','windMps','wind_mps','windSpeed','wind_speed','wind'],
+  temp:['temperatureC','tempC','temp_c','temperature','temper','temp']
+ }
 }
+const vfFactContainers=['item','entity','record','detail','payload','statusInfo','abnormalDelayChart','genericWeather','latestWeather','rows','airportForecast','airportReports','flightService','flightData','pun','risk','etdRange','data','result','results','items','list','profile','statistics','summary','weather','overview','amenities','service','services','cabin','aircraft','analysis','rawResult','departure','arrival','flight','info','metrics','impact','current','realtime','forecast','airport','operations']
 function vfRead(result,kind){
   if(!Object.hasOwn(vfStats,kind))return {}
   const facts={}
   function visit(obj,depth=0){
-    if(!obj||typeof obj!=='object'||depth>5)return
-    if(Array.isArray(obj)){if(obj.length===1)visit(obj[0],depth+1);return}
+    if(!obj||typeof obj!=='object'||depth>6)return
+    if(Array.isArray(obj)){for(const item of obj.slice(0,8))visit(item,depth+1);return}
+    const keysLower=new Map(Object.keys(obj).map(k=>[k.toLowerCase(),k]))
     for(const [field,aliases] of Object.entries(vfStats[kind])){
-      const raw=obj[aliases.find(k=>obj[k]!=null)]
-      if(raw==null||facts[field]!=null)continue
+      if(facts[field]!=null)continue
+      let raw=null,matchedKey=''
+      for(const k of aliases){
+        const actual=obj[k]!=null?k:keysLower.get(k.toLowerCase())
+        if(actual!=null&&obj[actual]!=null&&typeof obj[actual]!=='object'){raw=obj[actual];matchedKey=actual.toLowerCase();break}
+      }
+      if(raw==null)continue
       if(field==='wifi'||field==='meal'){
-        if(/^(true|false|yes|no|1|0)$/i.test(String(raw)))facts[field]=/^(true|yes|1)$/i.test(String(raw))
+        const low=String(raw).trim().toLowerCase()
+        if(/^(true|yes|y|1|available|free|paid|has|有)$/i.test(low)||/\b(wifi|wi-fi|meal|snack|hot|breakfast|lunch|dinner|refreshment|catering)\b/.test(low))facts[field]=true
+        else if(/^(false|no|n|0|none|unavailable|null|无)$/i.test(low))facts[field]=false
         continue
       }
       const v=String(raw).trim()
-      if(!/^-?\d{1,6}(\.\d+)?%?$/.test(v)||v.endsWith('%')&&field!=='rate')continue
+      if(field==='temp'){
+        const m=/^(-?\d{1,3}(?:\.\d+)?)\s*(?:°[Cc]?|℃)?$/.exec(v)
+        if(!m)continue
+        const n=parseFloat(m[1])
+        if(n>=-100&&n<=70)facts.temp=n
+        continue
+      }
+      if(field==='visibility'){
+        const m=/^[<>≥≤~\s]*(\d{1,6}(?:\.\d+)?)\s*(km|m|км|м|米|公里)?$/i.exec(v)
+        if(!m)continue
+        const base=parseFloat(m[1])
+        const unit=(m[2]||'').toLowerCase()
+        const meters=['km','км','公里'].includes(unit)?base*1000:base
+        if(meters>=0&&meters<=100000)facts.visibility=Math.round(meters*10)/10
+        continue
+      }
+      if(field==='wind'){
+        const keyIsMps=['windspeedmps','windmps','wind_mps'].includes(matchedKey)
+        const m=/(\d{1,3}(?:\.\d+)?)\s*(m\/s|mps|km\/h|kph|kt|kts|knots|м\/с|км\/ч|米\/秒)?/i.exec(v)
+        const pure=/^\d{1,3}(?:\.\d+)?$/.test(v)
+        if(!m)continue
+        const unit=(m[2]||'').toLowerCase()
+        if(!unit&&!(keyIsMps&&pure))continue
+        const base=parseFloat(m[1])
+        const mps=['km/h','kph','км/ч'].includes(unit)?base/3.6:['kt','kts','knots'].includes(unit)?base*0.514444:base
+        if(mps>=0&&mps<=120)facts.wind=Math.round(mps*10)/10
+        continue
+      }
+      if(field==='cancelRisk'||field==='advisoryRisk'){
+        const low=v.toLowerCase()
+        if(/^(low|no|none|normal|0|低|无|正常)$/.test(low))facts[field]=0
+        else if(/^(medium|mid|moderate|1|中|中等)$/.test(low))facts[field]=1
+        else if(/^(high|severe|2|高)$/.test(low))facts[field]=2
+        continue
+      }
+      if(!/^-?\d{1,6}(\.\d+)?%?$/.test(v)||v.endsWith('%')&&field!=='rate'&&field!=='remoteStand')continue
       const n=parseFloat(v)
-      if(field==='rate'&&n>=0&&n<=100)facts.rate=n<=1&&!v.endsWith('%')?n*100:n
-      else if(field==='temp'?n>=-100&&n<=70:field!=='rate'&&n>=0)facts[field]=n
+      if((field==='rate'||field==='remoteStand')&&n>=0&&n<=100)facts[field]=n<=1&&!v.endsWith('%')?Math.round(n*1000)/10:n
+      else if(field==='comfort'&&n>=0&&n<=100)facts.comfort=n
+      else if(field!=='rate'&&field!=='remoteStand'&&field!=='comfort'&&n>=0)facts[field]=n
     }
-    for(const k of ['data','result','results','items','list','profile','statistics','summary','weather','overview'])visit(obj[k],depth+1)
+    for(const k of vfFactContainers)if(obj[k]!=null)visit(obj[k],depth+1)
   }
-  visit(result.structuredContent)
-  if(!Object.keys(facts).length&&Array.isArray(result.content))for(const b of result.content)if(typeof b.text==='string')visit(parseVariFlightText(b.text))
+  const {structured,textRoots}=vfCollectRoots(result)
+  for(const r of structured)visit(r)
+  if(!Object.keys(facts).length)for(const r of textRoots)visit(r)
   return facts
 }
 function vfCollectRoots(result){
@@ -602,6 +728,15 @@ const vfIsoDate=raw=>{
   const m=/\b(20\d{2}-\d{2}-\d{2})\b/.exec(String(raw||''))
   return m?m[1]:''
 }
+const vfEpochClock=(rawNum,code)=>{
+  if(!Number.isFinite(rawNum)||rawNum<=946684800)return null
+  const ms=rawNum<10000000000?Math.round(rawNum*1000):Math.round(rawNum)
+  const zone=(code&&iata.test(code)?airportZone(code):null)||'UTC'
+  try{
+    const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(ms).map(p=>[p.type,p.value]))
+    return {date:`${parts.year}-${parts.month}-${parts.day}`,clock:`${parts.hour}:${parts.minute}`}
+  }catch{return null}
+}
 const vfStrictCoord=v=>{
   if(v==null||typeof v==='boolean'||typeof v==='object')return NaN
   if(typeof v==='string'&&!v.trim())return NaN
@@ -641,20 +776,36 @@ function vfReadTrack(result){
       }
       return
     }
-    const lat=vfNum(node,['lat','latitude','Lat','Latitude'])
-    const lon=vfNum(node,['lon','lng','longitude','Lon','Lng','Longitude'])
+    const coordStr=vfStr(node,['coordinates','trackLine','line'])
+    if(coordStr&&coordStr.includes(',')){
+      const pairs=coordStr.split(/[;|\s]+/).map(s=>s.trim()).filter(s=>s.includes(','))
+      if(pairs.length>=2){
+        for(const p of pairs){
+          const parts=p.split(',')
+          if(parts.length>=2){
+            const lon=vfStrictCoord(parts[0]),lat=vfStrictCoord(parts[1])
+            const alt=parts.length>=3?vfStrictCoord(parts[2]):null
+            addPoint(lat,lon,Number.isFinite(alt)?alt:null,null,'')
+          }
+        }
+        if(rawPoints.length)return
+      }
+    }
+    const lat=vfNum(node,['lat','latitude','Lat','Latitude','fLatitude','flati','y'])
+    const lon=vfNum(node,['lon','lng','longitude','Lon','Lng','Longitude','fLongitude','flong','x'])
     if(lat!=null&&lon!=null){
-      const altDirect=vfNum(node,['altitudeM','altM','altitudeMeters','height','altitude','alt'])
+      const altDirect=vfNum(node,['altitudeM','altM','altitudeMeters','height','heightM','fHeight','altitude','alt','h'])
       const altFt=altDirect==null?vfNum(node,['altitudeFt','altFt','altitudeFeet']):null
       const altM=altDirect!=null?altDirect:altFt!=null?altFt*0.3048:null
-      const spdDirect=vfNum(node,['speedKmh','groundSpeedKmh','speed','gs','groundSpeed'])
+      const spdDirect=vfNum(node,['speedKmh','groundSpeedKmh','speed','fSpeed','spd','gs','groundSpeed','v'])
       const spdKt=spdDirect==null?vfNum(node,['speedKt','groundSpeedKt','knots']):null
       const spdKmh=spdDirect!=null?spdDirect:spdKt!=null?spdKt*1.852:null
-      const rawT=vfStr(node,['time','timestamp','updateTime','at','utcTime'])
-      addPoint(lat,lon,altM,spdKmh,vfClock(rawT)||rawT.slice(0,16))
+      const rawT=vfStr(node,['time','timestamp','updateTime','fTime','at','utcTime'])
+      const ep=vfEpochClock(vfNum(node,['timestamp','time','updateTime','updatetime']),'')
+      addPoint(lat,lon,altM,spdKmh,vfClock(rawT)||ep?.clock||rawT.slice(0,16))
       return
     }
-    for(const k of ['points','track','tracks','trackList','trackDetail','path','positions','geometry','features','data','result','results','items','list'])visit(node[k],depth+1)
+    for(const k of ['item','entity','detail','lines','flight_flow','points','track','tracks','trackList','trackDetail','path','positions','geometry','features','data','result','results','items','list'])visit(node[k],depth+1)
   }
   const {structured,textRoots}=vfCollectRoots(result)
   for(const r of structured)visit(r)
@@ -685,18 +836,22 @@ function vfReadFlights(result,{excludeNumber='',excludeCancelled=false,expectedF
   const visit=(node,depth=0)=>{
     if(!node||typeof node!=='object'||depth>6||found.length>=64)return
     if(Array.isArray(node)){for(const item of node)visit(item,depth+1);return}
-    const num=canonical(vfStr(node,['FlightNo','flightNo','fnum','flightNumber','flight_no','number']))
+    const isRotationEnvelope=Boolean(node.currentFlight||node.predecessorFlights||node.successorFlights)
+    const num=isRotationEnvelope?'':canonical(vfStr(node,['FlightNo','flightNo','fnum','flightNumber','flight_no','number','flightNum']))
     if(num){
-      const from=vfStr(node,['FlightDepcode','depCode','dep','origin','from','depAirportCode']).toUpperCase()
-      const to=vfStr(node,['FlightArrcode','arrCode','arr','destination','to','arrAirportCode']).toUpperCase()
-      const depRaw=vfStr(node,['FlightDeptimeReadyDate','FlightDeptimeDate','FlightDeptimePlanDate','depTime','departureTime','std','scheduledDeparture'])
-      const depPlanRaw=vfStr(node,['FlightDeptimePlanDate','depDate','flightDate','date','scheduledDeparture'])||depRaw
-      const depTime=vfClock(depRaw)
-      const depDate=vfIsoDate(depPlanRaw)
-      const arrTime=vfClock(vfStr(node,['FlightArrtimeReadyDate','FlightArrtimeDate','FlightArrtimePlanDate','arrTime','arrivalTime','sta','scheduledArrival']))
-      const statusKey=normalizeInsightStatusKey(vfStr(node,['FlightState','flightState','status','state']))
-      const airline=vfStr(node,['FlightCompany','airline','carrier','airlineName']).slice(0,40)
-      const regRaw=vfStr(node,['AircraftNumber','aircraftNumber','Registration','registration','reg','tailNumber']).toUpperCase()
+      const from=vfStr(node,['FlightDepcode','departureCode','depCode','dep_code','dep','origin','from','depAirportCode','depAirport','dep_airport','depIata']).toUpperCase()
+      const to=vfStr(node,['FlightArrcode','arrivalCode','arrCode','arr_code','arr','destination','to','arrAirportCode','arrAirport','arr_airport','arrIata']).toUpperCase()
+      const depRaw=vfStr(node,['FlightDeptimeReadyDate','FlightDeptimeDate','FlightDeptimePlanDate','departureActualTime','departureEstimateTime','departurePlanTime','depTime','dep_time','planDepTime','plan_dep_time','depPlanTime','dep_plan_time','scheduledDepTime','scheduled_dep_time','estDepTime','actualDepTime','departureTime','departure_time','std','etd','atd','scheduledDeparture'])
+      const depPlanRaw=vfStr(node,['FlightDeptimePlanDate','departurePlanTime','planDepTime','plan_dep_time','depPlanTime','dep_plan_time','depDate','dep_date','flightDate','flight_date','date','scheduledDeparture'])||depRaw
+      const depEpoch=vfEpochClock(vfNum(node,['departureActualTimestamp','departureEstimateTimestamp','departurePlanTimestamp']),from)
+      const depPlanEpoch=vfEpochClock(vfNum(node,['departurePlanTimestamp']),from)||depEpoch
+      const arrEpoch=vfEpochClock(vfNum(node,['arrivalActualTimestamp','arrivalEstimateTimestamp','arrivalPlanTimestamp']),to)
+      const depTime=vfClock(depRaw)||depEpoch?.clock||''
+      const depDate=vfIsoDate(depPlanRaw)||depPlanEpoch?.date||''
+      const arrTime=vfClock(vfStr(node,['FlightArrtimeReadyDate','FlightArrtimeDate','FlightArrtimePlanDate','arrivalActualTime','arrivalEstimateTime','arrivalPlanTime','arrTime','arr_time','planArrTime','plan_arr_time','arrPlanTime','arr_plan_time','scheduledArrTime','scheduled_arr_time','estArrTime','actualArrTime','arrivalTime','arrival_time','sta','eta','ata','scheduledArrival']))||arrEpoch?.clock||''
+      const statusKey=normalizeInsightStatusKey(vfStr(node,['FlightState','flightState','flight_state','flightStatus','flight_status','statusName','status_name','status','state']))
+      const airline=vfStr(node,['FlightCompany','airline','carrier','airlineName','airline_name','airlinesName']).slice(0,40)
+      const regRaw=vfStr(node,['AircraftNumber','aircraftNumber','aircraft_number','Registration','registration','reg','tailNumber','tail_number','acReg']).toUpperCase()
       const registration=/^[A-Z0-9-]{3,12}$/.test(regRaw)?regRaw:''
       found.push({
         number:num,
@@ -710,7 +865,7 @@ function vfReadFlights(result,{excludeNumber='',excludeCancelled=false,expectedF
         _depDate:depDate,
       })
     }
-    for(const k of ['flights','rotation','rotations','legs','segments','previous','next','data','result','results','items','list'])visit(node[k],depth+1)
+    for(const k of ['predecessorFlights','currentFlight','successorFlights','aircraftFlights','item','entity','detail','flights','flight_list','flightList','candidates','rotation','rotations','rotation_chain','rotationChain','preceding_flights','precedingFlights','preFlights','nextFlights','chain','before','after','inbound','outbound','flightInfo','legs','segments','previous','next','data','result','results','items','list'])visit(node[k],depth+1)
   }
   const {structured,textRoots}=vfCollectRoots(result)
   for(const r of structured)visit(r)
@@ -749,6 +904,7 @@ function vfReadStrategy(result){
     for(const part of cleaned.split('\n')){
       const line=part.replace(/^[#*\-•\s]+/,'').replace(/\s+/g,' ').trim()
       if(line.length<4||line.startsWith('{')||line.startsWith('[')||/^https?:\/\//i.test(line))continue
+      if(line.includes('结果数据')||line.includes('"kind":')||/:\s*no data\s*$/i.test(line))continue
       const clipped=line.slice(0,180)
       if(!seen.has(clipped)){seen.add(clipped);lines.push(clipped)}
       if(lines.length>=6)return
@@ -764,17 +920,18 @@ function vfReadStrategy(result){
     if(typeof node!=='object')return
     if(Array.isArray(node)){for(const item of node)visit(item,depth+1);return}
     if(!guideUrl){
-      for(const k of ['url','guideUrl','mapUrl','arrivalMapUrl','link','h5Url','webUrl','strategyUrl']){
+      for(const k of ['url','guideUrl','mapUrl','arrivalMapUrl','link','h5Url','webUrl','strategyUrl','applyUrl','entryCardUrl']){
         const u=sanitizeHttpsGuideUrl(node[k])
         if(u){guideUrl=u;break}
       }
     }
-    for(const k of ['summary','strategy','arrivalGuide','transferTip','transfer','transport','terminalInfo','checkInGuide','baggageGuide','tips','notice','content','description','text','highlights','items','sections','data','result','results','list'])visit(node[k],depth+1)
+    for(const k of ['item','entity','detail','summary','strategy','arrivalGuide','transferTip','transfer','transport','terminalInfo','checkInGuide','baggageGuide','tips','notice','content','description','text','highlights','items','sections','data','result','results','list'])visit(node[k],depth+1)
   }
   const {structured,textRoots}=vfCollectRoots(result)
   for(const r of structured)visit(r)
   if(!lines.length&&!guideUrl)for(const r of textRoots)visit(r)
-  if(!lines.length&&!guideUrl&&Array.isArray(result?.content)){
+  const explicitEmptyJson=[...structured,...textRoots].some(r=>r&&typeof r==='object'&&!Array.isArray(r)&&((Object.hasOwn(r,'item')&&r.item==null)||(Array.isArray(r.items)&&r.items.length===0)))
+  if(!lines.length&&!guideUrl&&!explicitEmptyJson&&Array.isArray(result?.content)){
     for(const b of result.content){
       if(typeof b?.text!=='string')continue
       if(!guideUrl){

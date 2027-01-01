@@ -394,7 +394,8 @@ function insightPanel(host,params){
       button.disabled=true
       result.textContent='…'
       try{
-        const response=await client.insight(kind,params)
+        const effectiveParams=isAirport&&!params.country&&params.station?{...params,country:port(params.station)?.[6]||''}:params
+        const response=await client.insight(kind,effectiveParams)
         const data=response.data
         if(!data){result.textContent=labels.failed;return}
         result.replaceChildren()
@@ -483,7 +484,9 @@ function insightPanel(host,params){
           for(const [field,value] of Object.entries(facts)){
             if(!Object.hasOwn(labels,field))continue
             const line=document.createElement('div')
-            const text=typeof value==='boolean'?(value?labels.yes:labels.no):format.format(value)+(field==='rate'?'%':'')
+            const text=typeof value==='boolean'?(value?labels.yes:labels.no)
+              :(field==='cancelRisk'||field==='advisoryRisk')?(value===0?labels.riskLow:value===1?labels.riskMid:labels.riskHigh)
+              :format.format(value)+(field==='rate'||field==='remoteStand'?'%':'')
             line.textContent=labels[field]+' · '+text
             result.append(line)
           }
@@ -1792,7 +1795,7 @@ function buildClientConcierge(row){
       const idx=arrWx.hourly.time.indexOf(Math.round(arr/3600000)*3600)
       const temp=arrWx.hourly.temperature_2m?.[idx],base=depWx?.until>now?depWx.temp:null
       if(Number.isFinite(temp)){
-        const tip=arrWx.hourly.precipitation_probability?.[idx]>=50&&temp>1?'rain':
+        const tip=arrWx.hourly.precipitation_probability?.[idx]>=40&&temp>1?'rain':
           temp<=5||(Number.isFinite(base)&&temp<=base-8)?'warm_layer':
           arrWx.hourly.wind_speed_10m?.[idx]>=36?'wind':
           Number.isFinite(base)&&temp>=base+8?'lighter':null

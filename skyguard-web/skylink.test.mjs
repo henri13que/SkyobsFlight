@@ -235,6 +235,8 @@ test('SkyLink uses consistent airport aliases and rejects ambiguous routes',asyn
     [{airport:'New York (JFK / KJFK)'},{airport:'LTFM — Istanbul'},'JFK','IST'],
     [{airport:'New York, John F. Kennedy Intl Airport'},{airport:'İstanbul Havalimanı'},'JFK','IST'],
     [{airport:'JFK KJFK'},{airport:'IST'},'JFK','IST'],
+    [{airport:'Saint Petersburg Pulk',airport_full:'Saint Petersburg Pulkovo Airport'},{airport:'Sheremetyevo',airport_full:'Moscow Sheremetyevo International Airport'},'LED','SVO'],
+    [{airport:'Sheremetyevo',airport_full:'Moscow Sheremetyevo International Airport'},{airport:'Yuzhno-Sakhalinsk Airp',airport_full:'Yuzhno-Sakhalinsk Khomutovo Airport'},'SVO','UUS'],
     [{airport:'New York (JFK / LYBE)'},{airport:'IST'}],
     [{airport:'New York (JFK)'},{airport:'IST / LTFM'},'JFK','IST'],
     [{airport:'New York',airport_iata:'JFK'},{airport:{icao:'LYBE'}},'JFK','BEG'],

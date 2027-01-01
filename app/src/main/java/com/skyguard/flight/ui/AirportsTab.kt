@@ -1029,7 +1029,7 @@ fun AirportDetailsDialog(
                     }
                 }
                 if (airport.countryCode?.matches(Regex("[A-Z]{2}")) == true && airport.countryCode != "RU") item {
-                    InsightPanel(insightKeys, com.skyguard.flight.InsightTarget(station = airport.iata))
+                    InsightPanel(insightKeys, com.skyguard.flight.InsightTarget(station = airport.iata, country = airport.countryCode))
                 }
                 item {
                     Card(

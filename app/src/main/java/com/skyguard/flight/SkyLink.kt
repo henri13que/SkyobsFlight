@@ -150,7 +150,7 @@ internal fun skyLinkAirport(data: JsonObject, lookup: (String) -> AirportEntry?)
     val matches = codes.mapNotNull { lookup(it) }.filter { it.iata.isNotBlank() }
     if (matches.isNotEmpty()) return matches.distinctBy { it.iata }.singleOrNull()
     return names.filter { it.length > 4 }.mapNotNull {
-        AviationRegistry.findAirport(null, null, it)?.takeIf { a -> a.iata.isNotBlank() }
+        AviationRegistry.findAirportUnambiguousBySkyLinkTitle(it)?.takeIf { a -> a.iata.isNotBlank() }
     }.distinctBy { it.iata }.singleOrNull()
 }
 

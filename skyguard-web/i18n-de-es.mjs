@@ -482,3 +482,23 @@ Object.assign(DE_ES_PACKS["es"], {
   "File is invalid or unsupported.": "El archivo no es válido o no es compatible.",
   "Booking saved, but the file could not be attached (max 12 MB).": "Reserva guardada, pero no se pudo adjuntar el archivo (máx. 12 MB)."
 })
+
+Object.assign(DE_ES_PACKS["de"], {
+  "Flight comfort": "Flugkomfort",
+  "Remote stand (bus)": "Außenposition (Bus)",
+  "Cancellation risk": "Ausfallrisiko",
+  "Delay & disruption risk": "Verspätungs- und Störungsrisiko",
+  "Low": "Niedrig",
+  "Medium": "Mittel",
+  "High": "Hoch"
+})
+
+Object.assign(DE_ES_PACKS["es"], {
+  "Flight comfort": "Comodidad del vuelo",
+  "Remote stand (bus)": "Posición remota (autobús)",
+  "Cancellation risk": "Riesgo de cancelación",
+  "Delay & disruption risk": "Riesgo de retraso e incidencias",
+  "Low": "Bajo",
+  "Medium": "Medio",
+  "High": "Alto"
+})

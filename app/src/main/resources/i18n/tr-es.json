@@ -1470,5 +1470,12 @@
   "✓ Sample cleared": "✓ Ejemplo borrado",
   "✓ Sample loaded: 8 flights with transfers": "✓ Ejemplo cargado: 8 vuelos con escalas",
   "✓ Ticket saved to Wallet, flight %1$s added to Flights": "✓ Billete guardado en la cartera, vuelo %1$s añadido",
-  "✓ Ticket saved to Wallet. Flight not added — specify flight number, route and date.": "✓ Billete guardado en la cartera. No se añadió el vuelo. Indica número de vuelo, ruta y fecha."
+  "✓ Ticket saved to Wallet. Flight not added — specify flight number, route and date.": "✓ Billete guardado en la cartera. No se añadió el vuelo. Indica número de vuelo, ruta y fecha.",
+  "Flight comfort": "Comodidad del vuelo",
+  "Remote stand (bus)": "Posición remota (autobús)",
+  "Cancellation risk": "Riesgo de cancelación",
+  "Delay & disruption risk": "Riesgo de retraso e incidencias",
+  "Low": "Bajo",
+  "Medium": "Medio",
+  "High": "Alto"
 }

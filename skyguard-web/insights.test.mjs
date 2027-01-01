@@ -298,3 +298,63 @@ test('4.0.49 Codex audit fixes: MCP budget pre-check, Plan B canonical/route/dat
   assert.equal(st.data.strategy.highlights.length,1)
   assert.equal(st.data.strategy.highlights[0],'Terminal 1 metro M11')
 })
+
+test('4.0.50: VariFlight Universal MCP entity/item envelopes, track fallback, risk, comfort and country strategy across all 10 locales',async()=>{
+  const {createPersonalClient,insightText}=await import('./api-client.mjs')
+  const {SUPPORTED_LANGS}=await import('./i18n.mjs')
+  const calls=[]
+  let now=5000000
+  const c=createPersonalClient(async(_url,init)=>{
+    const body=JSON.parse(init.body)
+    if(body.method==='tools/list')return Response.json({result:{tools:[
+      {name:'getAirportOperationOverview',inputSchema:{type:'object',properties:{local:{type:'string'},out:{type:'string'}},required:['local']}},
+      {name:'getAirportWeatherBriefing',inputSchema:{type:'object',properties:{airportCode:{type:'string'}},required:['airportCode']}},
+      {name:'getAirportStrategy',inputSchema:{type:'object',properties:{country:{type:'string'}},required:['country']}},
+      {name:'getFlightServiceProfile',inputSchema:{type:'object',properties:{fnum:{type:'string'},date:{type:'string'},dep:{type:'string'},arr:{type:'string'}},required:['fnum','date','dep','arr']}},
+      {name:'flightAnalyze',inputSchema:{type:'object',properties:{fnum:{type:'string'},date:{type:'string'},dep:{type:'string'},arr:{type:'string'}},required:['fnum','date','dep','arr']}},
+      {name:'getFlightTrackDetail',inputSchema:{type:'object',properties:{fnum:{type:'string'},date:{type:'string'},dep:{type:'string'},arr:{type:'string'},isFull:{type:'integer'}},required:['fnum','date','dep','arr']}},
+      {name:'getFlightTrackLine',inputSchema:{type:'object',properties:{flightStr:{type:'string'}},required:['flightStr']}},
+      {name:'getFlightList',inputSchema:{type:'object',properties:{dep:{type:'string'},arr:{type:'string'},date:{type:'string'}},required:['dep','arr','date']}},
+      {name:'getAircraftRotation',inputSchema:{type:'object',properties:{fnum:{type:'string'},date:{type:'string'},dep:{type:'string'},arr:{type:'string'}},required:['fnum','date','dep','arr']}},
+    ]}})
+    const {name,arguments:a}=body.params
+    calls.push([name,a])
+    if(name==='getAirportOperationOverview')return Response.json({result:{structuredContent:{kind:'entity',item:{statusInfo:{onTimeRate:'87',cancelNum:3}}}}})
+    if(name==='getAirportWeatherBriefing')return Response.json({result:{structuredContent:{kind:'entity',item:{genericWeather:{temper:'9°',seefar:'10km',wind:'NW 18 km/h'}}}}})
+    if(name==='getAirportStrategy')return Response.json({result:{content:[{text:'Airport entry-card strategy: no data\n结果数据（JSON）：{"kind":"entity","item":null}'}]}})
+    if(name==='getFlightServiceProfile')return Response.json({result:{structuredContent:{kind:'entity',item:{comfortScore:86,arrivalRemoteStandRate:0.25}}}})
+    if(name==='flightAnalyze')return Response.json({result:{structuredContent:{kind:'entity',item:{analysis:{risk:{cancelRisk:'low',advisoryRisk:'high'}}}}}})
+    if(name==='getFlightTrackDetail')return Response.json({result:{structuredContent:{kind:'entity',item:{lines:[]}}}})
+    if(name==='getFlightTrackLine')return Response.json({result:{structuredContent:{kind:'list',items:[{coordinates:'30.26,59.80;37.41,55.97'}]}}})
+    if(name==='getFlightList')return Response.json({result:{structuredContent:{kind:'list',items:[{fnum:'FV6518',dep:'LED',arr:'SVO',departurePlanTime:'2027-01-01 18:10:00',arrivalEstimateTime:'2027-01-01 19:45:00',flightStatus:'Schedule'}]}}})
+    if(name==='getAircraftRotation')return Response.json({result:{structuredContent:{kind:'entity',item:{fnum:'SU6428',aircraftNumber:'RA89113',predecessorFlights:[{fnum:'SU6427',departureCode:'SVO',arrivalCode:'LED',aircraftNumber:'RA89113',departurePlanTimestamp:1767261600,arrivalActualTimestamp:1767266400,flightStatus:'Arrived'}],currentFlight:{fnum:'SU6428',departureCode:'LED',arrivalCode:'SVO',aircraftNumber:'RA89113',departurePlanTimestamp:1767272400,arrivalEstimateTimestamp:1767277800,flightStatus:'Delay'}}}}})
+    return Response.json({result:{structuredContent:{}}})
+  },()=>(now+=20000))
+  c.replace('variflight_mcp','vf_usr_testkey_4050_ok','direct')
+  const ops=await c.insight('operations',{station:'BEG'})
+  assert.deepEqual(ops.data.facts,{rate:87,cancel:3})
+  const br=await c.insight('brief',{station:'BEG'})
+  assert.deepEqual(br.data.facts,{temp:9,visibility:10000,wind:5})
+  const st=await c.insight('strategy',{station:'BEG',country:'RS'})
+  assert.equal(st.data.strategy,undefined)
+  assert.ok(calls.some(([n,a])=>n==='getAirportStrategy'&&a.country==='RS'))
+  const svc=await c.insight('service',{number:'SU6428',from:'LED',to:'SVO',date:'2027-01-01'})
+  assert.deepEqual(svc.data.facts,{comfort:86,remoteStand:25})
+  const pun=await c.insight('punctual',{number:'SU6428',from:'LED',to:'SVO',date:'2027-01-01'})
+  assert.deepEqual(pun.data.facts,{cancelRisk:0,advisoryRisk:2})
+  const trk=await c.insight('track',{number:'SU6428',from:'LED',to:'SVO',date:'2027-01-01'})
+  assert.equal(trk.data.track.totalPoints,2)
+  assert.ok(calls.some(([n,a])=>n==='getFlightTrackLine'&&a.flightStr==='SU6428_LED_SVO_2027-01-01_0'))
+  const pb=await c.insight('plan_b',{number:'SU6428',from:'LED',to:'SVO',date:'2027-01-01'})
+  assert.equal(pb.data.flights[0].depTime,'18:10')
+  assert.equal(pb.data.flights[0].arrTime,'19:45')
+  const rot=await c.insight('rotation',{number:'SU6428',from:'LED',to:'SVO',date:'2027-01-01'})
+  assert.deepEqual(rot.data.flights.map(f=>f.number),['SU6427','SU6428'])
+  assert.ok(rot.data.flights.every(f=>f.depTime&&f.arrTime))
+  for(const lang of SUPPORTED_LANGS){
+    const lbl=insightText(lang)
+    for(const k of ['comfort','remoteStand','cancelRisk','advisoryRisk','riskLow','riskMid','riskHigh']){
+      assert.ok(typeof lbl[k]==='string'&&lbl[k].length>0,`missing ${k} in ${lang}`)
+    }
+  }
+})
