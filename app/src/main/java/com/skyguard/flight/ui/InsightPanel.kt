@@ -28,6 +28,8 @@ internal fun InsightPanel(keys: ApiKeys?, target: InsightTarget, disrupted: Bool
     val config = keys?.variFlightMcpDirect ?: return
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val tzRevision by AviationRegistry.airportRevision.collectAsState()
+    val tzLoaded by AviationRegistry.airportTimeZonesLoaded.collectAsState()
     val formatter = NumberFormat.getNumberInstance(context.uiLocale())
     val orderedKinds = remember(target.station, disrupted) {
         val base = Insight.entries.filter { it.airport == target.station.isNotEmpty() }
@@ -194,7 +196,9 @@ internal fun InsightPanel(keys: ApiKeys?, target: InsightTarget, disrupted: Bool
                                         data.flights.forEach { item ->
                                             val isCurrent = target.number.isNotBlank() && item.number.equals(target.number, ignoreCase = true)
                                             val route = if (item.from.isNotBlank() && item.to.isNotBlank()) "${item.from} → ${item.to}" else ""
-                                            val times = listOfNotNull(item.depTime, item.arrTime).joinToString(" → ")
+                                            val times = remember(item, tzRevision, tzLoaded) {
+                                                listOfNotNull(item.displayDepTime(), item.displayArrTime()).joinToString(" → ")
+                                            }
                                             val st = insightStatusLabel(item.statusKey)
                                             val line = buildList {
                                                 add(item.number)

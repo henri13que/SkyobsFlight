@@ -4,7 +4,7 @@ import {canonical,parseFlights,oagQuery} from './normalize.mjs'
 import {airportZone,skyLinkPort,skyLinkTitle} from './airport-zones.mjs'
 
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
-export const siteVersion='1.4.3'
+export const siteVersion='1.4.4'
 export const personalVersion='0.7.5'
 export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp','skylink'])
 const iata=/^[A-Z]{3}$/
@@ -500,7 +500,7 @@ const vfFields={
   isFull:['isFull'],
   out:['out'],
 }
-const vfAllFields=Object.values(vfFields).flat()
+export const vfAllFields=Object.values(vfFields).flat()
 function vfPlan(kind,schema){
   if(!schema?.properties||schema.type!=='object'||schema.oneOf||schema.anyOf||schema.allOf)return null
   const airport=vfAirportKinds.has(kind)
@@ -731,10 +731,11 @@ const vfIsoDate=raw=>{
 const vfEpochClock=(rawNum,code)=>{
   if(!Number.isFinite(rawNum)||rawNum<=946684800)return null
   const ms=rawNum<10000000000?Math.round(rawNum*1000):Math.round(rawNum)
-  const zone=(code&&iata.test(code)?airportZone(code):null)||'UTC'
+  const resolvedZone=code&&iata.test(code)?airportZone(code):null
+  const zone=resolvedZone||'UTC'
   try{
     const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(ms).map(p=>[p.type,p.value]))
-    return {date:`${parts.year}-${parts.month}-${parts.day}`,clock:`${parts.hour}:${parts.minute}`}
+    return {date:`${parts.year}-${parts.month}-${parts.day}`,clock:`${parts.hour}:${parts.minute}${resolvedZone?'':' UTC'}`}
   }catch{return null}
 }
 const vfStrictCoord=v=>{

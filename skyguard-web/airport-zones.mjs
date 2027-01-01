@@ -393,13 +393,30 @@ const skyLinkTitles={"el arish international airport":"AAC","adado airport":"AAD
 const skyLinkNoise=new Set(['international','intl','airport','airfield','aerodrome','regional','municipal','national','memorial','aeroport','havalimani','flughafen','aeropuerto','aeroporto'])
 const skyLinkNorm=s=>String(s||'').normalize('NFKD').replace(/\p{M}+/gu,'').toLowerCase().replace(/ı/g,'i').replace(/[^a-z0-9]+/g,' ').replace(/\bsaint\b/g,'st').trim()
 const skyLinkCore=s=>skyLinkNorm(s).split(' ').filter(w=>w&&!skyLinkNoise.has(w)).join(' ')
+const skyLinkAmbiguousCities=new Set([
+  'new york','london','moscow','st petersburg','paris','tokyo','milan','rome',
+  'istanbul','chicago','houston','dallas','washington','beijing','shanghai',
+  'seoul','stockholm','buenos aires','sao paulo','bangkok','taipei','osaka',
+  'berlin','bucharest','warsaw','belo horizonte','rio de janeiro','mexico city',
+  'toronto','los angeles','san francisco','miami','dubai','tehran','chengdu',
+])
+const skyLinkCommercialSingleCities={
+  belgrade:'BEG',podgorica:'TGD',tivat:'TIV','yuzhno sakhalinsk':'UUS',sochi:'AER',
+  kaliningrad:'KGD',vladivostok:'VVO',ekaterinburg:'SVX',novosibirsk:'OVB',kazan:'KZN',
+  samara:'KUF','mineralnye vody':'MRV',tbilisi:'TBS',yerevan:'EVN',baku:'GYD',
+  almaty:'ALA',astana:'NQZ',tashkent:'TAS',dubrovnik:'DBV',split:'SPU',zagreb:'ZAG',
+  sarajevo:'SJJ',skopje:'SKP',tirana:'TIA',sofia:'SOF',athens:'ATH',vienna:'VIE',
+  prague:'PRG',budapest:'BUD',munich:'MUC',frankfurt:'FRA',zurich:'ZRH',geneva:'GVA',
+  amsterdam:'AMS',lisbon:'LIS',madrid:'MAD',barcelona:'BCN',dublin:'DUB',helsinki:'HEL',
+  copenhagen:'CPH',oslo:'OSL',doha:'DOH',singapore:'SIN','hong kong':'HKG',
+}
 let skyLinkCoreMap
 export function skyLinkTitle(label){
   const low=String(label||'').trim().toLowerCase()
-  if(Object.hasOwn(skyLinkTitles,low))return skyLinkTitles[low]
   const normed=skyLinkNorm(label)
   const core=skyLinkCore(label)
-  if(core.length<4)return null
+  if(core.length<4||skyLinkAmbiguousCities.has(core))return null
+  if(Object.hasOwn(skyLinkTitles,low))return skyLinkTitles[low]
   if(!skyLinkCoreMap){
     skyLinkCoreMap=new Map()
     for(const [name,code] of Object.entries(skyLinkTitles)){
@@ -411,12 +428,13 @@ export function skyLinkTitle(label){
   }
   const hasAirportWord=normed.split(' ').some(w=>skyLinkNoise.has(w))
   const exactCore=skyLinkCoreMap.get(core)
-  if(exactCore&&(hasAirportWord||core.length>=8||!['new york','london','moscow','paris','tokyo','milan','rome','chicago','houston','dallas','washington','beijing','shanghai','seoul','stockholm','buenos aires','sao paulo'].includes(core)))return exactCore
+  if(exactCore&&(hasAirportWord||core.length>=8))return exactCore
+  if(hasAirportWord&&Object.hasOwn(skyLinkCommercialSingleCities,core))return skyLinkCommercialSingleCities[core]
   if(core.includes(' ')){
     const padded=` ${core} `
     const hits=new Set()
     for(const [c,code] of skyLinkCoreMap){
-      if(!code||c.length<6)continue
+      if(!code||c.length<6||skyLinkAmbiguousCities.has(c))continue
       if(padded.includes(` ${c} `))hits.add(code)
       if(hits.size>1)break
     }

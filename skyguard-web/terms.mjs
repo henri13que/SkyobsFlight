@@ -153,6 +153,54 @@ const WEATHER_PHRASES_EN = [
 export const WEATHER_EN_TERMS = [...new Set(WEATHER_PHRASES_EN.map(([, en]) => en))]
   .sort((a, b) => b.length - a.length)
 
+const PUBLIC_WEATHER_GLYPHS = ['☀️', '☀', '🌤️', '🌤', '⛅', '☁️', '☁', '🌫️', '🌫', '🌦️', '🌦', '🌧️', '🌧', '🌨️', '🌨', '⛈️', '⛈']
+const PUBLIC_WEATHER_PHRASES = WEATHER_PHRASES_EN
+  .filter(([ru]) => ru !== 'м/с' && ru !== 'мм рт. ст.')
+  .flatMap(([ru, en]) => [[ru, ru], [en, ru]])
+  .sort((a, b) => b[0].length - a[0].length)
+
+/**
+ * Sanitizes weather text for public client cards & Telegram alerts:
+ * retains ONLY allowlisted weather glyph, numeric temperature/wind/rain%, and known dictionary phenomena.
+ * Arbitrary raw provider text is dropped cleanly so untranslated strings never reach clients.
+ */
+export function sanitizePublicWeather(raw, structured = null) {
+  if (structured && typeof structured === 'object') {
+    const code = Number.isInteger(structured.code) ? structured.code : null
+    const [wGlyph, wRu] = code !== null ? wmoWeatherPair(code) : ['', '']
+    const temp = Number.isFinite(structured.tempC) ? `${Math.round(structured.tempC)} °C` : ''
+    const wind = Number.isFinite(structured.windMs) && structured.windMs >= 0 ? `${Math.round(structured.windMs)} м/с` : ''
+    const joined = [wGlyph, temp, wRu, wind].filter(Boolean).join(' ')
+    if (joined) return joined
+  }
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  const glyph = PUBLIC_WEATHER_GLYPHS.find(g => s.startsWith(g)) || ''
+  const tempM = s.match(/([+-]?\d+(?:\.\d+)?)(\s*°)([Cc])?/)
+  const temp = tempM ? `${tempM[1]}${tempM[2]}C` : ''
+  const windM = s.match(/(\d+(?:\.\d+)?)\s*(?:м\/с|m\/s)/i)
+  const wind = windM ? `${windM[1]} м/с` : ''
+  const pctM = s.match(/\b(\d{1,3})\s*%/)
+  const pct = pctM && Number(pctM[1]) <= 100 ? `${pctM[1]}%` : ''
+  const low = s.toLowerCase()
+  const matched = []
+  let masked = low
+  for (const [needle, canonicalRu] of PUBLIC_WEATHER_PHRASES) {
+    const nLow = needle.toLowerCase()
+    const idx = masked.indexOf(nLow)
+    if (idx === -1) continue
+    const before = idx > 0 ? masked[idx - 1] : ''
+    const after = idx + nLow.length < masked.length ? masked[idx + nLow.length] : ''
+    if (/[a-zа-яё]/i.test(before) || /[a-zа-яё]/i.test(after)) continue
+    if (!matched.includes(canonicalRu)) matched.push(canonicalRu)
+    masked = masked.slice(0, idx) + ' '.repeat(nLow.length) + masked.slice(idx + nLow.length)
+    if (matched.length >= 2) break
+  }
+  const desc = matched.length ? matched.map((m, i) => (i === 0 ? m.charAt(0).toUpperCase() + m.slice(1) : m)).join(', ') : ''
+  if (!temp && !desc && !wind && !pct) return ''
+  return [glyph, temp, desc, pct, wind].filter(Boolean).join(' ')
+}
+
 export function statusEn(status) {
   return STATUS_EN[status] || status || ''
 }

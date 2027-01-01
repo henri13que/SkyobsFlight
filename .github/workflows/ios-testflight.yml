@@ -107,17 +107,17 @@ jobs:
           chmod 600 "$KEY_PATH"
           echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
-      - name: Archive iOS app with Apple Cloud Managed Signing
+      - name: Archive iOS app (unsigned, deferring distribution signing to exportArchive)
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
           PROJECT_ARGS=(-project ios-capacitor/ios/App/App.xcodeproj)
           if [ -d ios-capacitor/ios/App/App.xcworkspace ]; then
             PROJECT_ARGS=(-workspace ios-capacitor/ios/App/App.xcworkspace)
           fi
+          # Skip iOS App Development profile (which requires a registered physical device UDID);
+          # Apple Cloud Managed Distribution signing runs in the next exportArchive step.
           xcodebuild archive \
             "${PROJECT_ARGS[@]}" \
             -scheme App \
@@ -126,10 +126,9 @@ jobs:
             -archivePath "$RUNNER_TEMP/SkyObs.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
 
       - name: Export & Upload to TestFlight
         env:

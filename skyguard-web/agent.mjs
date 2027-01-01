@@ -4,7 +4,7 @@ import {wall,connectionDuration,draw,km,localPort,friendlyTimeZone} from './rout
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger,trackingStatusBadge} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
 import {openRichAirportDialog,renderFavtBrief} from './airport-card.mjs'
-import {normalizePublicStatus} from './terms.mjs'
+import {normalizePublicStatus,sanitizePublicWeather} from './terms.mjs'
 import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,SUPPORTED_LANGS,tr,uiFormat,weatherLabel} from './i18n.mjs'
 const TRACK_LANG_OPTIONS=[
   ['ru','Русский'],
@@ -533,9 +533,9 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   }
   for(const [port,code] of sides)
     element(route,'small',airportFor(code,port),'airportName')
-  if(sides.some(s=>r[s[5]+'Weather'])){
+  if(sides.some(s=>sanitizePublicWeather(r[s[5]+'Weather']))){
     for(const [port,code,v,plan,actual,side] of sides){
-      const weather=r[side+'Weather']
+      const weather=sanitizePublicWeather(r[side+'Weather'])
       const received=r[side+'WeatherAt']
       if(weather&&(!received||now-received<=10800000)){
         const temp=Number(weather.match(/(-?\d+(?:\.\d+)?)\s*°/)?.[1])
@@ -698,7 +698,7 @@ export function listActiveStreams(now=Date.now()){
   return out
 }
 export function inspectStreamLink(owner,token){
-  return exchange({op:'inspect',owner,token})
+  return exchange({op:'inspect',owner,token,brief:true})
 }
 export function hasActiveStream(row){
   return Boolean(findStream(row))

@@ -57,8 +57,7 @@ internal fun flightProgress(flight: TrackedFlight, now: Long): FlightProgress {
 }
 
 internal fun TrackedFlight.hasDeparted(now: Long): Boolean =
-    status == FlightStatus.DEPARTED || status == FlightStatus.EN_ROUTE || status == FlightStatus.APPROACHING ||
-        departure?.actualInstant?.toEpochMilli()?.let { it <= now } == true
+    hasConfirmedTakeoff(now)
 
 internal const val CONFLICT_CROSS_CHECK_COOLDOWN_MS = 15 * 60_000L
 
@@ -75,11 +74,8 @@ internal data class FlightPollState(
     val conflictCrossCheckAt: Long = 0,
 )
 
-internal fun TrackedFlight.hasLandedAtDestination(now: Long = System.currentTimeMillis()): Boolean {
-    if (status == FlightStatus.CANCELED || status == FlightStatus.DIVERTED) return false
-    val landedAt = arrival?.actualInstant?.toEpochMilli()
-    return status == FlightStatus.ARRIVED || landedAt?.let { it <= now } == true
-}
+internal fun TrackedFlight.hasLandedAtDestination(now: Long = System.currentTimeMillis()): Boolean =
+    hasConfirmedLanding(now)
 
 internal fun TrackedFlight.shouldArchiveAfterLanding(now: Long): Boolean {
     if (!hasLandedAtDestination(now)) return false

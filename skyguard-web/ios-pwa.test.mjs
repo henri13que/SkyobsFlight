@@ -34,6 +34,7 @@ test('Capacitor iOS config, opaque 1024x1024 icon, and prepare-web.py produce a 
   assert.equal(cap.appId, 'com.skyobs.flight')
   assert.equal(cap.appName, 'SkyObs')
   assert.equal(cap.webDir, '../build/ios-web')
+  assert.equal(cap.server?.iosScheme, 'capacitor', 'iOS WKWebView reserves http/https; iosScheme must be capacitor')
   assert.equal(cap.plugins?.CapacitorHttp?.enabled, true, 'CapacitorHttp must be enabled for native iOS URLSession requests')
 
   // Verify App Store 1024x1024 opaque RGB PNG icon (no alpha channel)
@@ -158,6 +159,7 @@ test('configure-ios.py patches mock Xcode project, Info.plist, AppIcon and Expor
   assert.match(wf, /default:\s*'macos-26'/)
   assert.match(wf, /runs-on:\s*\$\{\{\s*inputs\.runner \|\| 'macos-26'\s*\}\}/)
   assert.match(wf, /xcodebuild -version/)
+  assert.match(wf, /CODE_SIGNING_ALLOWED=NO/)
   assert.match(wf, /if:\s*always\(\)/)
   assert.match(wf, /rm -rf "\$RUNNER_TEMP\/asc"/)
 

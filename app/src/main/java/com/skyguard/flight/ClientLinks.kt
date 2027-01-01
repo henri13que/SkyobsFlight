@@ -120,13 +120,18 @@ internal fun TrackedFlight.clientConciergeSnapshot(
         val outlookTemp = outlookAtArrival?.let { Regex("([+-]?\\d+)\\s*°C").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
         val outlookPrecip = outlookAtArrival?.let { Regex("(\\d+)\\s*%").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
         val outlookWind = outlookAtArrival?.let { Regex("(\\d+)\\s*(?:\\u043c/\\u0441|m/s)").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
-        val arrTemp = outlookTemp ?: arrWeather?.tempC
+        val hasOutlook = outlookTemp != null
+        val arrTemp = if (hasOutlook) outlookTemp else arrWeather?.tempC
         val depTemp = depWeather?.tempC
         val desc = arrWeather?.weatherDescription.orEmpty()
-        val hasRain = (outlookPrecip ?: 0) >= 40 ||
+        // Use current airport weather ONLY as fallback when arrival-time forecast is absent (Android ↔ Web parity).
+        val hasRain = if (hasOutlook) {
+            (outlookPrecip ?: 0) >= 40
+        } else {
             Regex("дожд|ливень|морос|гроз|rain|shower|drizzle|storm", RegexOption.IGNORE_CASE).containsMatchIn(desc) ||
-            !arrWeather?.precipitation.isNullOrBlank()
-        val arrWind = outlookWind ?: arrWeather?.windMs ?: 0
+                !arrWeather?.precipitation.isNullOrBlank()
+        }
+        val arrWind = if (hasOutlook) (outlookWind ?: 0) else (arrWeather?.windMs ?: 0)
         val tip = when {
             arrTemp != null && hasRain && arrTemp > 1 -> "rain"
             arrTemp != null && (arrTemp <= 5 || (depTemp != null && arrTemp <= depTemp - 8)) -> "warm_layer"
@@ -166,7 +171,7 @@ internal fun TrackedFlight.clientFields(now:Long, all: Collection<TrackedFlight>
         "photo" to photo?.url,"credit" to photo?.author,"photoPage" to photo?.page,"license" to photo?.license,
         "originWeatherAt" to report(depWeather),"destinationWeatherAt" to report(arrWeather),
         "age" to aircraftAgeText,"registration" to aircraftReg,"airline" to airlineName,"operatingCarrier" to operatingCarrierIata,
-        "heading" to signal?.headingDeg,"airborne" to hasDeparted(now),"signal" to signal?.fetchedAt,"lat" to signal?.lat,"lon" to signal?.lon,
+        "heading" to signal?.headingDeg,"airborne" to (hasDeparted(now) && !hasLandedAtDestination(now)),"signal" to signal?.fetchedAt,"lat" to signal?.lat,"lon" to signal?.lon,
         "originWeather" to weather(depWeather),"destinationWeather" to weather(arrWeather))
     clientConciergeSnapshot(now, all)?.let { map["concierge"] = it }
     return map
@@ -226,8 +231,8 @@ private object ClientStreams {
         check(prefs(c).edit().putString(id,s?.let { gson.toJson(it) }).commit())
         revision.value += 1
     }
-    fun send(op:String,owner:String?,link:String?=null,card:Map<String,Any?>?=null,revision:Int?=null,signature:String?=null,code:String?=null,message:String?=null,contact:String?=null,boardingBoost:Boolean?=null):JSONObject {
-        val data=mapOf("message" to message,"contact" to contact,"op" to op,"owner" to owner,"token" to link,"card" to card,"revision" to revision,"signature" to signature,"boardingBoost" to boardingBoost,"code" to code?.let { raw -> java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } })
+    fun send(op:String,owner:String?,link:String?=null,card:Map<String,Any?>?=null,revision:Int?=null,signature:String?=null,code:String?=null,message:String?=null,contact:String?=null,boardingBoost:Boolean?=null,brief:Boolean?=null):JSONObject {
+        val data=mapOf("message" to message,"contact" to contact,"op" to op,"owner" to owner,"token" to link,"card" to card,"revision" to revision,"signature" to signature,"boardingBoost" to boardingBoost,"brief" to brief,"code" to code?.let { raw -> java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } })
         val req=Request.Builder().url("$base/api/v1/agent").post(gson.toJson(data).toRequestBody("application/json".toMediaType())).build()
         return http.newCall(req).execute().use {
             if (it.code == 409 && op == "publish" && revision != null) {
@@ -1029,7 +1034,7 @@ internal fun ClientLinksHubCard(
     LaunchedEffect(primaryToken, stream.owner) {
         if (primaryToken.isBlank()) return@LaunchedEffect
         runCatching {
-            withContext(Dispatchers.IO) { ClientStreams.send("inspect", stream.owner, primaryToken) }
+            withContext(Dispatchers.IO) { ClientStreams.send("inspect", stream.owner, primaryToken, brief = true) }
         }.onSuccess { info ->
             opensText = tr("Открытий: ", "Opens: ") + info.optInt("opens")
             if (info.has("subscribed")) subscribed = info.optBoolean("subscribed", false)

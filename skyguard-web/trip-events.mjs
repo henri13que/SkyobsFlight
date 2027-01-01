@@ -39,11 +39,13 @@ export function isInactiveTripEvent(ev) {
 }
 
 export function sanitizeTripCardLabel(raw) {
-  const clean = String(raw || '').trim().slice(0, 24)
-  if (!clean) return null
-  // Count all Unicode decimal digits (ASCII + fullwidth + non-ASCII numerals) to block card PANs.
-  const digits = (clean.match(/\p{Nd}/gu) || []).length
-  return digits >= 8 ? null : clean
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return null
+  // Count all Unicode decimal digits (ASCII + fullwidth + astral decimal blocks) BEFORE truncating.
+  const digits = (trimmed.match(/\p{Nd}/gu) || []).length
+  if (digits >= 8) return null
+  const clean = Array.from(trimmed).slice(0, 24).join('').trim()
+  return clean || null
 }
 
 export function sanitizeTripExternalUrl(raw) {
@@ -319,9 +321,22 @@ export function hasValidTripDocSignature(bytes, name, mime) {
   const isJpg = lowName.endsWith('.jpg') || lowName.endsWith('.jpeg') || lowMime === 'image/jpeg'
   const isWebp = lowName.endsWith('.webp') || lowMime === 'image/webp'
   const isPdf = lowName.endsWith('.pdf') || lowMime.includes('pdf')
-  if (isPng) return bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
-  if (isJpg) return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
-  if (isWebp) return bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  if (isPng) {
+    const fullSig = bytes.length >= 8 &&
+      bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+      bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+    if (!fullSig) return false
+    if (bytes.length >= 24) {
+      const isIhdr = bytes[12] === 0x49 && bytes[13] === 0x48 && bytes[14] === 0x44 && bytes[15] === 0x52
+      if (!isIhdr) return false
+      const w = ((bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]) >>> 0
+      const h = ((bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23]) >>> 0
+      if (w < 1 || w > 16384 || h < 1 || h > 16384) return false
+    }
+    return true
+  }
+  if (isJpg) return bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes[3] >= 0xc0 && bytes[3] <= 0xfe
+  if (isWebp) return bytes.length >= 16 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
   if (isPdf) return bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d
   return true
 }
@@ -329,7 +344,7 @@ export function hasValidTripDocSignature(bytes, name, mime) {
 export async function saveTripDoc(id, blobOrBytes, name, mime) {
   const blob = blobOrBytes instanceof Blob ? blobOrBytes : new Blob([blobOrBytes], { type: mime || 'application/octet-stream' })
   if (!blob.size || blob.size > MAX_DOC_BYTES) return false
-  const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer())
+  const head = new Uint8Array(await blob.slice(0, 32).arrayBuffer())
   if (!hasValidTripDocSignature(head, name, mime || blob.type)) return false
   const db = await openDocsDb().catch(() => null)
   if (!db) return false

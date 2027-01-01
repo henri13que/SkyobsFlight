@@ -126,8 +126,10 @@ export default {
     if(p==='/api/v1/auto-poll'&&request.method==='POST'){
       const cronSecret=env?.CRON_SECRET?.trim()
       const hookSecret=env?.HOOK_SECRET?.trim()
+      // When dedicated CRON_SECRET is configured, accept ONLY CRON_SECRET (reject HOOK_SECRET).
+      const expected=cronSecret||hookSecret
       const provided=request.headers.get('X-SkyObs-Cron-Secret')?.trim()||''
-      const ok=Boolean(provided)&&((cronSecret&&provided===cronSecret)||(hookSecret&&provided===hookSecret))
+      const ok=Boolean(expected&&provided&&provided===expected)
       if(!ok)return apiReply({status:403,error:'forbidden'})
       if(!env?.AGENT_DB)return apiReply({status:503,error:'storage'})
       const [favt,poll]=await Promise.all([
@@ -137,11 +139,8 @@ export default {
       return apiReply({status:200,favtNotified:favt,autoPoll:poll})
     }
     if(p==='/api/v1/favt'&&request.method==='GET'){
+      // Public FAVT summary read is strictly read-only; alert broadcasts run only via authenticated cron/scheduled jobs.
       const data=await fetchFavtFeed(fetch)
-      if(data.ok&&env.AGENT_DB){
-        const task=checkAndNotifyFavtDepartures(env.AGENT_DB,env,data).catch(()=>{})
-        if(ctx?.waitUntil)ctx.waitUntil(task);else await task
-      }
       return apiReply({status:200,...data})
     }
     if(p==='/api/v1/agent'){

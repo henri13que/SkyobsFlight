@@ -209,9 +209,59 @@ class VariFlightTest {
         assertEquals("VariFlight MCP", afterDelay.statusConflictSource)
 
         // Forward progression to ARRIVED clears conflict and advances cleanly
-        val arrived = VariFlightObservation(observed + 3600, "2027-01-01 17:30:00", "arrived", null, null, null, null, arrivalActual = "2027-01-01 18:25:00")
+        val arrived = VariFlightObservation(observed + 3600, "2027-01-01 17:30:00", "arrived", null, null, null, "T", arrivalActual = "2027-01-01 18:25:00", baggage = "4")
         val afterArrived = arrived.applyTo(afterDelay, sourceLabel = "VariFlight MCP")
         assertEquals(FlightStatus.ARRIVED, afterArrived.status)
+        assertEquals("T", afterArrived.arrival?.terminal)
+        assertEquals("4", afterArrived.arrival?.baggageBelt)
         assertNull(afterArrived.statusConflictSource)
+
+        // P1-01: Diversion without new fields clears stale terminal & baggage
+        val inFlightWithArr = airborne.copy(arrival = airborne.arrival?.copy(terminal = "T", baggageBelt = "4"))
+        val divertObs = VariFlightObservation(observed + 300, "2027-01-01 17:30:00", "diversion", null, null, null, null)
+        val afterDivert = divertObs.applyTo(inFlightWithArr, sourceLabel = "VariFlight MCP")
+        assertEquals(FlightStatus.DIVERTED, afterDivert.status)
+        assertNull(afterDivert.arrival?.terminal)
+        assertNull(afterDivert.arrival?.baggageBelt)
+
+        // P1-01 reverse: Rejected post-arrival cancel with X/7 must NOT overwrite confirmed terminal/baggage
+        val cancelWithFakeArr = VariFlightObservation(observed + 4000, "2027-01-01 17:30:00", "cancel", null, null, null, "X", baggage = "7")
+        val afterCancel = cancelWithFakeArr.applyTo(afterArrived, sourceLabel = "VariFlight MCP")
+        assertEquals(FlightStatus.ARRIVED, afterCancel.status)
+        assertEquals("T", afterCancel.arrival?.terminal)
+        assertEquals("4", afterCancel.arrival?.baggageBelt)
+        assertEquals("VariFlight MCP", afterCancel.statusConflictSource)
+    }
+
+    @Test fun rotationTimestampsMarkUtcWhenZoneUnknownAndResolveWhenLoaded() {
+        // P2-03: Unknown timezone must label "UTC" explicitly instead of unlabeled 12:00
+        val payload = com.google.gson.JsonParser.parseString(
+            """{"structuredContent":{"kind":"entity","item":{"currentFlight":{"flightNo":"TK1","depCode":"ZZZ","arrCode":"TGD","departurePlanTimestamp":1798718400}}}}"""
+        ).asJsonObject
+        val items = parseInsightFlights(payload)
+        assertEquals(1, items.size)
+        assertEquals("12:00 UTC", items[0].depTime)
+        assertEquals("12:00 UTC", items[0].displayDepTime())
+        assertEquals(1798718400_000L, items[0].depEpochMs)
+
+        // Bonus P2-02: InsightCache isolates cached concierge insights across VariFlight account switches
+        val cache = InsightCache()
+        val tgt = InsightTarget(number = "TK1", date = "2027-01-01", from = "IST", to = "JFK", reg = "TC-JJA")
+        val tgtNoReg = tgt.copy(reg = "")
+        val toolsResp = com.google.gson.JsonParser.parseString(
+            """{"tools":[{"name":"getFlightServiceProfile","inputSchema":{"type":"object","properties":{"fnum":{"type":"string"},"date":{"type":"string"},"dep":{"type":"string"},"arr":{"type":"string"}},"required":["fnum","date"]}}]}"""
+        ).asJsonObject
+        val svcResp = com.google.gson.JsonParser.parseString(
+            """{"structuredContent":{"kind":"entity","item":{"wifi":true,"meal":true}}}"""
+        ).asJsonObject
+        kotlinx.coroutines.runBlocking {
+            val loaded = cache.load("acct-A", Insight.SERVICE, tgt) { method, _ ->
+                VariFlightDirectResult(if (method == "tools/list") toolsResp else svcResp, 200)
+            }
+            assertEquals(1.0, loaded?.get("wifi"))
+        }
+        // Lookup without registration hits the same SERVICE cache entry for acct-A, but returns null for acct-B
+        assertEquals(1.0, cache.peek(Insight.SERVICE, tgtNoReg, account = "acct-A")?.get("wifi"))
+        assertNull(cache.peek(Insight.SERVICE, tgtNoReg, account = "acct-B"))
     }
 }

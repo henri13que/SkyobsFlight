@@ -1612,3 +1612,112 @@ test('4.0.51: strict monotonic flight-flow stage lock across Web mergeFacts, ser
   }
  }
 })
+
+test('4.0.52: stabilization fixes P1-01..P1-06, P2-01..P2-05, P3-02 across all 10 locales',async()=>{
+ const {mergeFacts,confirmedStageRank}=await import('./normalize.mjs')
+ const {applySkyPosition}=await import('./live-extras.mjs')
+ const {publicFlight,formatPre5hBriefText,formatLiveCardText,sendPre5hBriefIfDue}=await import('./agent-api.mjs')
+ const {sanitizePublicWeather}=await import('./terms.mjs')
+ const {sanitizeTripCardLabel,hasValidTripDocSignature}=await import('./trip-events.mjs')
+ const {skyLinkTitle}=await import('./airport-zones.mjs')
+ const {vfAllFields}=await import('./personal-api.mjs')
+ const {default:workerApp}=await import('./gateway.mjs')
+ const {SUPPORTED_LANGS}=await import('./i18n.mjs')
+ const dep=Date.UTC(2027,0,1,16,30),arr=Date.UTC(2027,0,1,17,25)
+
+ // P1-01: Diversion clears stale terminal & baggage even when incoming omits those fields
+ const inFlight={number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'В полёте',terminal:'T',baggage:'4',source:'OAG',updated:dep+10*60000}
+ const diverted=mergeFacts(inFlight,{number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Изменён маршрут',source:'OAG',updated:dep+20*60000})
+ assert.equal(diverted.status,'Изменён маршрут')
+ assert.equal(diverted.terminal,'')
+ assert.equal(diverted.baggage,'')
+ assert.equal(diverted.arr,undefined)
+
+ // P1-01 reverse: Rejected post-arrival cancel with X/7 must NOT overwrite confirmed terminal/baggage
+ const arrived={number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Приземлился',arr:{time:arr,actual:true},terminal:'T',baggage:'4',source:'OAG',updated:arr+60000}
+ const badCancel=mergeFacts(arrived,{number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Отменён',terminal:'X',baggage:'7',source:'AeroDataBox',updated:arr+120000})
+ assert.equal(badCancel.status,'Приземлился')
+ assert.equal(badCancel.terminal,'T')
+ assert.equal(badCancel.baggage,'4')
+ assert.equal(badCancel.statusConflict?.rejected,'Отменён')
+
+ // P1-02: onGround=false + altitudeM=500 without explicit airborne flag blocks Boarding regression; applySkyPosition sets airborne=true
+ const radarAltOnly={number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'По расписанию',onGround:false,altitudeM:500,signal:dep+10*60000,source:'OAG',updated:dep+10*60000}
+ assert.ok(confirmedStageRank(radarAltOnly,dep+12*60000)>=5)
+ const blockedBoarding=mergeFacts(radarAltOnly,{number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Посадка',source:'AeroDataBox',updated:dep+12*60000})
+ assert.equal(blockedBoarding.status,'В полёте')
+ assert.equal(blockedBoarding.statusConflict?.rejected,'Посадка')
+ const positioned=applySkyPosition({number:'JU664'},{hex:'4ca123',lat:44.8,lon:20.3,onGround:false,altitudeM:500,speedKmh:140,fetchedAt:dep+10*60000,approx:false,source:'ADSB'})
+ assert.equal(positioned.airborne,true)
+
+ // P1-03: Concurrent sendPre5hBriefIfDue sends exactly 1 brief per subscriber (2 total, not 4)
+ {
+  const {call,env,db}=await fixture({BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+  const tNow=dep-4*3600000
+  const tok2='d'.repeat(64)
+  const preCard={number:'JU664',from:'BEG',to:'TGD',zone:'Europe/Belgrade',destinationZone:'Europe/Podgorica',departure:dep,arrival:arr,status:'По расписанию',updated:tNow}
+  await call({op:'create',owner,token,code,card:preCard},tNow)
+  await call({op:'add',owner,token:tok2},tNow)
+  db.prepare('INSERT INTO notes(viewer,chat,lang) VALUES(?,?,?)').run(await agentDigest(token),'101','ru')
+  db.prepare('INSERT INTO notes(viewer,chat,lang) VALUES(?,?,?)').run(await agentDigest(tok2),'202','en')
+  const sentChats=[]
+  const slowSend=async(_e,chat)=>{await new Promise(r=>setTimeout(r,25));sentChats.push(String(chat));return true}
+  const ownerHash=await agentDigest(owner)
+  const [n1,n2]=await Promise.all([
+   sendPre5hBriefIfDue(env.AGENT_DB,ownerHash,[preCard],env,tNow,slowSend),
+   sendPre5hBriefIfDue(env.AGENT_DB,ownerHash,[preCard],env,tNow,slowSend),
+  ])
+  assert.equal(n1+n2,2,'concurrent T-5h runs must not duplicate messages')
+  assert.deepEqual(sentChats.sort(),['101','202'])
+ }
+
+ // P1-05: When CRON_SECRET is configured, HOOK_SECRET is rejected with 403 on /api/v1/auto-poll
+ {
+  const envSplit={CRON_SECRET:'cron-only-secret',HOOK_SECRET:'hook-only-secret'}
+  const noHdr=await workerApp.fetch(new Request('https://skyobs.fly/api/v1/auto-poll',{method:'POST'}),envSplit)
+  assert.equal(noHdr.status,403)
+  const withHook=await workerApp.fetch(new Request('https://skyobs.fly/api/v1/auto-poll',{method:'POST',headers:{'X-SkyObs-Cron-Secret':'hook-only-secret'}}),envSplit)
+  assert.equal(withHook.status,403,'HOOK_SECRET must be rejected when CRON_SECRET is set')
+  const withCron=await workerApp.fetch(new Request('https://skyobs.fly/api/v1/auto-poll',{method:'POST',headers:{'X-SkyObs-Cron-Secret':'cron-only-secret'}}),envSplit)
+  assert.equal(withCron.status,503,'CRON_SECRET authenticates and reaches storage check')
+ }
+
+ // P1-06: Astral Unicode digits (U+1D7D8..U+1D7DF) and digits beyond char 24 are rejected
+ const astralPan='\u{1D7D8}\u{1D7D9}\u{1D7DA}\u{1D7DB}\u{1D7DC}\u{1D7DD}\u{1D7DE}\u{1D7DF}'
+ assert.equal(sanitizeTripCardLabel(astralPan),null)
+ assert.equal(sanitizeTripCardLabel('My Travel Corporate Card 12345678'),null)
+ assert.equal(sanitizeTripCardLabel('Visa ••1234'), 'Visa ••1234')
+
+ // P2-01: Raw provider weather text never leaks into publicFlight or Telegram on any of 10 locales
+ assert.equal(sanitizePublicWeather('示例天气'),'')
+ assert.equal(sanitizePublicWeather('⛅ 18 °C Переменная облачность 4 м/с'),'⛅ 18 °C Переменная облачность 4 м/с')
+ assert.equal(sanitizePublicWeather('15 °C 示例天气 3 м/с'),'15 °C 3 м/с')
+ const cleanedLeg=publicFlight({number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,updated:dep-3600000,status:'По расписанию',originWeather:'示例天气',destinationWeather:'🌧 12 °C Умеренный дождь 5 м/с'},dep-3600000)
+ assert.equal(cleanedLeg.originWeather,undefined)
+ assert.equal(cleanedLeg.destinationWeather,'🌧 12 °C Умеренный дождь 5 м/с')
+ const poisonedLegacy={...cleanedLeg,originWeather:'示例天气'}
+ for(const lang of SUPPORTED_LANGS){
+  assert.ok(!formatPre5hBriefText(poisonedLegacy,lang).includes('示例天气'),`raw weather leaked in pre5h (${lang})`)
+  assert.ok(!formatLiveCardText(poisonedLegacy,lang,dep-3600000).includes('示例天气'),`raw weather leaked in live card (${lang})`)
+ }
+
+ // P2-02: SkyLink Belgrade Airport parity + multi-airport rejection
+ assert.equal(skyLinkTitle('Belgrade Airport'),'BEG')
+ assert.equal(skyLinkTitle('Saint Petersburg Pulkovo Airport'),'LED')
+ assert.equal(skyLinkTitle('Moscow Sheremetyevo International Airport'),'SVO')
+ assert.equal(skyLinkTitle('Yuzhno-Sakhalinsk Khomutovo Airport'),'UUS')
+ for(const amb of ['Moscow','Moscow Airport','Saint Petersburg','Saint Petersburg Airport','London','London Airport','New York','New York Airport','Paris','Paris Airport']){
+  assert.equal(skyLinkTitle(amb),null,`expected ambiguous ${amb} to return null`)
+ }
+
+ // P2-04: Full 8-byte PNG signature + IHDR bounds validation
+ assert.equal(hasValidTripDocSignature(new Uint8Array([0x89,0x50,0x4e,0x47,0,0,0,0]),'a.png','image/png'),false)
+ const validPng24=new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a, 0,0,0,13, 0x49,0x48,0x44,0x52, 0,0,0,100, 0,0,0,80])
+ assert.equal(hasValidTripDocSignature(validPng24,'a.png','image/png'),true)
+ const zeroDimPng=new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a, 0,0,0,13, 0x49,0x48,0x44,0x52, 0,0,0,0, 0,0,0,80])
+ assert.equal(hasValidTripDocSignature(zeroDimPng,'a.png','image/png'),false)
+
+ // P3-02: MCP compact base-36 field encoding uniqueness & headroom guard
+ assert.equal(new Set(vfAllFields).size,vfAllFields.length,'vfAllFields entries must be unique')
+ assert.ok(vfAllFields.length<=36,`vfAllFields (${vfAllFields.length}) exceeds single base-36 digit limit (36)`)
+})

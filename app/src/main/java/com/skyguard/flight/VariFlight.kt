@@ -201,28 +201,59 @@ internal data class VariFlightObservation(
         }
         val cleanReg = aircraftReg?.trim()?.uppercase()?.takeIf { it.length in 3..12 }
         val cleanHex = aircraftModeS.openSkyHex()
-        val enriched = flight.copy(
-            departure = departure.supplement(terminal, gate, desk),
-            arrival = arrival?.supplement(arrivalTerminal, null, null, if (reachesDestination) baggage else null),
+        val withAircraft = flight.copy(
             aircraftReg = flight.aircraftReg?.takeIf(String::isNotBlank) ?: cleanReg,
             aircraftModeS = flight.aircraftModeS.openSkyHex() ?: cleanHex,
         )
-        if ((flight.statusUpdatedAt ?: 0L) > at) return enriched
-        if (state == null) return enriched
+        fun applyEndpointFields(base: TrackedFlight, resolvedStatus: FlightStatus?): TrackedFlight {
+            val allowDestinationFields = resolvedStatus != FlightStatus.DIVERTED && resolvedStatus != FlightStatus.CANCELED
+            val nextArrival = if (resolvedStatus == FlightStatus.DIVERTED) {
+                base.arrival?.copy(
+                    terminal = null,
+                    terminalEvidence = null,
+                    gate = null,
+                    gateEvidence = null,
+                    baggageBelt = null,
+                    revised = null,
+                    revisedUtc = null,
+                    actual = null,
+                    actualUtc = null,
+                )
+            } else {
+                arrival?.supplement(
+                    if (allowDestinationFields) arrivalTerminal else null,
+                    null,
+                    null,
+                    if (allowDestinationFields) baggage else null,
+                )
+            }
+            return base.copy(
+                departure = departure.supplement(terminal, gate, desk),
+                arrival = nextArrival,
+            )
+        }
+        if ((flight.statusUpdatedAt ?: 0L) > at) return applyEndpointFields(withAircraft, flight.status)
+        if (state == null) return applyEndpointFields(withAircraft, flight.status)
         if (flight.hasRecognizedStatus && !ownsTimes &&
             flightStageRank(flight.status) <= 0 &&
-            (state == FlightStatus.EXPECTED || at <= (flight.statusUpdatedAt ?: 0L))) return enriched
-        val incoming = enriched.copy(
+            (state == FlightStatus.EXPECTED || at <= (flight.statusUpdatedAt ?: 0L))) {
+            return applyEndpointFields(withAircraft, flight.status)
+        }
+        val preliminary = withAircraft.copy(
+            departure = departure,
+            arrival = if (reachesDestination) arrival else flight.arrival,
             status = state,
             statusRaw = status,
             statusSource = sourceLabel,
             statusUpdatedAt = at,
             statusObservations = null,
         )
-        val decision = decideStatus(flight, incoming)
+        val decision = decideStatus(flight, preliminary)
         val winning = decision.winner
-        return enriched.copy(
-            status = winning?.status ?: flight.status ?: state,
+        val resolvedStatus = winning?.status ?: flight.status ?: state
+        val targetBase = if (decision.regressionBlocked) withAircraft else applyEndpointFields(withAircraft, resolvedStatus)
+        return targetBase.copy(
+            status = resolvedStatus,
             statusRaw = winning?.statusRaw ?: if (decision.incomingWins) status else flight.statusRaw,
             statusSource = winning?.source ?: if (decision.incomingWins) sourceLabel else flight.statusSource,
             statusUpdatedAt = winning?.observedAt ?: if (decision.incomingWins) at else flight.statusUpdatedAt,
