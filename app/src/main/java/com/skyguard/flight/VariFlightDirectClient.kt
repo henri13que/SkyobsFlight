@@ -94,7 +94,10 @@ internal data class VariFlightDirectResult<T>(
 
 internal object VariFlightDirectClient {
     @Volatile internal var onRequest: ((String) -> Unit)? = null
+    @Volatile internal var reserveBudget: ((counterKey: String, isBillable: Boolean) -> Boolean)? = null
     @Volatile internal var insightAllowed: () -> Boolean = { false }
+    @Volatile internal var httpClientOverride: OkHttpClient? = null
+    private const val QUOTA_BLOCKED_ERR = "Quota limit reached"
     private val insights = InsightCache()
     private fun accountId(key: String) = java.security.MessageDigest.getInstance("SHA-256")
         .digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -161,7 +164,7 @@ internal object VariFlightDirectClient {
         runCatching { android.util.Log.i("SkyGuardNet", message) }
     }
 
-    private val client: OkHttpClient by lazy {
+    private val defaultClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
@@ -169,6 +172,7 @@ internal object VariFlightDirectClient {
             .followRedirects(false)
             .build()
     }
+    private val client: OkHttpClient get() = httpClientOverride ?: defaultClient
 
     suspend fun checkHealth(config: VariFlightDirectConfig): Int {
         val started = System.currentTimeMillis()
@@ -266,6 +270,7 @@ internal object VariFlightDirectClient {
         val observed = System.currentTimeMillis() / 1_000L
         if (reg.isNotEmpty()) {
             val res = callMcp(cnConfig, "tools/call", mapOf("name" to "getFlightByAircraftNumber", "arguments" to mapOf("aircraftNumber" to reg, "date" to date)))
+            if (res.statusCode == 429 || res.statusCode == 403) return VariFlightDirectResult(null, res.statusCode, res.error)
             val root = res.value
             if (root != null) {
                 val flights = mapSearchRows(extractRows(root), "", observed)
@@ -275,6 +280,7 @@ internal object VariFlightDirectClient {
         val fnum = flightNumber?.trim()?.uppercase()?.takeIf(String::isNotEmpty)
         if (fnum != null) {
             val res = callMcp(cnConfig, "tools/call", mapOf("name" to "getAircraftRotation", "arguments" to mapOf("fnum" to fnum)))
+            if (res.statusCode == 429 || res.statusCode == 403) return VariFlightDirectResult(null, res.statusCode, res.error)
             val root = res.value
             if (root != null) {
                 val flights = mapSearchRows(extractRows(root), "", observed)
@@ -425,6 +431,9 @@ internal object VariFlightDirectClient {
                     return@withLock attempt
                 }
                 lastError = attempt
+                // Never failover to a second key when local budget or disabled-source guard blocked the call.
+                if (attempt.statusCode == 429 && attempt.error == QUOTA_BLOCKED_ERR) break
+                if (attempt.statusCode == 403 && attempt.error == "Source disabled") break
             }
             lastError
         }
@@ -437,7 +446,12 @@ internal object VariFlightDirectClient {
         method: String,
         params: Map<String, Any>,
         allowSessionInit: Boolean = true,
+        alreadyReserved: Boolean = false,
     ): VariFlightDirectResult<JsonObject> {
+        val feedKey = if (isUniversal) "variflight_mcp" else "variflight_api"
+        if (Feed.forCounter(feedKey)?.enabled == false) {
+            return VariFlightDirectResult(null, 403, "Source disabled")
+        }
         val toolName = if (isUniversal) "getFlightStatus" else "searchFlightsByNumber"
         val effectiveParams = if (method == "tools/call" && params["name"] == "searchFlightsByNumber") {
             params + ("name" to toolName)
@@ -463,13 +477,24 @@ internal object VariFlightDirectClient {
         mcpSessions[sessionKey]?.let { reqBuilder.header("Mcp-Session-Id", it) }
         val req = reqBuilder.build()
         return try {
-            Feed.requireEnabled(if (isUniversal) "variflight_mcp" else "variflight_api")
-            onRequest?.invoke(when {
+            Feed.requireEnabled(feedKey)
+            val counterKey = when {
                 method == "tools/list" && isUniversal -> "variflight_mcp"
                 method != "tools/call" -> "variflight_health"
                 isUniversal -> "variflight_mcp"
                 else -> "variflight_api"
-            })
+            }
+            val isBillable = method == "tools/call" || (method == "tools/list" && isUniversal)
+            if (!alreadyReserved) {
+                val guard = reserveBudget
+                if (guard != null) {
+                    if (!guard(counterKey, isBillable)) {
+                        return VariFlightDirectResult(null, 429, QUOTA_BLOCKED_ERR)
+                    }
+                } else {
+                    onRequest?.invoke(counterKey)
+                }
+            }
             client.newCall(req).execute().use { resp ->
                 resp.header("Mcp-Session-Id")?.trim()?.takeIf(String::isNotEmpty)?.let {
                     mcpSessions[sessionKey] = it
@@ -481,7 +506,7 @@ internal object VariFlightDirectClient {
                 ) {
                     mcpSessions.remove(sessionKey)
                     if (initializeMcpSession(endpoint, apiKey, isUniversal, sessionKey)) {
-                        return executeSingle(endpoint, apiKey, isUniversal, method, params, allowSessionInit = false)
+                        return executeSingle(endpoint, apiKey, isUniversal, method, params, allowSessionInit = false, alreadyReserved = true)
                     }
                 }
                 if (resp.code != 200) {
@@ -496,7 +521,7 @@ internal object VariFlightDirectClient {
                     ) {
                         mcpSessions.remove(sessionKey)
                         if (initializeMcpSession(endpoint, apiKey, isUniversal, sessionKey)) {
-                            return executeSingle(endpoint, apiKey, isUniversal, method, params, allowSessionInit = false)
+                            return executeSingle(endpoint, apiKey, isUniversal, method, params, allowSessionInit = false, alreadyReserved = true)
                         }
                     }
                     return VariFlightDirectResult(null, 502, msg)
@@ -508,12 +533,16 @@ internal object VariFlightDirectClient {
                 }
                 VariFlightDirectResult(result, 200, null)
             }
+        } catch (e: RequestDeferredException) {
+            VariFlightDirectResult(null, 403, "Source disabled")
         } catch (e: IOException) {
             VariFlightDirectResult(null, null, e.message ?: "Network error")
         }
     }
 
     private fun initializeMcpSession(endpoint: String, apiKey: String, isUniversal: Boolean, sessionKey: String): Boolean {
+        val feedKey = if (isUniversal) "variflight_mcp" else "variflight_api"
+        if (Feed.forCounter(feedKey)?.enabled == false) return false
         val initPayload = linkedMapOf<String, Any>(
             "jsonrpc" to "2.0",
             "id" to 0,

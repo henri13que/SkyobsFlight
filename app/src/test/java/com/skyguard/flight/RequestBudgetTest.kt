@@ -217,6 +217,79 @@ class RequestBudgetTest {
         }
     }
 
+    @Test fun variFlightMcpBudgetAtomicallyCapsConcurrentCallsAndStopsFallbackAndFailover() {
+        val prefs = MemoryPreferences()
+        val budget = RequestBudgetInterceptor(prefs, MemoryPreferences())
+        budget.setQuotaSettings("variflight_mcp", limit = 2, usedNow = 0, resetDay = null)
+
+        // 1. Concurrent multi-threaded reservations with limit=2 must grant strictly 2 slots
+        val pool = Executors.newFixedThreadPool(8)
+        val start = CountDownLatch(1)
+        val tasks = List(10) {
+            pool.submit(Callable {
+                start.await(5, TimeUnit.SECONDS)
+                budget.tryReserveExternalRequest("variflight_mcp", isBillable = true)
+            })
+        }
+        start.countDown()
+        val granted = tasks.count { it.get(5, TimeUnit.SECONDS) }
+        pool.shutdownNow()
+        assertEquals(2, granted)
+        assertFalse(budget.hasExternalBudget("variflight_mcp"))
+        assertEquals(2L, budget.monthlyQuotaRows().first { it.key == "variflight_mcp" }.used)
+
+        // 2. End-to-end VariFlightDirectClient with mock HTTP:
+        //    - session initialize retry does NOT double-charge quota
+        //    - exhausted quota stops key failover and stops lookupAircraftRotation second tool
+        val prefs2 = MemoryPreferences()
+        val budget2 = RequestBudgetInterceptor(prefs2, MemoryPreferences())
+        budget2.setQuotaSettings("variflight_mcp", limit = 1, usedNow = 0, resetDay = null)
+        val httpCalls = AtomicInteger(0)
+        val mockHttp = OkHttpClient.Builder().addInterceptor { chain ->
+            val callNum = httpCalls.incrementAndGet()
+            val bodyStr = okio.Buffer().also { chain.request().body?.writeTo(it) }.readUtf8()
+            when {
+                bodyStr.contains("\"initialize\"") -> Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK").header("Mcp-Session-Id", "sid-1")
+                    .body("""{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-03-26"}}""".toResponseBody()).build()
+                bodyStr.contains("\"notifications/initialized\"") -> Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK").body("{}".toResponseBody()).build()
+                callNum == 1 -> Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(400).message("Bad Request").body("""{"error":{"message":"session required"}}""".toResponseBody()).build()
+                else -> Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK")
+                    .body("""{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"data":[]}}}""".toResponseBody()).build()
+            }
+        }.build()
+
+        val prevReserve = VariFlightDirectClient.reserveBudget
+        val prevHttp = VariFlightDirectClient.httpClientOverride
+        try {
+            VariFlightDirectClient.reserveBudget = budget2::tryReserveExternalRequest
+            VariFlightDirectClient.httpClientOverride = mockHttp
+            val twoKeysCfg = VariFlightDirectConfig.universal("vf_usr_aaaaaaaaaaaaaaaa,vf_usr_bbbbbbbbbbbbbbbb")!!
+            // lookupAircraftRotation has reg + flightNumber (2 tools) AND 2 keys:
+            // with limit=1, 1st tool uses the 1 slot (even with session init retry -> still 1!),
+            // and 2nd fallback tool + 2nd key MUST be blocked with 429 and 0 extra tool HTTP calls!
+            val rot = kotlinx.coroutines.runBlocking {
+                VariFlightDirectClient.lookupAircraftRotation(twoKeysCfg, "TC-JSK", "2027-01-02", flightNumber = "TK410")
+            }
+            assertEquals(429, rot.statusCode)
+            assertEquals(1L, budget2.monthlyQuotaRows().first { it.key == "variflight_mcp" }.used)
+            assertFalse(budget2.hasExternalBudget("variflight_mcp"))
+            // Subsequent call with 0 remaining budget makes 0 HTTP calls
+            val before = httpCalls.get()
+            val blocked = kotlinx.coroutines.runBlocking {
+                VariFlightDirectClient.lookupStatus(twoKeysCfg, "TK410", "2027-01-02", "VKO", "IST")
+            }
+            assertEquals(429, blocked.statusCode)
+            assertEquals(before, httpCalls.get())
+        } finally {
+            VariFlightDirectClient.reserveBudget = prevReserve
+            VariFlightDirectClient.httpClientOverride = prevHttp
+        }
+    }
+
     internal class MemoryPreferences : SharedPreferences {
         private val values = java.util.Collections.synchronizedMap(mutableMapOf<String, Any>())
         override fun getAll(): MutableMap<String, *> = synchronized(values) { values.toMutableMap() }

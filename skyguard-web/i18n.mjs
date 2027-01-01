@@ -94,6 +94,7 @@ export const RU_TO_EN_EXACT = {
   "Лимит на 30 дней": "30-day limit",
   "Использовано на этом устройстве": "Used on this device",
   "Лимит исчерпан или источник временно на паузе.": "Limit reached or source temporarily paused.",
+  "Не удалось подтвердить лимит VariFlight MCP — локальное хранилище недоступно. Автоматический запрос отменён.": "Could not verify VariFlight MCP quota — local storage is unavailable. Automatic request cancelled.",
   'Форма интерфейса': 'Interface shape',
   'Чёткие линии': 'Clean lines',
   'Мягкие формы': 'Soft curves',
