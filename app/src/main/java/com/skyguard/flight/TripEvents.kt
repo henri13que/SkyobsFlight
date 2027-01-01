@@ -44,6 +44,57 @@ internal enum class TripEventKind(val wire: String, val glyph: String) {
     }
 }
 
+internal enum class TripBookingStatus(val wire: String) {
+    CONFIRMED("confirmed"),
+    PAY_LATER("pay_later"),
+    PAID("paid"),
+    CANCELLED("cancelled"),
+    REFUNDED("refunded");
+
+    val isInactive: Boolean get() = this == CANCELLED || this == REFUNDED
+
+    fun label(): String = when (this) {
+        CONFIRMED -> tr("Подтверждено", "Confirmed")
+        PAY_LATER -> tr("Оплата на месте", "Pay at property")
+        PAID -> tr("Оплачено", "Paid")
+        CANCELLED -> tr("Отменено", "Cancelled")
+        REFUNDED -> tr("Возврат", "Refunded")
+    }
+
+    companion object {
+        fun fromWire(raw: String?): TripBookingStatus = entries.firstOrNull {
+            it.wire.equals(raw?.trim(), ignoreCase = true)
+        } ?: CONFIRMED
+    }
+}
+
+internal fun sanitizeTripCardLabel(raw: String?): String? {
+    val clean = raw?.trim()?.take(24)?.takeIf(String::isNotBlank) ?: return null
+    // Never allow anything resembling a payment card PAN (8+ digits).
+    val digits = clean.count(Char::isDigit)
+    return if (digits >= 8) null else clean
+}
+
+internal fun sanitizeTripExternalUrl(raw: String?): String? {
+    val clean = raw?.trim()?.take(500) ?: return null
+    return if (clean.startsWith("https://", ignoreCase = true) && !clean.any(Char::isWhitespace)) clean else null
+}
+
+internal fun parseShareFraction(raw: String?): Double? {
+    val s = raw?.trim()?.replace(',', '.') ?: return null
+    if (s.isBlank()) return null
+    val slash = Regex("""^(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)$""").matchEntire(s)
+    if (slash != null) {
+        val num = slash.groupValues[1].toDoubleOrNull() ?: return null
+        val den = slash.groupValues[2].toDoubleOrNull() ?: return null
+        if (den <= 0.0) return null
+        return (num / den).takeIf { it in 0.01..1.0 }
+    }
+    val pct = s.removeSuffix("%").trim().toDoubleOrNull() ?: return null
+    val v = if (s.endsWith("%") || pct > 1.0) pct / 100.0 else pct
+    return v.takeIf { it in 0.01..1.0 }
+}
+
 /**
  * Cross-platform multimodal trip event (Hotel, Train, Bus, Transfer, Car Rental, Activity, Insurance).
  * Wire-compatible 1:1 with skyguard-web/trip-events.mjs and .skyobs-wallet backups.
@@ -75,9 +126,21 @@ data class TripEvent(
     val docFileName: String? = null,
     val docMime: String? = null,
     val tripGroupId: String? = null,
+    val bookingStatus: String? = null,
+    val priceAmount: Double? = null,
+    val currency: String? = null,
+    val mandatoryFee: Double? = null,
+    val depositHold: Double? = null,
+    val personalShare: Double? = null,
+    val shareLabel: String? = null,
+    val freeCancelUntil: String? = null,
+    val cardLabel: String? = null,
+    val externalUrl: String? = null,
     val addedAt: Long = System.currentTimeMillis(),
 ) {
     internal val eventKind: TripEventKind get() = TripEventKind.fromWire(kind)
+    internal val statusKind: TripBookingStatus get() = TripBookingStatus.fromWire(bookingStatus)
+    internal val isInactive: Boolean get() = statusKind.isInactive
 
     fun nightsCount(): Int? {
         if (eventKind != TripEventKind.HOTEL) return null
@@ -87,7 +150,117 @@ data class TripEvent(
         return diff.takeIf { it > 0 }
     }
 
+    fun effectiveShare(): Double = personalShare?.takeIf { it in 0.01..1.0 } ?: 1.0
+
+    fun effectiveCost(): Double {
+        val base = priceAmount?.takeIf { it > 0.0 } ?: 0.0
+        val fee = mandatoryFee?.takeIf { it > 0.0 } ?: 0.0
+        return (base + fee) * effectiveShare()
+    }
+
     fun sortKey(): String = startDate.take(10) + "T" + (startTime?.take(5) ?: "00:00")
+}
+
+internal data class TripCancelDeadline(
+    val eventId: String,
+    val title: String,
+    val untilDate: String,
+    val daysLeft: Int,
+    val urgent: Boolean,
+)
+
+internal data class TripLedgerSummary(
+    val activeCount: Int,
+    val inactiveCount: Int,
+    val paidByCurrency: Map<String, Double>,
+    val dueByCurrency: Map<String, Double>,
+    val dueWithBufferByCurrency: Map<String, Double>,
+    val depositSumByCurrency: Map<String, Double>,
+    val depositPeakByCurrency: Map<String, Double>,
+    val deadlines: List<TripCancelDeadline>,
+) {
+    val hasFinancials: Boolean
+        get() = paidByCurrency.isNotEmpty() || dueByCurrency.isNotEmpty() ||
+            depositSumByCurrency.isNotEmpty() || deadlines.isNotEmpty() || inactiveCount > 0
+}
+
+private fun round2(v: Double): Double = kotlin.math.round(v * 100.0) / 100.0
+
+internal fun summarizeTripLedger(
+    events: List<TripEvent>,
+    today: LocalDate = LocalDate.now(),
+    fxBufferPct: Double = 3.0,
+): TripLedgerSummary {
+    val active = events.filterNot { it.isInactive }
+    val inactiveCount = events.size - active.size
+    val paid = linkedMapOf<String, Double>()
+    val due = linkedMapOf<String, Double>()
+    val depSum = linkedMapOf<String, Double>()
+    val depIntervals = linkedMapOf<String, MutableList<Triple<LocalDate, LocalDate, Double>>>()
+    val deadlines = mutableListOf<TripCancelDeadline>()
+
+    for (ev in active) {
+        val ccy = ev.currency?.trim()?.uppercase()?.takeIf { it.matches(Regex("[A-Z]{3}")) }
+        val cost = ev.effectiveCost()
+        if (ccy != null && cost > 0.0) {
+            if (ev.statusKind == TripBookingStatus.PAID) {
+                paid[ccy] = (paid[ccy] ?: 0.0) + cost
+            } else {
+                due[ccy] = (due[ccy] ?: 0.0) + cost
+            }
+        }
+        val hold = ev.depositHold?.takeIf { it > 0.0 }
+        if (ccy != null && hold != null) {
+            depSum[ccy] = (depSum[ccy] ?: 0.0) + hold
+            val s = runCatching { LocalDate.parse(ev.startDate.take(10)) }.getOrNull()
+            val e = ev.endDate?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: s
+            if (s != null && e != null) {
+                val end = if (e.isBefore(s)) s else e
+                depIntervals.getOrPut(ccy) { mutableListOf() }.add(Triple(s, end, hold))
+            }
+        }
+        val cancelStr = ev.freeCancelUntil?.trim()?.take(10)
+        if (!cancelStr.isNullOrBlank()) {
+            val d = runCatching { LocalDate.parse(cancelStr) }.getOrNull()
+            if (d != null) {
+                val days = ChronoUnit.DAYS.between(today, d).toInt()
+                if (days >= 0) {
+                    deadlines.add(TripCancelDeadline(ev.id, ev.title, ev.freeCancelUntil.trim(), days, days <= 7))
+                }
+            }
+        }
+    }
+
+    val depPeak = linkedMapOf<String, Double>()
+    for ((ccy, spans) in depIntervals) {
+        val pts = mutableListOf<Pair<LocalDate, Double>>()
+        for ((s, e, amt) in spans) {
+            pts.add(s to amt)
+            pts.add(e.plusDays(1) to -amt)
+        }
+        // Sort by date ascending, removals before additions on the same day -> inclusive [s, e] overlap!
+        pts.sortWith(compareBy<Pair<LocalDate, Double>> { it.first }.thenBy { it.second })
+        var cur = 0.0
+        var peak = 0.0
+        for ((_, delta) in pts) {
+            cur += delta
+            if (cur > peak) peak = cur
+        }
+        if (peak > 0.0) depPeak[ccy] = round2(peak)
+    }
+
+    val mult = 1.0 + fxBufferPct.coerceIn(0.0, 25.0) / 100.0
+    val dueBuf = due.mapValues { round2(it.value * mult) }
+    return TripLedgerSummary(
+        activeCount = active.size,
+        inactiveCount = inactiveCount,
+        paidByCurrency = paid.mapValues { round2(it.value) },
+        dueByCurrency = due.mapValues { round2(it.value) },
+        dueWithBufferByCurrency = dueBuf,
+        depositSumByCurrency = depSum.mapValues { round2(it.value) },
+        depositPeakByCurrency = depPeak,
+        deadlines = deadlines.sortedBy { it.daysLeft },
+    )
 }
 
 internal object TripEventStore {
@@ -160,10 +333,13 @@ internal object TripEventStore {
     private fun safeExt(fileName: String?, mime: String?): String {
         val ext = fileName?.substringAfterLast('.', "")?.lowercase()?.filter(Char::isLetterOrDigit).orEmpty()
         return when {
-            ext in setOf("pdf", "html", "htm", "eml", "txt") -> ext
+            ext in setOf("pdf", "html", "htm", "eml", "txt", "png", "jpg", "jpeg", "webp") -> ext
             mime?.contains("pdf", true) == true -> "pdf"
             mime?.contains("html", true) == true -> "html"
             mime?.contains("rfc822", true) == true -> "eml"
+            mime?.contains("png", true) == true -> "png"
+            mime?.contains("jpeg", true) == true || mime?.contains("jpg", true) == true -> "jpg"
+            mime?.contains("webp", true) == true -> "webp"
             else -> "bin"
         }
     }
@@ -355,6 +531,13 @@ internal object TripDocumentParser {
         val resFor = obj(o, "reservationFor")
         val confirmation = str(o, "reservationNumber", "reservationId")
         val provider = str(obj(o, "provider"), "name") ?: str(obj(o, "broker"), "name")
+        val priceAmt = str(o, "totalPrice")?.replace(",", ".")?.toDoubleOrNull()?.takeIf { it > 0.0 }
+        val priceCcy = str(o, "priceCurrency")?.uppercase()?.takeIf { it.matches(Regex("[A-Z]{3}")) }
+        val rawStatus = str(o, "reservationStatus")?.substringAfterLast('/')?.lowercase()
+        val statusWire = when {
+            rawStatus?.contains("cancel") == true -> TripBookingStatus.CANCELLED.wire
+            else -> null
+        }
         return when (rawType) {
             "lodgingreservation" -> {
                 val (inDate, inTime) = extractDateAndTime(str(o, "checkinTime", "checkinDate"))
@@ -379,6 +562,9 @@ internal object TripDocumentParser {
                     confirmationCode = confirmation,
                     provider = provider,
                     roomOrDetails = room,
+                    bookingStatus = statusWire,
+                    priceAmount = priceAmt,
+                    currency = priceCcy,
                 )
             }
             "trainreservation" -> {
@@ -527,6 +713,12 @@ internal object TripDocumentParser {
             ?: kind.label()
         val addressLine = Regex("""(?:address|адрес)[:\s]+([^\n]{5,110})""", RegexOption.IGNORE_CASE)
             .find(cleaned)?.groupValues?.getOrNull(1)?.trim()
+        val priceMatch = Regex("""(?:total|price|amount|итого|сумма|стоимость)[:\s]*([0-9]+(?:[.,][0-9]{1,2})?)\s*(USD|EUR|GBP|CNY|AUD|FJD|RUB)\b""", RegexOption.IGNORE_CASE)
+            .find(cleaned)
+        val priceAmount = priceMatch?.groupValues?.getOrNull(1)?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it > 0.0 }
+        val currency = priceMatch?.groupValues?.getOrNull(2)?.uppercase()
+        val freeCancel = Regex("""(?:free\s+cancellation\s+(?:until|before)|бесплатная\s+отмена\s+до)[:\s]*(\d{4}-\d{2}-\d{2})""", RegexOption.IGNORE_CASE)
+            .find(cleaned)?.groupValues?.getOrNull(1)
         return listOf(
             TripEvent(
                 kind = kind.wire,
@@ -537,15 +729,21 @@ internal object TripDocumentParser {
                 coach = coach,
                 seat = seat,
                 confirmationCode = conf,
+                priceAmount = priceAmount,
+                currency = currency,
+                freeCancelUntil = freeCancel,
             ),
         )
     }
 
-    /** Unified zero-cloud parser for HTML, EML, plain text, or PDF bytes. */
+    /** Unified zero-cloud parser for HTML, EML, plain text, PDF, or image screenshot bytes. */
     fun parseDocumentBytes(bytes: ByteArray, fileName: String? = null, mime: String? = null): List<TripEvent> {
         if (bytes.isEmpty()) return emptyList()
         val lowerName = fileName?.lowercase().orEmpty()
         val lowerMime = mime?.lowercase().orEmpty()
+        val isImage = lowerMime.startsWith("image/") ||
+            lowerName.endsWith(".png") || lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") || lowerName.endsWith(".webp")
+        if (isImage) return emptyList()
         val isPdf = lowerName.endsWith(".pdf") || lowerMime.contains("pdf") ||
             (bytes.size >= 4 && bytes[0] == '%'.code.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'D'.code.toByte() && bytes[3] == 'F'.code.toByte())
         if (isPdf) {

@@ -3,7 +3,7 @@
 // + Local IndexedDB offline attachment storage (skyobs_trip_docs_v1) + safe sandboxed offline viewer.
 // 100% wire-compatible with Android TripEvents.kt and .skyobs-wallet backups.
 
-import { getWebLang, tr, uiFormat, calendarDate } from './i18n.mjs'
+import { getWebLang, tr, uiFormat, calendarDate, intlLocale } from './i18n.mjs'
 
 export const TRIP_EVENTS_STORAGE_KEY = 'skyobs.tripEvents.v1'
 const TRIP_DOCS_DB = 'skyobs_trip_docs_v1'
@@ -19,6 +19,156 @@ export const TRIP_EVENT_KINDS = [
   ['activity', '🎫', () => tr('Активность', 'Activity')],
   ['insurance', '🛡️', () => tr('Страховка', 'Insurance')],
 ]
+
+export const TRIP_BOOKING_STATUSES = [
+  ['confirmed', () => tr('Подтверждено', 'Confirmed')],
+  ['pay_later', () => tr('Оплата на месте', 'Pay at property')],
+  ['paid', () => tr('Оплачено', 'Paid')],
+  ['cancelled', () => tr('Отменено', 'Cancelled')],
+  ['refunded', () => tr('Возврат', 'Refunded')],
+]
+
+export function tripBookingStatusMeta(status) {
+  const s = String(status || 'confirmed').trim().toLowerCase()
+  const hit = TRIP_BOOKING_STATUSES.find(([id]) => id === s) || TRIP_BOOKING_STATUSES[0]
+  return { id: hit[0], label: hit[1](), inactive: hit[0] === 'cancelled' || hit[0] === 'refunded' }
+}
+
+export function isInactiveTripEvent(ev) {
+  return tripBookingStatusMeta(ev?.bookingStatus).inactive
+}
+
+export function sanitizeTripCardLabel(raw) {
+  const clean = String(raw || '').trim().slice(0, 24)
+  if (!clean) return null
+  const digits = (clean.match(/\d/g) || []).length
+  return digits >= 8 ? null : clean
+}
+
+export function sanitizeTripExternalUrl(raw) {
+  const clean = String(raw || '').trim().slice(0, 500)
+  return /^https:\/\/\S+$/i.test(clean) ? clean : null
+}
+
+export function parseShareFraction(raw) {
+  const s = String(raw || '').trim().replace(',', '.')
+  if (!s) return null
+  const slash = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(s)
+  if (slash) {
+    const num = Number(slash[1]), den = Number(slash[2])
+    if (!(den > 0)) return null
+    const v = num / den
+    return v >= 0.01 && v <= 1 ? v : null
+  }
+  const pct = Number(s.replace(/%$/, '').trim())
+  if (!Number.isFinite(pct)) return null
+  const v = s.endsWith('%') || pct > 1 ? pct / 100 : pct
+  return v >= 0.01 && v <= 1 ? v : null
+}
+
+function round2(v) {
+  return Math.round(v * 100) / 100
+}
+
+function isoDayToMs(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return null
+  const ms = Date.parse(iso + 'T00:00:00Z')
+  return Number.isFinite(ms) ? ms : null
+}
+
+export function tripEventEffectiveCost(ev) {
+  if (!ev) return 0
+  const base = Number(ev.priceAmount) > 0 ? Number(ev.priceAmount) : 0
+  const fee = Number(ev.mandatoryFee) > 0 ? Number(ev.mandatoryFee) : 0
+  const share = Number(ev.personalShare) >= 0.01 && Number(ev.personalShare) <= 1 ? Number(ev.personalShare) : 1
+  return (base + fee) * share
+}
+
+export function summarizeTripLedger(events, todayIso = new Date().toISOString().slice(0, 10), fxBufferPct = 3) {
+  const list = Array.isArray(events) ? events : []
+  const active = list.filter(ev => !isInactiveTripEvent(ev))
+  const inactiveCount = list.length - active.length
+  const paidByCurrency = {}
+  const dueByCurrency = {}
+  const depositSumByCurrency = {}
+  const depIntervals = {}
+  const deadlines = []
+  const todayMs = isoDayToMs(String(todayIso || '').slice(0, 10)) ?? Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z')
+
+  for (const ev of active) {
+    const ccy = /^[A-Z]{3}$/.test(String(ev.currency || '').trim().toUpperCase()) ? String(ev.currency).trim().toUpperCase() : null
+    const cost = tripEventEffectiveCost(ev)
+    if (ccy && cost > 0) {
+      if (String(ev.bookingStatus || '').toLowerCase() === 'paid') {
+        paidByCurrency[ccy] = (paidByCurrency[ccy] || 0) + cost
+      } else {
+        dueByCurrency[ccy] = (dueByCurrency[ccy] || 0) + cost
+      }
+    }
+    const hold = Number(ev.depositHold) > 0 ? Number(ev.depositHold) : 0
+    if (ccy && hold > 0) {
+      depositSumByCurrency[ccy] = (depositSumByCurrency[ccy] || 0) + hold
+      const sMs = isoDayToMs(String(ev.startDate || '').slice(0, 10))
+      const eMs = isoDayToMs(String(ev.endDate || '').slice(0, 10)) ?? sMs
+      if (sMs != null && eMs != null) {
+        if (!depIntervals[ccy]) depIntervals[ccy] = []
+        depIntervals[ccy].push([sMs, eMs < sMs ? sMs : eMs, hold])
+      }
+    }
+    const until = String(ev.freeCancelUntil || '').trim()
+    const untilMs = isoDayToMs(until.slice(0, 10))
+    if (untilMs != null) {
+      const daysLeft = Math.round((untilMs - todayMs) / 86400000)
+      if (daysLeft >= 0) {
+        deadlines.push({ eventId: ev.id, title: ev.title, untilDate: until, daysLeft, urgent: daysLeft <= 7 })
+      }
+    }
+  }
+
+  const depositPeakByCurrency = {}
+  for (const [ccy, spans] of Object.entries(depIntervals)) {
+    const pts = []
+    for (const [sMs, eMs, amt] of spans) {
+      pts.push([sMs, amt])
+      pts.push([eMs + 86400000, -amt])
+    }
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    let cur = 0, peak = 0
+    for (const [, delta] of pts) {
+      cur += delta
+      if (cur > peak) peak = cur
+    }
+    if (peak > 0) depositPeakByCurrency[ccy] = round2(peak)
+  }
+
+  const mult = 1 + Math.max(0, Math.min(25, Number(fxBufferPct) || 0)) / 100
+  const dueWithBufferByCurrency = {}
+  for (const k of Object.keys(paidByCurrency)) paidByCurrency[k] = round2(paidByCurrency[k])
+  for (const k of Object.keys(dueByCurrency)) {
+    dueByCurrency[k] = round2(dueByCurrency[k])
+    dueWithBufferByCurrency[k] = round2(dueByCurrency[k] * mult)
+  }
+  for (const k of Object.keys(depositSumByCurrency)) depositSumByCurrency[k] = round2(depositSumByCurrency[k])
+  deadlines.sort((a, b) => a.daysLeft - b.daysLeft)
+
+  const hasFinancials = Object.keys(paidByCurrency).length > 0 ||
+    Object.keys(dueByCurrency).length > 0 ||
+    Object.keys(depositSumByCurrency).length > 0 ||
+    deadlines.length > 0 ||
+    inactiveCount > 0
+
+  return {
+    activeCount: active.length,
+    inactiveCount,
+    paidByCurrency,
+    dueByCurrency,
+    dueWithBufferByCurrency,
+    depositSumByCurrency,
+    depositPeakByCurrency,
+    deadlines,
+    hasFinancials,
+  }
+}
 
 export function tripEventKindMeta(kind) {
   const k = String(kind || 'hotel').trim().toLowerCase()
@@ -243,6 +393,11 @@ function parseReservationObject(o) {
   const rf = o.reservationFor && typeof o.reservationFor === 'object' ? o.reservationFor : null
   const confirmation = o.reservationNumber || o.reservationId || null
   const provider = o.provider?.name || o.broker?.name || rf?.provider?.name || null
+  const rawPrice = o.totalPrice != null ? Number(String(o.totalPrice).replace(',', '.')) : NaN
+  const priceAmount = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : null
+  const currency = /^[A-Z]{3}$/.test(String(o.priceCurrency || '').trim().toUpperCase()) ? String(o.priceCurrency).trim().toUpperCase() : null
+  const rawStatus = String(o.reservationStatus || '').split('/').pop().toLowerCase()
+  const bookingStatus = rawStatus.includes('cancel') ? 'cancelled' : null
   if (type === 'lodgingreservation') {
     const [inDate, inTime] = extractDateAndTime(o.checkinTime || o.checkinDate)
     const [outDate, outTime] = extractDateAndTime(o.checkoutTime || o.checkoutDate)
@@ -259,6 +414,7 @@ function parseReservationObject(o) {
       confirmationCode: confirmation ? String(confirmation) : null,
       provider: provider ? String(provider) : null,
       roomOrDetails: room ? String(room) : null,
+      bookingStatus, priceAmount, currency,
       addedAt: Date.now(),
     }
   }
@@ -364,9 +520,13 @@ export function parseHeuristicText(rawInput, fileName = null) {
     || (fileName ? fileName.replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim() : '')
     || tripEventKindMeta(kind).label
   const address = /(?:address|адрес)[:\s]+([^\n]{5,110})/i.exec(cleaned)?.[1]?.trim() || null
+  const pm = /(?:total|price|amount|итого|сумма|стоимость)[:\s]*([0-9]+(?:[.,][0-9]{1,2})?)\s*(USD|EUR|GBP|CNY|AUD|FJD|RUB)\b/i.exec(cleaned)
+  const priceAmount = pm ? Number(pm[1].replace(',', '.')) || null : null
+  const currency = pm ? pm[2].toUpperCase() : null
+  const freeCancelUntil = /(?:free\s+cancellation\s+(?:until|before)|бесплатная\s+отмена\s+до)[:\s]*(\d{4}-\d{2}-\d{2})/i.exec(cleaned)?.[1] || null
   return [{
     id: makeId(), kind, title, startDate, endDate, address, coach, seat,
-    confirmationCode: conf, addedAt: Date.now(),
+    confirmationCode: conf, priceAmount, currency, freeCancelUntil, addedAt: Date.now(),
   }]
 }
 
@@ -388,6 +548,7 @@ export function parseTripDocument(input, fileName = null, mime = null) {
   const lowerMime = String(mime || '').toLowerCase()
   const bytes = input instanceof Uint8Array ? input : new TextEncoder().encode(String(input || ''))
   if (!bytes.length) return []
+  if (lowerMime.startsWith('image/') || /\.(?:png|jpe?g|webp)$/i.test(lowerName)) return []
   const isPdf = lowerName.endsWith('.pdf') || lowerMime.includes('pdf') ||
     (bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)
   if (isPdf) {
@@ -439,6 +600,24 @@ export function openTaxiDialog(ev) {
 export async function openOfflineTripDoc(ev) {
   const doc = await getTripDoc(ev.id)
   if (!doc?.blob) return false
+  const isImg = /^image\//i.test(doc.mime || '') || /\.(?:png|jpe?g|webp)$/i.test(doc.name || '')
+  if (isImg) {
+    const url = URL.createObjectURL(doc.blob)
+    const dlg = document.createElement('dialog')
+    dlg.className = 'inlinePromptDlg offlineDocDlg'
+    const bar = el(dlg, 'div', '', 'bar')
+    el(bar, 'h3', doc.name || tr('Скриншот', 'Screenshot'))
+    const close = el(bar, 'button', tr('Закрыть', 'Close'), 'quiet miniBtn')
+    close.type = 'button'; close.onclick = () => dlg.close()
+    const box = el(dlg, 'div', '', 'offlineImgBox')
+    const img = document.createElement('img')
+    img.src = url; img.alt = doc.name || tr('Скриншот', 'Screenshot')
+    box.append(img)
+    dlg.addEventListener('close', () => { URL.revokeObjectURL(url); dlg.remove() })
+    document.body.append(dlg)
+    dlg.showModal()
+    return true
+  }
   const isPdf = /pdf/i.test(doc.mime || '') || /\.pdf$/i.test(doc.name || '')
   if (isPdf) {
     const url = URL.createObjectURL(doc.blob)
@@ -466,14 +645,81 @@ export async function openOfflineTripDoc(ev) {
   return true
 }
 
-export function renderTripEventCard(ev, { onChanged, onNotice } = {}) {
+function formatMoney(amount, ccy) {
+  const nf = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: amount % 1 === 0 ? 0 : 2, minimumFractionDigits: 0 })
+  return `${nf.format(amount)} ${ccy}`
+}
+
+function formatCurrencyMap(map) {
+  return Object.entries(map || {}).map(([ccy, val]) => formatMoney(val, ccy)).join(' · ')
+}
+
+export function renderTripLedgerSummary(events, { showInactive = false, onToggleShowInactive } = {}) {
+  const summary = summarizeTripLedger(events)
+  if (!summary.hasFinancials) return null
+  let useFxBuffer = true
+  const fold = document.createElement('details')
+  fold.className = 'tripLedgerCard'
+  const sum = el(fold, 'summary', '', 'tripLedgerSummary')
+  const titleWrap = el(sum, 'div')
+  el(titleWrap, 'strong', tr('Бюджет, депозиты и отмены', 'Budget, deposits & cancellations'))
+  const previewEl = el(titleWrap, 'small', '', 'muted')
+  const body = el(fold, 'div', '', 'tripLedgerBody')
+
+  const paint = () => {
+    const dueMap = useFxBuffer ? summary.dueWithBufferByCurrency : summary.dueByCurrency
+    const dueLine = formatCurrencyMap(dueMap)
+    const paidLine = formatCurrencyMap(summary.paidByCurrency)
+    const depPeakLine = formatCurrencyMap(summary.depositPeakByCurrency)
+    const depSumLine = formatCurrencyMap(summary.depositSumByCurrency)
+    const nextDl = summary.deadlines[0]
+    previewEl.textContent = [
+      dueLine ? tr('К оплате: ', 'Due: ') + dueLine : '',
+      depPeakLine ? tr('Депозит (пик): ', 'Deposit peak: ') + depPeakLine : '',
+      nextDl ? tr('Отмена до ', 'Cancel by ') + calendarDate(nextDl.untilDate.slice(0, 10)) : '',
+    ].filter(Boolean).join(' · ')
+
+    body.replaceChildren()
+    if (paidLine) el(body, 'div', tr('Оплачено: ', 'Paid: ') + paidLine, 'tripLedgerLine ok')
+    if (dueLine) {
+      const row = el(body, 'div', '', 'tripLedgerRow')
+      el(row, 'span', (useFxBuffer ? tr('К оплате (+3% FX): ', 'Due (+3% FX): ') : tr('К оплате на месте: ', 'Due at property: ')) + dueLine, 'tripLedgerLine')
+      const fxBtn = el(row, 'button', '+3% FX', 'quiet miniBtn' + (useFxBuffer ? ' activeChip' : ''))
+      fxBtn.type = 'button'
+      fxBtn.setAttribute('aria-pressed', String(useFxBuffer))
+      fxBtn.onclick = () => { useFxBuffer = !useFxBuffer; paint() }
+    }
+    if (depSumLine) {
+      el(body, 'div', tr('Депозиты (холд): пик ', 'Deposit holds: peak ') + depPeakLine +
+        (depSumLine !== depPeakLine ? tr(' · всего ', ' · total ') + depSumLine : ''), 'tripLedgerLine warn')
+    }
+    for (const dl of summary.deadlines.slice(0, 3)) {
+      el(body, 'div', `⏳ ${dl.title} · ${tr('бесплатная отмена до ', 'free cancel until ')}${calendarDate(dl.untilDate.slice(0, 10))}`, 'tripLedgerLine' + (dl.urgent ? ' warn' : ' muted'))
+    }
+    if (summary.inactiveCount > 0 && onToggleShowInactive) {
+      const fRow = el(body, 'div', '', 'actions')
+      const bAct = el(fRow, 'button', `${tr('Активные', 'Active')} (${summary.activeCount})`, 'quiet miniBtn' + (!showInactive ? ' activeChip' : ''))
+      bAct.type = 'button'; bAct.onclick = () => onToggleShowInactive(false)
+      const bAll = el(fRow, 'button', `${tr('С отменёнными', 'With cancelled')} (${summary.activeCount + summary.inactiveCount})`, 'quiet miniBtn' + (showInactive ? ' activeChip' : ''))
+      bAll.type = 'button'; bAll.onclick = () => onToggleShowInactive(true)
+    }
+  }
+  paint()
+  return fold
+}
+
+export function renderTripEventCard(ev, { onChanged, onNotice, onEdit } = {}) {
   const meta = tripEventKindMeta(ev.kind)
+  const st = tripBookingStatusMeta(ev.bookingStatus)
   const card = document.createElement('article')
-  card.className = 'tripEventCard'
+  card.className = 'tripEventCard' + (st.inactive ? ' tripEvInactive' : '')
   card.dataset.kind = meta.id
 
   const head = el(card, 'div', '', 'tripEvHead')
-  const badge = el(head, 'span', `${meta.glyph} ${meta.label}`, 'tripEvKind')
+  el(head, 'span', `${meta.glyph} ${meta.label}`, 'tripEvKind')
+  if (ev.bookingStatus) {
+    el(head, 'span', st.label, 'tripEvStatus ' + st.id)
+  }
   if (ev.confirmationCode) {
     const pnr = el(head, 'button', `PNR · ${ev.confirmationCode}`, 'tripEvPnr')
     pnr.type = 'button'
@@ -481,6 +727,12 @@ export function renderTripEventCard(ev, { onChanged, onNotice } = {}) {
       navigator.clipboard?.writeText?.(ev.confirmationCode).catch(() => {})
       onNotice?.(tr('Код скопирован', 'Code copied'))
     }
+  }
+  if (onEdit) {
+    const ed = el(head, 'button', '✎', 'quiet miniBtn tripEvDel')
+    ed.type = 'button'; ed.title = tr('Изменить бронь', 'Edit booking')
+    ed.setAttribute('aria-label', tr('Изменить бронь', 'Edit booking'))
+    ed.onclick = () => onEdit(ev)
   }
   const del = el(head, 'button', '×', 'quiet miniBtn tripEvDel')
   del.type = 'button'; del.title = tr('Удалить бронь', 'Delete booking')
@@ -501,18 +753,32 @@ export function renderTripEventCard(ev, { onChanged, onNotice } = {}) {
   if (ev.fromStation && ev.toStation) {
     el(card, 'div', `${ev.fromStation} → ${ev.toStation}`, 'tripEvRoute')
   }
+  const ccy = /^[A-Z]{3}$/.test(String(ev.currency || '').trim().toUpperCase()) ? String(ev.currency).trim().toUpperCase() : null
+  const cost = tripEventEffectiveCost(ev)
   const chips = []
   if (ev.trainNumber) chips.push(ev.trainNumber)
   if (ev.coach) chips.push(`${tr('Вагон', 'Coach')} ${ev.coach}`)
   if (ev.seat) chips.push(`${tr('Место', 'Seat')} ${ev.seat}`)
   if (ev.direct) chips.push(tr('Прямой', 'Direct'))
+  if (ccy && cost > 0) chips.push(formatMoney(cost, ccy) + (ev.shareLabel ? ` (${ev.shareLabel})` : ''))
+  if (ccy && Number(ev.mandatoryFee) > 0) chips.push(tr('Сбор ', 'Fee ') + formatMoney(Number(ev.mandatoryFee), ccy))
+  if (ccy && Number(ev.depositHold) > 0) chips.push(tr('Депозит ', 'Deposit ') + formatMoney(Number(ev.depositHold), ccy))
+  if (ev.cardLabel) chips.push(tr('Карта: ', 'Card: ') + ev.cardLabel)
   if (ev.roomOrDetails) chips.push(ev.roomOrDetails)
   if (ev.provider) chips.push(ev.provider)
   if (chips.length) {
     const row = el(card, 'div', '', 'tripEvChips')
     chips.forEach(c => el(row, 'span', c, 'tripEvChip'))
   }
+  if (ev.freeCancelUntil && !st.inactive) {
+    const ms = isoDayToMs(String(ev.freeCancelUntil).slice(0, 10))
+    const todayMs = isoDayToMs(new Date().toISOString().slice(0, 10))
+    const daysLeft = ms != null && todayMs != null ? Math.round((ms - todayMs) / 86400000) : null
+    const urgent = daysLeft != null && daysLeft >= 0 && daysLeft <= 7
+    el(card, 'small', '⏳ ' + tr('Бесплатная отмена до ', 'Free cancellation until ') + calendarDate(String(ev.freeCancelUntil).slice(0, 10)), 'tripEvCancel' + (urgent ? ' urgent' : ' muted'))
+  }
   if (ev.address) el(card, 'small', ev.address, 'muted tripEvAddr')
+  if (ev.notes) el(card, 'p', ev.notes, 'tripEvNotes')
 
   const acts = el(card, 'div', '', 'tripEvActions')
   if (meta.id === 'hotel' && (ev.address || ev.localAddress || ev.localTitle)) {
@@ -526,8 +792,15 @@ export function renderTripEventCard(ev, { onChanged, onNotice } = {}) {
       ? `https://www.openstreetmap.org/?mlat=${encodeURIComponent(ev.lat)}&mlon=${encodeURIComponent(ev.lon)}#map=16/${ev.lat}/${ev.lon}`
       : `https://www.openstreetmap.org/search?query=${encodeURIComponent([ev.title, ev.address].filter(Boolean).join(', '))}`
   }
+  const safeUrl = sanitizeTripExternalUrl(ev.externalUrl)
+  if (safeUrl) {
+    const ext = el(acts, 'a', `🔗 ${tr('Ссылка', 'Link')}`, 'quiet miniBtn tripMapLink')
+    ext.target = '_blank'; ext.rel = 'noreferrer'; ext.href = safeUrl
+  }
   if (ev.docFileName) {
-    const docBtn = el(acts, 'button', `📄 ${meta.id === 'hotel' ? tr('Ваучер', 'Voucher') : tr('Билет', 'Ticket')}`, 'quiet miniBtn')
+    const isImg = /^image\//i.test(ev.docMime || '') || /\.(?:png|jpe?g|webp)$/i.test(ev.docFileName)
+    const docLabel = isImg ? tr('Скриншот', 'Screenshot') : meta.id === 'hotel' ? tr('Ваучер', 'Voucher') : tr('Билет', 'Ticket')
+    const docBtn = el(acts, 'button', `📄 ${docLabel}`, 'quiet miniBtn')
     docBtn.type = 'button'
     docBtn.onclick = async () => {
       const ok = await openOfflineTripDoc(ev)
@@ -538,19 +811,19 @@ export function renderTripEventCard(ev, { onChanged, onNotice } = {}) {
   return card
 }
 
-export function openTripEventDialog({ onSaved, onNotice } = {}) {
+export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) {
   const dlg = document.createElement('dialog')
   dlg.className = 'inlinePromptDlg tripAddDlg'
   const form = document.createElement('form')
   form.method = 'dialog'
-  el(form, 'h3', tr('Отель / Поезд / Бронь', 'Hotel / Train / Booking'))
+  el(form, 'h3', initial ? tr('Изменить бронь', 'Edit booking') : tr('Отель / Поезд / Бронь', 'Hotel / Train / Booking'))
   el(form, 'small', tr('Разбирается локально на устройстве · никуда не отправляется', 'Parsed locally on device · never uploaded'), 'muted')
 
   let pendingFile = null
   const importBar = el(form, 'div', '', 'actions')
-  const fileLbl = el(importBar, 'label', `📥 ${tr('Импорт HTML / EML / PDF', 'Import HTML / EML / PDF')}`, 'fileBtn')
+  const fileLbl = el(importBar, 'label', `📥 ${tr('Импорт HTML / EML / PDF / Фото', 'Import HTML / EML / PDF / Photo')}`, 'fileBtn')
   const fileIn = document.createElement('input')
-  fileIn.type = 'file'; fileIn.accept = '.html,.htm,.eml,.pdf,text/html,message/rfc822,application/pdf'; fileIn.hidden = true
+  fileIn.type = 'file'; fileIn.accept = '.html,.htm,.eml,.pdf,.png,.jpg,.jpeg,.webp,text/html,message/rfc822,application/pdf,image/png,image/jpeg,image/webp'; fileIn.hidden = true
   fileLbl.append(fileIn)
   const importStatus = el(form, 'small', '', 'muted')
 
@@ -559,35 +832,84 @@ export function openTripEventDialog({ onSaved, onNotice } = {}) {
   for (const [id, glyph, lbl] of TRIP_EVENT_KINDS) {
     const opt = document.createElement('option'); opt.value = id; opt.textContent = `${glyph} ${lbl()}`; kindSel.append(opt)
   }
+  if (initial?.kind) kindSel.value = initial.kind
   kindLbl.append(kindSel)
 
   const titleLbl = el(form, 'label', tr('Название или отель', 'Title or hotel name'))
-  const titleIn = document.createElement('input'); titleIn.required = true; titleIn.maxLength = 120
+  const titleIn = document.createElement('input'); titleIn.required = true; titleIn.maxLength = 120; titleIn.value = initial?.title || ''
   titleLbl.append(titleIn)
 
   const datesRow = el(form, 'div', '', 'tripDlgRow')
   const sLbl = el(datesRow, 'label', tr('Дата заезда', 'Check-in date'))
-  const sDateIn = document.createElement('input'); sDateIn.type = 'date'; sDateIn.required = true; sDateIn.value = new Date().toISOString().slice(0, 10)
+  const sDateIn = document.createElement('input'); sDateIn.type = 'date'; sDateIn.required = true; sDateIn.value = initial?.startDate?.slice(0, 10) || new Date().toISOString().slice(0, 10)
   sLbl.append(sDateIn)
   const eLbl = el(datesRow, 'label', tr('Дата выезда', 'Check-out date'))
-  const eDateIn = document.createElement('input'); eDateIn.type = 'date'
+  const eDateIn = document.createElement('input'); eDateIn.type = 'date'; eDateIn.value = initial?.endDate?.slice(0, 10) || ''
   eLbl.append(eDateIn)
 
   const pnrLbl = el(form, 'label', tr('Код брони / PIN', 'Confirmation / PIN'))
-  const pnrIn = document.createElement('input'); pnrIn.maxLength = 40
+  const pnrIn = document.createElement('input'); pnrIn.maxLength = 40; pnrIn.value = initial?.confirmationCode || ''
   pnrLbl.append(pnrIn)
 
   const addrLbl = el(form, 'label', tr('Адрес', 'Address'))
-  const addrIn = document.createElement('input'); addrIn.maxLength = 180
+  const addrIn = document.createElement('input'); addrIn.maxLength = 180; addrIn.value = initial?.address || ''
   addrLbl.append(addrIn)
 
   const localLbl = el(form, 'label', tr('Название или адрес на местном языке (для такси)', 'Local name or address (for taxi)'))
-  const localIn = document.createElement('input'); localIn.maxLength = 180
+  const localIn = document.createElement('input'); localIn.maxLength = 180; localIn.value = initial?.localAddress || ''
   localLbl.append(localIn)
 
   const roomLbl = el(form, 'label', tr('Номер / детали', 'Room / details'))
-  const roomIn = document.createElement('input'); roomIn.maxLength = 140
+  const roomIn = document.createElement('input'); roomIn.maxLength = 140; roomIn.value = initial?.roomOrDetails || ''
   roomLbl.append(roomIn)
+
+  const urlLbl = el(form, 'label', tr('Ссылка на бронь или карту (https://…)', 'Booking or map link (https://…)'))
+  const urlIn = document.createElement('input'); urlIn.type = 'url'; urlIn.maxLength = 500; urlIn.value = initial?.externalUrl || ''
+  urlLbl.append(urlIn)
+
+  const notesLbl = el(form, 'label', tr('Заметки', 'Notes'))
+  const notesIn = document.createElement('textarea'); notesIn.rows = 2; notesIn.maxLength = 600; notesIn.value = initial?.notes || ''
+  notesLbl.append(notesIn)
+
+  const finFold = el(form, 'details', '', 'agentFold')
+  finFold.open = Boolean(initial?.priceAmount || initial?.depositHold || initial?.freeCancelUntil || initial?.bookingStatus)
+  el(finFold, 'summary', tr('Оплата, депозит и отмена', 'Payment, deposit & cancellation'))
+
+  const stLbl = el(finFold, 'label', tr('Статус', 'Status'))
+  const stSel = document.createElement('select')
+  for (const [id, lbl] of TRIP_BOOKING_STATUSES) {
+    const opt = document.createElement('option'); opt.value = id; opt.textContent = lbl(); stSel.append(opt)
+  }
+  stSel.value = initial?.bookingStatus || 'confirmed'
+  stLbl.append(stSel)
+
+  const priceRow = el(finFold, 'div', '', 'tripDlgRow')
+  const prLbl = el(priceRow, 'label', tr('Сумма', 'Price'))
+  const prIn = document.createElement('input'); prIn.type = 'number'; prIn.step = '0.01'; prIn.min = '0'; prIn.value = initial?.priceAmount ?? ''
+  prLbl.append(prIn)
+  const ccyLbl = el(priceRow, 'label', tr('Валюта', 'Currency'))
+  const ccyIn = document.createElement('input'); ccyIn.maxLength = 3; ccyIn.placeholder = 'USD'; ccyIn.value = initial?.currency || 'USD'
+  ccyLbl.append(ccyIn)
+
+  const feeRow = el(finFold, 'div', '', 'tripDlgRow')
+  const feeLbl = el(feeRow, 'label', tr('Обязат. сбор', 'Mandatory fee'))
+  const feeIn = document.createElement('input'); feeIn.type = 'number'; feeIn.step = '0.01'; feeIn.min = '0'; feeIn.value = initial?.mandatoryFee ?? ''
+  feeLbl.append(feeIn)
+  const depLbl = el(feeRow, 'label', tr('Депозит (холд)', 'Deposit hold'))
+  const depIn = document.createElement('input'); depIn.type = 'number'; depIn.step = '0.01'; depIn.min = '0'; depIn.value = initial?.depositHold ?? ''
+  depLbl.append(depIn)
+
+  const shareRow = el(finFold, 'div', '', 'tripDlgRow')
+  const shLbl = el(shareRow, 'label', tr('Доля (напр. 1/4)', 'Share (e.g. 1/4)'))
+  const shIn = document.createElement('input'); shIn.maxLength = 24; shIn.value = initial?.shareLabel || (initial?.personalShare && initial.personalShare < 0.999 ? String(initial.personalShare) : '')
+  shLbl.append(shIn)
+  const cardLbl = el(shareRow, 'label', tr('Ярлык карты', 'Card label'))
+  const cardIn = document.createElement('input'); cardIn.maxLength = 24; cardIn.value = initial?.cardLabel || ''
+  cardLbl.append(cardIn)
+
+  const cancelLbl = el(finFold, 'label', tr('Бесплатная отмена до', 'Free cancellation until'))
+  const cancelIn = document.createElement('input'); cancelIn.type = 'date'; cancelIn.value = initial?.freeCancelUntil?.slice(0, 10) || ''
+  cancelLbl.append(cancelIn)
 
   fileIn.onchange = async () => {
     const file = fileIn.files?.[0]
@@ -595,7 +917,8 @@ export function openTripEventDialog({ onSaved, onNotice } = {}) {
     pendingFile = file
     const buf = new Uint8Array(await file.arrayBuffer())
     const found = parseTripDocument(buf, file.name, file.type)
-    if (found.length > 1) {
+    const isImg = /^image\//i.test(file.type || '') || /\.(?:png|jpe?g|webp)$/i.test(file.name)
+    if (found.length > 1 && !initial) {
       for (const ev of found) {
         upsertTripEvent(ev)
         await saveTripDoc(ev.id, file, file.name, file.type)
@@ -614,7 +937,12 @@ export function openTripEventDialog({ onSaved, onNotice } = {}) {
       if (ev.confirmationCode) pnrIn.value = ev.confirmationCode
       if (ev.address) addrIn.value = ev.address
       if (ev.roomOrDetails) roomIn.value = ev.roomOrDetails
+      if (ev.priceAmount) { prIn.value = String(ev.priceAmount); finFold.open = true }
+      if (ev.currency) ccyIn.value = ev.currency
+      if (ev.freeCancelUntil) { cancelIn.value = ev.freeCancelUntil.slice(0, 10); finFold.open = true }
       importStatus.textContent = uiFormat(tr('Прикреплено локально: %1$s', 'Attached locally: %1$s'), file.name)
+    } else if (isImg) {
+      importStatus.textContent = uiFormat(tr('Скриншот прикреплён локально: %1$s', 'Screenshot attached locally: %1$s'), file.name)
     } else {
       importStatus.textContent = tr('Бронирования в файле не распознаны. Поля можно заполнить вручную.', 'No bookings recognized in this file. You can fill in the fields manually.')
     }
@@ -628,9 +956,16 @@ export function openTripEventDialog({ onSaved, onNotice } = {}) {
 
   form.onsubmit = async e => {
     e.preventDefault()
-    const id = makeId()
+    const id = initial?.id || makeId()
     if (pendingFile) await saveTripDoc(id, pendingFile, pendingFile.name, pendingFile.type)
+    const priceAmount = Number(prIn.value) > 0 ? Number(prIn.value) : null
+    const mandatoryFee = Number(feeIn.value) > 0 ? Number(feeIn.value) : null
+    const depositHold = Number(depIn.value) > 0 ? Number(depIn.value) : null
+    const ccyClean = ccyIn.value.trim().toUpperCase()
+    const currency = /^[A-Z]{3}$/.test(ccyClean) && (priceAmount || mandatoryFee || depositHold) ? ccyClean : null
+    const shareTxt = shIn.value.trim()
     upsertTripEvent({
+      ...(initial || {}),
       id,
       kind: kindSel.value,
       title: titleIn.value.trim(),
@@ -640,8 +975,19 @@ export function openTripEventDialog({ onSaved, onNotice } = {}) {
       address: addrIn.value.trim() || null,
       localAddress: localIn.value.trim() || null,
       roomOrDetails: roomIn.value.trim() || null,
-      docFileName: pendingFile?.name || null,
-      docMime: pendingFile?.type || null,
+      externalUrl: sanitizeTripExternalUrl(urlIn.value),
+      notes: notesIn.value.trim() || null,
+      bookingStatus: stSel.value,
+      priceAmount,
+      currency,
+      mandatoryFee,
+      depositHold,
+      personalShare: parseShareFraction(shareTxt),
+      shareLabel: shareTxt || null,
+      cardLabel: sanitizeTripCardLabel(cardIn.value),
+      freeCancelUntil: cancelIn.value || null,
+      docFileName: pendingFile?.name || initial?.docFileName || null,
+      docMime: pendingFile?.type || initial?.docMime || null,
     })
     onNotice?.(tr('Бронь сохранена', 'Booking saved'))
     onSaved?.()

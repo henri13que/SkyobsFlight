@@ -50,7 +50,7 @@ import {parseIcsFlights} from './ics.mjs'
 import {passengerLabel,renderWalletView,passesForFlight,loadPasses,savePasses,restorePassesFromBackup,PASS_STORE,loadStoredTickets,matchTicketForFlight,focusWalletPass} from './wallet.mjs'
 import {isConfirmedWindowSeat} from './pass-enrich.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
-import {loadTripEvents,mergeTripEventsFromBackup,renderTripEventCard,openTripEventDialog} from './trip-events.mjs'
+import {loadTripEvents,mergeTripEventsFromBackup,renderTripEventCard,renderTripLedgerSummary,isInactiveTripEvent,openTripEventDialog} from './trip-events.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
 import {codeFormat,codeSvg} from './pass-code.mjs'
 import {ageLabel,applyWebLang,routeMapLabel,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
@@ -134,7 +134,7 @@ function describeZones(){
 }
 describeZones()
 let rows=[], editing=null, shared=null, expiry, showTarget=null
-let flightsView='all'
+let flightsView='all', showInactiveTripEvents=false
 window.addEventListener('skyobs-streams-changed',()=>{if(!viewKey)render()})
 let boardsOnlyFav=false,favtState={ok:false,fetchedAt:0,posts:[],byAirport:{},loaded:false},favtLoading=false
 const storedFlights=readStored(store,row=>({...row,...flight(row)}))
@@ -871,8 +871,18 @@ function render(){
       const h=document.createElement('h3');h.className='tripEventsHeading'
       h.textContent=tr('Отели, поезда и брони','Trip bookings')
       evHost.append(h)
-      for(const ev of tripEvents){
-        evHost.append(renderTripEventCard(ev,{onChanged:render,onNotice:notice}))
+      const ledger=renderTripLedgerSummary(tripEvents,{
+        showInactive:showInactiveTripEvents,
+        onToggleShowInactive:v=>{showInactiveTripEvents=v;render()},
+      })
+      if(ledger)evHost.append(ledger)
+      const visibleEvents=showInactiveTripEvents?tripEvents:tripEvents.filter(ev=>!isInactiveTripEvent(ev))
+      for(const ev of visibleEvents){
+        evHost.append(renderTripEventCard(ev,{
+          onChanged:render,
+          onNotice:notice,
+          onEdit:item=>openTripEventDialog({initial:item,onSaved:render,onNotice:notice}),
+        }))
       }
     }
   }

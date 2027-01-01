@@ -192,4 +192,114 @@ class TripEventsTest {
         val same = flight.copy(operatingCarrierIata = "TP")
         assertNull(operatingCarrierSubtitle(same))
     }
+
+    @Test
+    fun `Phase 2 trip ledger summarizes paid, due+3pctFX, shares, peak overlapping holds, deadlines, and ignores cancelled`() {
+        val events = listOf(
+            TripEvent(
+                id = "ist",
+                kind = "hotel",
+                title = "Hampton Istanbul",
+                startDate = "2027-03-04",
+                endDate = "2027-03-05",
+                bookingStatus = "pay_later",
+                priceAmount = 41.63,
+                mandatoryFee = 1.0,
+                currency = "EUR",
+                freeCancelUntil = "2027-03-03",
+                cardLabel = sanitizeTripCardLabel("Main"),
+                externalUrl = sanitizeTripExternalUrl("https://www.hilton.com/booking/1"),
+            ),
+            TripEvent(
+                id = "mel",
+                kind = "hotel",
+                title = "Next Hotel Melbourne",
+                startDate = "2027-03-08",
+                endDate = "2027-03-09",
+                bookingStatus = "pay_later",
+                priceAmount = 359.0,
+                currency = "AUD",
+                personalShare = parseShareFraction("1/4"),
+                shareLabel = "1/4",
+                depositHold = 150.0,
+            ),
+            TripEvent(
+                id = "ctu-cancelled",
+                kind = "hotel",
+                title = "Hilton Kuanzhai",
+                startDate = "2027-03-05",
+                endDate = "2027-03-06",
+                bookingStatus = "cancelled",
+                priceAmount = 184.23,
+                currency = "CNY",
+                depositHold = 500.0,
+                freeCancelUntil = "2027-03-04",
+            ),
+            TripEvent(
+                id = "sf",
+                kind = "hotel",
+                title = "YOTEL San Francisco",
+                startDate = "2027-03-17",
+                endDate = "2027-03-18",
+                bookingStatus = "pay_later",
+                priceAmount = 128.01,
+                mandatoryFee = 35.0,
+                currency = "USD",
+                depositHold = 100.0,
+            ),
+            TripEvent(
+                id = "lax",
+                kind = "hotel",
+                title = "Hampton LAX",
+                startDate = "2027-03-18",
+                endDate = "2027-03-19",
+                bookingStatus = "pay_later",
+                priceAmount = 86.0,
+                currency = "USD",
+                depositHold = 100.0,
+            ),
+            TripEvent(
+                id = "hollywood",
+                kind = "hotel",
+                title = "Hollywood Walk of Fame",
+                startDate = "2027-03-19",
+                endDate = "2027-03-20",
+                bookingStatus = "paid",
+                priceAmount = 64.19,
+                currency = "USD",
+                depositHold = 100.0,
+            ),
+        )
+
+        val ledger = summarizeTripLedger(events, java.time.LocalDate.of(2027, 3, 1), 3.0)
+        assertEquals(5, ledger.activeCount)
+        assertEquals(1, ledger.inactiveCount)
+        assertEquals(64.19, ledger.paidByCurrency["USD"]!!, 0.001)
+        assertEquals(42.63, ledger.dueByCurrency["EUR"]!!, 0.001)
+        assertEquals(43.91, ledger.dueWithBufferByCurrency["EUR"]!!, 0.001)
+        assertEquals(89.75, ledger.dueByCurrency["AUD"]!!, 0.001)
+        assertEquals(249.01, ledger.dueByCurrency["USD"]!!, 0.001)
+        assertNull(ledger.dueByCurrency["CNY"])
+        assertEquals(300.0, ledger.depositSumByCurrency["USD"]!!, 0.001)
+        assertEquals(200.0, ledger.depositPeakByCurrency["USD"]!!, 0.001)
+        assertEquals(1, ledger.deadlines.size)
+        assertEquals("ist", ledger.deadlines.single().eventId)
+        assertEquals(2, ledger.deadlines.single().daysLeft)
+        assertTrue(ledger.deadlines.single().urgent)
+
+        // Sanitizers & encrypted backup round-trip
+        assertNull(sanitizeTripCardLabel("4111 1111 1111 1111"))
+        assertEquals("Deposit", sanitizeTripCardLabel("Deposit"))
+        assertNull(sanitizeTripExternalUrl("javascript:alert(1)"))
+        assertEquals(0.25, parseShareFraction("1/4")!!, 0.0001)
+        assertEquals(emptyList<TripEvent>(), TripDocumentParser.parseDocumentBytes(byteArrayOf(1, 2, 3), "hilton.png", "image/png"))
+
+        val bundle = WalletBackupBundle(emptyList(), emptyList(), emptyList(), tripEvents = listOf(events[0], events[1]))
+        val back = WalletBackup.decode(WalletBackup.encode(bundle, "skyobs-rtw-passphrase-2027"), "skyobs-rtw-passphrase-2027")
+        assertEquals("pay_later", back.tripEvents[0].bookingStatus)
+        assertEquals(1.0, back.tripEvents[0].mandatoryFee!!, 0.001)
+        assertEquals("2027-03-03", back.tripEvents[0].freeCancelUntil)
+        assertEquals(0.25, back.tripEvents[1].personalShare!!, 0.0001)
+        assertEquals(150.0, back.tripEvents[1].depositHold!!, 0.001)
+    }
 }

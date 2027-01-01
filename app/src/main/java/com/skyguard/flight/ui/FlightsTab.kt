@@ -217,8 +217,11 @@ internal fun FlightsTab(
     val tripEvents by com.skyguard.flight.TripEventStore.observe(context).collectAsState()
     var showGroupDialog by rememberSaveable { mutableStateOf(false) }
     var showAddTripEvent by rememberSaveable { mutableStateOf(false) }
+    var editingTripEvent by remember { mutableStateOf<com.skyguard.flight.TripEvent?>(null) }
+    var showInactiveTripEvents by rememberSaveable { mutableStateOf(false) }
     var taxiEvent by remember { mutableStateOf<com.skyguard.flight.TripEvent?>(null) }
     var offlineDocPair by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var offlineImagePair by remember { mutableStateOf<Pair<String, java.io.File>?>(null) }
     if (showClientLinksManage) {
         com.skyguard.flight.ClientLinksDialog(onDismiss = { showClientLinksManage = false })
     }
@@ -238,10 +241,11 @@ internal fun FlightsTab(
             },
         )
     }
-    if (showAddTripEvent) {
+    if (showAddTripEvent || editingTripEvent != null) {
         AddTripEventDialog(
-            onDismiss = { showAddTripEvent = false },
-            onSaved = { showAddTripEvent = false },
+            initial = editingTripEvent,
+            onDismiss = { showAddTripEvent = false; editingTripEvent = null },
+            onSaved = { showAddTripEvent = false; editingTripEvent = null },
         )
     }
     taxiEvent?.let { ev ->
@@ -249,6 +253,9 @@ internal fun FlightsTab(
     }
     offlineDocPair?.let { (docTitle, docHtml) ->
         OfflineHtmlDocDialog(title = docTitle, html = docHtml, onDismiss = { offlineDocPair = null })
+    }
+    offlineImagePair?.let { (imgTitle, imgFile) ->
+        OfflineImageDocDialog(title = imgTitle, file = imgFile, onDismiss = { offlineImagePair = null })
     }
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -614,14 +621,29 @@ internal fun FlightsTab(
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
-                    tripEvents.forEach { ev ->
+                    item(key = "trip_ledger_summary") {
+                        TripLedgerSummaryCard(
+                            events = tripEvents,
+                            showInactive = showInactiveTripEvents,
+                            onToggleShowInactive = { showInactiveTripEvents = it },
+                        )
+                    }
+                    val visibleTripEvents = if (showInactiveTripEvents) tripEvents else tripEvents.filterNot { it.isInactive }
+                    visibleTripEvents.forEach { ev ->
                         item(key = "trip_ev_${ev.id}") {
                             TripEventCard(
                                 event = ev,
+                                onEdit = { editingTripEvent = ev },
                                 onDelete = { com.skyguard.flight.TripEventStore.delete(context, ev.id) },
                                 onShowTaxi = { taxiEvent = ev },
                                 onOpenDoc = { file, mime ->
-                                    openLocalTripDocument(context, file, mime) { t, h -> offlineDocPair = t to h }
+                                    openLocalTripDocument(
+                                        context,
+                                        file,
+                                        mime,
+                                        onShowHtml = { t, h -> offlineDocPair = t to h },
+                                        onShowImage = { t, f -> offlineImagePair = t to f },
+                                    )
                                 },
                             )
                         }
