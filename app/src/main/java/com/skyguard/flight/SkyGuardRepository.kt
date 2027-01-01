@@ -1361,10 +1361,14 @@ class SkyGuardRepository(context: Context) {
                     touchdownUtc = flight.touchdownUtc ?: fetched.touchdownUtc,
                     live = null
                 ) else fetched
+                val primaryUpdated = fetched !== flight &&
+                    fetched.hasRecognizedStatus &&
+                    fetched.statusIssue == null &&
+                    (fetched.statusUpdatedAt ?: 0L) >= now
                 // VariFlight Universal MCP participates in the regular status enrichment chain
-                // (never on radar-only ticks; gated by statusDue + 15-min cooldown unless forced).
+                // (never on radar-only ticks; avoids double paid calls when primary already filled active-window fields).
                 val (candidate, pollState) = if (skyLink == null && statusDue && keys.variFlightMcpDirect != null) {
-                    supplementVariFlightMcp(refreshed, now, stateAfterDue, force = force)
+                    supplementVariFlightMcp(refreshed, now, stateAfterDue, force = force, primaryUpdated = primaryUpdated)
                 } else refreshed to stateAfterDue
                 if (pollState != stateAfterDue) {
                     queried = true
@@ -1408,12 +1412,17 @@ class SkyGuardRepository(context: Context) {
         now: Long,
         pollState: FlightPollState,
         force: Boolean,
+        primaryUpdated: Boolean = false,
     ): Pair<TrackedFlight, FlightPollState> {
         val mcpCfg = keys.variFlightMcpDirect ?: return flight to pollState
-        if (flight.isDemo || flight.status == FlightStatus.CANCELED) return flight to pollState
+        if (!Feed.VARIFLIGHT_MCP.enabled || flight.isDemo || flight.status == FlightStatus.CANCELED) return flight to pollState
         if (flight.hasLandedAtDestination(now) && !flight.needsArrivalDetails(now)) return flight to pollState
+        if (!force && requestBudget.monthlyQuotaRows().firstOrNull { it.key == "variflight_mcp" }?.let { it.used >= it.limit } == true) {
+            return flight to pollState
+        }
         val gaps = flightDataGaps(flight, now)
-        if (!force && !gaps.needsScheduleOrStatus && !flight.needsArrivalDetails(now)) return flight to pollState
+        if (!gaps.needsScheduleOrStatus && !flight.needsArrivalDetails(now)) return flight to pollState
+        if (primaryUpdated && !gaps.needsGate && !gaps.needsAircraft && !gaps.needsBaggage) return flight to pollState
         if (!force && !isLiveWindow(flight) && !flight.needsArrivalDetails(now) && flight.hasRecognizedStatus) {
             return flight to pollState
         }

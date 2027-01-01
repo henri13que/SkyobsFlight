@@ -7,32 +7,53 @@ internal data class FlightDataGaps(
     val needsGate: Boolean,
     val needsAircraft: Boolean,
     val needsLive: Boolean,
+    val needsBaggage: Boolean = false,
 ) {
-    val needsScheduleOrStatus: Boolean get() = needsStatus || needsGate || needsAircraft
+    val needsScheduleOrStatus: Boolean get() = needsStatus || needsGate || needsAircraft || needsBaggage
     val any: Boolean get() = needsScheduleOrStatus || needsLive
 }
 
 internal fun flightDataGaps(flight: TrackedFlight, now: Long): FlightDataGaps {
-    if (flight.status == FlightStatus.CANCELED || flight.hasLandedAtDestination(now)) {
+    if (flight.status == FlightStatus.CANCELED) {
         return FlightDataGaps(
             needsStatus = false,
             needsGate = false,
             needsAircraft = false,
             needsLive = false,
+            needsBaggage = false,
         )
     }
+    if (flight.hasLandedAtDestination(now)) {
+        val anchor = flight.landingAnchor(now) ?: flight.arrival?.actualInstant?.toEpochMilli()
+        val needsBaggage = flight.arrival?.baggageBelt.isNullOrBlank() &&
+            anchor != null && now - anchor in 0..TimeUnit.MINUTES.toMillis(35)
+        return FlightDataGaps(
+            needsStatus = false,
+            needsGate = false,
+            needsAircraft = false,
+            needsLive = false,
+            needsBaggage = needsBaggage,
+        )
+    }
+    val depMs = flight.departure?.expectedInstant?.toEpochMilli()
+    val distant = depMs != null && depMs - now > TimeUnit.HOURS.toMillis(48)
+    val statusFreshMs = if (distant) TimeUnit.HOURS.toMillis(6) else TimeUnit.MINUTES.toMillis(5)
     val statusFresh = flight.hasRecognizedStatus &&
         flight.statusIssue == null &&
-        flight.statusUpdatedAt?.let { now - it in 0..TimeUnit.MINUTES.toMillis(5) } == true
+        flight.statusUpdatedAt?.let { now - it in 0..statusFreshMs } == true
     val depStarted = flight.hasDeparted(now)
-    val needsGate = !depStarted && flight.departure?.displayGate.isNullOrBlank()
-    val needsAircraft = flight.aircraftReg.isNullOrBlank()
+    val inGateWindow = !depStarted && (depMs == null || depMs - now <= TimeUnit.HOURS.toMillis(4))
+    val inAircraftWindow = depStarted || depMs == null || depMs - now <= TimeUnit.HOURS.toMillis(24)
+    val inLiveWindow = depStarted || depMs == null || depMs - now <= TimeUnit.HOURS.toMillis(2)
+    val needsGate = inGateWindow && flight.departure?.displayGate.isNullOrBlank()
+    val needsAircraft = inAircraftWindow && flight.aircraftReg.isNullOrBlank() && flight.effectiveModeS.isNullOrBlank()
     val liveFresh = flight.live?.let { now - it.fetchedAt in 0..TimeUnit.MINUTES.toMillis(2) } == true
     return FlightDataGaps(
         needsStatus = !statusFresh,
         needsGate = needsGate,
         needsAircraft = needsAircraft,
-        needsLive = !liveFresh,
+        needsLive = inLiveWindow && !liveFresh,
+        needsBaggage = false,
     )
 }
 

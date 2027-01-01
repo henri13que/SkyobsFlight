@@ -351,6 +351,32 @@ private fun VariFlightMcpSourceSettings(draft: ApiKeys, onChange: (ApiKeys) -> U
         color = SkyTheme.colors.accent,
     )
     CheckConnection(draft.variFlightMcpKey, enabled = cfg != null) { onCheck(probeDraft) }
+    if (!Edition.play) {
+        val scope = rememberCoroutineScope()
+        var catalogLoading by remember(draft.variFlightMcpKey) { mutableStateOf(false) }
+        var catalogText by remember(draft.variFlightMcpKey) { mutableStateOf("") }
+        OutlinedButton(
+            onClick = {
+                val targetCfg = cfg ?: return@OutlinedButton
+                catalogLoading = true
+                catalogText = ""
+                scope.launch {
+                    try {
+                        val report = com.skyguard.flight.VariFlightDirectClient.inspectCatalog(targetCfg)
+                        catalogText = if (report != null) com.skyguard.flight.formatMcpCatalogReport(report)
+                        else tr("Не удалось получить каталог инструментов MCP. Проверьте ключ и лимит.", "Could not load MCP tool catalog. Check your key and quota.")
+                    } finally { catalogLoading = false }
+                }
+            },
+            enabled = cfg != null && !catalogLoading,
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Text(if (catalogLoading) tr("Проверяю…", "Checking…") else tr("Проверить доступные инструменты MCP", "Check available MCP tools"))
+        }
+        if (catalogText.isNotBlank()) {
+            Text(catalogText, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.heading)
+        }
+    }
 }
 
 @Composable

@@ -99,6 +99,22 @@ internal object VariFlightDirectClient {
     private fun accountId(key: String) = java.security.MessageDigest.getInstance("SHA-256")
         .digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
 
+    internal suspend fun inspectCatalog(config: VariFlightDirectConfig): McpCatalogReport? {
+        val stream = config.streams.firstOrNull { it.isUniversal && it.endpoint == VARIFLIGHT_CN_MCP_URL } ?: return null
+        if (!Feed.VARIFLIGHT_MCP.enabled || Edition.play) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                insights.catalog(accountId(stream.key)) { method, params ->
+                    gate.withLock {
+                        if (!Feed.VARIFLIGHT_MCP.enabled) VariFlightDirectResult(null, 403)
+                        else executeSingle(stream.endpoint, stream.key, true, method, params, allowSessionInit = true)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
+    }
+
     internal suspend fun insight(config: VariFlightDirectConfig, kind: Insight, target: InsightTarget): Map<String,Double>? {
         val stream = config.streams.firstOrNull { it.isUniversal && it.endpoint == VARIFLIGHT_CN_MCP_URL } ?: return null
         if (!Feed.VARIFLIGHT_MCP.enabled || Edition.play) return null

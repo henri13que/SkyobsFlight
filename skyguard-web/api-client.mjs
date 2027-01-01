@@ -1,6 +1,6 @@
 import {feedOn,trackRequest,guideCopy} from './feed-settings.mjs'
 import {uiFormat} from './i18n.mjs'
-import {personalRequest,personalVersion,requestFor,validKey,endpointNames} from './personal-api.mjs'
+import {personalRequest,personalVersion,requestFor,validKey,endpointNames,MCP_CATALOG_GROUPS} from './personal-api.mjs'
 import {flight} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
 
@@ -17,7 +17,10 @@ function validateResult(provider,payload,args){
     [data.position?.lat,data.position?.lon,data.position?.at].every(Number.isFinite)
   if(provider==='skylink'&&args.reg)return data.hex===null||/^[0-9a-f]{6}$/.test(data.hex)
   if(provider==='yandex')return Array.isArray(data.list)&&data.list.every(x=>typeof x?.number==='string'&&typeof x.time==='string')
-  if(provider==='variflight_mcp'&&args.insight)return typeof (args.insight==='catalog'?data.plans:data.facts)==='object'
+  if(provider==='variflight_mcp'&&args.insight){
+    if(args.insight==='catalog')return typeof data.plans==='object'&&(!data.catalog||(Number.isFinite(data.catalog.total)&&Array.isArray(data.catalog.tools)))
+    return typeof data.facts==='object'
+  }
   if(!Array.isArray(data.rows))return false
   try{
     const expectedSources=provider==='skylink'?['SkyLink']:provider==='rapid'?['AeroDataBox']:provider==='variflight'||provider==='variflight_mcp'?['VariFlight','VariFlight MCP','VariFlight API']:['OAG']
@@ -107,6 +110,31 @@ async function countedSkyLink(request,clock,store){
     return result
   }catch{return unavailable(503,'storage')}
 }
+const vfQuotaKey='skyobs.vfmcp.budget.v1'
+export function vfMcpBudget(now=Date.now(),store=globalThis.localStorage){
+  let saved={}
+  try{saved=JSON.parse(store?.getItem(vfQuotaKey)||'{}')}catch{}
+  const limit=Number.isSafeInteger(saved.limit)&&saved.limit>0?saved.limit:100
+  const start=saved.start??null
+  const cycles=start===null?0:Math.max(0,Math.floor((now-start)/linkWindow))
+  return {start:start===null?null:start+cycles*linkWindow,limit,used:cycles?0:saved.used||0}
+}
+export function setVfMcpBudget(limit,used,now=Date.now(),store=globalThis.localStorage){
+  if(!Number.isSafeInteger(limit)||limit<1||limit>9999999||!Number.isSafeInteger(used)||used<0)throw Error('budget')
+  if(!store)throw Error('storage')
+  const b=vfMcpBudget(now,store)
+  store.setItem(vfQuotaKey,JSON.stringify({...b,limit,used,start:b.start??(used?now:null)}))
+  globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
+}
+function recordVfMcpCall(clock,store,status){
+  try{
+    store??=globalThis.localStorage
+    if(!store||status===401)return
+    const now=clock(),b=vfMcpBudget(now,store)
+    store.setItem(vfQuotaKey,JSON.stringify({...b,start:b.start??now,used:b.used+1}))
+    globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
+  }catch{}
+}
 export function skyLinkStage(r,now){
   if(r.demo||r.timeUnknown||/отмен|изменён маршрут|cancel|divert/i.test(r.status||''))return null
   if(r.arr?.actual||r.arrActual||/приземлился|прибыл|у гейта|landed|arrived/i.test(r.status||'')){
@@ -160,6 +188,7 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     const entry={task,until:Infinity}
     s.items.set(id,entry)
     const value=await task
+    if(provider==='variflight_mcp'&&value.error!=='disabled'&&value.error!=='local_limit')recordVfMcpCall(clock,budgetStore,value.status)
     if(s!==accounts.get(provider))return unavailable(409,'changed')
     if(args.insight&&[401,403].includes(value.status))s.blocked=value
     if(value.status===429&&value.error!=='skylink_budget')s.retry=clock()+Math.max(1,value.retry||60)*1000
@@ -171,6 +200,11 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
   }
   return {
     run,replace,
+    async mcpCatalog(){
+      const provider='variflight_mcp',account=accounts.get(provider)
+      if(!account.key||!feedOn(provider))return unavailable(403,'disabled')
+      return run(provider,{insight:'catalog'})
+    },
     async insight(kind,params){
       const provider='variflight_mcp',account=accounts.get(provider)
       if(!account.key||!feedOn(provider))return unavailable(403,'disabled')
@@ -254,6 +288,30 @@ export function positionText(provider,data,now=Date.now()){
 export function insightText(lang=getWebLang()){
   return {service:tr("Услуги на борту", "Onboard services", lang),punctual:tr("Пунктуальность рейса", "Flight punctuality", lang),operations:tr("Работа аэропорта", "Airport operations", lang),brief:tr("Сводка погоды в аэропорту", "Airport weather briefing", lang),wifi:'Wi-Fi',meal:tr("Питание на борту", "Meal on board", lang),rate:tr("Вовремя", "On time", lang),
     delay:tr("Средняя задержка (мин)", "Average delay (min)", lang),cancel:tr("Отменённые рейсы", "Cancelled flights", lang),visibility:tr("Видимость (м)", "Visibility (m)", lang),wind:tr("Ветер (м/с)", "Wind (m/s)", lang),temp:tr("Температура воздуха (°C)", "Air temperature (°C)", lang),yes:tr("Есть", "Available", lang),no:tr("Нет", "Not available", lang),empty:tr("Подходящих данных нет", "No matching data", lang),failed:tr("Запрос недоступен. Проверьте доступ и лимит.", "Request unavailable. Check access and quota.", lang),cost:tr("По одному запросу на кнопку и одна проверка доступа в начале.", "One request per button, plus an initial access check.", lang)}
+}
+export function classifyMcpCatalog(catalog){
+  const allow=new Set(MCP_CATALOG_GROUPS.flatMap(g=>g.tools))
+  const list=Array.isArray(catalog?.tools)?catalog.tools:Array.isArray(catalog)?catalog:[]
+  const available=new Set(list.filter(name=>allow.has(name)))
+  const total=Number.isFinite(catalog?.total)?catalog.total:list.length
+  return {totalTools:total,availableTools:available,supportedCount:available.size,supportedTotal:allow.size}
+}
+export function formatMcpCatalogReport(catalog,lang=getWebLang()){
+  const report=classifyMcpCatalog(catalog)
+  const titles={
+    status:tr("Статус и поиск рейсов", "Flight status & search", lang),
+    service:tr("Сервис и пунктуальность", "Service & punctuality", lang),
+    rotation:tr("Ротация борта и спецливреи", "Aircraft rotation & special liveries", lang),
+    airports:tr("Табло, сводки и памятки аэропортов", "Airport boards, ops & guides", lang),
+    tracks:tr("Траектория и маршруты", "Flight tracks & routes", lang),
+    recovery:tr("План Б: замены, цены и поезда", "Plan B: alternatives, fares & trains", lang),
+  }
+  const lines=[uiFormat(tr("Доступно %1$s из %2$s инструментов SkyObs (всего в MCP: %3$s)", "%1$s of %2$s SkyObs tools available (%3$s total in MCP)", lang),report.supportedCount,report.supportedTotal,report.totalTools)]
+  for(const group of MCP_CATALOG_GROUPS){
+    const count=group.tools.filter(t=>report.availableTools.has(t)).length
+    lines.push((count>0?'✓ ':'– ')+titles[group.id]+' ('+count+'/'+group.tools.length+')')
+  }
+  return lines.join('\n')
 }
 export function skyLinkFeedback(reason,lang=getWebLang()){
   const prefix='SkyLink · HTTP 200 · '

@@ -82,23 +82,120 @@ internal fun insightFacts(kind: Insight, result: JsonObject): Map<String, Double
     return facts
 }
 
+internal enum class McpCatalogGroup(val tools: List<String>) {
+    STATUS(listOf("getFlightStatus", "getFlightList")),
+    SERVICE(listOf("getFlightServiceProfile", "flightAnalyze")),
+    ROTATION(listOf("getAircraftRotation", "getFlightByAircraftNumber", "getFlightByPaintName")),
+    AIRPORTS(listOf("getAirportFlightBoard", "getAirportOperationOverview", "getAirportWeatherBriefing", "getAirportStrategy", "getAirportUrl", "getAirportInfoByCode", "getAirlineInfoByCode")),
+    TRACKS(listOf("getFlightTrackLine", "getFlightTrackDetail", "getRouteOperationSummary", "getRouteMapData")),
+    RECOVERY(listOf("getFlightTicketPrice", "flight_price_calendar", "getRoutePriceData", "getAirportLowPriceRoutes", "internationalNearbySuggest", "domesticPriceForecast", "intermodalTransferSearch", "domesticDirectTrainSearch", "trainDetail", "flight_product_detail"));
+
+    fun title(): String = when (this) {
+        STATUS -> tr("Статус и поиск рейсов", "Flight status & search")
+        SERVICE -> tr("Сервис и пунктуальность", "Service & punctuality")
+        ROTATION -> tr("Ротация борта и спецливреи", "Aircraft rotation & special liveries")
+        AIRPORTS -> tr("Табло, сводки и памятки аэропортов", "Airport boards, ops & guides")
+        TRACKS -> tr("Траектория и маршруты", "Flight tracks & routes")
+        RECOVERY -> tr("План Б: замены, цены и поезда", "Plan B: alternatives, fares & trains")
+    }
+}
+
+internal val MCP_SAFE_ALLOWLIST: Set<String> = McpCatalogGroup.entries.flatMapTo(linkedSetOf()) { it.tools }
+
+internal data class McpCatalogReport(val totalTools: Int, val availableTools: Set<String>) {
+    val supportedCount: Int get() = availableTools.size
+    val supportedTotal: Int get() = MCP_SAFE_ALLOWLIST.size
+}
+
+internal fun classifyMcpCatalog(toolNames: Collection<String>): McpCatalogReport =
+    McpCatalogReport(
+        totalTools = toolNames.size,
+        availableTools = toolNames.filterTo(linkedSetOf()) { it in MCP_SAFE_ALLOWLIST },
+    )
+
+internal fun formatMcpCatalogReport(report: McpCatalogReport): String = buildString {
+    append(
+        tr(
+            "Доступно %1\$s из %2\$s инструментов SkyObs (всего в MCP: %3\$s)",
+            "%1\$s of %2\$s SkyObs tools available (%3\$s total in MCP)",
+        ).format(java.util.Locale.ROOT, report.supportedCount, report.supportedTotal, report.totalTools),
+    )
+    for (group in McpCatalogGroup.entries) {
+        val count = group.tools.count { it in report.availableTools }
+        append('\n')
+        append(if (count > 0) "✓ " else "– ")
+        append(group.title())
+        append(" (")
+        append(count)
+        append('/')
+        append(group.tools.size)
+        append(')')
+    }
+}
+
 internal class InsightCache(private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Mutex()
     private var owner = ""
     private var blocked = 0L
     private var schemas = emptyMap<String,JsonObject>()
+    private var catalogReport: McpCatalogReport? = null
     private var expires = 0L
     private val entries = mutableMapOf<Pair<Insight,InsightTarget>,Pair<Long,Map<String,Double>>>()
 
-    suspend fun load(account: String, kind: Insight, target: InsightTarget,
-                     request: suspend (String,Map<String,Any>) -> VariFlightDirectResult<JsonObject>): Map<String,Double>? = lock.withLock {
+    private fun resetIfOwnerChanged(account: String) {
         if (account != owner) {
             owner=account
             entries.clear()
             schemas=emptyMap()
+            catalogReport=null
             expires=0
             blocked=0
         }
+    }
+
+    private suspend fun ensureCatalog(
+        instant: Long,
+        send: suspend (String, Map<String, Any>) -> JsonObject?,
+    ): Boolean {
+        if (instant < expires && catalogReport != null) return true
+        val result = send("tools/list", emptyMap()) ?: return false
+        val rawNames = mutableListOf<String>()
+        schemas = result.getAsJsonArray("tools")?.mapNotNull {
+            val obj = it.takeIf { e -> e.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val tool = obj["name"]?.takeIf { e -> e.isJsonPrimitive }?.asString ?: return@mapNotNull null
+            rawNames += tool
+            if (Insight.entries.none { i -> i.tool == tool }) return@mapNotNull null
+            tool to (obj.get("inputSchema")?.takeIf { e -> e.isJsonObject }?.asJsonObject ?: return@mapNotNull null)
+        }?.toMap().orEmpty()
+        catalogReport = classifyMcpCatalog(rawNames)
+        expires = now() + 86_400_000L
+        return true
+    }
+
+    suspend fun catalog(
+        account: String,
+        request: suspend (String, Map<String, Any>) -> VariFlightDirectResult<JsonObject>,
+    ): McpCatalogReport? = lock.withLock {
+        resetIfOwnerChanged(account)
+        val instant = now()
+        if (instant < expires && catalogReport != null) return@withLock catalogReport
+        if (instant < blocked) return@withLock null
+        suspend fun send(method: String, params: Map<String, Any>): JsonObject? {
+            val reply = request(method, params)
+            if (reply.value == null) blocked = now() + when (reply.statusCode) {
+                401, 403 -> 86_400_000L
+                429 -> 1_800_000L
+                else -> 60_000L
+            }
+            return reply.value
+        }
+        if (!ensureCatalog(instant, ::send)) return@withLock null
+        catalogReport
+    }
+
+    suspend fun load(account: String, kind: Insight, target: InsightTarget,
+                     request: suspend (String,Map<String,Any>) -> VariFlightDirectResult<JsonObject>): Map<String,Double>? = lock.withLock {
+        resetIfOwnerChanged(account)
         val id=kind to target
         val instant=now()
         entries.entries.removeAll { it.value.first <= instant }
@@ -113,16 +210,7 @@ internal class InsightCache(private val now: () -> Long = System::currentTimeMil
             }
             return reply.value
         }
-        if(instant>=expires){
-            val result=send("tools/list",emptyMap()) ?: return@withLock null
-            schemas=result.getAsJsonArray("tools")?.mapNotNull {
-                val obj=it.asJsonObject
-                val tool=obj["name"]?.asString ?: return@mapNotNull null
-                if(Insight.entries.none { i -> i.tool == tool }) return@mapNotNull null
-                tool to (obj.getAsJsonObject("inputSchema") ?: return@mapNotNull null)
-            }?.toMap().orEmpty()
-            expires=now()+86_400_000L
-        }
+        if (!ensureCatalog(instant, ::send)) return@withLock null
         val args=schemas[kind.tool]?.let { insightArgs(it,target) } ?: return@withLock null
         val result=send("tools/call",mapOf("name" to kind.tool,"arguments" to args)) ?: return@withLock null
         val facts=insightFacts(kind,result)

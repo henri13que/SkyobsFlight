@@ -46,6 +46,60 @@ class FlightBoostTest {
     }
 
     @Test
+    fun distantFlightAndKnownHexSkipUnnecessaryPaidFields() {
+        val now = Instant.parse("2026-12-23T10:00:00Z").toEpochMilli()
+        val distant = TrackedFlight(
+            id = "f4",
+            flightNumber = "TK414",
+            status = FlightStatus.EXPECTED,
+            statusUpdatedAt = now - 2 * 3_600_000L, // 2h ago is fresh for >48h distant flight
+            departure = FlightEndpoint(iata = "VKO", scheduledUtc = "2026-12-27T10:00:00Z"),
+            arrival = FlightEndpoint(iata = "IST", scheduledUtc = "2026-12-27T14:30:00Z"),
+        )
+        val distantGaps = flightDataGaps(distant, now)
+        assertFalse(distantGaps.needsStatus)
+        assertFalse(distantGaps.needsGate)
+        assertFalse(distantGaps.needsAircraft)
+        assertFalse(distantGaps.needsLive)
+        assertFalse(distantGaps.any)
+
+        val nearWithHex = TrackedFlight(
+            id = "f5",
+            flightNumber = "TK414",
+            status = FlightStatus.EXPECTED,
+            statusUpdatedAt = now - 60_000L,
+            aircraftModeS = "4ba9c1",
+            departure = FlightEndpoint(iata = "VKO", scheduledUtc = "2026-12-23T16:00:00Z"), // T-6h (>4h gate window)
+            arrival = FlightEndpoint(iata = "IST", scheduledUtc = "2026-12-23T20:30:00Z"),
+        )
+        val nearGaps = flightDataGaps(nearWithHex, now)
+        assertFalse(nearGaps.needsGate)
+        assertFalse(nearGaps.needsAircraft)
+        assertFalse(nearGaps.needsLive)
+        assertFalse(nearGaps.any)
+    }
+
+    @Test
+    fun postArrivalMissingBaggageBeltFlagsWithin35mWindowOnly() {
+        val now = Instant.parse("2026-12-23T15:10:00Z").toEpochMilli()
+        val justLanded = TrackedFlight(
+            id = "f6",
+            flightNumber = "TK414",
+            status = FlightStatus.ARRIVED,
+            departure = FlightEndpoint(iata = "VKO", scheduledUtc = "2026-12-23T10:00:00Z", actualUtc = "2026-12-23T10:05:00Z"),
+            arrival = FlightEndpoint(iata = "IST", scheduledUtc = "2026-12-23T14:55:00Z", actualUtc = "2026-12-23T15:00:00Z"),
+        )
+        val activeBaggage = flightDataGaps(justLanded, now)
+        assertTrue(activeBaggage.needsBaggage)
+        assertTrue(activeBaggage.needsScheduleOrStatus)
+        assertFalse(activeBaggage.needsLive)
+
+        val expiredBaggage = flightDataGaps(justLanded, now + 40 * 60_000L)
+        assertFalse(expiredBaggage.needsBaggage)
+        assertFalse(expiredBaggage.any)
+    }
+
+    @Test
     fun diffBoostFieldsAndSummaryReportExactAdditions() {
         val before = TrackedFlight(
             id = "f3",
