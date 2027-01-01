@@ -152,6 +152,8 @@ export function skyLinkStage(r,now){
 
 export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
   const accounts=new Map(endpointNames.map(name=>[name,session()]))
+  const insightMemo=new Map()
+  const insightMemoKey=(kind,params)=>[kind,params?.station||'',params?.number||'',params?.date||'',params?.from||'',params?.to||''].join('|')
   function replace(provider,key,mode){
     const old=accounts.get(provider)
     if(!old||!['gateway','direct'].includes(mode)||key&&!validKey(provider,key))throw Error('credential')
@@ -159,6 +161,7 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     const fresh=session()
     if(old.key===key){fresh.calls=old.calls;fresh.retry=old.retry}
     old.items.clear()
+    if(provider==='variflight_mcp')insightMemo.clear()
     accounts.set(provider,{...fresh,key,mode})
   }
   async function run(provider,args){
@@ -193,7 +196,10 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     if(args.insight&&[401,403].includes(value.status))s.blocked=value
     if(value.status===429&&value.error!=='skylink_budget')s.retry=clock()+Math.max(1,value.retry||60)*1000
     if(value.error)s.items.delete(id)
-    else if(args.insight)entry.until=clock()+(args.station?1800000:86400000)
+    else if(args.insight){
+      entry.until=clock()+(args.station?1800000:86400000)
+      if(args.insight!=='catalog'&&value.data?.facts)insightMemo.set(insightMemoKey(args.insight,args),{facts:value.data.facts,until:entry.until})
+    }
     else entry.until=clock()+(provider==='skylink'&&args.reg?86400000:['sky','adsb'].includes(provider)?15000:provider==='rapid'?120000:60000)
     s.last=value
     return value
@@ -214,11 +220,15 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
       if(!plan)return catalog.error?catalog:unavailable(422,'unsupported')
       return run(provider,{...params,insight:kind,plan})
     },
+    peekInsight(kind,params){
+      const hit=insightMemo.get(insightMemoKey(kind,params))
+      return hit&&hit.until>clock()?hit.facts:null
+    },
     has:provider=>!!accounts.get(provider)?.key,
     // Used only for Telegram SecureStorage on explicit user action.
     forDevice:provider=>accounts.get(provider)?.key||'',
     mode:provider=>accounts.get(provider)?.mode,
-    clear(provider){const old=accounts.get(provider);old?.items.clear();accounts.set(provider,session())},
+    clear(provider){const old=accounts.get(provider);old?.items.clear();if(provider==='variflight_mcp')insightMemo.clear();accounts.set(provider,session())},
     access(provider){
       const s=accounts.get(provider)
       if(!s.key&&!['sky','adsb'].includes(provider))return 'missing'

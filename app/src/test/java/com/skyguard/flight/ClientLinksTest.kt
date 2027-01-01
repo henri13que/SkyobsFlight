@@ -97,4 +97,58 @@ class ClientLinksTest {
         assertNull(fields["photoPage"])
         assertNull(fields["license"])
     }
+
+    @Test
+    fun clientConciergeSnapshotIncludesInsightsInboundWeatherTipAndTzShift() {
+        val inbound = TrackedFlight(
+            id = "in1",
+            flightNumber = "AF187",
+            aircraftReg = "F-HTYD",
+            aircraftModeS = "39cf0d",
+            departure = FlightEndpoint(
+                iata = "NRT",
+                timeZoneId = "Asia/Tokyo",
+                scheduledUtc = "2026-10-08T22:00:00Z",
+            ),
+            arrival = FlightEndpoint(
+                iata = "CDG",
+                timeZoneId = "Europe/Paris",
+                scheduledUtc = "2026-10-09T09:00:00Z",
+                revisedUtc = "2026-10-09T09:30:00Z",
+            ),
+            status = FlightStatus.EN_ROUTE,
+            lastUpdated = now - 30_000L,
+        )
+        val mainFlight = baseFlight().copy(
+            aircraftModeS = "39cf0d",
+            depWeather = AirportWeatherSummary(iata = "CDG", tempC = 22, weatherDescription = "Clear", windMs = 3),
+            arrWeather = AirportWeatherSummary(iata = "HKG", tempC = 12, weatherDescription = "Light rain", windMs = 5),
+        )
+        val concierge = mainFlight.clientConciergeSnapshot(
+            now = now,
+            all = listOf(mainFlight, inbound),
+            serviceFacts = mapOf("wifi" to 1.0, "meal" to 1.0),
+            punctualFacts = mapOf("rate" to 88.4, "delay" to 12.2),
+            operationsFacts = mapOf("rate" to 81.0, "cancel" to 3.0),
+        )!!
+
+        assertEquals(true, concierge["wifi"])
+        assertEquals(true, concierge["meal"])
+        assertEquals(88, concierge["onTimePct"])
+        assertEquals(12, concierge["avgDelayMin"])
+        assertEquals(81, concierge["airportOnTimePct"])
+        assertEquals(3, concierge["airportCancelled"])
+        assertEquals("AF187", concierge["inboundNumber"])
+        assertEquals("NRT", concierge["inboundFrom"])
+        assertEquals(30, concierge["inboundDelayMin"])
+        assertEquals("rain", concierge["arrivalTip"])
+        assertEquals(360, concierge["tzShiftMin"])
+
+        val fields = mainFlight.clientFields(now, listOf(mainFlight, inbound))
+        @Suppress("UNCHECKED_CAST")
+        val attached = fields["concierge"] as? Map<String, Any>
+        assertEquals("AF187", attached?.get("inboundNumber"))
+        assertEquals("rain", attached?.get("arrivalTip"))
+        assertFalse(fields.containsKey("pnr"))
+    }
 }

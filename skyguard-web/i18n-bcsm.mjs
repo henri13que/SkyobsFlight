@@ -1057,3 +1057,165 @@ Object.assign(BCSM_PACKS["cnr-Cyrl"], {
   "Check available MCP tools": "Провјери доступне MCP алате",
   "Could not load MCP tool catalog. Check your key and quota.": "Није могуће учитати каталог MCP алата. Провјерите кључ и квоту."
 })
+
+Object.assign(BCSM_PACKS["hr"], {
+  "All flights": "Svi letovi",
+  "Client links": "Poveznice klijenata",
+  "Active routes: %1$s · links: %2$s": "Aktivne rute: %1$s · poveznice: %2$s",
+  "Revoke / manage": "Opozovi / upravljaj",
+  "No active client links yet": "Još nema aktivnih poveznica za klijente",
+  "Open any flight and tap “Client tracking” to create a link with automatic alerts.": "Otvorite bilo koji let i dodirnite „Praćenje za klijenta“ za izradu poveznice s automatskim obavijestima.",
+  "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)": "Automatske obavijesti klijentu (VariFlight MCP / OAG · samo ako se klijent pretplati)",
+  "Auto alerts": "Auto-obavijesti",
+  "Automatic alerts enabled": "Automatske obavijesti uključene",
+  "Automatic alerts turned off": "Automatske obavijesti isključene",
+  "Could not update the alert setting": "Nije moguće ažurirati postavku obavijesti",
+  "Subscribed": "Pretplaćen",
+  "Not subscribed": "Nije pretplaćen",
+  "Update client": "Ažuriraj klijentu",
+  "Open flight": "Otvori let",
+  "Manage": "Upravljaj",
+  "cancelled": "otkazano",
+  "on time": "na vrijeme",
+  "Time difference": "Vremenska razlika"
+})
+
+Object.assign(BCSM_PACKS["bs"], {
+  "All flights": "Svi letovi",
+  "Client links": "Linkovi klijenata",
+  "Active routes: %1$s · links: %2$s": "Aktivne rute: %1$s · linkovi: %2$s",
+  "Revoke / manage": "Opozovi / upravljaj",
+  "No active client links yet": "Još nema aktivnih linkova za klijente",
+  "Open any flight and tap “Client tracking” to create a link with automatic alerts.": "Otvorite bilo koji let i dodirnite „Praćenje za klijenta“ da napravite link sa automatskim obavještenjima.",
+  "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)": "Automatska obavještenja klijentu (VariFlight MCP / OAG · samo ako se klijent pretplati)",
+  "Auto alerts": "Auto-obavještenja",
+  "Automatic alerts enabled": "Automatska obavještenja uključena",
+  "Automatic alerts turned off": "Automatska obavještenja isključena",
+  "Could not update the alert setting": "Nije moguće ažurirati postavku obavještenja",
+  "Subscribed": "Pretplaćen",
+  "Not subscribed": "Nije pretplaćen",
+  "Update client": "Ažuriraj klijentu",
+  "Open flight": "Otvori let",
+  "Manage": "Upravljaj",
+  "cancelled": "otkazano",
+  "on time": "na vrijeme",
+  "Time difference": "Vremenska razlika"
+})
+
+Object.assign(BCSM_PACKS["sr-Latn"], {
+  "All flights": "Svi letovi",
+  "Client links": "Linkovi klijenata",
+  "Active routes: %1$s · links: %2$s": "Aktivne rute: %1$s · linkovi: %2$s",
+  "Revoke / manage": "Opozovi / upravljaj",
+  "No active client links yet": "Još nema aktivnih linkova za klijente",
+  "Open any flight and tap “Client tracking” to create a link with automatic alerts.": "Otvorite bilo koji let i dodirnite „Praćenje za klijenta“ da napravite link sa automatskim obaveštenjima.",
+  "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)": "Automatska obaveštenja klijentu (VariFlight MCP / OAG · samo ako se klijent pretplati)",
+  "Auto alerts": "Auto-obaveštenja",
+  "Automatic alerts enabled": "Automatska obaveštenja uključena",
+  "Automatic alerts turned off": "Automatska obaveštenja isključena",
+  "Could not update the alert setting": "Nije moguće ažurirati podešavanje obaveštenja",
+  "Subscribed": "Pretplaćen",
+  "Not subscribed": "Nije pretplaćen",
+  "Update client": "Ažuriraj klijentu",
+  "Open flight": "Otvori let",
+  "Manage": "Upravljaj",
+  "cancelled": "otkazano",
+  "on time": "na vreme",
+  "Time difference": "Vremenska razlika"
+})
+
+Object.assign(BCSM_PACKS["sr"], {
+  "All flights": "Сви летови",
+  "Client links": "Линкови клијената",
+  "Active routes: %1$s · links: %2$s": "Активне руте: %1$s · линкови: %2$s",
+  "Revoke / manage": "Опозови / управљај",
+  "No active client links yet": "Још нема активних линкова за клијенте",
+  "Open any flight and tap “Client tracking” to create a link with automatic alerts.": "Отворите било који лет и додирните „Праћење за клијента“ да направите линк са аутоматским обавештењима.",
+  "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)": "Аутоматска обавештења клијенту (VariFlight MCP / OAG · само ако се клијент претплати)",
+  "Auto alerts": "Ауто-обавештења",
+  "Automatic alerts enabled": "Аутоматска обавештења укључена",
+  "Automatic alerts turned off": "Аутоматска обавештења искључена",
+  "Could not update the alert setting": "Није могуће ажурирати подешавање обавештења",
+  "Subscribed": "Претплаћен",
+  "Not subscribed": "Није претплаћен",
+  "Update client": "Ажурирај клијенту",
+  "Open flight": "Отвори лет",
+  "Manage": "Управљај",
+  "cancelled": "отказано",
+  "on time": "на време",
+  "Time difference": "Временска разлика"
+})
+
+Object.assign(BCSM_PACKS["cnr-Latn"], {
+  "All flights": "Svi letovi",
+  "Client links": "Linkovi klijenata",
+  "Active routes: %1$s · links: %2$s": "Aktivne rute: %1$s · linkovi: %2$s",
+  "Revoke / manage": "Opozovi / upravljaj",
+  "No active client links yet": "Još nema aktivnih linkova za klijente",
+  "Open any flight and tap “Client tracking” to create a link with automatic alerts.": "Otvorite bilo koji let i dodirnite „Praćenje za klijenta“ da napravite link sa automatskim obavještenjima.",
+  "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)": "Automatska obavještenja klijentu (VariFlight MCP / OAG · samo ako se klijent pretplati)",
+  "Auto alerts": "Auto-obavještenja",
+  "Automatic alerts enabled": "Automatska obavještenja uključena",
+  "Automatic alerts turned off": "Automatska obavještenja isključena",
+  "Could not update the alert setting": "Nije moguće ažurirati podešavanje obavještenja",
+  "Subscribed": "Pretplaćen",
+  "Not subscribed": "Nije pretplaćen",
+  "Update client": "Ažuriraj klijentu",
+  "Open flight": "Otvori let",
+  "Manage": "Upravljaj",
+  "cancelled": "otkazano",
+  "on time": "na vrijeme",
+  "Time difference": "Vremenska razlika"
+})
+
+Object.assign(BCSM_PACKS["cnr-Cyrl"], {
+  "All flights": "Сви летови",
+  "Client links": "Линкови клијената",
+  "Active routes: %1$s · links: %2$s": "Активне руте: %1$s · линкови: %2$s",
+  "Revoke / manage": "Опозови / управљај",
+  "No active client links yet": "Још нема активних линкова за клијенте",
+  "Open any flight and tap “Client tracking” to create a link with automatic alerts.": "Отворите било који лет и додирните „Праћење за клијента“ да направите линк са аутоматским обавјештењима.",
+  "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)": "Аутоматска обавјештења клијенту (VariFlight MCP / OAG · само ако се клијент претплати)",
+  "Auto alerts": "Ауто-обавјештења",
+  "Automatic alerts enabled": "Аутоматска обавјештења укључена",
+  "Automatic alerts turned off": "Аутоматска обавјештења искључена",
+  "Could not update the alert setting": "Није могуће ажурирати подешавање обавјештења",
+  "Subscribed": "Претплаћен",
+  "Not subscribed": "Није претплаћен",
+  "Update client": "Ажурирај клијенту",
+  "Open flight": "Отвори лет",
+  "Manage": "Управљај",
+  "cancelled": "отказано",
+  "on time": "на вријеме",
+  "Time difference": "Временска разлика"
+})
+
+Object.assign(BCSM_PACKS["hr"], {
+  "min": "min",
+  "Check that the data is up to date": "Provjerite jesu li podaci ažurni"
+})
+
+Object.assign(BCSM_PACKS["bs"], {
+  "min": "min",
+  "Check that the data is up to date": "Provjerite jesu li podaci ažurni"
+})
+
+Object.assign(BCSM_PACKS["sr-Latn"], {
+  "min": "min",
+  "Check that the data is up to date": "Proverite da li su podaci ažurni"
+})
+
+Object.assign(BCSM_PACKS["sr"], {
+  "min": "мин",
+  "Check that the data is up to date": "Проверите да ли су подаци ажурни"
+})
+
+Object.assign(BCSM_PACKS["cnr-Latn"], {
+  "min": "min",
+  "Check that the data is up to date": "Provjerite jesu li podaci ažurni"
+})
+
+Object.assign(BCSM_PACKS["cnr-Cyrl"], {
+  "min": "мин",
+  "Check that the data is up to date": "Провјерите јесу ли подаци ажурни"
+})

@@ -1269,3 +1269,168 @@ test('previously shared SU 6xxx links display Rossiya and keep the marketing num
   }
  }finally{globalThis.document=prev}
 })
+
+test('4.0.46: inspect exposes non-PII subscription flags and op=boost toggles autonomous alerts',async()=>{
+ const {call,db}=await fixture({BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+ assert.equal((await call({op:'create',owner,token,code,card,boardingBoost:true})).status,200)
+ const before=await call({op:'inspect',owner,token})
+ assert.equal(before.status,200)
+ assert.equal(before.subscribed,false)
+ assert.equal(before.telegramSubscribed,false)
+ assert.equal(before.whatsappSubscribed,false)
+ assert.equal(before.autoNotify,true)
+ assert.equal(before.chat,undefined)
+ assert.equal(before.wa_phone,undefined)
+ db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'999888')
+ const after=await call({op:'inspect',owner,token})
+ assert.equal(after.subscribed,true)
+ assert.equal(after.telegramSubscribed,true)
+ assert.equal(after.whatsappSubscribed,false)
+ assert.equal(after.chat,undefined)
+ const toggledOff=await call({op:'boost',owner,boardingBoost:false})
+ assert.equal(toggledOff.status,200)
+ assert.equal(toggledOff.boardingBoost,false)
+ assert.equal((await call({op:'inspect',owner,token})).autoNotify,false)
+ const toggledOn=await call({op:'boost',owner,boardingBoost:true})
+ assert.equal(toggledOn.status,200)
+ assert.equal(toggledOn.boardingBoost,true)
+})
+
+test('4.0.46: runAutoPoll drives subscribed flights autonomously via VariFlight MCP including +35m baggage belt, with 0 spend when unsubscribed',async()=>{
+ const dep=Date.UTC(2026,11,23,15,0),arr=Date.UTC(2026,11,23,19,0)
+ const {call,env,db}=await fixture({VARIFLIGHT_MCP_KEY:'vf_usr_test_autonomous_key_123456',AUTO_POLL_DAILY_CAP:'20'})
+ const legCard={number:'TK414',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:dep,arrival:arr,updated:dep-5*3600000,status:'По расписанию'}
+ assert.equal((await call({op:'create',owner,token,code,card:legCard,boardingBoost:true},dep-5*3600000)).status,200)
+ let vfCalls=0
+ const makeVf=(row)=>async(_url,init)=>{
+  const body=JSON.parse(init.body)
+  if(body.method==='initialize')return new Response(JSON.stringify({jsonrpc:'2.0',id:1,result:{}}),{status:200,headers:{'mcp-session-id':'sid-1','content-type':'application/json'}})
+  vfCalls++
+  return Response.json({jsonrpc:'2.0',id:1,result:{content:[{type:'text',text:JSON.stringify({data:[{
+   FlightNo:'TK414',FlightDepcode:'VKO',FlightArrcode:'IST',
+   FlightDeptimePlanDate:'2026-12-23 18:00:00',FlightArrtimePlanDate:'2026-12-23 22:00:00',
+   ...row
+  }]})}]}})
+ }
+ // 0 subscribers -> 0 VariFlight MCP queries!
+ const rUnsub=await runAutoPoll(env.AGENT_DB,env,dep-2*3600000,makeVf({FlightState:'Schedule',BoardGate:'C9'}),async()=>true)
+ assert.equal(rUnsub.polled,0)
+ assert.equal(vfCalls,0)
+
+ // Subscribe client -> full autonomous lifecycle via VariFlight MCP (no OAG_KEY!)
+ db.prepare('INSERT INTO notes(viewer,chat,lang) VALUES(?,?,?)').run(await agentDigest(token),'777','ru')
+ const sent=[]
+ const fakeSend=async(_e,chat,text)=>{sent.push({chat,text});return true}
+
+ // 1) T-2h: gate C9 appears -> alert sent
+ const rGate=await runAutoPoll(env.AGENT_DB,env,dep-2*3600000,makeVf({FlightState:'Schedule',BoardGate:'C9'}),fakeSend)
+ assert.equal(rGate.vfPolled,1)
+ assert.equal(rGate.notified,1)
+ assert.match(sent[0].text,/Выход: C9/)
+
+ // 2) T-10m: actual departure -> takeoff alert sent
+ const rDep=await runAutoPoll(env.AGENT_DB,env,dep-10*60000,makeVf({FlightState:'Take off',BoardGate:'C9',FlightDeptimeDate:'2026-12-23 18:02:00'}),fakeSend)
+ assert.equal(rDep.vfPolled,1)
+ assert.equal(rDep.notified,1)
+ assert.match(sent[1].text,/вылетел в/)
+
+ // 3) ETA-5m: landed without baggage yet -> arrival alert sent
+ const rArr=await runAutoPoll(env.AGENT_DB,env,arr-5*60000,makeVf({FlightState:'Arrival',FlightDeptimeDate:'2026-12-23 18:02:00',FlightArrtimeDate:'2026-12-23 21:54:00'}),fakeSend)
+ assert.equal(rArr.vfPolled,1)
+ assert.equal(rArr.notified,1)
+ assert.match(sent[2].text,/прибыл в/)
+
+ // 4) arrActual + 15m: baggage belt appears -> baggage belt alert sent ONCE
+ const rBelt=await runAutoPoll(env.AGENT_DB,env,arr+10*60000,makeVf({FlightState:'Arrival',FlightDeptimeDate:'2026-12-23 18:02:00',FlightArrtimeDate:'2026-12-23 21:54:00',BaggageID:'14'}),fakeSend)
+ assert.equal(rBelt.vfPolled,1)
+ assert.equal(rBelt.notified,1)
+ assert.match(sent[3].text,/Багаж: лента 14/)
+
+ // 5) arrActual + 25m: baggage belt already known -> 0 further queries
+ const rDone=await runAutoPoll(env.AGENT_DB,env,arr+20*60000,makeVf({FlightState:'Arrival',BaggageID:'14'}),fakeSend)
+ assert.equal(rDone.polled,0)
+})
+
+test('4.0.46: Pro concierge snapshot sanitizes PII and localizes cleanly in /track and Telegram T-5h brief across all 10 locales',async()=>{
+ const {publicFlight,formatPre5hBriefText}=await import('./agent-api.mjs')
+ const {showTracking,listActiveStreams}=await import('./agent.mjs')
+ const {SUPPORTED_LANGS}=await import('./i18n.mjs')
+ const {createPersonalClient}=await import('./api-client.mjs')
+
+ const clean=publicFlight({
+  ...card,
+  concierge:{
+   wifi:true,meal:true,onTimePct:87.6,avgDelayMin:14.2,
+   airportOnTimePct:82,airportCancelled:3,
+   inboundNumber:'tk 413',inboundFrom:'ist',inboundDelayMin:25,
+   arrivalTip:'rain',tzShiftMin:180,
+   pnr:'SECRET_PNR',evil:'<script>',
+  }
+ },now)
+ assert.deepEqual(clean.concierge,{
+  wifi:true,meal:true,onTimePct:88,avgDelayMin:14,
+  airportOnTimePct:82,airportCancelled:3,
+  inboundNumber:'TK413',inboundFrom:'IST',inboundDelayMin:25,
+  arrivalTip:'rain',tzShiftMin:180,
+ })
+
+ const cat={airports:{CDG:['Paris','CDG','Europe/Paris'],IST:['Istanbul','IST','Europe/Istanbul']},airlines:{}}
+ const prevDoc=globalThis.document
+ try{
+  for(const lang of SUPPORTED_LANGS){
+   const fields=[]
+   const node=()=>({append(el){fields.push(el)},prepend(el){fields.push(el)},style:{setProperty(){}}})
+   globalThis.document={createElement:node}
+   showTracking(node(),clean,cat,'Pro Agent',true,{lang,logos:false,map:false})
+   const txt=fields.map(e=>e.textContent).join(' | ')
+   assert.match(txt,/Wi-Fi/,lang)
+   assert.match(txt,/88%/,lang)
+   assert.match(txt,/TK413 \(IST\)/,lang)
+   assert.match(txt,/\+3:00/,lang)
+   if(!['ru','sr','cnr-Cyrl'].includes(lang)){
+    assert.doesNotMatch(txt,/[А-Яа-яЁё]/,`no stray Cyrillic in ${lang}: ${txt}`)
+   }
+   const brief=formatPre5hBriefText(clean,lang)
+   assert.match(brief,/Wi-Fi/,lang)
+   assert.match(brief,/88%/,lang)
+   assert.match(brief,/TK413 \(IST\)/,lang)
+   assert.match(brief,/\+3:00/,lang)
+   if(!['ru','sr','cnr-Cyrl'].includes(lang)){
+    assert.doesNotMatch(brief,/[А-Яа-яЁё]/,`no stray Cyrillic in bot brief ${lang}: ${brief}`)
+   }
+  }
+ }finally{globalThis.document=prevDoc}
+
+ // listActiveStreams filters expired entries and sorts newest first
+ const prevStore=globalThis.localStorage
+ const storeMap=new Map([
+  ['skyobs-stream-1/OLD/A/B/1',JSON.stringify({owner,links:[token],expires:now-1000,published:now-5000,previous:'{}'})],
+  ['skyobs-stream-1/A1/CDG/IST/1',JSON.stringify({owner,links:[token],expires:now+86400000,published:now-2000,previous:'{"number":"A1"}'})],
+  ['skyobs-stream-1/B2/VKO/IST/2',JSON.stringify({owner,links:[token,second],expires:now+86400000,published:now-500,previous:'{"number":"B2"}'})],
+ ])
+ globalThis.localStorage={
+  get length(){return storeMap.size},
+  key(i){return [...storeMap.keys()][i]??null},
+  getItem(k){return storeMap.get(k)??null},
+ }
+ try{
+  const list=listActiveStreams(now)
+  assert.equal(list.length,2)
+  assert.equal(list[0].card.number,'B2')
+  assert.equal(list[1].card.number,'A1')
+ }finally{globalThis.localStorage=prevStore}
+
+ // createPersonalClient.peekInsight reads cached facts at 0 network calls
+ let hits=0
+ const c=createPersonalClient(async(_u,init)=>{
+  hits++
+  const b=JSON.parse(init.body)
+  return Response.json({result:b.method==='tools/list'?{tools:[{name:'getFlightServiceProfile',inputSchema:{type:'object',properties:{fnum:{type:'string'}},required:['fnum']}}]}:{structuredContent:{hasWifi:true,hasMeal:false}}})
+ },()=>now)
+ c.replace('variflight_mcp','vf_usr_test_key_1234567890','direct')
+ assert.equal(c.peekInsight('service',{number:'TK414',from:'VKO',to:'IST',date:'2026-12-23'}),null)
+ await c.insight('service',{number:'TK414',from:'VKO',to:'IST',date:'2026-12-23'})
+ const callsBeforePeek=hits
+ assert.deepEqual(c.peekInsight('service',{number:'TK414',from:'VKO',to:'IST',date:'2026-12-23'}),{wifi:true,meal:false})
+ assert.equal(hits,callsBeforePeek)
+})

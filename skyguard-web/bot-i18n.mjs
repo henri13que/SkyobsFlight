@@ -840,3 +840,93 @@ Object.assign(BOT_PACK["sr-Latn"], {"Arriving flight: ": "Dolazni let: "})
 Object.assign(BOT_PACK["sr"], {"Arriving flight: ": "Долазни лет: "})
 Object.assign(BOT_PACK["de"], {"Arriving flight: ": "Ankommender Flug: "})
 Object.assign(BOT_PACK["es"], {"Arriving flight: ": "Vuelo de llegada: "})
+
+// 4.0.46 Pro Concierge highlights in Pre-5h brief
+Object.assign(BOT_PACK["hr"], {
+  "Meal on board": "Obrok na letu",
+  "On time: ": "Na vrijeme: ",
+  " min": " min",
+  "Inbound aircraft: ": "Dolazni zrakoplov: ",
+  "Bring a raincoat": "Ponesite kabanicu",
+  "Pack a warm layer": "Ponesite topliju odjeću",
+  "Bring a windbreaker": "Ponesite vjetrovku",
+  "Dress for warmer weather": "Obucite se lakše",
+  "Time difference: ": "Vremenska razlika: ",
+})
+Object.assign(BOT_PACK["bs"], {
+  "Meal on board": "Obrok u avionu",
+  "On time: ": "Na vrijeme: ",
+  " min": " min",
+  "Inbound aircraft: ": "Dolazni avion: ",
+  "Bring a raincoat": "Ponesite kabanicu",
+  "Pack a warm layer": "Ponesite topliju odjeću",
+  "Bring a windbreaker": "Ponesite vjetrovku",
+  "Dress for warmer weather": "Obucite se lakše",
+  "Time difference: ": "Vremenska razlika: ",
+})
+Object.assign(BOT_PACK["cnr-Latn"], {
+  "Meal on board": "Obrok u avionu",
+  "On time: ": "Na vrijeme: ",
+  " min": " min",
+  "Inbound aircraft: ": "Dolazni avion: ",
+  "Bring a raincoat": "Ponesite kabanicu",
+  "Pack a warm layer": "Ponesite topliju odjeću",
+  "Bring a windbreaker": "Ponesite vjetrovku",
+  "Dress for warmer weather": "Obucite se lakše",
+  "Time difference: ": "Vremenska razlika: ",
+})
+Object.assign(BOT_PACK["cnr-Cyrl"], {
+  "Meal on board": "Оброк у авиону",
+  "On time: ": "На вријеме: ",
+  " min": " мин",
+  "Inbound aircraft: ": "Долазни авион: ",
+  "Bring a raincoat": "Понесите кабаницу",
+  "Pack a warm layer": "Понесите топлију одјећу",
+  "Bring a windbreaker": "Понесите вјетровку",
+  "Dress for warmer weather": "Обуците се лакше",
+  "Time difference: ": "Временска разлика: ",
+})
+Object.assign(BOT_PACK["sr-Latn"], {
+  "Meal on board": "Obrok u avionu",
+  "On time: ": "Na vreme: ",
+  " min": " min",
+  "Inbound aircraft: ": "Dolazni avion: ",
+  "Bring a raincoat": "Ponesite kabanicu",
+  "Pack a warm layer": "Ponesite topliju odeću",
+  "Bring a windbreaker": "Ponesite vetrovku",
+  "Dress for warmer weather": "Obucite se lakše",
+  "Time difference: ": "Vremenska razlika: ",
+})
+Object.assign(BOT_PACK["sr"], {
+  "Meal on board": "Оброк у авиону",
+  "On time: ": "На време: ",
+  " min": " мин",
+  "Inbound aircraft: ": "Долазни авион: ",
+  "Bring a raincoat": "Понесите кабаницу",
+  "Pack a warm layer": "Понесите топлију одећу",
+  "Bring a windbreaker": "Понесите ветровку",
+  "Dress for warmer weather": "Обуците се лакше",
+  "Time difference: ": "Временска разлика: ",
+})
+Object.assign(BOT_PACK["de"], {
+  "Meal on board": "Verpflegung an Bord",
+  "On time: ": "Pünktlich: ",
+  " min": " Min.",
+  "Inbound aircraft: ": "Ankommendes Flugzeug: ",
+  "Bring a raincoat": "Regenjacke mitnehmen",
+  "Pack a warm layer": "Warme Kleidung einpacken",
+  "Bring a windbreaker": "Windjacke mitnehmen",
+  "Dress for warmer weather": "Leichtere Kleidung wählen",
+  "Time difference: ": "Zeitunterschied: ",
+})
+Object.assign(BOT_PACK["es"], {
+  "Meal on board": "Comida a bordo",
+  "On time: ": "Puntualidad: ",
+  " min": " min",
+  "Inbound aircraft: ": "Avión entrante: ",
+  "Bring a raincoat": "Lleva impermeable",
+  "Pack a warm layer": "Lleva ropa de abrigo",
+  "Bring a windbreaker": "Lleva cortavientos",
+  "Dress for warmer weather": "Elige ropa más ligera",
+  "Time difference: ": "Diferencia horaria: ",
+})

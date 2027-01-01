@@ -641,7 +641,20 @@ img.carrierLogo.logoSquare,img.logoSquare{width:28px;height:28px;object-fit:cont
 .agentMetaBar{width:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}
 .agentPill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:var(--form-control);font-size:11px;font-weight:600;background:var(--tint);color:var(--accent);border:1px solid var(--accent-line);letter-spacing:0}
 .agentPill.muted{background:var(--quiet);color:var(--muted);border-color:var(--line);font-weight:500}
+.agentPill.ok{background:var(--ok-bg,var(--tint));color:var(--ok);border-color:var(--ok-line,var(--ok))}
 .agentPill.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-line)}
+.flightsViewTabs{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.clientHubHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.clientHubCard{display:flex;flex-direction:column;gap:10px;padding:14px;margin:0 0 12px;border-radius:var(--form-panel);background:var(--surface);border:1px solid var(--line)}
+.clientHubCard.stale{border-color:var(--warn-line,var(--warn))}
+.clientHubHead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.clientHubHead>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.clientHubHead strong{font-size:15px;color:var(--text)}
+.clientHubLivePills{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.clientHubEmpty{padding:18px;display:grid;gap:10px}
+.clientConcierge{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+.conciergeChip{display:inline-flex;align-items:center;padding:4px 10px;border-radius:var(--form-control);font-size:12px;font-weight:600;background:var(--surface-2);color:var(--text-soft);border:1px solid var(--line)}
+.conciergeChip.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-line)}
 .agentActionRow{width:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .agentPrimaryBtn{background:var(--accent-fill);color:var(--on-accent);font-weight:700}
 .agentFold{width:100%;margin:4px 0;padding:0 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--form-item)}

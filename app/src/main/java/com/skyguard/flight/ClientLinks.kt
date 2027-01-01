@@ -37,6 +37,8 @@ import com.skyguard.flight.ui.theme.OnUrgentAction
 import com.skyguard.flight.ui.theme.SkyTheme
 import com.skyguard.flight.ui.theme.UrgentAction
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
@@ -50,7 +52,93 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
-internal fun TrackedFlight.clientFields(now:Long):Map<String,Any?> {
+internal fun TrackedFlight.clientConciergeSnapshot(
+    now: Long,
+    all: Collection<TrackedFlight> = emptyList(),
+    serviceFacts: Map<String, Double>? = null,
+    punctualFacts: Map<String, Double>? = null,
+    operationsFacts: Map<String, Double>? = null,
+): Map<String, Any>? {
+    val d = departure ?: return null
+    val a = arrival ?: return null
+    val fromIata = d.iata.orEmpty()
+    val toIata = a.iata.orEmpty()
+    val out = linkedMapOf<String, Any>()
+    val cleanNum = skyLinkNumber(flightNumber).orEmpty()
+    val svc = serviceFacts ?: if (!Edition.play && date != null && cleanNum.isNotBlank() && fromIata.isNotBlank() && toIata.isNotBlank()) {
+        VariFlightDirectClient.peekInsight(Insight.SERVICE, InsightTarget(cleanNum, date, fromIata, toIata))
+    } else null
+    val punct = punctualFacts ?: if (!Edition.play && date != null && cleanNum.isNotBlank() && fromIata.isNotBlank() && toIata.isNotBlank()) {
+        VariFlightDirectClient.peekInsight(Insight.PUNCTUAL, InsightTarget(cleanNum, date, fromIata, toIata))
+    } else null
+    val ops = operationsFacts ?: if (!Edition.play && fromIata.isNotBlank()) {
+        VariFlightDirectClient.peekInsight(Insight.OPERATIONS, InsightTarget(station = fromIata))
+    } else null
+
+    svc?.get("wifi")?.let { out["wifi"] = it == 1.0 }
+    svc?.get("meal")?.let { out["meal"] = it == 1.0 }
+    punct?.get("rate")?.let { r -> if (r in 0.0..100.0) out["onTimePct"] = kotlin.math.round(r).toInt() }
+    punct?.get("delay")?.let { m -> if (m in 0.0..600.0) out["avgDelayMin"] = kotlin.math.round(m).toInt() }
+    ops?.get("rate")?.let { r -> if (r in 0.0..100.0) out["airportOnTimePct"] = kotlin.math.round(r).toInt() }
+    ops?.get("cancel")?.let { c -> if (c in 0.0..9999.0) out["airportCancelled"] = kotlin.math.round(c).toInt() }
+
+    val depScheduled = d.scheduledInstant?.toEpochMilli()
+    if (all.isNotEmpty() && !hasDeparted(now) && depScheduled != null && fromIata.isNotBlank()) {
+        val hex = effectiveModeS?.trim()?.lowercase()?.takeIf { it.length == 6 }
+        val reg = aircraftReg?.uppercase()?.replace(Regex("[^A-Z0-9]"), "")?.takeIf { it.length >= 4 }
+        if (hex != null || reg != null) {
+            val inbound = all.firstOrNull { other ->
+                val otherArrival = other.arrival
+                if (other.id == id || otherArrival == null || otherArrival.iata != fromIata) return@firstOrNull false
+                val otherArr = otherArrival.expectedInstant?.toEpochMilli() ?: otherArrival.scheduledInstant?.toEpochMilli() ?: return@firstOrNull false
+                val gap = depScheduled - otherArr
+                if (gap < -30 * 60_000L || gap > 24 * 3_600_000L) return@firstOrNull false
+                val otherHex = other.effectiveModeS?.trim()?.lowercase()?.takeIf { it.length == 6 }
+                val otherReg = other.aircraftReg?.uppercase()?.replace(Regex("[^A-Z0-9]"), "")?.takeIf { it.length >= 4 }
+                (hex != null && otherHex == hex) || (reg != null && otherReg == reg)
+            }
+            if (inbound != null) {
+                val num = inbound.flightNumber.uppercase().replace(" ", "")
+                if (num.isNotBlank()) {
+                    out["inboundNumber"] = num
+                    inbound.departure?.iata?.takeIf { it.length in 3..4 }?.let { out["inboundFrom"] = it }
+                    val inPlan = inbound.arrival?.scheduledInstant?.toEpochMilli()
+                    val inEst = inbound.arrival?.actualInstant?.toEpochMilli() ?: inbound.arrival?.revisedInstant?.toEpochMilli()
+                    if (inPlan != null && inEst != null) {
+                        val delayMin = ((inEst - inPlan) / 60_000L).toInt()
+                        if (delayMin in -120..1440 && delayMin != 0) out["inboundDelayMin"] = delayMin
+                    }
+                }
+            }
+        }
+    }
+
+    if (!hasLandedAtDestination(now)) {
+        val arrTemp = arrWeather?.tempC
+        val depTemp = depWeather?.tempC
+        val desc = arrWeather?.weatherDescription.orEmpty()
+        val hasRain = Regex("дожд|ливень|морос|гроз|rain|shower|drizzle|storm", RegexOption.IGNORE_CASE).containsMatchIn(desc) ||
+            !arrWeather?.precipitation.isNullOrBlank()
+        val tip = when {
+            arrTemp != null && hasRain && arrTemp > 1 -> "rain"
+            arrTemp != null && (arrTemp <= 5 || (depTemp != null && arrTemp <= depTemp - 8)) -> "warm_layer"
+            (arrWeather?.windMs ?: 0) >= 10 -> "wind"
+            arrTemp != null && depTemp != null && arrTemp >= depTemp + 8 -> "lighter"
+            else -> null
+        }
+        if (tip != null) out["arrivalTip"] = tip
+    }
+
+    val eta = a.expectedInstant ?: a.scheduledInstant
+    if (eta != null) {
+        shiftMinutes(eta, d.effectiveTimeZoneId, a.effectiveTimeZoneId)?.let { shift ->
+            out["tzShiftMin"] = shift
+        }
+    }
+    return out.takeIf { it.isNotEmpty() }
+}
+
+internal fun TrackedFlight.clientFields(now:Long, all: Collection<TrackedFlight> = emptyList()):Map<String,Any?> {
     val d=requireNotNull(departure)
     val a=requireNotNull(arrival)
     val signal=routeObservation(now)
@@ -59,7 +147,7 @@ internal fun TrackedFlight.clientFields(now:Long):Map<String,Any?> {
     }
     fun report(w:AirportWeatherSummary?)=if(w?.temperatureFromMetar==true)w.metarReading?.receivedAt else w?.forecastReading?.receivedAt
     val photo=matchedPicture
-    return linkedMapOf("number" to flightNumber.uppercase().replace(" ",""),"from" to d.iata,"to" to a.iata,
+    val map = linkedMapOf<String, Any?>("number" to flightNumber.uppercase().replace(" ",""),"from" to d.iata,"to" to a.iata,
         "zone" to d.effectiveTimeZoneId,"destinationZone" to a.effectiveTimeZoneId,
         "departure" to d.scheduledInstant?.toEpochMilli(),"arrival" to a.scheduledInstant?.toEpochMilli(),
         "depEstimate" to d.revisedInstant?.toEpochMilli(),"arrEstimate" to a.revisedInstant?.toEpochMilli(),
@@ -72,6 +160,8 @@ internal fun TrackedFlight.clientFields(now:Long):Map<String,Any?> {
         "age" to aircraftAgeText,"registration" to aircraftReg,"airline" to airlineName,"operatingCarrier" to operatingCarrierIata,
         "heading" to signal?.headingDeg,"airborne" to hasDeparted(now),"signal" to signal?.fetchedAt,"lat" to signal?.lat,"lon" to signal?.lon,
         "originWeather" to weather(depWeather),"destinationWeather" to weather(arrWeather))
+    clientConciergeSnapshot(now, all)?.let { map["concierge"] = it }
+    return map
 }
 
 private const val base="https://skyobs.fly"
@@ -106,8 +196,13 @@ private fun identity(f:TrackedFlight)=listOf(f.flightNumber,f.departure?.iata,f.
 internal fun hasSkyLinkClientStream(context: Context, flight: TrackedFlight) =
     runCatching { ClientStreams.findForFlight(context, flight) != null }.getOrDefault(true)
 
+internal fun clientLinksRevision(): StateFlow<Int> = ClientStreams.revision
+internal fun activeClientStreams(c: Context, now: Long = System.currentTimeMillis()): Map<String, Stream> =
+    if (Edition.play) emptyMap() else validClientLinks(ClientStreams.prefs(c).all.mapValues { it.value as? String }, now)
+
 private object ClientStreams {
     val lock=Mutex()
+    val revision = MutableStateFlow(0)
     val gson=Gson()
     val http=OkHttpClient.Builder().followRedirects(false).callTimeout(15,TimeUnit.SECONDS).build()
     fun prefs(c:Context)=c.getSharedPreferences("skyobs.streams",0)
@@ -121,6 +216,7 @@ private object ClientStreams {
     }
     fun save(c:Context,id:String,s:Stream?) {
         check(prefs(c).edit().putString(id,s?.let { gson.toJson(it) }).commit())
+        revision.value += 1
     }
     fun send(op:String,owner:String?,link:String?=null,card:Map<String,Any?>?=null,revision:Int?=null,signature:String?=null,code:String?=null,message:String?=null,contact:String?=null,boardingBoost:Boolean?=null):JSONObject {
         val data=mapOf("message" to message,"contact" to contact,"op" to op,"owner" to owner,"token" to link,"card" to card,"revision" to revision,"signature" to signature,"boardingBoost" to boardingBoost,"code" to code?.let { raw -> java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } })
@@ -137,11 +233,11 @@ private object ClientStreams {
     private class RevisionChanged(val latest:Int):java.io.IOException("409")
     fun route(f:TrackedFlight,following:List<String>,all:Collection<TrackedFlight>):Map<String,Any?> {
         val now=System.currentTimeMillis()
-        val card=f.clientFields(now)
+        val card=f.clientFields(now, all)
         if(following.isEmpty())return card
         return card+("legs" to following.map { key ->
             val leg=all.firstOrNull { identity(it)==key } ?: throw java.io.IOException("missing")
-            leg.clientFields(now)
+            leg.clientFields(now, all)
         })
     }
     fun publish(c:Context,f:TrackedFlight,s:Stream,all:Collection<TrackedFlight>,storeKey:String=f.id):Boolean {
@@ -272,6 +368,7 @@ private fun AgentUrlCard(
 ) {
     val c = LocalContext.current
     var opensText by remember(tokenKey) { mutableStateOf("…") }
+    var subscribed by remember(tokenKey) { mutableStateOf<Boolean?>(null) }
     Surface(
         shape = androidx.compose.material3.MaterialTheme.shapes.small,
         color = SkyTheme.colors.card,
@@ -289,8 +386,19 @@ private fun AgentUrlCard(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     color = SkyTheme.colors.heading,
+                    modifier = Modifier.weight(1f),
                 )
-                AgentPill(text = opensText)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (subscribed != null) {
+                        AgentPill(
+                            text = if (subscribed == true) tr("Подписан", "Subscribed") else tr("Не подписан", "Not subscribed"),
+                            bg = if (subscribed == true) SkyTheme.colors.goodBg else SkyTheme.colors.track,
+                            fg = if (subscribed == true) SkyTheme.colors.good else SkyTheme.colors.muted,
+                            border = if (subscribed == true) SkyTheme.colors.good else SkyTheme.colors.outline,
+                        )
+                    }
+                    AgentPill(text = opensText)
+                }
             }
             Surface(
                 shape = androidx.compose.material3.MaterialTheme.shapes.small,
@@ -355,7 +463,7 @@ private fun AgentUrlCard(
                     Text(stringResource(R.string.agent_revoke), fontSize = 12.sp)
                 }
             }
-            LinkControls(stream, tokenKey, onOpensLoaded = { opensText = it })
+            LinkControls(stream, tokenKey, onOpensLoaded = { opensText = it }, onSubscribedLoaded = { subscribed = it })
         }
     }
 }
@@ -379,7 +487,7 @@ internal fun ClientLinks(
     var code by remember{mutableStateOf("")}
     var name by remember{mutableStateOf(stream?.signature.orEmpty())}
     var consent by remember{mutableStateOf(false)}
-    var boardingBoost by remember{mutableStateOf(false)}
+    var boardingBoost by remember{mutableStateOf(true)}
     var busy by remember{mutableStateOf(false)}
     var msg by remember{mutableStateOf("")}
     var routeFoldOpen by remember(f.id) { mutableStateOf(false) }
@@ -619,7 +727,7 @@ internal fun ClientLinks(
                         ){
                             Checkbox(boardingBoost,{boardingBoost=it})
                             Text(
-                                tr("Усиливать посадку через VariFlight (для подписчиков Telegram · до 3 проверок за 75–15 мин до вылета)", "Boost boarding via VariFlight (Telegram subscribers · up to 3 checks 75–15 min before departure)"),
+                                tr("Автоуведомления клиенту (VariFlight MCP / OAG · только если клиент подписался)", "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)"),
                                 fontSize=12.sp,
                             )
                         }
@@ -703,6 +811,35 @@ internal fun ClientLinks(
                                 border=SkyTheme.colors.infoLine,
                             )
                         }
+                        Row(
+                            modifier=Modifier.fillMaxWidth().clickable(enabled=!busy){
+                                val targetBoost=!s.boardingBoost
+                                busy=true
+                                scope.launch {
+                                    try {
+                                        found=withContext(Dispatchers.IO){
+                                            ClientStreams.lock.withLock {
+                                                ClientStreams.send("boost",s.owner,boardingBoost=targetBoost)
+                                                val latest=ClientStreams.get(c,streamKey) ?: s
+                                                ClientStreams.save(c,streamKey,latest.copy(boardingBoost=targetBoost))
+                                                ClientStreams.findForFlight(c,f)
+                                            }
+                                        }
+                                        msg=if(targetBoost)tr("Автоуведомления включены","Automatic alerts enabled") else tr("Автоуведомления отключены","Automatic alerts turned off")
+                                    }catch(e:CancellationException){throw e}
+                                    catch(_:Exception){msg=tr("Не удалось обновить настройку уведомлений","Could not update the alert setting")}
+                                    finally{busy=false}
+                                }
+                            },
+                            verticalAlignment=Alignment.CenterVertically,
+                        ){
+                            Checkbox(checked=s.boardingBoost,enabled=!busy,onCheckedChange=null)
+                            Text(
+                                tr("Автоуведомления клиенту (VariFlight MCP / OAG · только если клиент подписался)", "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)"),
+                                fontSize=12.sp,
+                                color=SkyTheme.colors.body,
+                            )
+                        }
                     }
                     s.links.forEachIndexed { i,key->
                         key(key) {
@@ -734,7 +871,7 @@ internal fun ClientLinks(
 
 // Publication controls stay available after an archived flight leaves the main list.
 @Composable
-private fun LinkControls(s:Stream,key:String,onOpensLoaded:(String)->Unit={}) {
+private fun LinkControls(s:Stream,key:String,onOpensLoaded:(String)->Unit={},onSubscribedLoaded:(Boolean)->Unit={}) {
     val scope=rememberCoroutineScope()
     var message by remember(key){mutableStateOf("")}
     var contact by remember(key){mutableStateOf("")}
@@ -753,6 +890,7 @@ private fun LinkControls(s:Stream,key:String,onOpensLoaded:(String)->Unit={}) {
             val opensText=tr("Открытий: ", "Opens: ")+info.optInt("opens")
             result=opensText
             onOpensLoaded(opensText)
+            if (info.has("subscribed")) onSubscribedLoaded(info.optBoolean("subscribed", false))
             ready=true
             if(save)editing=false
         }catch(e:CancellationException){throw e}
@@ -846,6 +984,197 @@ private fun RevokeByLink(onRevoked:(String)->Unit) {
         }){Text(stringResource(R.string.agent_revoke))}
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodySmall,color=SkyTheme.colors.body)
+    }
+}
+
+@Composable
+internal fun ClientLinksHubCard(
+    streamId: String,
+    stream: Stream,
+    matchedFlight: TrackedFlight?,
+    allFlights: Collection<TrackedFlight>,
+    onOpenFlight: ((TrackedFlight) -> Unit)?,
+    onManageAll: () -> Unit,
+) {
+    val c = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val card = remember(stream.previous) { runCatching { JSONObject(stream.previous) }.getOrNull() }
+    val legs = card?.optJSONArray("legs")
+    val numbers = if (card == null) listOf(tr("Рейс", "Flight")) else listOf(card.optString("number")) + List(legs?.length() ?: 0) { legs!!.getJSONObject(it).optString("number") }
+    val routeStr = remember(card) {
+        if (card == null) "" else {
+            val from = card.optString("from")
+            val to = if (legs != null && legs.length() > 0) legs.getJSONObject(legs.length() - 1).optString("to") else card.optString("to")
+            if (from.isNotBlank() && to.isNotBlank()) "$from → $to" else ""
+        }
+    }
+    val updated = card?.optLong("updated") ?: 0L
+    val isStale = updated == 0L || System.currentTimeMillis() - updated > 1_800_000L
+    val statusText = card?.optString("status").orEmpty()
+    val primaryToken = stream.links.firstOrNull().orEmpty()
+    val primaryUrl = if (primaryToken.isNotBlank()) "$base/track#$primaryToken" else ""
+    var opensText by remember(primaryToken) { mutableStateOf<String?>(null) }
+    var subscribed by remember(primaryToken) { mutableStateOf<Boolean?>(null) }
+    var pushing by remember(streamId) { mutableStateOf(false) }
+    var feedback by remember(streamId) { mutableStateOf("") }
+
+    LaunchedEffect(primaryToken, stream.owner) {
+        if (primaryToken.isBlank()) return@LaunchedEffect
+        runCatching {
+            withContext(Dispatchers.IO) { ClientStreams.send("inspect", stream.owner, primaryToken) }
+        }.onSuccess { info ->
+            opensText = tr("Открытий: ", "Opens: ") + info.optInt("opens")
+            if (info.has("subscribed")) subscribed = info.optBoolean("subscribed", false)
+        }
+    }
+
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = SkyTheme.colors.card,
+        border = BorderStroke(1.dp, if (isStale) SkyTheme.colors.warn else SkyTheme.colors.line),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        listOf(numbers.joinToString(" → "), routeStr).filter(String::isNotBlank).joinToString(" · "),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = SkyTheme.colors.heading,
+                    )
+                    if (stream.signature.isNotBlank()) {
+                        Text(stream.signature, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+                    }
+                }
+                if (statusText.isNotBlank()) {
+                    AgentPill(text = statusText)
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AgentPill(text = stringResource(R.string.agent_links_count, stream.links.size))
+                if (stream.boardingBoost) {
+                    AgentPill(
+                        text = tr("Автоуведомления", "Auto alerts"),
+                        bg = SkyTheme.colors.infoBg,
+                        fg = SkyTheme.colors.accent,
+                        border = SkyTheme.colors.infoLine,
+                    )
+                }
+                if (subscribed != null) {
+                    AgentPill(
+                        text = if (subscribed == true) tr("Подписан", "Subscribed") else tr("Не подписан", "Not subscribed"),
+                        bg = if (subscribed == true) SkyTheme.colors.goodBg else SkyTheme.colors.track,
+                        fg = if (subscribed == true) SkyTheme.colors.good else SkyTheme.colors.muted,
+                        border = if (subscribed == true) SkyTheme.colors.good else SkyTheme.colors.outline,
+                    )
+                }
+                opensText?.let {
+                    AgentPill(
+                        text = it,
+                        bg = SkyTheme.colors.track,
+                        fg = SkyTheme.colors.body,
+                        border = SkyTheme.colors.outline,
+                    )
+                }
+                if (isStale) {
+                    AgentPill(
+                        text = tr("Проверьте актуальность данных", "Check that the data is up to date"),
+                        bg = SkyTheme.colors.warnBg,
+                        fg = SkyTheme.colors.warn,
+                        border = SkyTheme.colors.warn,
+                    )
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (primaryUrl.isNotBlank()) {
+                    FilledTonalButton(
+                        onClick = {
+                            val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("SkyObs", primaryUrl))
+                            Toast.makeText(c, c.getString(R.string.agent_copied), Toast.LENGTH_SHORT).show()
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(stringResource(R.string.agent_copy), fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, primaryUrl)
+                            c.startActivity(Intent.createChooser(share, tr("Отправить клиенту", "Send to the client")))
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(stringResource(R.string.agent_share), fontSize = 12.sp)
+                    }
+                }
+                if (matchedFlight != null) {
+                    OutlinedButton(
+                        enabled = !pushing,
+                        onClick = {
+                            pushing = true
+                            feedback = ""
+                            scope.launch {
+                                try {
+                                    val pushed = withContext(Dispatchers.IO) {
+                                        ClientStreams.lock.withLock {
+                                            ClientStreams.publish(c, matchedFlight, stream, allFlights, streamId)
+                                        }
+                                    }
+                                    feedback = if (pushed) tr("Данные переданы клиенту", "Data sent to the client")
+                                    else tr("У клиента уже актуальные данные", "The client already has the latest data")
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    feedback = tr("Не удалось подтвердить публикацию. Повторите позже.", "Couldn't confirm that the link was published. Try again later.")
+                                } finally {
+                                    pushing = false
+                                }
+                            }
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(if (pushing) tr("Передача…", "Sending…") else tr("Обновить клиенту", "Update client"), fontSize = 12.sp)
+                    }
+                    if (onOpenFlight != null) {
+                        TextButton(
+                            onClick = { onOpenFlight(matchedFlight) },
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(tr("Открыть рейс", "Open flight"), fontSize = 12.sp)
+                        }
+                    }
+                }
+                TextButton(
+                    onClick = onManageAll,
+                    shape = MaterialTheme.shapes.small,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(tr("Управление", "Manage"), fontSize = 12.sp)
+                }
+            }
+            if (feedback.isNotBlank()) {
+                Text(feedback, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.body)
+            }
+        }
     }
 }
 

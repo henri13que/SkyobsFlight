@@ -140,7 +140,13 @@ internal class InsightCache(private val now: () -> Long = System::currentTimeMil
     private var schemas = emptyMap<String,JsonObject>()
     private var catalogReport: McpCatalogReport? = null
     private var expires = 0L
-    private val entries = mutableMapOf<Pair<Insight,InsightTarget>,Pair<Long,Map<String,Double>>>()
+    private val entries = java.util.concurrent.ConcurrentHashMap<Pair<Insight,InsightTarget>,Pair<Long,Map<String,Double>>>()
+
+    /** Zero-cost read-only lookup for cached Pro insights (never performs network calls). */
+    fun peek(kind: Insight, target: InsightTarget): Map<String, Double>? {
+        val hit = entries[kind to target] ?: return null
+        return if (hit.first > now()) hit.second else null
+    }
 
     private fun resetIfOwnerChanged(account: String) {
         if (account != owner) {
