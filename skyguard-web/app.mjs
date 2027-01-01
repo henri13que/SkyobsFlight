@@ -65,7 +65,7 @@ import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './mo
 import {identifyLegs,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
-import {isNativeIos,initIosNative,iosHaptic,iosShare,mirrorIosStorage,syncIosReminders} from './ios-bridge.mjs'
+import {isNativeIos,initIosNative,iosHaptic,iosShare,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission} from './ios-bridge.mjs'
 const $=s=>document.querySelector(s)
 const fragment=new URLSearchParams(location.hash.slice(1))
 const standalone=document.documentElement.dataset.mode==='local'
@@ -138,6 +138,12 @@ describeZones()
 let rows=[], editing=null, shared=null, expiry, showTarget=null
 let flightsView='all', showInactiveTripEvents=false
 window.addEventListener('skyobs-streams-changed',()=>{if(!viewKey)render()})
+window.addEventListener('skyobs-trip-events-changed',()=>{
+  if(isNativeIos()){
+    const evs=loadTripEvents()
+    syncIosReminders(rows,evs,getWebLang(),Date.now(),window,{requestPermission:evs.some(ev=>!isInactiveTripEvent(ev)&&Boolean(ev.freeCancelUntil))})
+  }
+})
 let boardsOnlyFav=false,favtState={ok:false,fetchedAt:0,posts:[],byAirport:{},loaded:false},favtLoading=false
 const storedFlights=readStored(store,row=>({...row,...flight(row)}))
 rows=identifyLegs(storedFlights.rows)
@@ -145,7 +151,7 @@ rows=identifyLegs(storedFlights.rows)
 const saveBlocked=!storedFlights.kept
 if(saveBlocked)notice(tr('Не удалось прочитать локальный список. Изменения не сохраняются.','Could not read the local list. Changes are not saved.'))
 else if(storedFlights.damaged.length)notice(tr('Не удалось прочитать записей: ','Records that could not be read: ')+storedFlights.damaged.length+tr('. Остальные рейсы на месте. Скачать непрочитанное: «Настройки», «Данные и копии».','. Other flights are in place. To download the unread ones: Settings, Data and backups.'))
-function save(next){
+function save(next,{requestPermission=true}={}){
   next=identifyLegs(next)
   if(saveBlocked){notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
   const json=JSON.stringify(next)
@@ -153,7 +159,7 @@ function save(next){
   catch {notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
   mirrorIosStorage(store,json)
   rows=next
-  if(isNativeIos())syncIosReminders(rows,loadTripEvents(),getWebLang())
+  if(isNativeIos())syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission})
   if(canPublish)for(const row of rows)syncPublication(clientRow(row),catalog,rows.map(clientRow))
   render()
   return true
@@ -262,7 +268,7 @@ $('#demo').onclick=()=>{
     {number:'OS719',from:'VIE',to:'BEG',terminal:'3',departure:d(336),arrival:d(337.2),demo:true},
     {number:'JU170',from:'BEG',to:'TGD',terminal:'2',departure:d(339.5),arrival:d(340.5),demo:true},
   ]
-  save(demoFlights)
+  save(demoFlights,{requestPermission:false})
   notice(tr('Добавлен пример: 8 рейсов с пересадками','Sample loaded: 8 flights with transfers'))
 }
 function action(node,label,fn,style='quiet'){
@@ -895,7 +901,7 @@ function show(row,passes=[]){
       btnTo(gManage,tr('Изменить','Edit'),()=>edit(row),'quiet')
       if(!standalone&&enabled.has('guest'))btnTo(gShare,tr('Ссылка на сутки','24-hour link'),()=>issue(row),'quiet')
     }
-    btnTo(gManage,tr('Удалить','Delete'),()=>{if(row.demo||confirm(tr('Удалить рейс ','Delete flight ')+row.number+'?'))save(rows.filter(r=>r!==row))},'quiet danger')
+    btnTo(gManage,tr('Удалить','Delete'),()=>{if(row.demo||confirm(tr('Удалить рейс ','Delete flight ')+row.number+'?'))save(rows.filter(r=>r!==row),{requestPermission:false})},'quiet danger')
   }
   const addGroup=(g,title,collapsible=false)=>{
     if(!g.children.length)return
@@ -1177,7 +1183,7 @@ function render(){
     txt.textContent=tr(`Показан пример (${demoCount}) — ваши реальные рейсы не затрагиваются`,`Sample mode (${demoCount}) — your real flights stay untouched`)
     const clearBtn=document.createElement('button');clearBtn.type='button';clearBtn.className='demoClearBtn'
     clearBtn.textContent=tr('Очистить пример','Clear sample')
-    clearBtn.onclick=()=>{save(rows.filter(r=>!r.demo));notice(tr('Пример очищен','Sample cleared'))}
+    clearBtn.onclick=()=>{save(rows.filter(r=>!r.demo),{requestPermission:false});notice(tr('Пример очищен','Sample cleared'))}
     bar.append(txt,clearBtn)
     host.append(bar)
   }
@@ -1636,7 +1642,7 @@ function queueAircraftPhoto(row){
   photoTried.add(key)
   fetchAircraftPhoto({registration:row.registration,hex:row.manualModeS||row.hex}).then(pic=>{
     if(!pic)return
-    if(rows.includes(row))save(rows.map(r=>r===row?{...r,...pic}:r))
+    if(rows.includes(row))save(rows.map(r=>r===row?{...r,...pic}:r),{requestPermission:false})
   }).catch(()=>{})
 }
 async function findInSky(row){
@@ -2105,7 +2111,7 @@ async function autoRefreshStatuses(returned=false){
         ['arrEstimate',row.arr?.time,merged.arr?.time],
       ]){if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})}
       if(changes.length)merged.history=[...changes,...(Array.isArray(row.history)?row.history:[])].slice(0,20)
-      if(!save(rows.map(r=>r===row?merged:r)))break
+      if(!save(rows.map(r=>r===row?merged:r),{requestPermission:false}))break
     }
   }finally{statusRunning=false}
   render()
@@ -3004,7 +3010,7 @@ async function pollApproachingFlights(){
       // The normal status queue owns its deadlines and provider backoff.
       state.identity=skyIdentity(next)
       state.departed=departed||Boolean(next.airborne)
-      save(rows.map(r=>r===current?next:r))
+      save(rows.map(r=>r===current?next:r),{requestPermission:false})
     }finally{state.running=false}
   }
 }
@@ -3047,7 +3053,41 @@ function setupSettingsHub(){
       const hint=document.createElement('small')
       hint.className='appearanceHint'
       hint.textContent=tr('Оформление и язык меняются сразу. Кнопки внизу относятся к модулям.', 'Appearance and language change immediately. The buttons below apply to modules.')
-      bar.after(hint,window.skyobsTheme.picker())
+      const extras=[hint,window.skyobsTheme.picker()]
+      if(isNativeIos()){
+        const remBox=document.createElement('div')
+        remBox.className='themePick iosReminderPick'
+        const remLbl=document.createElement('label')
+        remLbl.className='feedToggle'
+        const remChk=document.createElement('input')
+        remChk.type='checkbox'
+        remChk.checked=getIosRemindersEnabled()
+        const remTxt=document.createElement('span')
+        remTxt.textContent=tr('Напоминания о рейсах и отмене броней (iOS)','Flight & booking cancellation reminders (iOS)')
+        remLbl.append(remChk,remTxt)
+        const remNote=document.createElement('small')
+        remNote.className='muted'
+        remNote.textContent=tr('Локальные офлайн-напоминания за 3 ч и 45 мин до вылета и за сутки до конца бесплатной отмены.','Local offline reminders 3h and 45m before departure and 24h before free cancellation ends.')
+        const updateRemNote=async()=>{
+          if(!getIosRemindersEnabled()){
+            remNote.textContent=tr('Локальные офлайн-напоминания отключены.','Local offline reminders are turned off.')
+            return
+          }
+          const perm=await checkIosRemindersPermission()
+          remNote.textContent=perm==='denied'
+            ?tr('Разрешение на уведомления отключено в настройках iOS.','Notification permission is disabled in iOS Settings.')
+            :tr('Локальные офлайн-напоминания за 3 ч и 45 мин до вылета и за сутки до конца бесплатной отмены.','Local offline reminders 3h and 45m before departure and 24h before free cancellation ends.')
+        }
+        remChk.onchange=async()=>{
+          setIosRemindersEnabled(remChk.checked)
+          await syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission:remChk.checked})
+          updateRemNote()
+        }
+        remBox.append(remLbl,remNote)
+        updateRemNote()
+        extras.push(remBox)
+      }
+      bar.after(...extras)
     }
   }
   const dlg=$('#dataHub'),st=$('#dataHubStatus'),pwd=$('#dhWalletPwd')
@@ -3170,7 +3210,7 @@ window.skyobsApplyLang=(lang=getWebLang())=>{
   if($('#langSelect'))$('#langSelect').value=lang
   if(currentTab==='boards')renderBoards()
   if(currentTab==='wallet')renderWallet()
-  if(isNativeIos())syncIosReminders(rows,loadTripEvents(),lang)
+  if(isNativeIos())syncIosReminders(rows,loadTripEvents(),lang,Date.now(),window,{requestPermission:false})
 }
 if($('#langSelect'))$('#langSelect').onchange=e=>{
   const next=setWebLang(e.target.value)
@@ -3180,9 +3220,9 @@ if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just c
 configure()
 start()
 initIosNative({
-  onResume:()=>{pollApproachingFlights();if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();autoRefreshStatuses(true)},
+  onResume:()=>{pollApproachingFlights();if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();autoRefreshStatuses(true);syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission:false})},
   onRestored:()=>{location.reload()},
-}).then(active=>{if(active)syncIosReminders(rows,loadTripEvents(),getWebLang())})
+}).then(active=>{if(active)syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission:false})})
 pollApproachingFlights()
 setInterval(pollApproachingFlights,15000)
 setInterval(()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();autoRefreshStatuses()}},30000)

@@ -100,11 +100,36 @@ private fun isValidIsoCalendarDate(raw: String?): Boolean {
     return runCatching { LocalDate.parse(s).toString() == s }.getOrDefault(false)
 }
 
+private val ISO_CANCEL_DEADLINE_RE = Regex(
+    """^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$""",
+)
+
+internal fun isValidIsoCancelDeadline(raw: String?): Boolean {
+    val s = raw?.trim()?.take(32) ?: return false
+    val m = ISO_CANCEL_DEADLINE_RE.matchEntire(s) ?: return false
+    if (!isValidIsoCalendarDate(m.groupValues[1])) return false
+    val hhStr = m.groupValues[2]
+    if (hhStr.isEmpty()) return true
+    val hh = hhStr.toIntOrNull() ?: return false
+    val mm = m.groupValues[3].toIntOrNull() ?: return false
+    val ss = m.groupValues[4].takeIf(String::isNotEmpty)?.toIntOrNull() ?: 0
+    if (hh !in 0..23 || mm !in 0..59 || ss !in 0..59) return false
+    val offset = m.groupValues[5]
+    if (offset.isNotEmpty() && offset != "Z") {
+        val clean = offset.removePrefix("+").removePrefix("-").replace(":", "")
+        if (clean.length != 4) return false
+        val oh = clean.substring(0, 2).toIntOrNull() ?: return false
+        val om = clean.substring(2, 4).toIntOrNull() ?: return false
+        if (oh !in 0..23 || om !in 0..59) return false
+    }
+    return true
+}
+
 internal fun TripEvent.sanitized(): TripEvent {
     val cleanStatus = bookingStatus?.trim()?.takeIf(String::isNotBlank)?.let { TripBookingStatus.fromWire(it).wire }
     val cleanCcy = currency?.trim()?.uppercase()?.takeIf { it.matches(Regex("[A-Z]{3}")) }
     val cleanEnd = endDate?.trim()?.take(10)?.takeIf(::isValidIsoCalendarDate)
-    val cleanCancel = freeCancelUntil?.trim()?.take(32)?.takeIf { isValidIsoCalendarDate(it.take(10)) }
+    val cleanCancel = freeCancelUntil?.trim()?.take(32)?.takeIf(::isValidIsoCancelDeadline)
     return copy(
         title = title.trim().take(120),
         startDate = startDate.trim().take(10),
