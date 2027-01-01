@@ -2,6 +2,7 @@
 // Never stores passport number, full name, or photos. Never sends profile data to any server.
 
 import { tr, getWebLang } from './i18n.mjs'
+import { STORAGE_KEYS, writeLocalItem } from './storage-io.mjs'
 
 const visaLabels = {
   'ru': ["Визы и документы", "Только для граждан России", "Доступно только на русском и английском языках.", "Сведения справочные. Перед поездкой проверьте правила в консульстве."],
@@ -21,7 +22,7 @@ export function visaScope(lang = getWebLang()) {
   return {title, citizens, languages, notice}
 }
 
-export const DOCS_PROFILE_KEY = 'skyobs_docs_profile_v1'
+export const DOCS_PROFILE_KEY = STORAGE_KEYS.DOCS_PROFILE
 export const IATA_TIMATIC_URL = 'https://www.iatatravelcentre.com/'
 export const VISA_OPTIONS = [
   ['SCHENGEN', 'Шенген'],
@@ -218,14 +219,14 @@ export function loadDocsProfile() {
   }
 }
 
-export function saveDocsProfile(profile) {
+export function saveDocsProfileResult(profile) {
   const clean = normalizeDocsProfile(profile)
-  try {
-    localStorage.setItem(DOCS_PROFILE_KEY, JSON.stringify(clean))
-    return clean
-  } catch {
-    return clean
-  }
+  const res = writeLocalItem(DOCS_PROFILE_KEY, JSON.stringify(clean))
+  return { ok: res.ok, profile: res.ok ? clean : loadDocsProfile(), reason: res.reason, error: res.error }
+}
+
+export function saveDocsProfile(profile) {
+  return saveDocsProfileResult(profile).profile
 }
 
 function isRuleStale(verifiedAt, nowMs = Date.now()) {

@@ -2,9 +2,20 @@
 import {tr,uiFormat,getWebLang} from './i18n.mjs'
 import {canonical} from './normalize.mjs'
 import {isInactiveTripEvent,parseTripCancelDeadline,formatTripCancelDeadline} from './trip-events.mjs'
+import {
+  STORAGE_KEYS,
+  IOS_MIRROR_KEYS,
+  IOS_LEGACY_KEY_MAP,
+  IOS_HYDRATED_SENTINEL,
+  isNativeIos,
+  mirrorIosStorage,
+  writeLocalItem,
+  syncAllIosStorageToPreferences,
+  restoreIosMirroredStorage,
+} from './storage-io.mjs'
 
-const MIRROR_KEYS=['skyguard-web-v1','skyobs_trip_events_v1','skyobs_passes_v1','skyobs_keys_v1']
-export const IOS_REMINDERS_PREF_KEY='skyobs.ios.reminders.v1'
+export {STORAGE_KEYS,IOS_MIRROR_KEYS,IOS_LEGACY_KEY_MAP,IOS_HYDRATED_SENTINEL,isNativeIos,mirrorIosStorage,syncAllIosStorageToPreferences,restoreIosMirroredStorage}
+export const IOS_REMINDERS_PREF_KEY=STORAGE_KEYS.IOS_REMINDERS
 const REMINDER_MIN_ID=10000
 const REMINDER_MAX_ID=19999
 const MAX_IOS_REMINDERS=48
@@ -16,12 +27,8 @@ export function getIosRemindersEnabled(storage=globalThis.localStorage){
 
 export function setIosRemindersEnabled(enabled,storage=globalThis.localStorage){
   const val=enabled?'on':'off'
-  try{storage?.setItem?.(IOS_REMINDERS_PREF_KEY,val)}catch{}
+  writeLocalItem(IOS_REMINDERS_PREF_KEY,val,storage)
   return Boolean(enabled)
-}
-
-export function isNativeIos(doc=globalThis.document,win=globalThis.window){
-  return Boolean(doc?.documentElement?.dataset?.platform==='ios'||win?.Capacitor?.isNativePlatform?.())
 }
 
 export function defaultTransportMode(doc=globalThis.document,win=globalThis.window){
@@ -64,16 +71,6 @@ export async function iosShare(payload,win=globalThis.window){
   return false
 }
 
-export function mirrorIosStorage(key,value,win=globalThis.window){
-  if(!isNativeIos(globalThis.document,win)||!MIRROR_KEYS.includes(key))return
-  const prefs=capPlugins(win)?.Preferences
-  if(!prefs?.set)return
-  try{
-    if(value==null||value==='')prefs.remove?.({key})?.catch?.(()=>{})
-    else prefs.set({key,value:String(value)})?.catch?.(()=>{})
-  }catch{}
-}
-
 function syncStatusBarTheme(doc=globalThis.document,win=globalThis.window){
   const sb=capPlugins(win)?.StatusBar
   if(!sb?.setStyle)return
@@ -86,8 +83,16 @@ export async function initIosNative({onResume,onRestored}={},doc=globalThis.docu
   const plugins=capPlugins(win)
   syncStatusBarTheme(doc,win)
   if(typeof MutationObserver==='function'&&doc?.documentElement){
-    const mo=new MutationObserver(()=>syncStatusBarTheme(doc,win))
-    mo.observe(doc.documentElement,{attributes:true,attributeFilter:['data-theme']})
+    const mo=new MutationObserver(()=>{
+      syncStatusBarTheme(doc,win)
+      try{
+        const t=win?.localStorage?.getItem?.(STORAGE_KEYS.THEME)
+        if(t)mirrorIosStorage(STORAGE_KEYS.THEME,t,win)
+        const s=win?.localStorage?.getItem?.(STORAGE_KEYS.SHAPE)
+        if(s)mirrorIosStorage(STORAGE_KEYS.SHAPE,s,win)
+      }catch{}
+    })
+    mo.observe(doc.documentElement,{attributes:true,attributeFilter:['data-theme','data-shape']})
   }
   try{plugins?.SplashScreen?.hide?.()?.catch?.(()=>{})}catch{}
   if(plugins?.App?.addListener){
@@ -95,33 +100,15 @@ export async function initIosNative({onResume,onRestored}={},doc=globalThis.docu
       plugins.App.addListener('appStateChange',state=>{
         if(state?.isActive){
           if(typeof onResume==='function')onResume()
-        }else if(win?.localStorage){
-          for(const key of MIRROR_KEYS){
-            try{
-              const val=win.localStorage.getItem(key)
-              if(val)mirrorIosStorage(key,val,win)
-            }catch{}
-          }
+        }else{
+          syncAllIosStorageToPreferences(win,doc).catch(()=>{})
         }
       })
     }catch{}
   }
-  // Restore mirrored UserDefaults keys only if iOS WebKit cleared localStorage.
-  if(plugins?.Preferences?.get&&win?.localStorage){
-    let restored=false
-    for(const key of MIRROR_KEYS){
-      try{
-        if(!win.localStorage.getItem(key)){
-          const res=await plugins.Preferences.get({key})
-          if(res?.value){
-            win.localStorage.setItem(key,res.value)
-            restored=true
-          }
-        }
-      }catch{}
-    }
-    if(restored&&typeof onRestored==='function')onRestored()
-  }
+  // Restore mirrored UserDefaults keys ONLY when iOS WebKit cleared localStorage (or migrating legacy keys).
+  const rec=await restoreIosMirroredStorage(doc,win)
+  if(rec.restored&&typeof onRestored==='function')onRestored(rec)
   return true
 }
 

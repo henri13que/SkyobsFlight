@@ -4,8 +4,16 @@
 // 100% wire-compatible with Android TripEvents.kt and .skyobs-wallet backups.
 
 import { getWebLang, tr, uiFormat, calendarDate, intlLocale } from './i18n.mjs'
+import {
+  STORAGE_KEYS,
+  writeLocalItem,
+  storageErrorMessage,
+  mirrorIosTripDoc,
+  restoreIosTripDoc,
+  deleteIosTripDoc,
+} from './storage-io.mjs'
 
-export const TRIP_EVENTS_STORAGE_KEY = 'skyobs.tripEvents.v1'
+export const TRIP_EVENTS_STORAGE_KEY = STORAGE_KEYS.TRIP_EVENTS
 const TRIP_DOCS_DB = 'skyobs_trip_docs_v1'
 const TRIP_DOCS_STORE = 'docs'
 const MAX_DOC_BYTES = 12 * 1024 * 1024
@@ -305,31 +313,50 @@ export function loadTripEvents() {
   }
 }
 
-export function saveTripEvents(items) {
+export function saveTripEventsResult(items) {
   const clean = (Array.isArray(items) ? items : [])
     .map(sanitizeTripEvent)
     .filter(Boolean)
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
-  try { localStorage.setItem(TRIP_EVENTS_STORAGE_KEY, JSON.stringify(clean)) } catch {}
+  const res = writeLocalItem(TRIP_EVENTS_STORAGE_KEY, JSON.stringify(clean))
+  if (!res.ok) {
+    return { ok: false, items: loadTripEvents(), reason: res.reason, error: res.error }
+  }
   try { globalThis.window?.dispatchEvent?.(new CustomEvent('skyobs-trip-events-changed', { detail: { count: clean.length } })) } catch {}
-  return clean
+  return { ok: true, items: clean, reason: null, error: null }
+}
+
+export function saveTripEvents(items) {
+  return saveTripEventsResult(items).items
+}
+
+export function upsertTripEventResult(ev) {
+  const clean = sanitizeTripEvent({ id: ev.id || makeId(), addedAt: ev.addedAt || Date.now(), ...ev })
+  if (!clean) return { ok: false, items: loadTripEvents(), reason: 'invalid', error: Error('invalid') }
+  const next = loadTripEvents().filter(x => x.id !== clean.id)
+  next.push(clean)
+  return saveTripEventsResult(next)
 }
 
 export function upsertTripEvent(ev) {
-  const clean = sanitizeTripEvent({ id: ev.id || makeId(), addedAt: ev.addedAt || Date.now(), ...ev })
-  if (!clean) return loadTripEvents()
-  const next = loadTripEvents().filter(x => x.id !== clean.id)
-  next.push(clean)
-  return saveTripEvents(next)
+  return upsertTripEventResult(ev).items
+}
+
+export function removeTripEventResult(id) {
+  const next = loadTripEvents().filter(x => x.id !== id)
+  const res = saveTripEventsResult(next)
+  if (!res.ok) return res
+  // Only delete linked offline attachment AFTER persisted booking list removal succeeds.
+  deleteTripDoc(id).catch(() => {})
+  return res
 }
 
 export function removeTripEvent(id) {
-  deleteTripDoc(id).catch(() => {})
-  return saveTripEvents(loadTripEvents().filter(x => x.id !== id))
+  return removeTripEventResult(id).items
 }
 
-export function mergeTripEventsFromBackup(incoming) {
-  if (!Array.isArray(incoming) || !incoming.length) return 0
+export function mergeTripEventsFromBackupResult(incoming) {
+  if (!Array.isArray(incoming) || !incoming.length) return { ok: true, added: 0, reason: null, error: null }
   const existing = loadTripEvents()
   const keys = new Set(existing.map(x => `${x.kind}|${x.startDate}|${String(x.title).toLowerCase()}|${x.confirmationCode || ''}`))
   let added = 0
@@ -344,8 +371,15 @@ export function mergeTripEventsFromBackup(incoming) {
       added++
     }
   }
-  if (added) saveTripEvents(next)
-  return added
+  if (!added) return { ok: true, added: 0, reason: null, error: null }
+  const res = saveTripEventsResult(next)
+  return res.ok
+    ? { ok: true, added, reason: null, error: null }
+    : { ok: false, added: 0, reason: res.reason, error: res.error }
+}
+
+export function mergeTripEventsFromBackup(incoming) {
+  return mergeTripEventsFromBackupResult(incoming).added
 }
 
 function sortKey(ev) {
@@ -400,35 +434,66 @@ export async function saveTripDoc(id, blobOrBytes, name, mime) {
   const head = new Uint8Array(await blob.slice(0, 32).arrayBuffer())
   if (!hasValidTripDocSignature(head, name, mime || blob.type)) return false
   const db = await openDocsDb().catch(() => null)
-  if (!db) return false
-  return new Promise(resolve => {
-    const tx = db.transaction(TRIP_DOCS_STORE, 'readwrite')
-    tx.objectStore(TRIP_DOCS_STORE).put({ id, blob, name: name || 'document', mime: mime || blob.type || 'application/octet-stream', savedAt: Date.now() })
-    tx.oncomplete = () => resolve(true)
-    tx.onerror = () => resolve(false)
-  })
+  let idbOk = false
+  if (db) {
+    idbOk = await new Promise(resolve => {
+      try {
+        const tx = db.transaction(TRIP_DOCS_STORE, 'readwrite')
+        tx.objectStore(TRIP_DOCS_STORE).put({ id, blob, name: name || 'document', mime: mime || blob.type || 'application/octet-stream', savedAt: Date.now() })
+        tx.oncomplete = () => resolve(true)
+        tx.onerror = () => resolve(false)
+        tx.onabort = () => resolve(false)
+      } catch {
+        resolve(false)
+      }
+    })
+  }
+  const iosOk = await mirrorIosTripDoc(id, blob, name, mime || blob.type).catch(() => false)
+  return idbOk || iosOk
 }
 
 export async function getTripDoc(id) {
   const db = await openDocsDb().catch(() => null)
-  if (!db) return null
-  return new Promise(resolve => {
-    const tx = db.transaction(TRIP_DOCS_STORE, 'readonly')
-    const req = tx.objectStore(TRIP_DOCS_STORE).get(id)
-    req.onsuccess = () => resolve(req.result || null)
-    req.onerror = () => resolve(null)
-  })
+  if (db) {
+    const hit = await new Promise(resolve => {
+      try {
+        const tx = db.transaction(TRIP_DOCS_STORE, 'readonly')
+        const req = tx.objectStore(TRIP_DOCS_STORE).get(id)
+        req.onsuccess = () => resolve(req.result || null)
+        req.onerror = () => resolve(null)
+      } catch {
+        resolve(null)
+      }
+    })
+    if (hit) return hit
+  }
+  // Fallback for iOS when WebKit cleared IndexedDB but Filesystem Directory.Data still has the attachment.
+  const restored = await restoreIosTripDoc(id).catch(() => null)
+  if (restored && db) {
+    try {
+      const tx = db.transaction(TRIP_DOCS_STORE, 'readwrite')
+      tx.objectStore(TRIP_DOCS_STORE).put(restored)
+    } catch {}
+  }
+  return restored
 }
 
 export async function deleteTripDoc(id) {
   const db = await openDocsDb().catch(() => null)
-  if (!db) return
-  return new Promise(resolve => {
-    const tx = db.transaction(TRIP_DOCS_STORE, 'readwrite')
-    tx.objectStore(TRIP_DOCS_STORE).delete(id)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => resolve()
-  })
+  if (db) {
+    await new Promise(resolve => {
+      try {
+        const tx = db.transaction(TRIP_DOCS_STORE, 'readwrite')
+        tx.objectStore(TRIP_DOCS_STORE).delete(id)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+        tx.onabort = () => resolve()
+      } catch {
+        resolve()
+      }
+    })
+  }
+  await deleteIosTripDoc(id).catch(() => {})
 }
 
 // --- Zero-cloud local EML / HTML / PDF parser (matches Android TripDocumentParser.kt) ---
@@ -875,7 +940,14 @@ export function renderTripEventCard(ev, { onChanged, onNotice, onEdit } = {}) {
   const del = el(head, 'button', '×', 'quiet miniBtn tripEvDel')
   del.type = 'button'; del.title = tr('Удалить бронь', 'Delete booking')
   del.setAttribute('aria-label', tr('Удалить бронь', 'Delete booking'))
-  del.onclick = () => { removeTripEvent(ev.id); onChanged?.() }
+  del.onclick = () => {
+    const res = removeTripEventResult(ev.id)
+    if (!res.ok) {
+      onNotice?.(storageErrorMessage(res.reason))
+      return
+    }
+    onChanged?.()
+  }
 
   el(card, 'h3', ev.title, 'tripEvTitle')
 
@@ -1057,7 +1129,7 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
       importStatus.textContent = tr('Файл слишком большой (макс. 12 МБ).', 'File is too large (max 12 MB).')
       return
     }
-    const head = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+    const head = new Uint8Array(await file.slice(0, 32).arrayBuffer())
     if (!hasValidTripDocSignature(head, file.name, file.type)) {
       pendingFile = null
       importStatus.textContent = tr('Файл не распознан или повреждён.', 'File is invalid or unsupported.')
@@ -1068,11 +1140,29 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
     const found = parseTripDocument(buf, file.name, file.type)
     const isImg = /^image\//i.test(file.type || '') || /\.(?:png|jpe?g|webp)$/i.test(file.name)
     if (found.length > 1 && !initial) {
+      let savedCount = 0
+      let lastErrReason = null
       for (const ev of found) {
+        const res = upsertTripEventResult({ ...ev, docFileName: file.name, docMime: file.type })
+        if (!res.ok) {
+          lastErrReason = res.reason
+          break
+        }
+        savedCount++
         const docOk = await saveTripDoc(ev.id, file, file.name, file.type)
-        upsertTripEvent(docOk ? ev : { ...ev, docFileName: null, docMime: null })
+        if (!docOk) {
+          upsertTripEventResult({ ...ev, docFileName: null, docMime: null })
+        }
       }
-      onNotice?.(uiFormat(tr('Добавлено броней: %1$d', 'Imported bookings: %1$d'), found.length))
+      if (savedCount === 0) {
+        showSaveError(lastErrReason || 'write', () => fileIn.onchange?.())
+        return
+      }
+      if (lastErrReason) {
+        onNotice?.(storageErrorMessage(lastErrReason))
+      } else {
+        onNotice?.(uiFormat(tr('Добавлено броней: %1$d', 'Imported bookings: %1$d'), savedCount))
+      }
       onSaved?.()
       dlg.close()
       return
@@ -1097,17 +1187,33 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
     }
   }
 
+  const saveErrWrap = el(form, 'div', '', 'tripSaveErr')
+  saveErrWrap.hidden = true
+  const showSaveError = (reason, onRetry) => {
+    saveErrWrap.replaceChildren()
+    saveErrWrap.hidden = false
+    el(saveErrWrap, 'div', storageErrorMessage(reason), 'errLine')
+    const errActs = el(saveErrWrap, 'div', '', 'actions')
+    const retryBtn = el(errActs, 'button', tr('Повторить', 'Retry'), 'quiet miniBtn')
+    retryBtn.type = 'button'
+    retryBtn.onclick = () => { saveErrWrap.hidden = true; onRetry?.() }
+    const backupBtn = el(errActs, 'button', tr('Создать резервную копию', 'Create backup'), 'quiet miniBtn')
+    backupBtn.type = 'button'
+    backupBtn.onclick = () => {
+      try { globalThis.window?.dispatchEvent?.(new CustomEvent('skyobs-open-backup')) } catch {}
+    }
+    onNotice?.(storageErrorMessage(reason))
+  }
+
   const acts = el(form, 'div', '', 'actions')
   const cancel = el(acts, 'button', tr('Отмена', 'Cancel'), 'quiet')
   cancel.type = 'button'; cancel.onclick = () => dlg.close()
   const saveBtn = el(acts, 'button', tr('Сохранить', 'Save'))
   saveBtn.type = 'submit'
 
-  form.onsubmit = async e => {
-    e.preventDefault()
+  const performSubmit = async () => {
+    saveErrWrap.hidden = true
     const id = initial?.id || makeId()
-    let docSaved = true
-    if (pendingFile) docSaved = await saveTripDoc(id, pendingFile, pendingFile.name, pendingFile.type)
     const priceAmount = Number(prIn.value) > 0 ? Number(prIn.value) : null
     const mandatoryFee = Number(feeIn.value) > 0 ? Number(feeIn.value) : null
     const depositHold = Number(depIn.value) > 0 ? Number(depIn.value) : null
@@ -1117,7 +1223,7 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
     const nextCancel = !cancelIn.value
       ? null
       : (initial?.freeCancelUntil && initial.freeCancelUntil.slice(0, 10) === cancelIn.value ? initial.freeCancelUntil : cancelIn.value)
-    upsertTripEvent({
+    const nextEvent = {
       ...(initial || {}),
       id,
       kind: kindSel.value,
@@ -1139,12 +1245,34 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
       shareLabel: shareTxt || null,
       cardLabel: sanitizeTripCardLabel(cardIn.value),
       freeCancelUntil: nextCancel,
-      docFileName: pendingFile ? (docSaved ? pendingFile.name : (initial?.docFileName || null)) : (initial?.docFileName || null),
-      docMime: pendingFile ? (docSaved ? pendingFile.type : (initial?.docMime || null)) : (initial?.docMime || null),
-    })
+      docFileName: pendingFile ? pendingFile.name : (initial?.docFileName || null),
+      docMime: pendingFile ? pendingFile.type : (initial?.docMime || null),
+    }
+    const saveRes = upsertTripEventResult(nextEvent)
+    if (!saveRes.ok) {
+      // Keep dialog open and user input intact; never touch existing IndexedDB doc on failed save.
+      showSaveError(saveRes.reason, performSubmit)
+      return
+    }
+    let docSaved = true
+    if (pendingFile) {
+      docSaved = await saveTripDoc(id, pendingFile, pendingFile.name, pendingFile.type)
+      if (!docSaved) {
+        upsertTripEventResult({
+          ...nextEvent,
+          docFileName: initial?.docFileName || null,
+          docMime: initial?.docMime || null,
+        })
+      }
+    }
     onNotice?.(docSaved ? tr('Бронь сохранена', 'Booking saved') : tr('Бронь сохранена, но файл не удалось прикрепить (макс. 12 МБ).', 'Booking saved, but the file could not be attached (max 12 MB).'))
     onSaved?.()
     dlg.close()
+  }
+
+  form.onsubmit = async e => {
+    e.preventDefault()
+    await performSubmit()
   }
 
   dlg.append(form)

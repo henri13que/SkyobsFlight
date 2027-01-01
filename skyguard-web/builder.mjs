@@ -1,5 +1,6 @@
 import {visaAvailable,visaScope} from './visa.mjs'
 import {tr} from './i18n.mjs'
+import {STORAGE_KEYS,writeLocalItem} from './storage-io.mjs'
 const skyLinkAbout=()=>tr('Статус рейса, терминалы, выход, стойки и лента багажа.', 'Flight status, terminals, gate, check-in desks and baggage belt.')
 const skyLinkTerms=()=>tr('Free — только для личного некоммерческого использования. Один запрос в секунду, 1 000 за 30 дней с первого запроса.', 'Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.')
 const modules={
@@ -17,7 +18,7 @@ const modules={
   alerts:['Уведомления','Получайте сообщение в Telegram при изменении рейса. На публичном сайте недоступно.','Нужен сервер','Требуется разрешение владельца. В Mini App нажмите «Подписаться» в карточке. Для отключения откройте «Подписки Telegram». На локальном Node-стенде используйте /list и /stop. Отключение плитки только скрывает кнопку. Токен в браузер не вводите.','https://t.me/BotFather']
 }
 const presets={'Минимум':[],'В дороге':['map','weather','guest','logos','oag','skylink','variflight','yandex','sky'],'Все модули':Object.keys(modules)}
-const storage='skyobs-modules-v1'
+const storage=STORAGE_KEYS.MODULES
 const vfMigKey='skyobs-vf-independent-v1'
 const $=s=>document.querySelector(s)
 export const enabled=new Set(presets['В дороге'])
@@ -117,8 +118,8 @@ export function setupBuilder(apply,hosted,hasKey,paint){
   $('#saveSetup').onclick=()=>{
     const keys=[...checks].filter(([,el])=>!el.disabled&&el.checked).map(([k])=>k)
     if(!visaAvailable()&&enabled.has('visa'))keys.push('visa')
-    try{localStorage.setItem(storage,JSON.stringify(keys))}
-    catch{$('#notice').textContent='Настройки действуют до перезагрузки.'}
+    const res=writeLocalItem(storage,JSON.stringify(keys))
+    if(!res.ok)$('#notice').textContent='Настройки действуют до перезагрузки.'
     enabled.clear();keys.forEach(k=>enabled.add(k))
     dialog.close();apply()
   }

@@ -367,6 +367,22 @@ internal object TripEventStore {
         state.value = sorted
     }
 
+    private fun saveAllCommitted(context: Context, list: List<TripEvent>): Boolean {
+        val sorted = list.map(TripEvent::sanitized)
+            .filter { it.title.isNotBlank() && isValidIsoCalendarDate(it.startDate) }
+            .distinctBy { it.id }
+            .sortedBy(TripEvent::sortKey)
+        val ok = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY, gson.toJson(sorted))
+            .commit()
+        if (ok) {
+            loaded = true
+            state.value = sorted
+        }
+        return ok
+    }
+
     fun upsert(context: Context, event: TripEvent): List<TripEvent> {
         val clean = event.sanitized()
         if (clean.title.isBlank() || !isValidIsoCalendarDate(clean.startDate)) return load(context)
@@ -376,9 +392,11 @@ internal object TripEventStore {
     }
 
     fun delete(context: Context, id: String): List<TripEvent> {
-        deleteDoc(context, id)
         val current = load(context).filterNot { it.id == id }
-        saveAll(context, current)
+        // Only remove linked offline attachment AFTER persisted booking list commit succeeds.
+        if (saveAllCommitted(context, current)) {
+            deleteDoc(context, id)
+        }
         return state.value
     }
 
@@ -473,27 +491,99 @@ internal object TripEventStore {
         }
     }
 
-    fun saveDocBytes(context: Context, eventId: String, bytes: ByteArray, fileName: String?, mime: String?): File? {
+    internal fun saveDocBytesToDir(
+        dir: File,
+        eventId: String,
+        bytes: ByteArray,
+        fileName: String?,
+        mime: String?,
+        writer: ((File, ByteArray) -> Unit)? = null,
+    ): File? {
         if (bytes.isEmpty() || bytes.size > MAX_DOC_BYTES) return null
         if (!hasValidDocSignature(bytes, fileName, mime)) return null
+        if (!dir.exists() && !dir.mkdirs()) return null
         val safeId = eventId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64).ifBlank { "doc" }
         val ext = safeExt(fileName, mime)
-        deleteDoc(context, eventId)
-        val out = File(docDir(context), "$safeId.$ext")
-        out.writeBytes(bytes)
-        return out
+        val target = File(dir, "$safeId.$ext")
+        val previousFiles = dir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("$safeId.") && !it.name.contains(".tmp.") && !it.name.contains(".bak.") }
+            .orEmpty()
+        val token = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+        val tmp = File(dir, "$safeId.$ext.tmp.$token")
+        var backup: File? = null
+        return try {
+            if (writer != null) {
+                writer(tmp, bytes)
+            } else {
+                java.io.FileOutputStream(tmp).use { fos ->
+                    fos.write(bytes)
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
+            }
+            if (!tmp.isFile || tmp.length() != bytes.size.toLong()) {
+                tmp.delete()
+                return null
+            }
+            if (target.exists()) {
+                val bak = File(dir, "$safeId.$ext.bak.$token")
+                moveFileSafe(target, bak)
+                backup = bak
+            }
+            moveFileSafe(tmp, target)
+            if (!target.isFile || target.length() != bytes.size.toLong()) {
+                throw java.io.IOException("Verified target size mismatch")
+            }
+            // Only remove previous attachments (including extension changes PDF <-> image) AFTER success.
+            previousFiles.filter { it.absolutePath != target.absolutePath }.forEach { runCatching { it.delete() } }
+            backup?.let { runCatching { it.delete() } }
+            target
+        } catch (_: Throwable) {
+            runCatching { if (tmp.exists()) tmp.delete() }
+            val bak = backup
+            if (bak != null && bak.exists() && !target.exists()) {
+                runCatching { moveFileSafe(bak, target) }
+            }
+            null
+        }
     }
 
-    fun findDocFile(context: Context, eventId: String): File? {
+    private fun moveFileSafe(from: File, to: File) {
+        try {
+            java.nio.file.Files.move(
+                from.toPath(),
+                to.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: Throwable) {
+            if (to.exists() && !to.delete()) {
+                throw java.io.IOException("Could not replace target file")
+            }
+            if (!from.renameTo(to)) {
+                throw java.io.IOException("Could not rename temp file into place")
+            }
+        }
+    }
+
+    fun saveDocBytes(context: Context, eventId: String, bytes: ByteArray, fileName: String?, mime: String?): File? =
+        saveDocBytesToDir(docDir(context), eventId, bytes, fileName, mime)
+
+    internal fun findDocFileInDir(dir: File, eventId: String): File? {
         val safeId = eventId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64)
         if (safeId.isBlank()) return null
-        return docDir(context).listFiles()?.firstOrNull { it.name.startsWith("$safeId.") && it.isFile }
+        return dir.listFiles()?.firstOrNull {
+            it.isFile && it.name.startsWith("$safeId.") && !it.name.contains(".tmp.") && !it.name.contains(".bak.")
+        }
     }
+
+    fun findDocFile(context: Context, eventId: String): File? = findDocFileInDir(docDir(context), eventId)
 
     fun deleteDoc(context: Context, eventId: String) {
         val safeId = eventId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64)
         if (safeId.isBlank()) return
-        docDir(context).listFiles()?.filter { it.name.startsWith("$safeId.") }?.forEach { it.delete() }
+        docDir(context).listFiles()
+            ?.filter { it.isFile && it.name.startsWith("$safeId.") && !it.name.contains(".tmp.") && !it.name.contains(".bak.") }
+            ?.forEach { it.delete() }
     }
 }
 

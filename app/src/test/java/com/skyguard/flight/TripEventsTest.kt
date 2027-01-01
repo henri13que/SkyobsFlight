@@ -356,4 +356,73 @@ class TripEventsTest {
         assertNull(TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-01-05T25:99").sanitized().freeCancelUntil)
         assertNull(TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-01-05T12:00+25:00").sanitized().freeCancelUntil)
     }
+
+    @Test
+    fun `saveDocBytesToDir atomically replaces attachments and preserves old file on write failure, disk full, or invalid file`() {
+        val dir = java.nio.file.Files.createTempDirectory("skyobs-doc-atomic-test").toFile()
+        try {
+            val pdf1 = "%PDF-1.7\noriginal-voucher".toByteArray()
+            val pdf2 = "%PDF-1.7\nupdated-voucher-v2".toByteArray()
+            // Valid 24-byte PNG header with 16x16 IHDR
+            val pngValid = byteArrayOf(
+                0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+                0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10,
+            )
+            // Foreign unrelated file must NEVER be touched
+            val foreign = java.io.File(dir, "other-event.pdf").apply { writeBytes(pdf1) }
+
+            // 1. Initial PDF save succeeds
+            val first = TripEventStore.saveDocBytesToDir(dir, "ev-1", pdf1, "voucher.pdf", "application/pdf")
+            assertNotNull(first)
+            assertEquals("ev-1.pdf", first!!.name)
+            assertArrayEquals(pdf1, first.readBytes())
+
+            // 2. Simulated disk-full / IOException during PDF -> PNG replacement preserves original PDF untouched & cleans temp
+            val failedReplace = TripEventStore.saveDocBytesToDir(dir, "ev-1", pngValid, "shot.png", "image/png") { tmp, _ ->
+                tmp.writeBytes(byteArrayOf(1, 2, 3)) // partial write before error
+                throw java.io.IOException("ENOSPC: No space left on device")
+            }
+            assertNull(failedReplace)
+            val stillOriginal = TripEventStore.findDocFileInDir(dir, "ev-1")
+            assertNotNull(stillOriginal)
+            assertEquals("ev-1.pdf", stillOriginal!!.name)
+            assertArrayEquals(pdf1, stillOriginal.readBytes())
+            assertTrue(dir.listFiles().orEmpty().none { it.name.contains(".tmp.") || it.name.contains(".bak.") })
+
+            // 3. Same-extension replacement failure also preserves original PDF intact
+            val failedSameExt = TripEventStore.saveDocBytesToDir(dir, "ev-1", pdf2, "voucher2.pdf", "application/pdf") { _, _ ->
+                throw java.io.IOException("I/O write error")
+            }
+            assertNull(failedSameExt)
+            assertArrayEquals(pdf1, TripEventStore.findDocFileInDir(dir, "ev-1")!!.readBytes())
+
+            // 4. Corrupt signature or oversized (>12 MiB) replacement preserves original PDF
+            assertNull(TripEventStore.saveDocBytesToDir(dir, "ev-1", "corrupt-bytes".toByteArray(), "bad.png", "image/png"))
+            assertNull(TripEventStore.saveDocBytesToDir(dir, "ev-1", ByteArray(12 * 1024 * 1024 + 1), "huge.pdf", "application/pdf"))
+            assertArrayEquals(pdf1, TripEventStore.findDocFileInDir(dir, "ev-1")!!.readBytes())
+
+            // 5. Successful PDF -> PNG replacement removes old .pdf ONLY after .png is verified
+            val replacedPng = TripEventStore.saveDocBytesToDir(dir, "ev-1", pngValid, "shot.png", "image/png")
+            assertNotNull(replacedPng)
+            assertEquals("ev-1.png", replacedPng!!.name)
+            assertArrayEquals(pngValid, replacedPng.readBytes())
+            assertFalse(java.io.File(dir, "ev-1.pdf").exists())
+            assertEquals("ev-1.png", TripEventStore.findDocFileInDir(dir, "ev-1")!!.name)
+
+            // 6. Successful PNG -> PDF replacement removes old .png and keeps .pdf
+            val replacedPdf = TripEventStore.saveDocBytesToDir(dir, "ev-1", pdf2, "voucher2.pdf", "application/pdf")
+            assertNotNull(replacedPdf)
+            assertEquals("ev-1.pdf", replacedPdf!!.name)
+            assertArrayEquals(pdf2, replacedPdf.readBytes())
+            assertFalse(java.io.File(dir, "ev-1.png").exists())
+
+            // 7. Foreign file untouched & findDocFileInDir ignores stray .tmp. files
+            assertTrue(foreign.exists())
+            java.io.File(dir, "ev-2.pdf.tmp.abc").writeBytes(pdf1)
+            assertNull(TripEventStore.findDocFileInDir(dir, "ev-2"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

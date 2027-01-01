@@ -40,11 +40,13 @@ import {
   nextBaggageStatus,
   parseBagTag,
   saveBaggageItems,
+  saveBaggageItemsResult,
   totalBaggageWeightKg,
 } from './baggage.mjs'
+import { STORAGE_KEYS, writeLocalItem, storageErrorMessage } from './storage-io.mjs'
 export { formatBaggageRu }
 
-export const PASS_STORE = 'skyobs_passes_v1'
+export const PASS_STORE = STORAGE_KEYS.PASSES
 const MAX_LOGO_BYTES = 140 * 1024
 const MAX_PKPASS_BYTES = 8 * 1024 * 1024
 const MAX_PASS_JSON_BYTES = 256 * 1024
@@ -542,17 +544,16 @@ export function loadPasses() {
   return readStored(PASS_STORE, normalizePass).rows
 }
 
-export function savePasses(list) {
-  try {
-    localStorage.setItem(PASS_STORE, JSON.stringify(list))
-    return true
-  } catch {
-    return false
-  }
+export function savePassesResult(list) {
+  return writeLocalItem(PASS_STORE, JSON.stringify(list))
 }
 
-export function restorePassesFromBackup(wirePasses) {
-  if (!Array.isArray(wirePasses) || !wirePasses.length) return 0
+export function savePasses(list) {
+  return savePassesResult(list).ok
+}
+
+export function restorePassesFromBackupResult(wirePasses) {
+  if (!Array.isArray(wirePasses) || !wirePasses.length) return { ok: true, count: 0, reason: null, error: null }
   const normDisp = v => {
     const s = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '')
     return s === 'pdf417' || s === 'aztec' || s === 'qr' ? s : undefined
@@ -586,11 +587,17 @@ export function restorePassesFromBackup(wirePasses) {
       baggageInfo: w.baggageInfo || parsed?.baggageInfo || '',
     })
   }).filter(Boolean)
-  if (!restored.length) return 0
+  if (!restored.length) return { ok: true, count: 0, reason: null, error: null }
   const byId = new Map(loadPasses().map(p => [p.id, p]))
   for (const rp of restored) if (byId.has(rp.id) || ![...byId.values()].some(p=>samePass(p,rp))) byId.set(rp.id, rp)
-  savePasses([...byId.values()])
-  return restored.length
+  const saved = savePassesResult([...byId.values()])
+  return saved.ok
+    ? { ok: true, count: restored.length, reason: null, error: null }
+    : { ok: false, count: 0, reason: saved.reason, error: saved.error }
+}
+
+export function restorePassesFromBackup(wirePasses) {
+  return restorePassesFromBackupResult(wirePasses).count
 }
 
 function el(parent, tag, text = '', cls = '') {
@@ -790,8 +797,9 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         return false
       }
       const next = [pass, ...passes]
-      if (!savePasses(next)) {
-        report('Недостаточно места в памяти браузера.', 'error')
+      const saved = savePassesResult(next)
+      if (!saved.ok) {
+        report(storageErrorMessage(saved.reason, lang), 'error')
         return false
       }
       passes = next
@@ -1431,8 +1439,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           } else {
             const val = await askInlineInput(tr('Код Fast Track (QR)', 'Fast Track code (QR)'), tr('Вставьте строку кода', 'Paste code payload'))
             if (val && val.trim()) {
-              passes = passes.map(p => p.id === pass.id ? { ...p, fastTrackCode: val.trim().slice(0, 240) } : p)
-              savePasses(passes); report(tr('Код Fast Track сохранён.', 'Fast Track code saved.'), 'ok'); paint()
+              const nextPasses = passes.map(p => p.id === pass.id ? { ...p, fastTrackCode: val.trim().slice(0, 240) } : p)
+              const res = savePassesResult(nextPasses)
+              if (!res.ok) { report(storageErrorMessage(res.reason, lang), 'error'); return }
+              passes = nextPasses; report(tr('Код Fast Track сохранён.', 'Fast Track code saved.'), 'ok'); paint()
             }
           }
         }
@@ -1445,8 +1455,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           } else {
             const val = await askInlineInput(tr('Код доступа в бизнес-зал (QR)', 'Lounge access code (QR)'), tr('Вставьте строку кода', 'Paste code payload'))
             if (val && val.trim()) {
-              passes = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val.trim().slice(0, 240), loungeProvider: 'Lounge' } : p)
-              savePasses(passes); report(tr('Код бизнес-зала сохранён.', 'Lounge code saved.'), 'ok'); paint()
+              const nextPasses = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val.trim().slice(0, 240), loungeProvider: 'Lounge' } : p)
+              const res = savePassesResult(nextPasses)
+              if (!res.ok) { report(storageErrorMessage(res.reason, lang), 'error'); return }
+              passes = nextPasses; report(tr('Код бизнес-зала сохранён.', 'Lounge code saved.'), 'ok'); paint()
             }
           }
         }
@@ -1472,8 +1484,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             const ch = el(lChips, 'button', (active ? '✓ ' : '') + (lc.service || 'Lounge'), active ? 'segChip active' : 'segChip')
             ch.type = 'button'
             ch.onclick = () => {
-              passes = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val, loungeProvider: lc.service || 'Lounge' } : p)
-              savePasses(passes); paint()
+              const nextPasses = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val, loungeProvider: lc.service || 'Lounge' } : p)
+              const res = savePassesResult(nextPasses)
+              if (!res.ok) { report(storageErrorMessage(res.reason, lang), 'error'); return }
+              passes = nextPasses; paint()
             }
           }
         }
@@ -1558,13 +1572,15 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           stBtn.type = 'button'
           stBtn.onclick = () => {
             const nextList = loadBaggageItems().map(x => x.id === bag.id ? { ...x, status: nextBaggageStatus(x.status), updatedAt: Date.now() } : x)
-            saveBaggageItems(nextList)
+            const res = saveBaggageItemsResult(nextList)
+            if (!res.ok) { report(storageErrorMessage(res.reason, lang), 'error'); return }
             renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled, onNotice, onOpenPassViewer, onPassAdded, onTrackPass })
           }
           const delBtn = el(acts, 'button', t('Удалить', 'Delete'), 'quiet miniBtn')
           delBtn.type = 'button'
           delBtn.onclick = () => {
-            saveBaggageItems(loadBaggageItems().filter(x => x.id !== bag.id))
+            const res = saveBaggageItemsResult(loadBaggageItems().filter(x => x.id !== bag.id))
+            if (!res.ok) { report(storageErrorMessage(res.reason, lang), 'error'); return }
             renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled, onNotice, onOpenPassViewer, onPassAdded, onTrackPass })
           }
         }
@@ -1594,7 +1610,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             weightKg: wtIn.value ? Number(wtIn.value) : null,
             notes: noteIn.value, updatedAt: Date.now(),
           })
-          saveBaggageItems(list)
+          const res = saveBaggageItemsResult(list)
+          if (!res.ok) { report(storageErrorMessage(res.reason, lang), 'error'); return }
           onNotice?.('Багаж сохранён локально')
           renderWalletView(container, { getCatalog, getRows, getFavtState, getWeatherText, visaEnabled, onNotice, onOpenPassViewer, onPassAdded, onTrackPass })
         }
@@ -1683,9 +1700,13 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       visaBtn.style.margin = '6px 0'
       visaBtn.onclick = () => openVisaPdfDialog(archivedPasses)
 
-      const GUEST_KEY = 'skyobs.guestPasses.v1'
+      const GUEST_KEY = STORAGE_KEYS.GUEST_PASSES
       const loadGuests = () => { try { const r = JSON.parse(localStorage.getItem(GUEST_KEY) || '[]'); return new Set(Array.isArray(r) ? r : []) } catch { return new Set() } }
-      const saveGuests = (set) => { try { localStorage.setItem(GUEST_KEY, JSON.stringify([...set])) } catch {} }
+      const saveGuests = (set) => {
+        const res = writeLocalItem(GUEST_KEY, JSON.stringify([...set]))
+        if (!res.ok) report(storageErrorMessage(res.reason, lang), 'error')
+        return res.ok
+      }
       const guestSet = loadGuests()
       const sortedArch = [...archivedPasses].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
       const byYear = new Map()
@@ -1715,8 +1736,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             const next = loadGuests()
             if (next.has(ap.id)) next.delete(ap.id)
             else next.add(ap.id)
-            saveGuests(next)
-            paint()
+            if (saveGuests(next)) paint()
           }
           const restBtn = el(aFoot, 'button', 'Вернуть в кошелёк', 'quiet')
           restBtn.type = 'button'
@@ -1844,9 +1864,13 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     }
 
     // Persistent local tickets & bookings (PNR, e-ticket number, baggage/fare, optional price)
-    const TICKETS_KEY = 'skyobs.tickets.v1'
+    const TICKETS_KEY = STORAGE_KEYS.TICKETS
     const loadTickets = () => { try { const r = JSON.parse(localStorage.getItem(TICKETS_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
-    const saveTickets = arr => { try { localStorage.setItem(TICKETS_KEY, JSON.stringify(arr)); return true } catch { return false } }
+    const saveTickets = arr => {
+      const res = writeLocalItem(TICKETS_KEY, JSON.stringify(arr))
+      if (!res.ok) report(storageErrorMessage(res.reason, lang), 'error')
+      return res.ok
+    }
     const tickets = loadTickets()
     // Keep the next pass above the fold. The header action opens the same import form.
     if (selectedGroup && !formWrap.open) list.after(formWrap)
@@ -2085,9 +2109,13 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     }
 
     // Persistent lounge cards (LoungeKey / Visa Airport Companion / Priority Pass)
-    const LOUNGE_KEY = 'skyobs.loungeCards.v1'
+    const LOUNGE_KEY = STORAGE_KEYS.LOUNGE_CARDS
     const loadLounges = () => { try { const r = JSON.parse(localStorage.getItem(LOUNGE_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
-    const saveLounges = arr => { try { localStorage.setItem(LOUNGE_KEY, JSON.stringify(arr)); return true } catch { return false } }
+    const saveLounges = arr => {
+      const res = writeLocalItem(LOUNGE_KEY, JSON.stringify(arr))
+      if (!res.ok) report(storageErrorMessage(res.reason, lang), 'error')
+      return res.ok
+    }
     const loungeCards = loadLounges()
     const lgWrap = el(container, 'section', '', 'walletTravelSection')
     el(lgWrap, 'h2', 'Карты бизнес-залов')
@@ -2125,7 +2153,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     }
 
     // 6-category local Travel Wallet cards (no payment/bank cards, no passport numbers)
-    const TW_KEY = 'skyobs.travelWallet.v1'
+    const TW_KEY = STORAGE_KEYS.TRAVEL_WALLET
     const TW_KINDS = [
       ['loyalty', 'Лояльность', 'Аэрофлот Бонус, S7 Priority, Miles&Smiles'],
       ['transit', 'Транспорт', 'Аэроэкспресс, поезда, трансферы'],
@@ -2135,7 +2163,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       ['esim', 'eSIM / карты', 'Тариф, APN, проездные и ваучеры'],
     ].map(([key, label, hint]) => [key, translateText(label, lang), translateText(hint, lang)])
     const loadTw = () => { try { const r = JSON.parse(localStorage.getItem(TW_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
-    const saveTw = arr => { try { localStorage.setItem(TW_KEY, JSON.stringify(arr)); return true } catch { return false } }
+    const saveTw = arr => {
+      const res = writeLocalItem(TW_KEY, JSON.stringify(arr))
+      if (!res.ok) report(storageErrorMessage(res.reason, lang), 'error')
+      return res.ok
+    }
     const twItems = loadTw()
     const twWrap = el(container, 'section', '', 'walletTravelSection')
     twWrap.id = 'otherTicketsSection'

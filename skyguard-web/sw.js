@@ -7,6 +7,8 @@ const CORE_ASSETS = [
   '/style.css',
   '/theme.js',
   '/app.mjs',
+  '/storage-io.mjs',
+  '/ios-bridge.mjs',
   '/feed-settings.mjs',
   '/wallet.mjs',
   '/journal.mjs',
