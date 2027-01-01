@@ -432,3 +432,41 @@ Object.assign(DE_ES_PACKS.es, {
   "Free cancellation until": "Cancelación gratuita hasta",
   "Screenshot attached locally: %1$s": "Captura adjuntada localmente: %1$s"
 })
+
+Object.assign(DE_ES_PACKS["de"], {
+  "On schedule": "Planmäßig",
+  "Plan B": "Plan B",
+  "Alternative flights on this route:": "Alternative Flüge auf dieser Strecke:",
+  "Flight delayed or cancelled — Plan B helps find an alternative fast.": "Flug verspätet oder gestrichen — Plan B hilft, schnell eine Alternative zu finden.",
+  "Flight trajectory (MCP)": "Flugbahn (MCP)",
+  "Plan B · route alternatives": "Plan B · Alternativen auf der Strecke",
+  "Aircraft day rotation": "Tagesrotation des Flugzeugs",
+  "Arrival & transfer guide": "Ankunfts- & Transferleitfaden",
+  "Trajectory points": "Bahnpunkte",
+  "Max altitude": "Max. Höhe",
+  "Max speed": "Max. Geschwindigkeit",
+  "km/h": "km/h",
+  "Copy Plan B for client": "Plan B für Kunden kopieren",
+  "Plan B copied": "Plan B kopiert",
+  "Current flight": "Aktueller Flug",
+  "Open arrival map ↗": "Ankunftskarte öffnen ↗"
+})
+
+Object.assign(DE_ES_PACKS["es"], {
+  "On schedule": "Según horario",
+  "Plan B": "Plan B",
+  "Alternative flights on this route:": "Vuelos alternativos en esta ruta:",
+  "Flight delayed or cancelled — Plan B helps find an alternative fast.": "Vuelo retrasado o cancelado — el Plan B ayuda a encontrar una alternativa rápido.",
+  "Flight trajectory (MCP)": "Trayectoria del vuelo (MCP)",
+  "Plan B · route alternatives": "Plan B · alternativas en la ruta",
+  "Aircraft day rotation": "Rotación diaria de la aeronave",
+  "Arrival & transfer guide": "Guía de llegada y traslado",
+  "Trajectory points": "Puntos de trayectoria",
+  "Max altitude": "Altitud máx.",
+  "Max speed": "Velocidad máx.",
+  "km/h": "km/h",
+  "Copy Plan B for client": "Copiar Plan B para el cliente",
+  "Plan B copied": "Plan B copiado",
+  "Current flight": "Vuelo actual",
+  "Open arrival map ↗": "Abrir mapa de llegadas ↗"
+})

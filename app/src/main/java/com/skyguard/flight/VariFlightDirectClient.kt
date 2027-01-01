@@ -118,21 +118,28 @@ internal object VariFlightDirectClient {
     internal fun peekInsight(kind: Insight, target: InsightTarget): Map<String, Double>? =
         if (Edition.play) null else insights.peek(kind, target)
 
-    internal suspend fun insight(config: VariFlightDirectConfig, kind: Insight, target: InsightTarget): Map<String,Double>? {
+    internal suspend fun insightPayload(
+        config: VariFlightDirectConfig,
+        kind: Insight,
+        target: InsightTarget,
+    ): InsightPayload? {
         val stream = config.streams.firstOrNull { it.isUniversal && it.endpoint == VARIFLIGHT_CN_MCP_URL } ?: return null
         if (!Feed.VARIFLIGHT_MCP.enabled || Edition.play) return null
         return withContext(Dispatchers.IO) {
             try {
-                insights.load(accountId(stream.key),kind,target) { method,params ->
+                insights.loadPayload(accountId(stream.key), kind, target) { method, params ->
                     gate.withLock {
-                        if (!Feed.VARIFLIGHT_MCP.enabled || !insightAllowed()) VariFlightDirectResult(null,429)
-                        else executeSingle(stream.endpoint,stream.key,true,method,params,allowSessionInit=true)
+                        if (!Feed.VARIFLIGHT_MCP.enabled || !insightAllowed()) VariFlightDirectResult(null, 429)
+                        else executeSingle(stream.endpoint, stream.key, true, method, params, allowSessionInit = true)
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { null }
         }
     }
+
+    internal suspend fun insight(config: VariFlightDirectConfig, kind: Insight, target: InsightTarget): Map<String,Double>? =
+        insightPayload(config, kind, target)?.facts
 
     private val gson = Gson()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()

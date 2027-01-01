@@ -1459,3 +1459,117 @@ Object.assign(BCSM_PACKS["cnr-Cyrl"], {
   "Free cancellation until": "Бесплатно отказивање до",
   "Screenshot attached locally: %1$s": "Снимак екрана приложен локално: %1$s"
 })
+
+Object.assign(BCSM_PACKS["hr"], {
+  "On schedule": "Po redu letenja",
+  "Plan B": "Plan B",
+  "Alternative flights on this route:": "Alternativni letovi na ovoj ruti:",
+  "Flight delayed or cancelled — Plan B helps find an alternative fast.": "Let kasni ili je otkazan — Plan B pomaže brzo pronaći zamjenu.",
+  "Flight trajectory (MCP)": "Putanja leta (MCP)",
+  "Plan B · route alternatives": "Plan B · zamjene na ruti",
+  "Aircraft day rotation": "Dnevna rotacija zrakoplova",
+  "Arrival & transfer guide": "Vodič za dolazak i transfer",
+  "Trajectory points": "Točke putanje",
+  "Max altitude": "Maks. visina",
+  "Max speed": "Maks. brzina",
+  "km/h": "km/h",
+  "Copy Plan B for client": "Kopiraj Plan B za klijenta",
+  "Plan B copied": "Plan B kopiran",
+  "Current flight": "Trenutni let",
+  "Open arrival map ↗": "Otvori kartu dolaska ↗"
+})
+
+Object.assign(BCSM_PACKS["bs"], {
+  "On schedule": "Po redu letenja",
+  "Plan B": "Plan B",
+  "Alternative flights on this route:": "Alternativni letovi na ovoj ruti:",
+  "Flight delayed or cancelled — Plan B helps find an alternative fast.": "Let kasni ili je otkazan — Plan B pomaže da brzo pronađete zamjenu.",
+  "Flight trajectory (MCP)": "Putanja leta (MCP)",
+  "Plan B · route alternatives": "Plan B · zamjene na ruti",
+  "Aircraft day rotation": "Dnevna rotacija aviona",
+  "Arrival & transfer guide": "Vodič za dolazak i transfer",
+  "Trajectory points": "Tačke putanje",
+  "Max altitude": "Maks. visina",
+  "Max speed": "Maks. brzina",
+  "km/h": "km/h",
+  "Copy Plan B for client": "Kopiraj Plan B za klijenta",
+  "Plan B copied": "Plan B kopiran",
+  "Current flight": "Trenutni let",
+  "Open arrival map ↗": "Otvori mapu dolaska ↗"
+})
+
+Object.assign(BCSM_PACKS["sr-Latn"], {
+  "On schedule": "Po redu letenja",
+  "Plan B": "Plan B",
+  "Alternative flights on this route:": "Alternativni letovi na ovoj ruti:",
+  "Flight delayed or cancelled — Plan B helps find an alternative fast.": "Let kasni ili je otkazan — Plan B pomaže da brzo pronađete zamenu.",
+  "Flight trajectory (MCP)": "Putanja leta (MCP)",
+  "Plan B · route alternatives": "Plan B · zamene na ruti",
+  "Aircraft day rotation": "Dnevna rotacija aviona",
+  "Arrival & transfer guide": "Vodič za dolazak i transfer",
+  "Trajectory points": "Tačke putanje",
+  "Max altitude": "Maks. visina",
+  "Max speed": "Maks. brzina",
+  "km/h": "km/h",
+  "Copy Plan B for client": "Kopiraj Plan B za klijenta",
+  "Plan B copied": "Plan B kopiran",
+  "Current flight": "Trenutni let",
+  "Open arrival map ↗": "Otvori mapu dolaska ↗"
+})
+
+Object.assign(BCSM_PACKS["sr"], {
+  "On schedule": "По реду летења",
+  "Plan B": "План Б",
+  "Alternative flights on this route:": "Алтернативни летови на овој рути:",
+  "Flight delayed or cancelled — Plan B helps find an alternative fast.": "Лет касни или је отказан — План Б помаже да брзо пронађете замену.",
+  "Flight trajectory (MCP)": "Путања лета (MCP)",
+  "Plan B · route alternatives": "План Б · замене на рути",
+  "Aircraft day rotation": "Дневна ротација авиона",
+  "Arrival & transfer guide": "Водич за долазак и трансфер",
+  "Trajectory points": "Тачке путање",
+  "Max altitude": "Макс. висина",
+  "Max speed": "Макс. брзина",
+  "km/h": "km/h",
+  "Copy Plan B for client": "Копирај План Б за клијента",
+  "Plan B copied": "План Б копиран",
+  "Current flight": "Тренутни лет",
+  "Open arrival map ↗": "Отвори мапу доласка ↗"
+})
+
+Object.assign(BCSM_PACKS["cnr-Latn"], {
+  "On schedule": "Po redu letenja",
+  "Plan B": "Plan B",
+  "Alternative flights on this route:": "Alternativni letovi na ovoj ruti:",
+  "Flight delayed or cancelled — Plan B helps find an alternative fast.": "Let kasni ili je otkazan — Plan B pomaže da brzo pronađete zamjenu.",
+  "Flight trajectory (MCP)": "Putanja leta (MCP)",
+  "Plan B · route alternatives": "Plan B · zamjene na ruti",
+  "Aircraft day rotation": "Dnevna rotacija aviona",
+  "Arrival & transfer guide": "Vodič za dolazak i transfer",
+  "Trajectory points": "Tačke putanje",
+  "Max altitude": "Maks. visina",
+  "Max speed": "Maks. brzina",
+  "km/h": "km/h",
+  "Copy Plan B for client": "Kopiraj Plan B za klijenta",
+  "Plan B copied": "Plan B kopiran",
+  "Current flight": "Trenutni let",
+  "Open arrival map ↗": "Otvori mapu dolaska ↗"
+})
+
+Object.assign(BCSM_PACKS["cnr-Cyrl"], {
+  "On schedule": "По реду летења",
+  "Plan B": "План Б",
+  "Alternative flights on this route:": "Алтернативни летови на овој рути:",
+  "Flight delayed or cancelled — Plan B helps find an alternative fast.": "Лет касни или је отказан — План Б помаже да брзо пронађете замјену.",
+  "Flight trajectory (MCP)": "Путања лета (MCP)",
+  "Plan B · route alternatives": "План Б · замјене на рути",
+  "Aircraft day rotation": "Дневна ротација авиона",
+  "Arrival & transfer guide": "Водич за долазак и трансфер",
+  "Trajectory points": "Тачке путање",
+  "Max altitude": "Макс. висина",
+  "Max speed": "Макс. брзина",
+  "km/h": "km/h",
+  "Copy Plan B for client": "Копирај План Б за клијента",
+  "Plan B copied": "План Б копиран",
+  "Current flight": "Тренутни лет",
+  "Open arrival map ↗": "Отвори мапу доласка ↗"
+})

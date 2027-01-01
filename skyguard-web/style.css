@@ -1652,3 +1652,12 @@ button.expandCode {background:white;padding:8px;cursor:zoom-in}
 .vfInsight{display:grid;gap:.5rem;min-width:0;padding:1rem 0;overflow-wrap:anywhere}
 .vfInsight button{height:auto;white-space:normal;text-align:start;min-height:44px}
 .vfInsight [role=status]:empty{display:none}
+.vfDisruptNote{color:var(--bad);font-weight:600}
+.vfPlanBAlert{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent);font-weight:600}
+.vfTrackSvg{display:block;width:100%;height:86px;border-radius:var(--radius-sm,10px);background:var(--surface-2,rgba(128,128,128,.08));margin-bottom:.35rem}
+.vfInsightList{display:grid;gap:.3rem;font-size:.9rem;margin-bottom:.35rem}
+.vfInsightRow{line-height:1.35}
+.vfInsightCurrent{font-weight:700;color:var(--accent)}
+.vfInsightReg{color:var(--accent);font-weight:600}
+.vfGuideLink{display:inline-flex;align-items:center;gap:.3rem;color:var(--accent);font-weight:600;text-decoration:none;margin-top:.2rem}
+.vfGuideLink:hover{text-decoration:underline}

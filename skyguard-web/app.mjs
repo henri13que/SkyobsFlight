@@ -60,7 +60,7 @@ import {visaAvailable,visaScope,VISA_OPTIONS,visaOptionLabel,loadDocsProfile,sav
 import {setupJournal} from './journal.mjs'
 import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
-import {insightText,skyLinkFeedback,createPersonalClient,explain,providerLabels,skyLinkStage,skyLinkAvailable,skyLinkAttempt} from './api-client.mjs'
+import {insightText,insightStatusLabel,formatPlanBClientMessage,skyLinkFeedback,createPersonalClient,explain,providerLabels,skyLinkStage,skyLinkAvailable,skyLinkAttempt} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
 import {identifyLegs,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
@@ -328,36 +328,167 @@ function exportCalendar(items){
   setTimeout(()=>URL.revokeObjectURL(url),60000)
   notice(tr('Файл ICS подготовлен · плановое время без автоматических обновлений.','ICS file ready · scheduled times without automatic updates.'))
 }
+function buildInsightTrackSvg(track){
+  const pts=track?.points
+  if(!Array.isArray(pts)||!pts.length||typeof document.createElementNS!=='function')return null
+  const ns='http://www.w3.org/2000/svg'
+  const W=320,H=86,pad=10
+  const lats=pts.map(p=>p.lat),lons=pts.map(p=>p.lon)
+  const minLat=Math.min(...lats),maxLat=Math.max(...lats)
+  const minLon=Math.min(...lons),maxLon=Math.max(...lons)
+  const spanLon=maxLon-minLon>0.0001?maxLon-minLon:1
+  const spanLat=maxLat-minLat>0.0001?maxLat-minLat:1
+  const mapPt=p=>({
+    x:pad+((p.lon-minLon)/spanLon)*(W-pad*2),
+    y:pad+(1-(p.lat-minLat)/spanLat)*(H-pad*2),
+  })
+  const svg=document.createElementNS(ns,'svg')
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`)
+  svg.setAttribute('class','vfTrackSvg')
+  const add=(tag,attrs)=>{
+    const n=document.createElementNS(ns,tag)
+    for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v))
+    svg.appendChild(n)
+    return n
+  }
+  add('line',{x1:pad,y1:H/2,x2:W-pad,y2:H/2,stroke:'currentColor','stroke-opacity':0.16,'stroke-width':1})
+  if(pts.length>=2){
+    const d=pts.map((p,i)=>{const c=mapPt(p);return `${i===0?'M':'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`}).join(' ')
+    add('path',{d,fill:'none',stroke:'var(--accent)','stroke-width':2.5,'stroke-linecap':'round','stroke-linejoin':'round'})
+  }
+  const first=mapPt(pts[0]),last=mapPt(pts[pts.length-1])
+  add('circle',{cx:first.x.toFixed(1),cy:first.y.toFixed(1),r:3.5,fill:'currentColor',opacity:0.6})
+  add('circle',{cx:last.x.toFixed(1),cy:last.y.toFixed(1),r:4.5,fill:'var(--accent)'})
+  return svg
+}
 function insightPanel(host,params){
   if(viewKey||!active('variflight_mcp')||!feedOn('variflight_mcp')||!client.has('variflight_mcp'))return
-  const labels=insightText(),format=new Intl.NumberFormat(intlLocale())
+  const lang=getWebLang()
+  const labels=insightText(lang),format=new Intl.NumberFormat(intlLocale(lang))
   const panel=document.createElement('section')
   panel.className='vfInsight'
   const heading=document.createElement('strong'),note=document.createElement('small')
   heading.textContent='VariFlight MCP'
   note.textContent=labels.cost
   panel.append(heading,note)
-  for(const kind of params.station?['operations','brief']:['service','punctual']){
+  const isAirport=Boolean(params.station)
+  const disrupted=!isAirport&&Boolean(params.disrupted)
+  if(disrupted){
+    const warn=document.createElement('small')
+    warn.className='vfDisruptNote'
+    warn.textContent=labels.disruptedHint
+    panel.append(warn)
+  }
+  const kinds=isAirport
+    ?['operations','brief','strategy']
+    :disrupted
+      ?['plan_b','service','punctual','track','rotation']
+      :['service','punctual','track','plan_b','rotation']
+  for(const kind of kinds){
     const button=document.createElement('button'),result=document.createElement('div')
     button.type='button'
     button.textContent=labels[kind]
+    if(kind==='plan_b'&&disrupted)button.className='vfPlanBAlert'
     result.setAttribute('role','status')
     button.onclick=async()=>{
       button.disabled=true
       result.textContent='…'
       try{
         const response=await client.insight(kind,params)
-        const facts=response.data?.facts
-        if(!facts){result.textContent=labels.failed;return}
+        const data=response.data
+        if(!data){result.textContent=labels.failed;return}
         result.replaceChildren()
-        for(const [field,value] of Object.entries(facts)){
-          if(!Object.hasOwn(labels,field))continue
+        if(kind==='track'){
+          const track=data.track
+          if(!track?.points?.length){result.textContent=labels.empty;return}
+          const svg=buildInsightTrackSvg(track)
+          if(svg)result.append(svg)
+          const meta=[labels.trackPoints+' · '+format.format(track.totalPoints)]
+          if(Number.isFinite(track.maxAltitudeM))meta.push(labels.maxAlt+' · '+format.format(track.maxAltitudeM)+' '+labels.unitM)
+          if(Number.isFinite(track.maxSpeedKmh))meta.push(labels.maxSpeed+' · '+format.format(track.maxSpeedKmh)+' '+labels.unitKmh)
+          if(track.lastTime)meta.push(track.lastTime)
           const line=document.createElement('div')
-          const text=typeof value==='boolean'?(value?labels.yes:labels.no):format.format(value)+(field==='rate'?'%':'')
-          line.textContent=labels[field]+' · '+text
+          line.textContent=meta.join(' · ')
           result.append(line)
+        }else if(kind==='plan_b'){
+          const flights=Array.isArray(data.flights)?data.flights:[]
+          if(!flights.length){result.textContent=labels.empty;return}
+          const list=document.createElement('div')
+          list.className='vfInsightList'
+          for(const item of flights){
+            const rowEl=document.createElement('div')
+            rowEl.className='vfInsightRow'
+            const times=[item.depTime,item.arrTime].filter(Boolean).join(' → ')
+            const st=insightStatusLabel(item.statusKey,lang)
+            rowEl.textContent='• '+[item.number,times,st].filter(Boolean).join(' · ')
+            list.append(rowEl)
+          }
+          const copyBtn=document.createElement('button')
+          copyBtn.type='button';copyBtn.className='quiet miniBtn'
+          copyBtn.textContent=labels.copyPlanB
+          copyBtn.onclick=async()=>{
+            const msg=formatPlanBClientMessage(params,flights,lang)
+            try{await navigator.clipboard.writeText(msg);copyBtn.textContent=labels.copiedPlanB;notice(labels.copiedPlanB)}
+            catch{prompt(labels.plan_b,msg)}
+          }
+          result.append(list,copyBtn)
+        }else if(kind==='rotation'){
+          const flights=Array.isArray(data.flights)?data.flights:[]
+          if(!flights.length){result.textContent=labels.empty;return}
+          const list=document.createElement('div')
+          list.className='vfInsightList'
+          const reg=flights.find(f=>f.registration)?.registration||params.reg||''
+          if(reg){
+            const regEl=document.createElement('small')
+            regEl.className='vfInsightReg'
+            regEl.textContent=labels.aircraft+' · '+reg
+            list.append(regEl)
+          }
+          const curNum=canonical(params.number)
+          for(const item of flights){
+            const isCurrent=curNum&&item.number===curNum
+            const rowEl=document.createElement('div')
+            rowEl.className='vfInsightRow'+(isCurrent?' vfInsightCurrent':'')
+            const route=item.from&&item.to?`${item.from} → ${item.to}`:''
+            const times=[item.depTime,item.arrTime].filter(Boolean).join(' → ')
+            const st=insightStatusLabel(item.statusKey,lang)
+            rowEl.textContent='• '+[item.number,route,times,st,isCurrent?labels.currentFlight:''].filter(Boolean).join(' · ')
+            list.append(rowEl)
+          }
+          result.append(list)
+        }else if(kind==='strategy'){
+          const strat=data.strategy
+          const bullets=Array.isArray(strat?.highlights)?strat.highlights:[]
+          const guideUrl=typeof strat?.guideUrl==='string'&&/^https:\/\//i.test(strat.guideUrl)?strat.guideUrl:''
+          if(!bullets.length&&!guideUrl){result.textContent=labels.empty;return}
+          const list=document.createElement('div')
+          list.className='vfInsightList'
+          for(const txt of bullets){
+            const rowEl=document.createElement('div')
+            rowEl.className='vfInsightRow'
+            rowEl.textContent='• '+txt
+            list.append(rowEl)
+          }
+          if(guideUrl){
+            const a=document.createElement('a')
+            a.className='vfGuideLink'
+            a.href=guideUrl;a.target='_blank';a.rel='noopener noreferrer'
+            a.textContent=labels.openGuide
+            list.append(a)
+          }
+          result.append(list)
+        }else{
+          const facts=data.facts
+          if(!facts){result.textContent=labels.failed;return}
+          for(const [field,value] of Object.entries(facts)){
+            if(!Object.hasOwn(labels,field))continue
+            const line=document.createElement('div')
+            const text=typeof value==='boolean'?(value?labels.yes:labels.no):format.format(value)+(field==='rate'?'%':'')
+            line.textContent=labels[field]+' · '+text
+            result.append(line)
+          }
+          if(!result.childElementCount)result.textContent=labels.empty
         }
-        if(!result.childElementCount)result.textContent=labels.empty
       }catch{result.textContent=labels.failed}
       finally{button.disabled=false}
     }
@@ -453,7 +584,12 @@ function renderFlightExtras(container,row){
   }
   container.append(grid)
   addJourneyNotes(container,row,a,b,dep,arr)
-  if(!row.demo&&row.number&&a&&b&&row.departure)insightPanel(container,{number:row.number,from:row.from,to:row.to,date:wall(row.departure,srcTz).slice(0,10)})
+  if(!row.demo&&row.number&&a&&b&&row.departure){
+    const depDelayMin=row.dep?.time&&row.departure?Math.round((row.dep.time-row.departure)/60000):0
+    const arrDelayMin=row.arr?.time&&row.arrival?Math.round((row.arr.time-row.arrival)/60000):0
+    const disrupted=/cancel|divert|отмен|запасн|изменён маршрут/i.test(row.status||'')||depDelayMin>=60||arrDelayMin>=60
+    insightPanel(container,{number:row.number,from:row.from,to:row.to,date:wall(row.departure,srcTz).slice(0,10),reg:row.registration||'',disrupted})
+  }
   if(linkedBooking?.pnr){
     const cp=document.createElement('button')
     cp.type='button';cp.className='quiet miniBtn';cp.style.marginTop='8px'

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createPersonalClient,insightText,formatMcpCatalogReport,vfMcpBudget,setVfMcpBudget} from './api-client.mjs'
+import {createPersonalClient,insightText,insightStatusLabel,formatPlanBClientMessage,formatMcpCatalogReport,vfMcpBudget,setVfMcpBudget} from './api-client.mjs'
+import {sanitizeHttpsGuideUrl} from './personal-api.mjs'
 import {readFileSync} from 'node:fs'
 
 const provider='variflight_mcp',sample={number:'TK2',date:'2026-12-31',from:'JFK',to:'IST'}
@@ -163,5 +164,84 @@ test('4.0.45 Phase 0: field time windows, MCP catalog allowlist, shared 24h cach
   for(const lang of ['ru','en','de','es','hr','bs','sr-Latn','sr','cnr-Latn','cnr-Cyrl']){
     const txt=formatMcpCatalogReport(cat.data.catalog,lang)
     assert.ok(txt.includes('5')&&txt.includes('7'),lang)
+  }
+})
+
+test('4.0.48 Phase 3: MCP Power Pack (track fallback, Plan B recovery, rotation fallback, airport strategy, security & 10 locales)',async()=>{
+  let now=10000
+  const called=[]
+  const trackPoints=Array.from({length:200},(_,i)=>({lat:40.6+i*0.01,lon:-73.7+i*0.5,altFt:30000+i*20,speedKt:480,time:`2027-03-10 12:${String(i%60).padStart(2,'0')}`}))
+  const phase3Tools=[
+    {name:'getFlightTrackLine',inputSchema:{type:'object',properties:{fnum:{type:'string'},date:{type:'string'}},required:['fnum']}},
+    {name:'getFlightList',inputSchema:{type:'object',properties:{dep:{type:'string'},arr:{type:'string'},date:{type:'string'}},required:['dep','arr']}},
+    {name:'getFlightByAircraftNumber',inputSchema:{type:'object',properties:{aircraftNumber:{type:'string'},date:{type:'string'}},required:['aircraftNumber']}},
+    {name:'getAirportStrategy',inputSchema:{type:'object',properties:{airportCode:{type:'string'}},required:['airportCode']}},
+    {name:'flight_order_pay',inputSchema:{type:'object',properties:{}}},
+  ]
+  const c=createPersonalClient(async(url,init)=>{
+    const body=JSON.parse(init.body)
+    if(body.method==='tools/list')return Response.json({result:{tools:phase3Tools}})
+    const name=body.params.name
+    called.push({name,args:body.params.arguments})
+    if(name==='getFlightTrackLine')return Response.json({result:{structuredContent:{points:[{lat:0,lon:0},{lat:999,lon:10},...trackPoints]}}})
+    if(name==='getFlightList')return Response.json({result:{structuredContent:{list:[
+      {FlightNo:'TK2',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-10 18:00',FlightState:'Cancel'},
+      {FlightNo:'TK12',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-10 20:15',FlightArrtimePlanDate:'2027-03-11 13:05',FlightState:'Schedule'},
+      {FlightNo:'DL72',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-10 19:00',FlightArrtimePlanDate:'2027-03-11 11:45',FlightState:'Delay'},
+      {FlightNo:'UA99',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-10 21:00',FlightState:'Cancel'},
+    ]}}})
+    if(name==='getFlightByAircraftNumber')return Response.json({result:{structuredContent:{list:[
+      {FlightNo:'TK1',FlightDepcode:'IST',FlightArrcode:'JFK',FlightDeptimePlanDate:'2027-03-10 08:30',FlightArrtimePlanDate:'2027-03-10 12:15',FlightState:'Arrival',AircraftNumber:'TC-LGA'},
+      {FlightNo:'TK2',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-10 18:00',FlightArrtimePlanDate:'2027-03-11 10:45',FlightState:'Schedule',AircraftNumber:'TC-LGA'},
+    ]}}})
+    if(name==='getAirportStrategy')return Response.json({result:{structuredContent:{summary:'<b>Terminal 1</b> metro M11 runs every 20 min.\n<script>alert(1)</script>',url:'javascript:alert(1)',guideUrl:'https://www.istairport.com/en/airport/airport-transportation'}}})
+    return Response.json({result:{structuredContent:{}}})
+  },()=>now)
+  c.replace(provider,key+'p3','direct')
+  const params={number:'TK2',from:'JFK',to:'IST',date:'2027-03-10',reg:'TC-LGA',disrupted:true}
+
+  // Track fallback + downsampling + 5m cache
+  const trk=await c.insight('track',params)
+  assert.equal(called.at(-1).name,'getFlightTrackLine')
+  assert.equal(trk.data.track.points.length,120)
+  assert.equal(trk.data.track.totalPoints,200)
+  assert.ok(trk.data.track.maxAltitudeM>10000)
+  assert.ok(trk.data.track.maxSpeedKmh>=880&&trk.data.track.maxSpeedKmh<=900)
+  assert.equal((await c.insight('track',params)).cached,true)
+  now+=300000
+  await c.insight('track',params)
+  assert.equal(called.filter(x=>x.name==='getFlightTrackLine').length,2)
+
+  // Plan B recovery (excludes TK2 & cancelled UA99, sorted)
+  const pb=await c.insight('plan_b',params)
+  assert.equal(called.at(-1).name,'getFlightList')
+  assert.deepEqual(pb.data.flights.map(f=>f.number),['DL72','TK12'])
+  assert.deepEqual(pb.data.flights.map(f=>f.statusKey),['delayed','scheduled'])
+
+  // Rotation fallback via registration
+  const rot=await c.insight('rotation',params)
+  assert.equal(called.at(-1).name,'getFlightByAircraftNumber')
+  assert.deepEqual(rot.data.flights.map(f=>f.number),['TK1','TK2'])
+  assert.equal(rot.data.flights[0].registration,'TC-LGA')
+
+  // Airport strategy HTML strip + https:// validation + 24h cache
+  const strat=await c.insight('strategy',{station:'IST'})
+  assert.equal(strat.data.strategy.guideUrl,'https://www.istairport.com/en/airport/airport-transportation')
+  assert.ok(strat.data.strategy.highlights.some(l=>l.includes('Terminal 1')&&!l.includes('<')))
+  assert.equal(sanitizeHttpsGuideUrl('http://example.com/a'),'')
+  assert.equal(sanitizeHttpsGuideUrl('javascript:alert(1)'),'')
+  now+=3600000
+  assert.equal((await c.insight('strategy',{station:'IST'})).cached,true)
+
+  // 10-locale Plan B formatter & status labels
+  for(const lang of ['ru','en','de','es','hr','bs','sr-Latn','sr','cnr-Latn','cnr-Cyrl']){
+    const msg=formatPlanBClientMessage(params,pb.data.flights,lang)
+    assert.ok(msg.includes('JFK → IST')&&msg.includes('DL72')&&msg.includes('TK12'),lang)
+    for(const st of ['scheduled','delayed','cancelled','departed','landed','diverted','boarding']){
+      const lbl=insightStatusLabel(st,lang)
+      assert.ok(lbl,lang+' '+st)
+      if(!['ru','sr','cnr-Cyrl'].includes(lang))assert.ok(!/[а-яА-ЯёЁ]/.test(lbl),`${lang} leaked Cyrillic: ${lbl}`)
+    }
+    if(!['ru','sr','cnr-Cyrl'].includes(lang))assert.ok(!/[а-яА-ЯёЁ]/.test(msg),`${lang} leaked Cyrillic in Plan B: ${msg}`)
   }
 })
