@@ -1457,7 +1457,7 @@ class SkyGuardRepository(context: Context) {
         if (!altChecked && !Edition.play && !conflictLower.startsWith("variflight") &&
             Feed.VARIFLIGHT_MCP.enabled && mcpCfg != null &&
             dep != null && arr != null && date != null &&
-            requestBudget.monthlyQuotaRows().firstOrNull { it.key == "variflight_mcp" }?.let { it.used < it.limit } != false) {
+            requestBudget.hasExternalBudget("variflight_mcp")) {
             val number = variFlightQueryNumber(verified)?.let(::variFlightProviderNumber)
             if (number != null) {
                 val res = VariFlightDirectClient.lookupStatus(mcpCfg, number, date, dep, arr)
@@ -1492,7 +1492,8 @@ class SkyGuardRepository(context: Context) {
         val mcpCfg = keys.variFlightMcpDirect ?: return flight to pollState
         if (!Feed.VARIFLIGHT_MCP.enabled || flight.isDemo || flight.status == FlightStatus.CANCELED) return flight to pollState
         if (flight.hasLandedAtDestination(now) && !flight.needsArrivalDetails(now)) return flight to pollState
-        if (!force && requestBudget.monthlyQuotaRows().firstOrNull { it.key == "variflight_mcp" }?.let { it.used >= it.limit } == true) {
+        // Enforce user's configured VariFlight MCP monthly budget even on manual force refresh.
+        if (!requestBudget.hasExternalBudget("variflight_mcp")) {
             return flight to pollState
         }
         val gaps = flightDataGaps(flight, now)
@@ -2477,13 +2478,15 @@ class SkyGuardRepository(context: Context) {
                     } else null
                     val providerMatches = primary?.value.orEmpty().filterNotNull().map { it.toTracked(query.firstDay) }
                     val primaryInbound = openSkyLeg ?: selectInboundAircraftLeg(flight, providerMatches, localSource = false)
-                    val vfRotation = if (primaryInbound == null) settings.variFlightMcpDirect?.let { cfg ->
-                        VariFlightDirectClient.lookupAircraftRotation(
-                            cfg,
-                            query.registration.orEmpty(),
-                            query.firstDay,
-                            flightNumber = variFlightQueryNumber(flight)?.let(::variFlightProviderNumber),
-                        ).also { recordVariFlightUsage(manual = true) }
+                    val vfRotation = if (primaryInbound == null && Feed.VARIFLIGHT_MCP.enabled && requestBudget.hasExternalBudget("variflight_mcp")) {
+                        settings.variFlightMcpDirect?.let { cfg ->
+                            VariFlightDirectClient.lookupAircraftRotation(
+                                cfg,
+                                query.registration.orEmpty(),
+                                query.firstDay,
+                                flightNumber = variFlightQueryNumber(flight)?.let(::variFlightProviderNumber),
+                            ).also { recordVariFlightUsage(manual = true) }
+                        }
                     } else null
                     val vfMatches = vfRotation?.value.orEmpty().mapNotNull { it.toTrackedFlight(it.flightNumber.orEmpty(), query.firstDay, sourceLabel = "VariFlight MCP") }
                     val inbound = primaryInbound ?: selectInboundAircraftLeg(flight, vfMatches, localSource = false)

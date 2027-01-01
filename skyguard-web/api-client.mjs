@@ -126,6 +126,15 @@ async function countedSkyLink(request,clock,store){
   }catch{return unavailable(503,'storage')}
 }
 const vfQuotaKey='skyobs.vfmcp.budget.v1'
+let vfLocalChain=Promise.resolve()
+function vfLock(action){
+  const run=()=>{
+    const next=vfLocalChain.then(action,action)
+    vfLocalChain=next.then(()=>{},()=>{})
+    return next
+  }
+  return globalThis.navigator?.locks?.request?globalThis.navigator.locks.request(vfQuotaKey,run):run()
+}
 export function vfMcpBudget(now=Date.now(),store=globalThis.localStorage){
   let saved={}
   try{saved=JSON.parse(store?.getItem(vfQuotaKey)||'{}')}catch{}
@@ -134,6 +143,15 @@ export function vfMcpBudget(now=Date.now(),store=globalThis.localStorage){
   const cycles=start===null?0:Math.max(0,Math.floor((now-start)/linkWindow))
   return {start:start===null?null:start+cycles*linkWindow,limit,used:cycles?0:saved.used||0}
 }
+export function vfMcpAvailable(now=Date.now(),store=globalThis.localStorage){
+  try{
+    if(!store||typeof store.getItem!=='function'||typeof store.setItem!=='function')return false
+    const raw=store.getItem(vfQuotaKey)
+    if(raw!=null)JSON.parse(raw)
+    const b=vfMcpBudget(now,store)
+    return b.used<b.limit
+  }catch{return false}
+}
 export function setVfMcpBudget(limit,used,now=Date.now(),store=globalThis.localStorage){
   if(!Number.isSafeInteger(limit)||limit<1||limit>9999999||!Number.isSafeInteger(used)||used<0)throw Error('budget')
   if(!store)throw Error('storage')
@@ -141,25 +159,47 @@ export function setVfMcpBudget(limit,used,now=Date.now(),store=globalThis.localS
   store.setItem(vfQuotaKey,JSON.stringify({...b,limit,used,start:b.start??(used?now:null)}))
   globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
 }
-function reserveVfMcpCall(clock,store){
-  try{
-    store??=globalThis.localStorage
-    if(!store)return {ok:true,reserved:false}
-    const now=clock(),b=vfMcpBudget(now,store)
-    if(b.used>=b.limit)return {ok:false,reserved:false}
-    store.setItem(vfQuotaKey,JSON.stringify({...b,start:b.start??now,used:b.used+1}))
-    globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
-    return {ok:true,reserved:true}
-  }catch{return {ok:true,reserved:false}}
+function createMemoryStore(){
+  const m=new Map()
+  return {getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}
 }
-function refundVfMcpCall(clock,store){
-  try{
-    store??=globalThis.localStorage
-    if(!store)return
-    const now=clock(),b=vfMcpBudget(now,store)
-    store.setItem(vfQuotaKey,JSON.stringify({...b,used:Math.max(0,b.used-1)}))
-    globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
-  }catch{}
+function resolveVfStore(store,hasExplicit){
+  if(hasExplicit)return store
+  const ls=globalThis.localStorage
+  if(ls&&typeof ls.getItem==='function'&&typeof ls.setItem==='function')return ls
+  // In real browsers / WebViews / iOS (window present), missing localStorage must fail closed.
+  if(typeof globalThis.window!=='undefined')return null
+  return null
+}
+async function reserveVfMcpCall(clock,store,{allowUnmeteredManual=false,hasExplicitStore=false}={}){
+  return vfLock(()=>{
+    try{
+      const target=resolveVfStore(store,hasExplicitStore)
+      if(!target||typeof target.getItem!=='function'||typeof target.setItem!=='function'){
+        return allowUnmeteredManual?{ok:true,reserved:false,unmetered:true}:{ok:false,reserved:false,storageError:true}
+      }
+      const raw=target.getItem(vfQuotaKey)
+      if(raw!=null)JSON.parse(raw)
+      const now=clock(),b=vfMcpBudget(now,target)
+      if(b.used>=b.limit)return {ok:false,reserved:false,storageError:false}
+      target.setItem(vfQuotaKey,JSON.stringify({...b,start:b.start??now,used:b.used+1}))
+      globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
+      return {ok:true,reserved:true,storageError:false}
+    }catch{
+      return allowUnmeteredManual?{ok:true,reserved:false,unmetered:true}:{ok:false,reserved:false,storageError:true}
+    }
+  })
+}
+async function refundVfMcpCall(clock,store,{hasExplicitStore=false}={}){
+  return vfLock(()=>{
+    try{
+      const target=resolveVfStore(store,hasExplicitStore)
+      if(!target||typeof target.getItem!=='function'||typeof target.setItem!=='function')return
+      const now=clock(),b=vfMcpBudget(now,target)
+      target.setItem(vfQuotaKey,JSON.stringify({...b,used:Math.max(0,b.used-1)}))
+      globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
+    }catch{}
+  })
 }
 export function skyLinkStage(r,now){
   if(r.demo||r.timeUnknown||/отмен|изменён маршрут|cancel|divert/i.test(r.status||''))return null
@@ -177,6 +217,11 @@ export function skyLinkStage(r,now){
 }
 
 export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
+  const hasExplicitStore=arguments.length>=3
+  const effectiveBudgetStore=hasExplicitStore
+    ?budgetStore
+    :(typeof globalThis.window==='undefined'&&!globalThis.localStorage?createMemoryStore():undefined)
+  const effectiveHasExplicit=hasExplicitStore||effectiveBudgetStore!==undefined
   const accounts=new Map(endpointNames.map(name=>[name,session()]))
   const insightMemo=new Map()
   const insightMemoKey=(kind,params)=>{
@@ -199,7 +244,11 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     const s=accounts.get(provider)
     if(!s)return unavailable(400,'endpoint')
     if(!feedOn(provider))return unavailable(403,'disabled')
-    const valid=requestFor(provider,args,s.key)
+    const allowUnmeteredManual=Boolean(args?.allowUnmeteredManual)
+    const reqArgs=args&&typeof args==='object'&&Object.hasOwn(args,'allowUnmeteredManual')
+      ?Object.fromEntries(Object.entries(args).filter(([k])=>k!=='allowUnmeteredManual'))
+      :args
+    const valid=requestFor(provider,reqArgs,s.key)
     if(valid.error)return valid
     const t=clock()
     for(const [k,v] of s.items)if(v.until<=t)s.items.delete(k)
@@ -211,37 +260,46 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
       if(!value.error)s.last=value
       return {...value,cached:true}
     }
-    if(args.insight&&s.blocked)return s.blocked
-    if(args.insight&&globalThis.navigator?.onLine===false)return unavailable(503,'offline')
+    if(reqArgs.insight&&s.blocked)return s.blocked
+    if(reqArgs.insight&&globalThis.navigator?.onLine===false)return unavailable(503,'offline')
     s.calls=s.calls.filter(time=>time>t-60000)
     if(t<s.retry||s.calls.length>=5)return {status:429,error:'local_limit',retry:Math.max(1,Math.ceil(((s.retry>t?s.retry:s.calls[0]+60000)-t)/1000))}
-    let vfReserved=false
-    if(provider==='variflight_mcp'){
-      const resv=reserveVfMcpCall(clock,budgetStore)
-      if(!resv.ok)return unavailable(429,'vfmcp_budget')
-      vfReserved=resv.reserved
-    }
-    s.calls.push(t)
-    const send=()=>!trackRequest(provider)?unavailable(403,'disabled'):s.mode==='direct'?personalRequest(provider,args,s.key,fetcher):requestGateway(provider,args,s.key,fetcher)
-    const task=(provider==='skylink'?countedSkyLink(send,clock,budgetStore):send())
-      .then(value=>measured(value,clock()))
+    const task=(async ()=>{
+      let vfReserved=false
+      if(provider==='variflight_mcp'){
+        const resv=await reserveVfMcpCall(clock,effectiveBudgetStore,{allowUnmeteredManual,hasExplicitStore:effectiveHasExplicit})
+        if(!resv.ok)return measured(resv.storageError?unavailable(503,'vfmcp_storage'):unavailable(429,'vfmcp_budget'),clock())
+        vfReserved=resv.reserved
+      }
+      if(s!==accounts.get(provider)||!feedOn(provider)){
+        if(vfReserved)await refundVfMcpCall(clock,effectiveBudgetStore,{hasExplicitStore:effectiveHasExplicit})
+        return measured(!feedOn(provider)?unavailable(403,'disabled'):unavailable(409,'changed'),clock())
+      }
+      s.calls.push(t)
+      const send=()=>!trackRequest(provider)?unavailable(403,'disabled'):s.mode==='direct'?personalRequest(provider,reqArgs,s.key,fetcher):requestGateway(provider,reqArgs,s.key,fetcher)
+      const raw=await (provider==='skylink'?countedSkyLink(send,clock,budgetStore):send())
+      const value=measured(raw,clock())
+      if(vfReserved&&(value.status===401||value.error==='disabled'||value.error==='local_limit')){
+        await refundVfMcpCall(clock,effectiveBudgetStore,{hasExplicitStore:effectiveHasExplicit})
+      }
+      return value
+    })()
     const entry={task,until:Infinity}
     s.items.set(id,entry)
     const value=await task
-    if(vfReserved&&(value.status===401||value.error==='disabled'||value.error==='local_limit'))refundVfMcpCall(clock,budgetStore)
     if(s!==accounts.get(provider))return unavailable(409,'changed')
-    if(args.insight&&[401,403].includes(value.status))s.blocked=value
+    if(reqArgs.insight&&[401,403].includes(value.status))s.blocked=value
     if(value.status===429&&value.error!=='skylink_budget')s.retry=clock()+Math.max(1,value.retry||60)*1000
     if(value.error)s.items.delete(id)
-    else if(args.insight){
-      const ttl=args.insight==='track'||args.insight==='track_line'?300000
-        :args.insight==='plan_b'||args.insight==='rotation'||args.insight==='rotation_reg'?900000
-        :args.insight==='operations'||args.insight==='brief'?1800000
+    else if(reqArgs.insight){
+      const ttl=reqArgs.insight==='track'||reqArgs.insight==='track_line'?300000
+        :reqArgs.insight==='plan_b'||reqArgs.insight==='rotation'||reqArgs.insight==='rotation_reg'?900000
+        :reqArgs.insight==='operations'||reqArgs.insight==='brief'?1800000
         :86400000
       entry.until=clock()+ttl
-      if(args.insight!=='catalog'&&value.data?.facts)insightMemo.set(insightMemoKey(args.insight,args),{facts:value.data.facts,until:entry.until})
+      if(reqArgs.insight!=='catalog'&&value.data?.facts)insightMemo.set(insightMemoKey(reqArgs.insight,reqArgs),{facts:value.data.facts,until:entry.until})
     }
-    else entry.until=clock()+(provider==='skylink'&&args.reg?86400000:['sky','adsb'].includes(provider)?15000:provider==='rapid'?120000:60000)
+    else entry.until=clock()+(provider==='skylink'&&reqArgs.reg?86400000:['sky','adsb'].includes(provider)?15000:provider==='rapid'?120000:60000)
     s.last=value
     return value
   }
@@ -327,11 +385,12 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     }
   }
 }
-export function explain(provider,result,mode='gateway'){
-  const p=providerLabels[provider]||tr('Источник','Source')
+export function explain(provider,result,mode='gateway',lang=getWebLang()){
+  const p=providerLabels[provider]||tr('Источник','Source',lang)
   const {status,error,upstream,retry}=result
-  if(error==='disabled')return guideCopy().notice
-  if(error==='skylink_budget'||error==='vfmcp_budget')return tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused.")
+  if(error==='disabled')return guideCopy(lang).notice
+  if(error==='skylink_budget'||error==='vfmcp_budget')return tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused.", lang)
+  if(error==='vfmcp_storage')return tr("Не удалось подтвердить лимит VariFlight MCP — локальное хранилище недоступно. Автоматический запрос отменён.", "Could not verify VariFlight MCP quota — local storage is unavailable. Automatic request cancelled.", lang)
   const local={
     credential:tr('Проверьте формат ключа. Вставьте значение без кавычек и названия заголовка.','Check the key format. Paste the value without quotes or the header name.'),
     missing_key:uiFormat(tr('Укажите личный ключ %1$s в «Мои API».','Enter your personal %1$s key in My APIs.'),p),

@@ -366,8 +366,68 @@ internal class RequestBudgetInterceptor(
 
     fun recordExternalRequest(host: String) { count(host, "network") }
 
+    private fun quotaUsageLocked(q: QuotaSpec, nowMs: Long): Pair<Long, Int> {
+        val day = nowMs / 86_400_000L
+        val month = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString().take(7)
+        val sameDay = prefs.getLong("counter_day", -1) == day
+        val sameMonth = prefs.getString("counter_month", null) == month
+        val resetDay = if (q.isDaily) null else prefs.getInt("reset_day:${q.key}", -1).takeIf { it in 1..28 }
+        val periodKey = billingPeriodKey(nowMs, q.isDaily, resetDay)
+        val rawUsed = if (resetDay != null && resetDay > 1) {
+            if (prefs.getString("cycle:${q.key}", null) == periodKey) prefs.getLong("cycle:${q.key}:used", 0) else 0L
+        } else if (q.isDaily) {
+            if (sameDay) q.hosts.sumOf { prefs.getLong("$it:network", 0) } else 0L
+        } else {
+            if (sameMonth) q.hosts.sumOf { prefs.getLong("month:$it", 0) } else 0L
+        }
+        val offset = if (prefs.getString("used_offset_period:${q.key}", null) == periodKey) {
+            prefs.getLong("used_offset:${q.key}", 0L)
+        } else 0L
+        val custom = prefs.getInt("custom_limit:${q.key}", -1).takeIf { it > 0 }
+        val limit = custom ?: q.defaultLimit
+        val used = if (q.key == "skylink") skyLinkUsed(nowMs) else (rawUsed + offset).coerceAtLeast(0L)
+        return used to limit
+    }
+
+    internal fun hasExternalBudget(host: String, nowMs: Long = System.currentTimeMillis()): Boolean = synchronized(counterLock) {
+        if (Feed.forCounter(host)?.enabled == false) return@synchronized false
+        val q = defaultQuotas.firstOrNull { host == it.key || host in it.hosts } ?: return@synchronized true
+        val (used, limit) = quotaUsageLocked(q, nowMs)
+        used < limit
+    }
+
+    /**
+     * Atomically checks enabled state and configured quota, then increments the counter inside [counterLock].
+     * Prevents parallel budget overruns and uncounted tool calls across all VariFlight MCP/API entry points.
+     */
+    internal fun tryReserveExternalRequest(
+        host: String,
+        isBillable: Boolean = true,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = synchronized(counterLock) {
+        if (Feed.forCounter(host)?.enabled == false) {
+            countLocked(host, "blocked", 1, nowMs)
+            return@synchronized false
+        }
+        if (isBillable) {
+            val q = defaultQuotas.firstOrNull { host == it.key || host in it.hosts }
+            if (q != null) {
+                val (used, limit) = quotaUsageLocked(q, nowMs)
+                if (used >= limit) {
+                    countLocked(host, "blocked", 1, nowMs)
+                    return@synchronized false
+                }
+            }
+        }
+        countLocked(host, "network", 1, nowMs)
+        true
+    }
+
     private fun count(host: String, kind: String, units: Int = 1) = synchronized(counterLock) {
-        val nowMs = System.currentTimeMillis()
+        countLocked(host, kind, units, System.currentTimeMillis())
+    }
+
+    private fun countLocked(host: String, kind: String, units: Int, nowMs: Long) {
         val day = nowMs / 86_400_000L
         val month = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString().take(7)
         prefs.edit {
@@ -578,7 +638,9 @@ internal class RequestBudgetInterceptor(
             SkyGuardRepository.OPEN_SKY_STATISTICS,
             "opensky_health",
         )
-        private val absentInPlay = listOf("oag_status", "opensky_health", SkyGuardRepository.OPEN_SKY_STATISTICS, "variflight_search", "variflight_status", "variflight_health", "variflight_mcp", "board_proxy", "www.planespotters", "airfleets")
+        // VariFlight MCP is an allowed BYOK source in Play (with Pro-only Insights/Power Pack/Inspector gated by !Edition.play);
+        // keep its quota counter visible and enforced in Play too while hiding Docker proxy / Pro-only sources.
+        private val absentInPlay = listOf("oag_status", "opensky_health", SkyGuardRepository.OPEN_SKY_STATISTICS, "variflight_search", "variflight_status", "variflight_health", "board_proxy", "www.planespotters", "airfleets")
         /** Источники, которых в этой версии приложения нет, в статистике не показываются. */
         private val visibleSources: Map<String, String> get() =
             if (Edition.play) sources.filterKeys { host -> absentInPlay.none { it in host } } else sources

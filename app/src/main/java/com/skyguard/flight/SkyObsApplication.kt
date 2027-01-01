@@ -9,8 +9,9 @@ class SkyObsApplication : Application() {
         FeedSettings.load(this)
         val budget = RequestBudgetInterceptor(this)
         VariFlightDirectClient.onRequest = budget::recordExternalRequest
+        VariFlightDirectClient.reserveBudget = budget::tryReserveExternalRequest
         VariFlightDirectClient.insightAllowed = {
-            budget.monthlyQuotaRows().any { it.key == "variflight_mcp" && it.used < it.limit }
+            !Edition.play && Feed.VARIFLIGHT_MCP.enabled && budget.hasExternalBudget("variflight_mcp")
         }
         weatherRequestObserver = budget::recordExternalRequest
         appLanguageLocale = resources.configuration.locales[0]
