@@ -114,15 +114,23 @@ internal fun TrackedFlight.clientConciergeSnapshot(
     }
 
     if (!hasLandedAtDestination(now)) {
-        val arrTemp = arrWeather?.tempC
+        val outlookAtArrival = arrivalOutlook?.firstOrNull {
+            it.startsWith("\u041a \u043f\u0440\u0438\u043b\u0451\u0442\u0443") || it.startsWith("On arrival")
+        }
+        val outlookTemp = outlookAtArrival?.let { Regex("([+-]?\\d+)\\s*°C").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+        val outlookPrecip = outlookAtArrival?.let { Regex("(\\d+)\\s*%").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+        val outlookWind = outlookAtArrival?.let { Regex("(\\d+)\\s*(?:\\u043c/\\u0441|m/s)").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+        val arrTemp = outlookTemp ?: arrWeather?.tempC
         val depTemp = depWeather?.tempC
         val desc = arrWeather?.weatherDescription.orEmpty()
-        val hasRain = Regex("дожд|ливень|морос|гроз|rain|shower|drizzle|storm", RegexOption.IGNORE_CASE).containsMatchIn(desc) ||
+        val hasRain = (outlookPrecip ?: 0) >= 40 ||
+            Regex("дожд|ливень|морос|гроз|rain|shower|drizzle|storm", RegexOption.IGNORE_CASE).containsMatchIn(desc) ||
             !arrWeather?.precipitation.isNullOrBlank()
+        val arrWind = outlookWind ?: arrWeather?.windMs ?: 0
         val tip = when {
             arrTemp != null && hasRain && arrTemp > 1 -> "rain"
             arrTemp != null && (arrTemp <= 5 || (depTemp != null && arrTemp <= depTemp - 8)) -> "warm_layer"
-            (arrWeather?.windMs ?: 0) >= 10 -> "wind"
+            arrWind >= 10 -> "wind"
             arrTemp != null && depTemp != null && arrTemp >= depTemp + 8 -> "lighter"
             else -> null
         }

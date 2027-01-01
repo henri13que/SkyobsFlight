@@ -125,4 +125,16 @@ class SkyLinkTest {
         assertEquals("", keys.forModules(emptySet(), false).skyLinkKey)
         assertEquals("synthetic-test", Edition.keys(keys, true).skyLinkKey)
     }
+
+    @Test fun fullEnglishAirportTitlesWithoutCodesResolveUnambiguously() {
+        val depLed = JsonParser.parseString("""{"airport":"Saint Petersburg Pulk","airport_full":"Saint Petersburg Pulkovo Airport"}""").asJsonObject
+        val arrSvo = JsonParser.parseString("""{"airport":"Sheremetyevo","airport_full":"Moscow Sheremetyevo International Airport"}""").asJsonObject
+        val arrUus = JsonParser.parseString("""{"airport":"Yuzhno-Sakhalinsk Airp","airport_full":"Yuzhno-Sakhalinsk Khomutovo Airport"}""").asJsonObject
+        val ambiguousCity = JsonParser.parseString("""{"airport":"New York"}""").asJsonObject
+        val lookup: (String) -> AirportEntry? = { code -> AviationRegistry.findAirport(code.takeIf { it.length == 3 }, code.takeIf { it.length == 4 }, null) }
+        assertEquals("LED", skyLinkAirport(depLed, lookup)?.iata)
+        assertEquals("SVO", skyLinkAirport(arrSvo, lookup)?.iata)
+        assertEquals("UUS", skyLinkAirport(arrUus, lookup)?.iata)
+        assertNull(skyLinkAirport(ambiguousCity, lookup))
+    }
 }

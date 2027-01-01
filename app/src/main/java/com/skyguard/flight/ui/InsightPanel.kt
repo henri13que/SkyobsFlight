@@ -115,16 +115,26 @@ internal fun InsightPanel(keys: ApiKeys?, target: InsightTarget, disrupted: Bool
                                         val factLabel = when (name) {
                                             "wifi" -> "Wi-Fi"
                                             "meal" -> tr("Питание на борту", "Meal on board")
+                                            "comfort" -> tr("Комфорт рейса", "Flight comfort")
+                                            "remoteStand" -> tr("Удалённая стоянка (автобус)", "Remote stand (bus)")
                                             "rate" -> tr("Вовремя", "On time")
                                             "delay" -> tr("Средняя задержка (мин)", "Average delay (min)")
+                                            "cancelRisk" -> tr("Риск отмены", "Cancellation risk")
+                                            "advisoryRisk" -> tr("Риск задержки и сбоя", "Delay & disruption risk")
                                             "cancel" -> tr("Отменённые рейсы", "Cancelled flights")
                                             "visibility" -> tr("Видимость (м)", "Visibility (m)")
                                             "wind" -> tr("Ветер (м/с)", "Wind (m/s)")
                                             else -> tr("Температура воздуха (°C)", "Air temperature (°C)")
                                         }
-                                        val text = if (name == "wifi" || name == "meal") {
-                                            if (value == 1.0) tr("Есть", "Available") else tr("Нет", "Not available")
-                                        } else formatter.format(value) + if (name == "rate") "%" else ""
+                                        val text = when (name) {
+                                            "wifi", "meal" -> if (value == 1.0) tr("Есть", "Available") else tr("Нет", "Not available")
+                                            "cancelRisk", "advisoryRisk" -> when (value.toInt()) {
+                                                0 -> tr("Низкий", "Low")
+                                                1 -> tr("Средний", "Medium")
+                                                else -> tr("Высокий", "High")
+                                            }
+                                            else -> formatter.format(value) + if (name == "rate" || name == "remoteStand") "%" else ""
+                                        }
                                         Text("$factLabel · $text", style = MaterialTheme.typography.bodySmall)
                                     }
                                 }

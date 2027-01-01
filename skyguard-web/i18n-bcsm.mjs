@@ -1609,3 +1609,63 @@ Object.assign(BCSM_PACKS["cnr-Cyrl"], {
   "File is invalid or unsupported.": "Датотека није исправна или није подржана.",
   "Booking saved, but the file could not be attached (max 12 MB).": "Резервација је сачувана, али датотека није приложена (макс. 12 MB)."
 })
+
+Object.assign(BCSM_PACKS["hr"], {
+  "Flight comfort": "Udobnost leta",
+  "Remote stand (bus)": "Udaljeno stajalište (autobus)",
+  "Cancellation risk": "Rizik otkazivanja",
+  "Delay & disruption risk": "Rizik kašnjenja i poremećaja",
+  "Low": "Nizak",
+  "Medium": "Srednji",
+  "High": "Visok"
+})
+
+Object.assign(BCSM_PACKS["bs"], {
+  "Flight comfort": "Udobnost leta",
+  "Remote stand (bus)": "Udaljeno stajalište (autobus)",
+  "Cancellation risk": "Rizik otkazivanja",
+  "Delay & disruption risk": "Rizik kašnjenja i poremećaja",
+  "Low": "Nizak",
+  "Medium": "Srednji",
+  "High": "Visok"
+})
+
+Object.assign(BCSM_PACKS["sr-Latn"], {
+  "Flight comfort": "Udobnost leta",
+  "Remote stand (bus)": "Udaljena pozicija (autobus)",
+  "Cancellation risk": "Rizik otkazivanja",
+  "Delay & disruption risk": "Rizik kašnjenja i poremećaja",
+  "Low": "Nizak",
+  "Medium": "Srednji",
+  "High": "Visok"
+})
+
+Object.assign(BCSM_PACKS["sr"], {
+  "Flight comfort": "Удобност лета",
+  "Remote stand (bus)": "Удаљена позиција (аутобус)",
+  "Cancellation risk": "Ризик отказивања",
+  "Delay & disruption risk": "Ризик кашњења и поремећаја",
+  "Low": "Низак",
+  "Medium": "Средњи",
+  "High": "Висок"
+})
+
+Object.assign(BCSM_PACKS["cnr-Latn"], {
+  "Flight comfort": "Udobnost leta",
+  "Remote stand (bus)": "Udaljena pozicija (autobus)",
+  "Cancellation risk": "Rizik otkazivanja",
+  "Delay & disruption risk": "Rizik kašnjenja i poremećaja",
+  "Low": "Nizak",
+  "Medium": "Srednji",
+  "High": "Visok"
+})
+
+Object.assign(BCSM_PACKS["cnr-Cyrl"], {
+  "Flight comfort": "Удобност лета",
+  "Remote stand (bus)": "Удаљена позиција (аутобус)",
+  "Cancellation risk": "Ризик отказивања",
+  "Delay & disruption risk": "Ризик кашњења и поремећаја",
+  "Low": "Низак",
+  "Medium": "Средњи",
+  "High": "Висок"
+})

@@ -258,24 +258,42 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
       if(account!==accounts.get(provider))return unavailable(409,'changed')
       const plans=catalog.data?.plans||{}
       const clean={}
-      for(const k of ['station','number','date','from','to','reg']){
+      for(const k of ['station','number','date','from','to','reg','country']){
         if(typeof params?.[k]==='string'&&params[k].trim())clean[k]=params[k].trim()
       }
-      let resolvedKind=kind
-      if(kind==='track'&&!plans.track&&plans.track_line)resolvedKind='track_line'
-      if(kind==='rotation'&&!plans.rotation&&clean.reg&&plans.rotation_reg)resolvedKind='rotation_reg'
-      const plan=plans[resolvedKind]
-      if(!plan)return catalog.error?catalog:unavailable(422,'unsupported')
-      if(resolvedKind==='operations'||resolvedKind==='brief'||resolvedKind==='strategy'){
-        return run(provider,{station:clean.station||'',insight:resolvedKind,plan})
+      const attempts=[]
+      if(kind==='track'){
+        if(plans.track)attempts.push('track')
+        if(plans.track_line)attempts.push('track_line')
+      }else if(kind==='rotation'){
+        if(plans.rotation)attempts.push('rotation')
+        if(clean.reg&&plans.rotation_reg)attempts.push('rotation_reg')
+      }else if(plans[kind]){
+        attempts.push(kind)
       }
-      if(resolvedKind==='plan_b'){
-        return run(provider,{from:clean.from||'',to:clean.to||'',date:clean.date||'',...(clean.number?{number:clean.number}:{}),insight:resolvedKind,plan})
+      if(!attempts.length)return catalog.error?catalog:unavailable(422,'unsupported')
+      let lastRes=null
+      for(const resolvedKind of attempts){
+        const plan=plans[resolvedKind]
+        let reqArgs
+        if(resolvedKind==='strategy'){
+          reqArgs={...(clean.station?{station:clean.station}:{}),...(clean.country?{country:clean.country}:{}),insight:resolvedKind,plan}
+        }else if(resolvedKind==='operations'||resolvedKind==='brief'){
+          reqArgs={station:clean.station||'',insight:resolvedKind,plan}
+        }else if(resolvedKind==='plan_b'){
+          reqArgs={from:clean.from||'',to:clean.to||'',date:clean.date||'',...(clean.number?{number:clean.number}:{}),insight:resolvedKind,plan}
+        }else if(resolvedKind==='rotation_reg'){
+          reqArgs={reg:clean.reg||'',date:clean.date||'',insight:resolvedKind,plan}
+        }else{
+          reqArgs={number:clean.number||'',from:clean.from||'',to:clean.to||'',date:clean.date||'',insight:resolvedKind,plan}
+        }
+        const res=await run(provider,reqArgs)
+        lastRes=res
+        const d=res.data
+        const hasData=Boolean(d&&((d.track?.points?.length)||(d.flights?.length)||(d.strategy&&(d.strategy.highlights?.length||d.strategy.guideUrl))||(d.facts&&Object.keys(d.facts).length)))
+        if(hasData||attempts.length===1)return res
       }
-      if(resolvedKind==='rotation_reg'){
-        return run(provider,{reg:clean.reg||'',date:clean.date||'',insight:resolvedKind,plan})
-      }
-      return run(provider,{number:clean.number||'',from:clean.from||'',to:clean.to||'',date:clean.date||'',insight:resolvedKind,plan})
+      return lastRes
     },
     peekInsight(kind,params){
       const hit=insightMemo.get(insightMemoKey(kind,params))
@@ -405,8 +423,8 @@ export function insightText(lang=getWebLang()){
     aircraft:tr("Борт", "Aircraft", lang),
     currentFlight:tr("Текущий рейс", "Current flight", lang),
     openGuide:tr("Открыть карту прилёта ↗", "Open arrival map ↗", lang),
-    wifi:'Wi-Fi',meal:tr("Питание на борту", "Meal on board", lang),rate:tr("Вовремя", "On time", lang),
-    delay:tr("Средняя задержка (мин)", "Average delay (min)", lang),cancel:tr("Отменённые рейсы", "Cancelled flights", lang),visibility:tr("Видимость (м)", "Visibility (m)", lang),wind:tr("Ветер (м/с)", "Wind (m/s)", lang),temp:tr("Температура воздуха (°C)", "Air temperature (°C)", lang),yes:tr("Есть", "Available", lang),no:tr("Нет", "Not available", lang),empty:tr("Подходящих данных нет", "No matching data", lang),failed:tr("Запрос недоступен. Проверьте доступ и лимит.", "Request unavailable. Check access and quota.", lang),cost:tr("По одному запросу на кнопку и одна проверка доступа в начале.", "One request per button, plus an initial access check.", lang)}
+    wifi:'Wi-Fi',meal:tr("Питание на борту", "Meal on board", lang),comfort:tr("Комфорт рейса", "Flight comfort", lang),remoteStand:tr("Удалённая стоянка (автобус)", "Remote stand (bus)", lang),rate:tr("Вовремя", "On time", lang),
+    delay:tr("Средняя задержка (мин)", "Average delay (min)", lang),cancelRisk:tr("Риск отмены", "Cancellation risk", lang),advisoryRisk:tr("Риск задержки и сбоя", "Delay & disruption risk", lang),riskLow:tr("Низкий", "Low", lang),riskMid:tr("Средний", "Medium", lang),riskHigh:tr("Высокий", "High", lang),cancel:tr("Отменённые рейсы", "Cancelled flights", lang),visibility:tr("Видимость (м)", "Visibility (m)", lang),wind:tr("Ветер (м/с)", "Wind (m/s)", lang),temp:tr("Температура воздуха (°C)", "Air temperature (°C)", lang),yes:tr("Есть", "Available", lang),no:tr("Нет", "Not available", lang),empty:tr("Подходящих данных нет", "No matching data", lang),failed:tr("Запрос недоступен. Проверьте доступ и лимит.", "Request unavailable. Check access and quota.", lang),cost:tr("По одному запросу на кнопку и одна проверка доступа в начале.", "One request per button, plus an initial access check.", lang)}
 }
 export function classifyMcpCatalog(catalog){
   const allow=new Set(MCP_CATALOG_GROUPS.flatMap(g=>g.tools))

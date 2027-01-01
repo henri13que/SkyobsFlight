@@ -2,6 +2,12 @@
 
 Отдельный список доработок, исправлений и новых функций по отзывам тестировщиков и пользователей. Используется для анонсов и как чек-лист паритета **Android (Play / Pro)** ↔ **Web (`skyobs.fly`)**.
 
+## Web 1.4.2 · Android 4.0.50 · Совместимость с реальным VariFlight Universal MCP (61 инструмент) и SkyLink
+
+- **Полная поддержка живых ответов VariFlight Universal MCP (Android Pro и Web; скрыто в Play)**: распознавание обёртки `{"kind":"entity","item":...}` / `{"kind":"list","items":[...]}` и маркера `结果数据（JSON）：`, автофолбэк на резервный инструмент (`getFlightTrackDetail → getFlightTrackLine`, `getAircraftRotation → getFlightByAircraftNumber`), передача `country` (ISO-2) для `getAirportStrategy` без показа сырого текста при пустом ответе, `isFull: 1` и `flightStr` для траекторий (`lines` и `coordinates`), время и статусы в «Плане Б» (`departurePlanTime`/`arrivalEstimateTime`), полная цепочка ротации (`predecessorFlights`/`currentFlight` с локальным временем из Unix-таймстампов), статистика работы аэропорта (`statusInfo`), сводка погоды (`genericWeather`), комфорт и вероятность удалённой стоянки (`comfortScore`, `arrivalRemoteStandRate`), а также локализованная оценка риска отмены и задержки (`analysis.risk`) на всех 10 языках.
+- **Прогноз погоды к прилёту в Pro-консьерже клиентской ссылки (Android + Web)**: совет по одежде и дождю теперь читает почасовой прогноз к моменту прилёта на обеих платформах (с порогом осадков от 40%).
+- **Точное сопоставление названий аэропортов в SkyLink (Android + Web)**: однозначный разбор полных англоязычных названий аэропортов без IATA-кодов (например `Saint Petersburg Pulkovo Airport`, `Moscow Sheremetyevo International Airport`, `Yuzhno-Sakhalinsk Khomutovo Airport`) без ложного выбора многоаэропортовых городов.
+
 ## Web 1.4.1 · Android 4.0.49 · Стабилизация и защита квот (по итогам независимой ревизии)
 
 - **Безопасность кошелька и клиентских карточек (P0)**: единая санитация `TripEvent` (ярлык карты с учётом Unicode-цифр и `https://`-ссылки) теперь работает при сохранении, импорте и восстановлении `.skyobs-wallet` на обеих платформах; в публичной карточке `/track` и Telegram-боте неизвестные сырые статусы провайдеров нормализуются в локализованный «Статус не получен».

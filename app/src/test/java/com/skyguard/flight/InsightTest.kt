@@ -220,4 +220,71 @@ class InsightTest {
         val strat = parseInsightStrategy(obj("""{"structuredContent":{"summary":"<script>evil()</script><style>.a{}</style>Terminal 1 metro M11"}}"""))
         assertEquals(listOf("Terminal 1 metro M11"), strat?.highlights)
     }
+
+    @Test fun liveUniversalMcp4050EntityItemRiskComfortTrackLinesAndRotation() = runBlocking {
+        // Real VariFlight Universal MCP entity/list envelopes captured from c-gw.variflight.com
+        val ops = insightFacts(Insight.OPERATIONS, obj("""{"structuredContent":{"kind":"entity","item":{"statusInfo":{"onTimeRate":"87","cancelNum":3}}}}"""))
+        assertEquals(87.0, ops["rate"])
+        assertEquals(3.0, ops["cancel"])
+
+        val brief = insightFacts(Insight.BRIEF, obj("""{"structuredContent":{"kind":"entity","item":{"genericWeather":{"temper":"9°","seefar":"10km","wind":"NW 18 km/h"}}}}"""))
+        assertEquals(9.0, brief["temp"])
+        assertEquals(10_000.0, brief["visibility"])
+        assertEquals(5.0, brief["wind"])
+
+        val svc = insightFacts(Insight.SERVICE, obj("""{"structuredContent":{"kind":"entity","item":{"comfortScore":86,"arrivalRemoteStandRate":0.25,"flightService":[{"fnum":"SU6428"}]}}}"""))
+        assertEquals(86.0, svc["comfort"])
+        assertEquals(25.0, svc["remoteStand"])
+
+        val risk = insightFacts(Insight.PUNCTUAL, obj("""{"structuredContent":{"kind":"entity","item":{"analysis":{"risk":{"cancelRisk":"low","advisoryRisk":"high"}}}}}"""))
+        assertEquals(0.0, risk["cancelRisk"])
+        assertEquals(2.0, risk["advisoryRisk"])
+
+        val trackDetail = parseInsightTrack(obj("""{"structuredContent":{"kind":"entity","item":{"lines":[{"lat":59.8,"lon":30.26,"height":1200,"speed":520,"timestamp":1767276000},{"lat":55.97,"lon":37.41,"height":400,"speed":310,"timestamp":1767280000}]}}}"""))
+        assertEquals(2, trackDetail?.totalPoints)
+        assertEquals(1200, trackDetail?.maxAltitudeM)
+        assertEquals(520, trackDetail?.maxSpeedKmh)
+
+        val trackLine = parseInsightTrack(obj("""{"structuredContent":{"kind":"list","items":[{"coordinates":"30.26,59.80;37.41,55.97"}]}}"""))
+        assertEquals(2, trackLine?.totalPoints)
+
+        val planB = insightPayload(
+            Insight.PLAN_B,
+            obj("""{"structuredContent":{"kind":"list","items":[{"fnum":"FV6518","dep":"LED","arr":"SVO","departurePlanTime":"2027-01-01 18:10:00","arrivalEstimateTime":"2027-01-01 19:45:00","flightStatus":"Schedule"}]}}"""),
+            InsightTarget("SU6428", "2027-01-01", "LED", "SVO"),
+        )
+        assertEquals(1, planB.flights.size)
+        assertEquals("18:10", planB.flights[0].depTime)
+        assertEquals("19:45", planB.flights[0].arrTime)
+
+        val rot = insightPayload(
+            Insight.ROTATION,
+            obj("""{"structuredContent":{"kind":"entity","item":{"fnum":"SU6428","aircraftNumber":"RA89113","predecessorFlights":[{"fnum":"SU6427","departureCode":"SVO","arrivalCode":"LED","aircraftNumber":"RA89113","departurePlanTimestamp":1767261600,"arrivalActualTimestamp":1767266400,"flightStatus":"Arrived"}],"currentFlight":{"fnum":"SU6428","departureCode":"LED","arrivalCode":"SVO","aircraftNumber":"RA89113","departurePlanTimestamp":1767272400,"arrivalEstimateTimestamp":1767277800,"flightStatus":"Delay"}}}}"""),
+            InsightTarget("SU6428", "2027-01-01", "LED", "SVO"),
+        )
+        assertEquals(listOf("SU6427", "SU6428"), rot.flights.map { it.number })
+        assertTrue(rot.flights.all { !it.depTime.isNullOrBlank() })
+
+        // Empty strategy with Chinese JSON marker must NOT leak raw JSON prose
+        val emptyStrat = parseInsightStrategy(obj("""{"content":[{"text":"Airport entry-card strategy: no data\n结果数据（JSON）：{\"kind\":\"entity\",\"item\":null}"}]}"""))
+        assertNull(emptyStrat)
+
+        // getAirportStrategy uses country ISO-2 code
+        val stratArgs = insightArgs(
+            obj("""{"type":"object","properties":{"country":{"type":"string"}},"required":["country"]}"""),
+            InsightTarget(station = "BEG", country = "RS"),
+            Insight.STRATEGY,
+            "getAirportStrategy",
+        )
+        assertEquals(mapOf("country" to "RS"), stratArgs)
+
+        // getFlightTrackLine uses flightStr format
+        val lineArgs = insightArgs(
+            obj("""{"type":"object","properties":{"flightStr":{"type":"string"}},"required":["flightStr"]}"""),
+            InsightTarget("SU6428", "2027-01-01", "LED", "SVO"),
+            Insight.TRACK,
+            "getFlightTrackLine",
+        )
+        assertEquals(mapOf("flightStr" to "SU6428_LED_SVO_2027-01-01_0"), lineArgs)
+    }
 }

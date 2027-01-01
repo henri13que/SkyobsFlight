@@ -876,6 +876,57 @@ object AviationRegistry {
         }
     }
 
+    /** Однозначный поиск аэропорта по полному англоязычному названию из SkyLink (без ложного выбора города с несколькими аэропортами). */
+    internal fun findAirportUnambiguousBySkyLinkTitle(rawTitle: String?): AirportEntry? {
+        val raw = rawTitle?.trim()?.takeIf { it.length > 4 } ?: return null
+        findAirport(null, null, raw)?.takeIf { it.iata.isNotBlank() }?.let { return it }
+        fun norm(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKD)
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase(java.util.Locale.ROOT)
+            .replace('ı', 'i')
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .replace(Regex("\\bsaint\\b"), "st")
+            .trim()
+        val noise = setOf("international", "intl", "airport", "airfield", "aerodrome", "regional", "municipal", "national", "memorial", "aeroport", "havalimani", "flughafen", "aeropuerto", "aeroporto")
+        fun core(s: String): String = norm(s).split(" ").filter { it.isNotEmpty() && it !in noise }.joinToString(" ")
+        val normed = norm(raw)
+        val hasAirportWord = normed.split(" ").any { it in setOf("airport", "international", "intl", "airfield", "aerodrome", "aeroport", "havalimani", "flughafen", "aeropuerto", "aeroporto") }
+        val cleaned = core(raw)
+        if (cleaned.length < 4) return null
+        val entries = index.entries.filter { it.iata.isNotBlank() }
+        // 1) Exact match against core(nameEn), core(cityEn + nameEn), or core(nameEn + cityEn)
+        entries.filter { ap ->
+            val nEn = core(ap.nameEn)
+            val cEn = core(ap.cityEn)
+            cleaned == nEn ||
+                (cEn.isNotEmpty() && nEn.isNotEmpty() && (cleaned == "$cEn $nEn" || cleaned == "$nEn $cEn"))
+        }.distinctBy { it.iata }.singleOrNull()?.let { return it }
+        // 2) Explicit airport title matching a unique single-airport city (e.g. "Yuzhno-Sakhalinsk Airport" -> UUS)
+        if (hasAirportWord) {
+            entries.filter { ap ->
+                val cEn = core(ap.cityEn)
+                cEn.length >= 4 && cleaned == cEn
+            }.distinctBy { it.iata }.singleOrNull()?.let { return it }
+        }
+        // 3a) Distinctive airport name contained as whole words inside full title (tried BEFORE city name to avoid "Moscow"/"Petersburg" collisions)
+        if (cleaned.contains(" ")) {
+            val padded = " $cleaned "
+            entries.filter { ap ->
+                val nEn = core(ap.nameEn)
+                val cEn = core(ap.cityEn)
+                nEn.length >= 5 && nEn != cEn && padded.contains(" $nEn ")
+            }.distinctBy { it.iata }.singleOrNull()?.let { return it }
+            // 3b) Fallback: unique single-airport city contained inside explicit airport title
+            if (hasAirportWord) {
+                entries.filter { ap ->
+                    val cEn = core(ap.cityEn)
+                    cEn.length >= 5 && padded.contains(" $cEn ")
+                }.distinctBy { it.iata }.singleOrNull()?.let { return it }
+            }
+        }
+        return null
+    }
+
     /** Поиск аэропорта по названию, городу или ключевым словам (например "Шереметьево", "Сочи", "Москва"). */
     fun findAirportByTitle(title: String?): AirportEntry? {
         if (title.isNullOrBlank()) return null
