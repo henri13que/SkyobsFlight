@@ -380,7 +380,9 @@ internal object WalletBackup {
             )
         }
         val guestIds = wire.guestPassIds.orEmpty().filter(String::isNotBlank).toSet()
-        val tripEvents = wire.tripEvents.orEmpty().filter { it.title.isNotBlank() && it.startDate.isNotBlank() }
+        val tripEvents = wire.tripEvents.orEmpty()
+            .map(TripEvent::sanitized)
+            .filter { it.title.isNotBlank() && it.startDate.isNotBlank() }
         return WalletBackupBundle(
             baggageItems = baggage,
             loungeCards = lounge,

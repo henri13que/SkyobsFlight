@@ -2,7 +2,7 @@
 import {formatCountryTip,formatCountryShortTip,isRuAirportCode} from './country-info.mjs'
 import {oagQuery,parseFlights} from './normalize.mjs'
 import {personalRequest} from './personal-api.mjs'
-import {statusEn,weatherEn,WEATHER_EN_TERMS,aircraftAgeText} from './terms.mjs'
+import {statusEn,normalizePublicStatus,weatherEn,WEATHER_EN_TERMS,aircraftAgeText} from './terms.mjs'
 import {botIntlLocale,botTr,normalizeBotLang} from './bot-i18n.mjs'
 const agentDay=86400000
 const PRE_5H_WINDOW_MS=5*3600000
@@ -178,6 +178,9 @@ export function publicFlight(raw,now){
     const v=raw[key]
     if(typeof v==='string'&&v.trim())out[key]=v.trim().slice(0,80)
   }
+  if(out.status){
+    if(!normalizePublicStatus(out.status))out.status='Статус не получен'
+  }
   for(const key of ['departure','arrival','updated','depEstimate','arrEstimate','depActual','arrActual','signal']){
     const v=raw[key]
     if(Number.isSafeInteger(v)&&v>0&&v<4102444800000)out[key]=v
@@ -261,18 +264,22 @@ export async function agentGateway(request,env,now=Date.now()){
         if(message.length>480||contact&&!/^https:\/\/(?:t\.me\/[a-zA-Z][a-zA-Z0-9_]{4,31}|wa\.me\/[1-9]\d{6,14})$/.test(contact))return reply(400)
         await sql('INSERT INTO notes(viewer,message,contact,edited) VALUES(?,?,?,?) ON CONFLICT(viewer) DO UPDATE SET message=excluded.message,contact=excluded.contact,edited=max(edited+1,excluded.edited)',token,message,contact,now).run()
       }
-      const row=await sql('SELECT message,contact,opens,edited,chat,wa_phone FROM notes WHERE viewer=?',token).first()
+      const row=await sql('SELECT message,contact,opens,edited,chat,wa_phone,wa_window_until FROM notes WHERE viewer=?',token).first()
       const telegramSubscribed=Boolean(row?.chat)
-      const whatsappSubscribed=Boolean(row?.wa_phone)
-      return reply(200,{
-        message:row?.message||'',
-        contact:row?.contact||'',
+      const whatsappSubscribed=Boolean(row?.wa_phone&&Number(row?.wa_window_until||0)>now)
+      const base={
         opens:Number(row?.opens||0),
         edited:Number(row?.edited||0),
         subscribed:telegramSubscribed||whatsappSubscribed,
         telegramSubscribed,
         whatsappSubscribed,
         autoNotify:Boolean(current.boarding_boost),
+      }
+      if(x.op==='inspect'&&x.brief===true)return reply(200,base)
+      return reply(200,{
+        ...base,
+        message:row?.message||'',
+        contact:row?.contact||'',
       })
     }
     if(x.op==='revoke'){
@@ -321,7 +328,7 @@ export async function agentGateway(request,env,now=Date.now()){
     if(x.op==='create'){
       if(current)return reply(409)
       const name=typeof x.signature==='string'?x.signature.trim().slice(0,48):''
-      const boost=x.boardingBoost===true?1:0
+      const boost=x.boardingBoost===false?0:1
       await db.batch([sql('DELETE FROM streams WHERE expires<=?',now),
         sql('DELETE FROM favt_sent WHERE sent_at<?',now-LINK_MAX_MS),
         sql('INSERT INTO streams(id,identity,signature,card,revision,expires,published,boarding_boost) VALUES (?,?,?,?,1,?,?,?)',owner,identity,name,JSON.stringify(card),expires,now,boost),
@@ -729,7 +736,8 @@ export function formatPre5hBriefText(leg,lang='ru'){
   const arrT=leg.arrEstimate||leg.arrival
   const dateStr=depT?shortDay(depT,depZone,activeLang):''
   const times=depT&&arrT?hm(depT,depZone,activeLang)+' → '+hm(arrT,arrZone,activeLang):''
-  const statusText=leg.status?t(leg.status,statusEn(leg.status)):t('По расписанию','Scheduled')
+  const normStatus=leg.status?(normalizePublicStatus(leg.status)||'Статус не получен'):''
+  const statusText=normStatus?t(normStatus,statusEn(normStatus)):t('По расписанию','Scheduled')
   const lines=[
     '⏰ '+t('Сводка перед вылетом','Pre-departure summary')+' · '+num+' ('+leg.from+' → '+leg.to+')',
     '📅 '+[dateStr,times,statusText].filter(Boolean).join(' · '),
@@ -776,6 +784,7 @@ export async function sendPre5hBriefIfDue(db,owner,legs,env,now=Date.now(),sendF
   if(!db||!owner||!Array.isArray(legs)||!legs.length)return 0
   if(!botReady(env)&&sendFn===telegramSend)return 0
   await viewerSchema(db)
+  await db.prepare('CREATE TABLE IF NOT EXISTS pre5_sent_chat(stream TEXT,leg_idx INTEGER,chat TEXT,status TEXT,updated_at INTEGER,attempts INTEGER DEFAULT 0,PRIMARY KEY(stream,leg_idx,chat))').run()
   let totalSent=0
   for(let i=0;i<legs.length;i++){
     const leg=legs[i]
@@ -784,16 +793,34 @@ export async function sendPre5hBriefIfDue(db,owner,legs,env,now=Date.now(),sendF
     if(existing)continue
     const {results}=await db.prepare('SELECT chat, link_enc, lang FROM notes JOIN viewers ON viewer=id WHERE stream=? AND chat IS NOT NULL').bind(owner).all()
     if(!results?.length)continue
-    const ins=await db.prepare('INSERT OR IGNORE INTO pre5_sent(stream,leg_idx,sent_at) VALUES (?,?,?)').bind(owner,i,now).run()
-    if(!ins?.meta?.changes)continue
     const uniqueByChat=new Map()
     for(const r of results)if(!uniqueByChat.has(r.chat)||r.link_enc)uniqueByChat.set(r.chat,r)
-    const outcomes=await Promise.allSettled([...uniqueByChat.values()].map(async r=>{
-      const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
-      const markup=buildAlertReplyMarkup(leg.number,[leg.from,leg.to],rawTok,PUBLIC_BASE,r.lang)
-      return sendFn(env,r.chat,formatPre5hBriefText(leg,r.lang),markup,true)
-    }))
-    totalSent+=outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
+    let allDelivered=true
+    for(const r of uniqueByChat.values()){
+      const chatId=String(r.chat)
+      const prev=await db.prepare('SELECT status,updated_at,attempts FROM pre5_sent_chat WHERE stream=? AND leg_idx=? AND chat=?').bind(owner,i,chatId).first()
+      if(prev?.status==='sent')continue
+      if(prev?.status==='failed'&&(Number(prev.attempts||0)>=3||now-Number(prev.updated_at||0)<60000)){
+        allDelivered=false
+        continue
+      }
+      const nextAttempts=Number(prev?.attempts||0)+1
+      await db.prepare('INSERT INTO pre5_sent_chat(stream,leg_idx,chat,status,updated_at,attempts) VALUES(?,?,?,?,?,?) ON CONFLICT(stream,leg_idx,chat) DO UPDATE SET status=excluded.status,updated_at=excluded.updated_at,attempts=excluded.attempts')
+        .bind(owner,i,chatId,'pending',now,nextAttempts).run()
+      let ok=false
+      try{
+        const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
+        const markup=buildAlertReplyMarkup(leg.number,[leg.from,leg.to],rawTok,PUBLIC_BASE,r.lang)
+        ok=Boolean(await sendFn(env,r.chat,formatPre5hBriefText(leg,r.lang),markup,true))
+      }catch{ok=false}
+      await db.prepare('UPDATE pre5_sent_chat SET status=?,updated_at=? WHERE stream=? AND leg_idx=? AND chat=?')
+        .bind(ok?'sent':'failed',now,owner,i,chatId).run()
+      if(ok)totalSent++
+      else allDelivered=false
+    }
+    if(allDelivered){
+      await db.prepare('INSERT OR IGNORE INTO pre5_sent(stream,leg_idx,sent_at) VALUES (?,?,?)').bind(owner,i,now).run()
+    }
   }
   return totalSent
 }
@@ -874,7 +901,8 @@ export function formatLiveCardText(cardOrLegs,lang='ru',now=Date.now(),includeSt
     const times=depT&&arrT?hm(depT,depZone,activeLang)+' → '+hm(arrT,arrZone,activeLang):''
     const delayMin=leg.depEstimate&&leg.departure?Math.round((leg.depEstimate-leg.departure)/60000):0
     const delayTag=delayMin>=15?' (+'+delayMin+t(' мин)',' min)'):''
-    const statusText=leg.status?t(leg.status,statusEn(leg.status)):t('По расписанию','Scheduled')
+    const normStatus=leg.status?(normalizePublicStatus(leg.status)||'Статус не получен'):''
+  const statusText=normStatus?t(normStatus,statusEn(normStatus)):t('По расписанию','Scheduled')
     const crit=criticalStatus(leg.status)
     const icon=crit==='cancelled'?'❌':crit==='diverted'?'⚠️':leg.arrActual?'🛬':leg.depActual?'🛫':/посадка|boarding/i.test(String(leg.status||''))?'🟢':delayMin>=15?'🟡':'✈️'
     const legPrefix=legs.length>1?displayNo(leg.number)+' ('+leg.from+' → '+leg.to+') · ':''
@@ -919,7 +947,8 @@ export function buildInlineFlightResults(query,subscribedRows,lang='ru',publicBa
     if(seen.has(id))continue
     seen.add(id)
     const first=legs[0]
-    const statusText=first.status?t(first.status,statusEn(first.status)):t('По расписанию','Scheduled')
+    const normFirst=first.status?(normalizePublicStatus(first.status)||'Статус не получен'):''
+    const statusText=normFirst?t(normFirst,statusEn(normFirst)):t('По расписанию','Scheduled')
     const depZone=first.zone||'UTC'
     const depT=first.depActual||first.depEstimate||first.departure
     const desc=[depT?shortDay(depT,depZone,activeLang)+' '+hm(depT,depZone,activeLang):'',statusText,first.gate?t('Выход: ','Gate: ')+first.gate:''].filter(Boolean).join(' · ')
@@ -992,26 +1021,46 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
   if(!db||(!key&&!vfKey))return {ok:false,reason:'unconfigured',polled:0,notified:0}
   await viewerSchema(db)
   const day=new Date(now).toISOString().slice(0,10)
-  const maxPerTick=Math.max(1,Math.min(20,Number(env?.AUTO_POLL_MAX_PER_TICK)||5))
-  const dailyCap=Math.max(1,Math.min(2000,Number(env?.AUTO_POLL_DAILY_CAP)||120))
-  const vfLegCap=Math.max(VF_BOARDING_MAX_POLLS,Math.min(30,Number(env?.AUTO_POLL_VF_LEG_CAP)||VF_AUTO_LEG_CAP))
+  const monthKey='m:'+day.slice(0,7)
+  const parseCap=(raw,fallback,min,max)=>{
+    if(raw===undefined||raw===null||String(raw).trim()==='')return fallback
+    const n=Number(raw)
+    return Number.isFinite(n)?Math.max(min,Math.min(max,Math.floor(n))):fallback
+  }
+  const maxPerTick=parseCap(env?.AUTO_POLL_MAX_PER_TICK,5,1,20)
+  const dailyCap=parseCap(env?.AUTO_POLL_DAILY_CAP,120,0,2000)
+  const monthlyCap=parseCap(env?.AUTO_POLL_MONTHLY_CAP,3000,0,50000)
+  const vfLegCap=parseCap(env?.AUTO_POLL_VF_LEG_CAP,VF_AUTO_LEG_CAP,0,30)
   const quotaRow=await db.prepare('SELECT count FROM auto_poll_quota WHERE day=?').bind(day).first()
+  const monthRow=await db.prepare('SELECT count FROM auto_poll_quota WHERE day=?').bind(monthKey).first()
   let usedToday=Number(quotaRow?.count||0)
-  if(usedToday>=dailyCap)return {ok:true,reason:'daily_cap',polled:0,notified:0}
-  // Only active streams that actually have at least one subscribed Telegram or WhatsApp recipient.
-  const {results:streams}=await db.prepare('SELECT DISTINCT s.id, s.card, s.revision, s.expires, coalesce(s.boarding_boost,0) boarding_boost FROM streams s JOIN viewers v ON v.stream=s.id JOIN notes n ON n.viewer=v.id WHERE s.expires>? AND (n.chat IS NOT NULL OR n.wa_phone IS NOT NULL)').bind(now).all()
+  let usedMonth=Number(monthRow?.count||0)
+  if(dailyCap<=0||usedToday>=dailyCap)return {ok:true,reason:'daily_cap',polled:0,notified:0}
+  if(monthlyCap<=0||usedMonth>=monthlyCap)return {ok:true,reason:'monthly_cap',polled:0,notified:0}
+  // Only active streams with at least one reachable subscriber (Telegram chat or active non-expired WhatsApp 24h window).
+  const {results:streams}=await db.prepare('SELECT DISTINCT s.id, s.card, s.revision, s.expires, coalesce(s.boarding_boost,0) boarding_boost FROM streams s JOIN viewers v ON v.stream=s.id JOIN notes n ON n.viewer=v.id WHERE s.expires>? AND (n.chat IS NOT NULL OR (n.wa_phone IS NOT NULL AND coalesce(n.wa_window_until,0)>?))').bind(now,now).all()
   let polled=0,notified=0,updated=0,vfPolled=0
-  // Reserve each upstream attempt atomically, including retries and secondary keys.
+  // Reserve each upstream attempt atomically against both daily and monthly worker quotas.
   async function reserve(){
-    if(polled>=maxPerTick||usedToday>=dailyCap)return false
+    if(polled>=maxPerTick||usedToday>=dailyCap||usedMonth>=monthlyCap)return false
+    const mRow=await db.prepare('INSERT INTO auto_poll_quota(day,count) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET count=count+1 WHERE count<? RETURNING count').bind(monthKey,monthlyCap).first()
+    if(!mRow){usedMonth=monthlyCap;return false}
     const row=await db.prepare('INSERT INTO auto_poll_quota(day,count) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET count=count+1 WHERE count<? RETURNING count').bind(day,dailyCap).first()
-    if(!row){usedToday=dailyCap;return false}
+    if(!row){
+      await db.prepare('UPDATE auto_poll_quota SET count=max(0,count-1) WHERE day=?').bind(monthKey).run()
+      usedToday=dailyCap
+      return false
+    }
     polled++
     usedToday=row.count
+    usedMonth=mRow.count
     return true
   }
   for(const s of streams||[]){
-    if(polled>=maxPerTick||usedToday>=dailyCap)break
+    if(polled>=maxPerTick||usedToday>=dailyCap||usedMonth>=monthlyCap)break
+    // Respect explicit auto-alerts toggle for BOTH OAG and VariFlight.
+    const boostOn=Number(s.boarding_boost)===1
+    if(!boostOn)continue
     let card
     try{card=JSON.parse(s.card)}catch{continue}
     const history=Array.isArray(card.history)?card.history:[]
@@ -1022,11 +1071,10 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
     const allChanges=[]
     const allTgChanges=[]
     for(let i=0;i<oldLegs.length;i++){
-      if(polled>=maxPerTick||usedToday>=dailyCap)break
+      if(polled>=maxPerTick||usedToday>=dailyCap||usedMonth>=monthlyCap)break
       const leg=oldLegs[i]
       const baseInterval=autoPollIntervalForLeg(leg,now)
-      const boostOn=Number(s.boarding_boost)===1
-      const baggageMode=!baseInterval&&boostOn&&Boolean(vfKey)&&shouldPollVariFlightBaggage(leg,0,now,vfLegCap)
+      const baggageMode=!baseInterval&&vfLegCap>0&&Boolean(vfKey)&&shouldPollVariFlightBaggage(leg,0,now,vfLegCap)
       const interval=baseInterval||(baggageMode?VF_BAGGAGE_INTERVAL_MS:null)
       if(!interval)continue
       // Early checks never use up the requests that flights about to depart or land need.
@@ -1040,7 +1088,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
       const dateIso=localDateIso(Number(leg.departure)||now,leg.zone)
       let currentLeg=leg
       let legDirty=false
-      let oagOk=false
+      let oagMatched=false
       if(key&&baseInterval){
         const q=oagQuery({number:leg.number,date:dateIso,from:leg.from,to:leg.to})
         if(q&&await reserve()){
@@ -1052,12 +1100,12 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
           if(!res?.ok||!Array.isArray(raw?.data)){
             await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,?,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_err=excluded.last_err').bind(s.id,i,lastPoll,now).run()
           }else{
-            oagOk=true
             await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,0,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,last_err=0,polls=polls+1').bind(s.id,i,now).run()
             const rows=parseFlights(raw,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},now)
             const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
               .sort((a,b)=>Math.abs(a.departure-leg.departure)-Math.abs(b.departure-leg.departure))[0]
             if(hit){
+              oagMatched=true
               try{
                 const merged=mergeOagIntoLeg(currentLeg,hit,now)
                 currentLeg=merged;nextLegs[i]=merged;legDirty=true
@@ -1067,12 +1115,13 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
         }
       }
       // Subscriber-only autonomous VariFlight MCP:
-      // - When OAG is absent or failed: full lifecycle (T-24h cancellation, T-3h gate/delay, takeoff, landing, +35m baggage) within per-leg cap.
-      // - When OAG succeeded: targeted boarding boost (T-75..T-15m, max 3 polls) or post-arrival +35m baggage belt fill.
-      const vfAutonomous=boostOn&&Boolean(vfKey)&&(!key||!oagOk)&&shouldPollVariFlightAutonomous(currentLeg,vfCount,now,vfLegCap)
-      const vfSupplement=boostOn&&Boolean(vfKey)&&oagOk&&(shouldPollVariFlightBoarding(currentLeg,vfCount,now)||shouldPollVariFlightBaggage(currentLeg,vfCount,now,vfLegCap))
+      // - When OAG is absent, failed, or returned no matching leg: full lifecycle within vfLegCap.
+      // - When OAG matched: targeted boarding boost (T-75..T-15m, capped by min(3, vfLegCap)) or +35m baggage belt fill.
+      const boardingCap=Math.min(VF_BOARDING_MAX_POLLS,vfLegCap)
+      const vfAutonomous=vfLegCap>0&&Boolean(vfKey)&&(!key||!oagMatched)&&shouldPollVariFlightAutonomous(currentLeg,vfCount,now,vfLegCap)
+      const vfSupplement=vfLegCap>0&&Boolean(vfKey)&&oagMatched&&((boardingCap>0&&shouldPollVariFlightBoarding(currentLeg,vfCount,now)&&vfCount<boardingCap)||shouldPollVariFlightBaggage(currentLeg,vfCount,now,vfLegCap))
       if(vfAutonomous||vfSupplement){
-        const activeCap=vfAutonomous||baggageMode?vfLegCap:VF_BOARDING_MAX_POLLS
+        const activeCap=vfAutonomous||baggageMode?vfLegCap:boardingCap
         let attempts=vfCount
         let vfFailed=false
         const countedFetch=async(url,init)=>{
@@ -1098,7 +1147,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
             currentLeg=merged;nextLegs[i]=merged;legDirty=true
           }
         }catch{vfFailed=true}
-        if(vfFailed&&!oagOk){
+        if(vfFailed&&!oagMatched){
           await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,?,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_err=excluded.last_err').bind(s.id,i,lastPoll,now).run()
         }
       }
@@ -1149,7 +1198,8 @@ export function formatSubscriptionSummary(card,lang='ru'){
     const arrT=leg.arrActual||leg.arrEstimate||leg.arrival
     const dateStr=depT?shortDay(depT,depZone,activeLang):''
     const times=depT&&arrT?hm(depT,depZone,activeLang)+' → '+hm(arrT,arrZone,activeLang):''
-    const statusText=leg.status?t(leg.status,statusEn(leg.status)):t('По расписанию','Scheduled')
+    const normStatus=leg.status?(normalizePublicStatus(leg.status)||'Статус не получен'):''
+  const statusText=normStatus?t(normStatus,statusEn(normStatus)):t('По расписанию','Scheduled')
     const legPrefix=legs.length>1?displayNo(leg.number)+' ('+leg.from+' → '+leg.to+') · ':''
     lines.push('📅 '+legPrefix+[dateStr,times,statusText].filter(Boolean).join(' · '))
     const facts=[

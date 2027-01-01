@@ -1573,3 +1573,39 @@ Object.assign(BCSM_PACKS["cnr-Cyrl"], {
   "Current flight": "Тренутни лет",
   "Open arrival map ↗": "Отвори мапу доласка ↗"
 })
+
+Object.assign(BCSM_PACKS["hr"], {
+  "File is too large (max 12 MB).": "Datoteka je prevelika (maks. 12 MB).",
+  "File is invalid or unsupported.": "Datoteka nije valjana ili nije podržana.",
+  "Booking saved, but the file could not be attached (max 12 MB).": "Rezervacija je spremljena, ali datoteka nije priložena (maks. 12 MB)."
+})
+
+Object.assign(BCSM_PACKS["bs"], {
+  "File is too large (max 12 MB).": "Datoteka je prevelika (maks. 12 MB).",
+  "File is invalid or unsupported.": "Datoteka nije ispravna ili nije podržana.",
+  "Booking saved, but the file could not be attached (max 12 MB).": "Rezervacija je sačuvana, ali datoteka nije priložena (maks. 12 MB)."
+})
+
+Object.assign(BCSM_PACKS["sr-Latn"], {
+  "File is too large (max 12 MB).": "Datoteka je prevelika (maks. 12 MB).",
+  "File is invalid or unsupported.": "Datoteka nije ispravna ili nije podržana.",
+  "Booking saved, but the file could not be attached (max 12 MB).": "Rezervacija je sačuvana, ali datoteka nije priložena (maks. 12 MB)."
+})
+
+Object.assign(BCSM_PACKS["sr"], {
+  "File is too large (max 12 MB).": "Датотека је превелика (макс. 12 MB).",
+  "File is invalid or unsupported.": "Датотека није исправна или није подржана.",
+  "Booking saved, but the file could not be attached (max 12 MB).": "Резервација је сачувана, али датотека није приложена (макс. 12 MB)."
+})
+
+Object.assign(BCSM_PACKS["cnr-Latn"], {
+  "File is too large (max 12 MB).": "Datoteka je prevelika (maks. 12 MB).",
+  "File is invalid or unsupported.": "Datoteka nije ispravna ili nije podržana.",
+  "Booking saved, but the file could not be attached (max 12 MB).": "Rezervacija je sačuvana, ali datoteka nije priložena (maks. 12 MB)."
+})
+
+Object.assign(BCSM_PACKS["cnr-Cyrl"], {
+  "File is too large (max 12 MB).": "Датотека је превелика (макс. 12 MB).",
+  "File is invalid or unsupported.": "Датотека није исправна или није подржана.",
+  "Booking saved, but the file could not be attached (max 12 MB).": "Резервација је сачувана, али датотека није приложена (макс. 12 MB)."
+})

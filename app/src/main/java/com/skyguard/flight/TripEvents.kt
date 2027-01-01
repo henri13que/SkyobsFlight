@@ -11,6 +11,7 @@ import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -77,7 +78,37 @@ internal fun sanitizeTripCardLabel(raw: String?): String? {
 
 internal fun sanitizeTripExternalUrl(raw: String?): String? {
     val clean = raw?.trim()?.take(500) ?: return null
-    return if (clean.startsWith("https://", ignoreCase = true) && !clean.any(Char::isWhitespace)) clean else null
+    if (clean.isEmpty() || clean.any { it.code < 0x20 || it.isWhitespace() }) return null
+    val parsed = clean.toHttpUrlOrNull() ?: return null
+    if (!parsed.isHttps || parsed.username.isNotEmpty() || parsed.password.isNotEmpty() || '.' !in parsed.host) return null
+    return parsed.toString()
+}
+
+private fun isValidIsoCalendarDate(raw: String?): Boolean {
+    val s = raw?.trim()?.take(10) ?: return false
+    if (!s.matches(Regex("""\d{4}-\d{2}-\d{2}"""))) return false
+    return runCatching { LocalDate.parse(s).toString() == s }.getOrDefault(false)
+}
+
+internal fun TripEvent.sanitized(): TripEvent {
+    val cleanStatus = bookingStatus?.trim()?.takeIf(String::isNotBlank)?.let { TripBookingStatus.fromWire(it).wire }
+    val cleanCcy = currency?.trim()?.uppercase()?.takeIf { it.matches(Regex("[A-Z]{3}")) }
+    val cleanEnd = endDate?.trim()?.take(10)?.takeIf(::isValidIsoCalendarDate)
+    val cleanCancel = freeCancelUntil?.trim()?.take(32)?.takeIf { isValidIsoCalendarDate(it.take(10)) }
+    return copy(
+        title = title.trim().take(120),
+        startDate = startDate.trim().take(10),
+        endDate = cleanEnd,
+        bookingStatus = cleanStatus,
+        currency = cleanCcy,
+        priceAmount = priceAmount?.takeIf { it.isFinite() && it > 0.0 },
+        mandatoryFee = mandatoryFee?.takeIf { it.isFinite() && it > 0.0 },
+        depositHold = depositHold?.takeIf { it.isFinite() && it > 0.0 },
+        personalShare = personalShare?.takeIf { it.isFinite() && it in 0.01..1.0 },
+        freeCancelUntil = cleanCancel,
+        cardLabel = sanitizeTripCardLabel(cardLabel),
+        externalUrl = sanitizeTripExternalUrl(externalUrl),
+    )
 }
 
 internal fun parseShareFraction(raw: String?): Double? {
@@ -184,7 +215,7 @@ internal data class TripLedgerSummary(
             depositSumByCurrency.isNotEmpty() || deadlines.isNotEmpty() || inactiveCount > 0
 }
 
-private fun round2(v: Double): Double = kotlin.math.round(v * 100.0) / 100.0
+private fun round2(v: Double): Double = kotlin.math.floor(v * 100.0 + 0.5 + 1e-9) / 100.0
 
 internal fun summarizeTripLedger(
     events: List<TripEvent>,
@@ -283,14 +314,17 @@ internal object TripEventStore {
         val parsed = if (raw.isNullOrBlank()) emptyList() else runCatching {
             gson.fromJson<List<TripEvent>>(raw, listType).orEmpty()
         }.getOrDefault(emptyList())
-        val sorted = parsed.sortedBy(TripEvent::sortKey)
+        val sorted = parsed.map(TripEvent::sanitized).filter { it.title.isNotBlank() && isValidIsoCalendarDate(it.startDate) }.sortedBy(TripEvent::sortKey)
         loaded = true
         state.value = sorted
         return sorted
     }
 
     fun saveAll(context: Context, items: List<TripEvent>) {
-        val sorted = items.distinctBy { it.id }.sortedBy(TripEvent::sortKey)
+        val sorted = items.map(TripEvent::sanitized)
+            .filter { it.title.isNotBlank() && isValidIsoCalendarDate(it.startDate) }
+            .distinctBy { it.id }
+            .sortedBy(TripEvent::sortKey)
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putString(KEY, gson.toJson(sorted))
         }
@@ -299,7 +333,9 @@ internal object TripEventStore {
     }
 
     fun upsert(context: Context, event: TripEvent): List<TripEvent> {
-        val current = load(context).filterNot { it.id == event.id } + event
+        val clean = event.sanitized()
+        if (clean.title.isBlank() || !isValidIsoCalendarDate(clean.startDate)) return load(context)
+        val current = load(context).filterNot { it.id == clean.id } + clean
         saveAll(context, current)
         return state.value
     }
@@ -317,7 +353,9 @@ internal object TripEventStore {
         val existingKeys = existing.map { "${it.kind}|${it.startDate}|${it.title.lowercase()}|${it.confirmationCode.orEmpty()}" }.toMutableSet()
         var added = 0
         val next = existing.toMutableList()
-        for (ev in incoming) {
+        for (rawEv in incoming) {
+            val ev = rawEv.sanitized()
+            if (ev.title.isBlank() || !isValidIsoCalendarDate(ev.startDate)) continue
             val k = "${ev.kind}|${ev.startDate}|${ev.title.lowercase()}|${ev.confirmationCode.orEmpty()}"
             if (existing.none { it.id == ev.id } && existingKeys.add(k)) {
                 next.add(ev)
@@ -344,8 +382,47 @@ internal object TripEventStore {
         }
     }
 
+    internal fun hasValidDocSignature(bytes: ByteArray, fileName: String?, mime: String?): Boolean {
+        if (bytes.isEmpty()) return false
+        val ext = safeExt(fileName, mime)
+        return when (ext) {
+            "png" -> bytes.size >= 8 &&
+                bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+            "jpg", "jpeg" -> bytes.size >= 3 &&
+                bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+            "webp" -> bytes.size >= 12 &&
+                bytes[0] == 0x52.toByte() && bytes[1] == 0x49.toByte() && bytes[2] == 0x46.toByte() && bytes[3] == 0x46.toByte() &&
+                bytes[8] == 0x57.toByte() && bytes[9] == 0x45.toByte() && bytes[10] == 0x42.toByte() && bytes[11] == 0x50.toByte()
+            "pdf" -> bytes.size >= 5 &&
+                bytes[0] == 0x25.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x44.toByte() && bytes[3] == 0x46.toByte() && bytes[4] == 0x2D.toByte()
+            else -> true
+        }
+    }
+
+    fun readBoundedBytes(context: Context, uri: android.net.Uri, maxBytes: Int = MAX_DOC_BYTES): ByteArray? {
+        runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                if (afd.length > maxBytes) return null
+            }
+        }
+        return context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buf, 0, read)
+            }
+            out.toByteArray().takeIf { it.isNotEmpty() }
+        }
+    }
+
     fun saveDocBytes(context: Context, eventId: String, bytes: ByteArray, fileName: String?, mime: String?): File? {
         if (bytes.isEmpty() || bytes.size > MAX_DOC_BYTES) return null
+        if (!hasValidDocSignature(bytes, fileName, mime)) return null
         val safeId = eventId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64).ifBlank { "doc" }
         val ext = safeExt(fileName, mime)
         deleteDoc(context, eventId)

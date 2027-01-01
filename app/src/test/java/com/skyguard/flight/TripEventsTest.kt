@@ -1,6 +1,7 @@
 package com.skyguard.flight
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -301,5 +302,46 @@ class TripEventsTest {
         assertEquals("2027-03-03", back.tripEvents[0].freeCancelUntil)
         assertEquals(0.25, back.tripEvents[1].personalShare!!, 0.0001)
         assertEquals(150.0, back.tripEvents[1].depositHold!!, 0.001)
+    }
+
+    @Test
+    fun `4_0_49 Codex audit fixes sanitize backup cardLabel+url, half-up rounding parity and magic bytes`() {
+        // P0-01: backup decode strips PAN-like cardLabel and invalid externalUrl + invalid calendar date
+        val dirty = TripEvent(
+            id = "dirty-1",
+            kind = "hotel",
+            title = "Test Hotel",
+            startDate = "2027-03-10",
+            cardLabel = "00000000",
+            externalUrl = "javascript:alert(1)",
+            freeCancelUntil = "2027-02-30",
+        )
+        val decoded = WalletBackup.decode(
+            WalletBackup.encode(WalletBackupBundle(emptyList(), emptyList(), emptyList(), tripEvents = listOf(dirty)), "skyobs-audit-passphrase-2027"),
+            "skyobs-audit-passphrase-2027",
+        )
+        assertEquals(1, decoded.tripEvents.size)
+        assertNull(decoded.tripEvents[0].cardLabel)
+        assertNull(decoded.tripEvents[0].externalUrl)
+        assertNull(decoded.tripEvents[0].freeCancelUntil)
+
+        // P1-09: exact half-up rounding & unrounded FX buffer matching Web 1:1
+        val ledger = summarizeTripLedger(
+            listOf(
+                TripEvent(id = "e1", title = "A", startDate = "2027-03-10", priceAmount = 0.50, personalShare = 1.0 / 3.0, currency = "EUR", bookingStatus = "pay_later"),
+                TripEvent(id = "e2", title = "B", startDate = "2027-03-10", priceAmount = 0.25, personalShare = 0.5, currency = "USD", bookingStatus = " paid "),
+            ),
+            java.time.LocalDate.of(2027, 3, 1),
+            3.0,
+        )
+        assertEquals(0.17, ledger.dueByCurrency["EUR"]!!, 0.0001)
+        assertEquals(0.17, ledger.dueWithBufferByCurrency["EUR"]!!, 0.0001)
+        assertEquals(0.13, ledger.paidByCurrency["USD"]!!, 0.0001)
+
+        // P1-10: magic-byte signature validation
+        assertTrue(TripEventStore.hasValidDocSignature(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A), "shot.png", "image/png"))
+        assertFalse(TripEventStore.hasValidDocSignature("not a png".toByteArray(), "shot.png", "image/png"))
+        assertTrue(TripEventStore.hasValidDocSignature("%PDF-1.7".toByteArray(), "ticket.pdf", "application/pdf"))
+        assertFalse(TripEventStore.hasValidDocSignature("<html>".toByteArray(), "ticket.pdf", "application/pdf"))
     }
 }

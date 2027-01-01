@@ -539,9 +539,21 @@ internal fun OfflineHtmlDocDialog(title: String, html: String, onDismiss: () -> 
     }
 }
 
+private fun decodeSampledBitmap(path: String, maxDim: Int = 2048): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeFile(path, opts)
+}
+
 @Composable
 internal fun OfflineImageDocDialog(title: String, file: File, onDismiss: () -> Unit) {
-    val bmp = remember(file.absolutePath) { runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() }
+    val bmp = remember(file.absolutePath) { runCatching { decodeSampledBitmap(file.absolutePath) }.getOrNull() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxSize().padding(12.dp),
@@ -664,20 +676,28 @@ internal fun AddTripEventDialog(
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
                     val name = BarcodeCodec.queryDisplayName(context, uri) ?: "booking"
                     val mime = context.contentResolver.getType(uri)
+                    val bytes = TripEventStore.readBoundedBytes(context, uri) ?: return@runCatching Triple(null as ByteArray?, name, mime)
                     Triple(bytes, name, mime)
                 }.getOrNull()
             } ?: return@launch
             val (bytes, name, mime) = loaded
+            if (bytes == null) {
+                importHint = tr("Файл слишком большой (макс. 12 МБ).", "File is too large (max 12 MB).")
+                return@launch
+            }
+            if (!TripEventStore.hasValidDocSignature(bytes, name, mime)) {
+                importHint = tr("Файл не распознан или повреждён.", "File is invalid or unsupported.")
+                return@launch
+            }
             val parsed = withContext(Dispatchers.Default) {
                 TripDocumentParser.parseDocumentBytes(bytes, name, mime)
             }
             if (parsed.size > 1 && initial == null) {
                 parsed.forEach { ev ->
-                    TripEventStore.upsert(context, ev)
-                    TripEventStore.saveDocBytes(context, ev.id, bytes, name, mime)
+                    val savedFile = TripEventStore.saveDocBytes(context, ev.id, bytes, name, mime)
+                    TripEventStore.upsert(context, if (savedFile != null) ev else ev.copy(docFileName = null, docMime = null))
                 }
                 Toast.makeText(
                     context,
@@ -929,7 +949,11 @@ internal fun AddTripEventDialog(
                     val depVal = depositText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
                     val ccyVal = currency.trim().uppercase().takeIf { it.matches(Regex("[A-Z]{3}")) && (priceVal != null || feeVal != null || depVal != null) }
                     val shareFrac = parseShareFraction(shareText)
-                    val ev = (initial ?: TripEvent(title = title.trim(), startDate = startDate.trim())).copy(
+                    val targetId = initial?.id ?: java.util.UUID.randomUUID().toString()
+                    val docSaved = pendingBytes?.let { bytes ->
+                        TripEventStore.saveDocBytes(context, targetId, bytes, pendingName, pendingMime) != null
+                    } ?: true
+                    val ev = (initial ?: TripEvent(id = targetId, title = title.trim(), startDate = startDate.trim())).copy(
                         kind = kind.wire,
                         title = title.trim(),
                         startDate = startDate.trim(),
@@ -949,14 +973,16 @@ internal fun AddTripEventDialog(
                         shareLabel = shareText.trim().takeIf(String::isNotBlank),
                         freeCancelUntil = freeCancelUntil.trim().takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}.*""")) },
                         cardLabel = sanitizeTripCardLabel(cardLabel),
-                        docFileName = pendingName,
-                        docMime = pendingMime,
+                        docFileName = if (pendingBytes != null) (if (docSaved) pendingName else initial?.docFileName) else pendingName,
+                        docMime = if (pendingBytes != null) (if (docSaved) pendingMime else initial?.docMime) else pendingMime,
                     )
                     TripEventStore.upsert(context, ev)
-                    pendingBytes?.let { bytes ->
-                        TripEventStore.saveDocBytes(context, ev.id, bytes, pendingName, pendingMime)
-                    }
-                    Toast.makeText(context, tr("Бронь сохранена", "Booking saved"), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        if (docSaved) tr("Бронь сохранена", "Booking saved")
+                        else tr("Бронь сохранена, но файл не удалось прикрепить (макс. 12 МБ).", "Booking saved, but the file could not be attached (max 12 MB)."),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                     onSaved()
                     onDismiss()
                 },

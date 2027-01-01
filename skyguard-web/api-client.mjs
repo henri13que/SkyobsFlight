@@ -20,9 +20,19 @@ function validateResult(provider,payload,args){
   if(provider==='variflight_mcp'&&args.insight){
     if(args.insight==='catalog')return typeof data.plans==='object'&&(!data.catalog||(Number.isFinite(data.catalog.total)&&Array.isArray(data.catalog.tools)))
     if(!data.facts||typeof data.facts!=='object')return false
-    if(data.track!=null&&!Array.isArray(data.track.points))return false
-    if(data.flights!=null&&!Array.isArray(data.flights))return false
-    if(data.strategy!=null&&typeof data.strategy!=='object')return false
+    if(data.track!=null){
+      if(!Array.isArray(data.track.points)||data.track.points.length>120)return false
+      if(!data.track.points.every(p=>p&&Number.isFinite(p.lat)&&p.lat>=-90&&p.lat<=90&&Number.isFinite(p.lon)&&p.lon>=-180&&p.lon<=180))return false
+    }
+    if(data.flights!=null){
+      if(!Array.isArray(data.flights)||data.flights.length>8)return false
+      if(!data.flights.every(f=>f&&typeof f.number==='string'&&f.number.length<=12&&(f.statusKey==null||typeof f.statusKey==='string')))return false
+    }
+    if(data.strategy!=null){
+      if(typeof data.strategy!=='object'||!Array.isArray(data.strategy.highlights)||data.strategy.highlights.length>6)return false
+      if(!data.strategy.highlights.every(h=>typeof h==='string'&&h.length<=200))return false
+      if(data.strategy.guideUrl!=null&&(typeof data.strategy.guideUrl!=='string'||!/^https:\/\//i.test(data.strategy.guideUrl)||data.strategy.guideUrl.length>240))return false
+    }
     return true
   }
   if(!Array.isArray(data.rows))return false
@@ -130,12 +140,23 @@ export function setVfMcpBudget(limit,used,now=Date.now(),store=globalThis.localS
   store.setItem(vfQuotaKey,JSON.stringify({...b,limit,used,start:b.start??(used?now:null)}))
   globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
 }
-function recordVfMcpCall(clock,store,status){
+function reserveVfMcpCall(clock,store){
   try{
     store??=globalThis.localStorage
-    if(!store||status===401)return
+    if(!store)return {ok:true,reserved:false}
     const now=clock(),b=vfMcpBudget(now,store)
+    if(b.used>=b.limit)return {ok:false,reserved:false}
     store.setItem(vfQuotaKey,JSON.stringify({...b,start:b.start??now,used:b.used+1}))
+    globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
+    return {ok:true,reserved:true}
+  }catch{return {ok:true,reserved:false}}
+}
+function refundVfMcpCall(clock,store){
+  try{
+    store??=globalThis.localStorage
+    if(!store)return
+    const now=clock(),b=vfMcpBudget(now,store)
+    store.setItem(vfQuotaKey,JSON.stringify({...b,used:Math.max(0,b.used-1)}))
     globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
   }catch{}
 }
@@ -157,7 +178,12 @@ export function skyLinkStage(r,now){
 export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
   const accounts=new Map(endpointNames.map(name=>[name,session()]))
   const insightMemo=new Map()
-  const insightMemoKey=(kind,params)=>[kind,params?.station||'',params?.number||'',params?.date||'',params?.from||'',params?.to||''].join('|')
+  const insightMemoKey=(kind,params)=>{
+    if(['operations','brief','strategy'].includes(kind))return [kind,params?.station||''].join('|')
+    if(kind==='plan_b')return [kind,params?.date||'',params?.from||'',params?.to||''].join('|')
+    if(kind==='rotation'||kind==='rotation_reg')return [kind,params?.number||'',params?.date||'',params?.reg||''].join('|')
+    return [kind,params?.number||'',params?.date||'',params?.from||'',params?.to||''].join('|')
+  }
   function replace(provider,key,mode){
     const old=accounts.get(provider)
     if(!old||!['gateway','direct'].includes(mode)||key&&!validKey(provider,key))throw Error('credential')
@@ -188,6 +214,12 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     if(args.insight&&globalThis.navigator?.onLine===false)return unavailable(503,'offline')
     s.calls=s.calls.filter(time=>time>t-60000)
     if(t<s.retry||s.calls.length>=5)return {status:429,error:'local_limit',retry:Math.max(1,Math.ceil(((s.retry>t?s.retry:s.calls[0]+60000)-t)/1000))}
+    let vfReserved=false
+    if(provider==='variflight_mcp'){
+      const resv=reserveVfMcpCall(clock,budgetStore)
+      if(!resv.ok)return unavailable(429,'vfmcp_budget')
+      vfReserved=resv.reserved
+    }
     s.calls.push(t)
     const send=()=>!trackRequest(provider)?unavailable(403,'disabled'):s.mode==='direct'?personalRequest(provider,args,s.key,fetcher):requestGateway(provider,args,s.key,fetcher)
     const task=(provider==='skylink'?countedSkyLink(send,clock,budgetStore):send())
@@ -195,7 +227,7 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     const entry={task,until:Infinity}
     s.items.set(id,entry)
     const value=await task
-    if(provider==='variflight_mcp'&&value.error!=='disabled'&&value.error!=='local_limit')recordVfMcpCall(clock,budgetStore,value.status)
+    if(vfReserved&&(value.status===401||value.error==='disabled'||value.error==='local_limit'))refundVfMcpCall(clock,budgetStore)
     if(s!==accounts.get(provider))return unavailable(409,'changed')
     if(args.insight&&[401,403].includes(value.status))s.blocked=value
     if(value.status===429&&value.error!=='skylink_budget')s.retry=clock()+Math.max(1,value.retry||60)*1000
@@ -280,7 +312,7 @@ export function explain(provider,result,mode='gateway'){
   const p=providerLabels[provider]||tr('Источник','Source')
   const {status,error,upstream,retry}=result
   if(error==='disabled')return guideCopy().notice
-  if(error==='skylink_budget')return tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused.")
+  if(error==='skylink_budget'||error==='vfmcp_budget')return tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused.")
   const local={
     credential:tr('Проверьте формат ключа. Вставьте значение без кавычек и названия заголовка.','Check the key format. Paste the value without quotes or the header name.'),
     missing_key:uiFormat(tr('Укажите личный ключ %1$s в «Мои API».','Enter your personal %1$s key in My APIs.'),p),

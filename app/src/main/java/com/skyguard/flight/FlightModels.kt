@@ -56,6 +56,21 @@ enum class FlightStatus(val title: String, val tone: StatusTone) {
             "diverted" -> DIVERTED
             else -> UNKNOWN
         }
+
+        fun normalizeInsightToken(raw: String?): String? {
+            val s = raw?.trim()?.lowercase() ?: return null
+            if (s.isEmpty()) return null
+            return when {
+                "cancel" in s || "取消" in s || "отмен" in s -> "cancelled"
+                "divert" in s || "备降" in s || "返航" in s || "запасн" in s -> "diverted"
+                "delay" in s || "延误" in s || "задерж" in s -> "delayed"
+                "board" in s || "登机" in s || "посадк" in s -> "boarding"
+                "arr" in s || "land" in s || "到达" in s || "降落" in s || "приз" in s || "приб" in s -> "landed"
+                "dep" in s || "air" in s || "flight" in s || "route" in s || "起飞" in s || "飞行" in s || "полёт" in s || "вылет" in s -> "departed"
+                "sched" in s || "plan" in s || "计划" in s || "распис" in s || "on time" in s -> "scheduled"
+                else -> null
+            }
+        }
     }
 }
 

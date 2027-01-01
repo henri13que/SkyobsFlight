@@ -1,5 +1,8 @@
 package com.skyguard.flight.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Canvas
@@ -12,9 +15,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.skyguard.flight.*
@@ -27,7 +28,6 @@ internal fun InsightPanel(keys: ApiKeys?, target: InsightTarget, disrupted: Bool
     val config = keys?.variFlightMcpDirect ?: return
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val formatter = NumberFormat.getNumberInstance(context.uiLocale())
     val orderedKinds = remember(target.station, disrupted) {
         val base = Insight.entries.filter { it.airport == target.station.isNotEmpty() }
@@ -157,7 +157,8 @@ internal fun InsightPanel(keys: ApiKeys?, target: InsightTarget, disrupted: Bool
                                         FilledTonalButton(
                                             onClick = {
                                                 val msg = formatPlanBClientMessage(target, data.flights)
-                                                clipboard.setText(AnnotatedString(msg))
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                cm?.setPrimaryClip(ClipData.newPlainText("SkyObs Plan B", msg))
                                                 copied = true
                                             },
                                             shape = MaterialTheme.shapes.small,

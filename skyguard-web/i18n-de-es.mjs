@@ -470,3 +470,15 @@ Object.assign(DE_ES_PACKS["es"], {
   "Current flight": "Vuelo actual",
   "Open arrival map ↗": "Abrir mapa de llegadas ↗"
 })
+
+Object.assign(DE_ES_PACKS["de"], {
+  "File is too large (max 12 MB).": "Datei ist zu groß (max. 12 MB).",
+  "File is invalid or unsupported.": "Datei ist ungültig oder wird nicht unterstützt.",
+  "Booking saved, but the file could not be attached (max 12 MB).": "Buchung gespeichert, aber die Datei konnte nicht angehängt werden (max. 12 MB)."
+})
+
+Object.assign(DE_ES_PACKS["es"], {
+  "File is too large (max 12 MB).": "El archivo es demasiado grande (máx. 12 MB).",
+  "File is invalid or unsupported.": "El archivo no es válido o no es compatible.",
+  "Booking saved, but the file could not be attached (max 12 MB).": "Reserva guardada, pero no se pudo adjuntar el archivo (máx. 12 MB)."
+})

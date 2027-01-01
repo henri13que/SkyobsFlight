@@ -40,6 +40,11 @@ test('a wrong secret still sends Rosaviatsia alerts and is reported',async t=>{
   assert.deepEqual(calls.map(c=>c.path),['/api/v1/auto-poll','/api/v1/favt'])
   assert.match(error.message,/auto-poll: HTTP 403/)
 })
+test('cron prefers dedicated CRON_SECRET without touching HOOK_SECRET',async t=>{
+  const {calls,error}=await run(t,{CRON_SECRET:' cron-only '},{'/api/v1/auto-poll':{}})
+  assert.equal(error,null)
+  assert.deepEqual(calls,[{path:'/api/v1/auto-poll',method:'POST',secret:'cron-only'}])
+})
 test('a server error is not repeated, so alerts cannot be sent twice',async t=>{
   const {calls,error}=await run(t,{HOOK_SECRET:'s'},{'/api/v1/auto-poll':{status:503},...favtOk})
   assert.equal(calls.length,1)
