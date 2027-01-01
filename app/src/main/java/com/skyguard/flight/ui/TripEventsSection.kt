@@ -368,6 +368,13 @@ internal fun TripEventCard(
         val safeExtUrl = remember(event.externalUrl) { sanitizeTripExternalUrl(event.externalUrl) }
         val hasTaxi = kind == TripEventKind.HOTEL && (!event.address.isNullOrBlank() || !event.localAddress.isNullOrBlank() || !event.localTitle.isNullOrBlank())
         val hasMap = (event.lat != null && event.lon != null) || !event.address.isNullOrBlank()
+        if (!event.docFileName.isNullOrBlank() && docFile == null) {
+            Text(
+                text = "\u26A0 " + tr("Файл вложения отсутствует на устройстве", "Attachment not on this device"),
+                style = MaterialTheme.typography.labelSmall,
+                color = sky.muted,
+            )
+        }
         if (hasTaxi || hasMap || docFile != null || safeExtUrl != null) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

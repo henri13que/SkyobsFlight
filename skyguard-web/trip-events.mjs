@@ -1014,8 +1014,14 @@ export function renderTripEventCard(ev, { onChanged, onNotice, onEdit } = {}) {
     docBtn.type = 'button'
     docBtn.onclick = async () => {
       const ok = await openOfflineTripDoc(ev)
-      if (!ok) onNotice?.(tr('Файл не найден локально', 'File not found locally'))
+      if (!ok) onNotice?.(tr('Файл вложения отсутствует на устройстве', 'Attachment not on this device'))
     }
+    getTripDoc(ev.id).then(found => {
+      if (!found && docBtn.isConnected) {
+        docBtn.textContent = `⚠ ${tr('Файл вложения отсутствует на устройстве', 'Attachment not on this device')}`
+        docBtn.title = ev.docFileName
+      }
+    }).catch(() => {})
   }
   if (!acts.children.length) acts.remove()
   return card

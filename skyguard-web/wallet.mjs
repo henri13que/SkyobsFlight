@@ -44,6 +44,14 @@ import {
   totalBaggageWeightKg,
 } from './baggage.mjs'
 import { STORAGE_KEYS, writeLocalItem, storageErrorMessage } from './storage-io.mjs'
+import {
+  exportEncryptedWalletBackup,
+  decodeAndPlanWalletBackup,
+  openWalletRestorePreviewDialog,
+  applyWalletBackupRestore,
+  formatWalletExportSummary,
+  formatWalletRestoreSummary,
+} from './wallet-backup-flow.mjs'
 export { formatBaggageRu }
 
 export const PASS_STORE = STORAGE_KEYS.PASSES
@@ -552,41 +560,76 @@ export function savePasses(list) {
   return savePassesResult(list).ok
 }
 
-export function restorePassesFromBackupResult(wirePasses) {
-  if (!Array.isArray(wirePasses) || !wirePasses.length) return { ok: true, count: 0, reason: null, error: null }
+export function serializePassForBackup(p) {
+  return {
+    id: p.id,
+    rawValue: p.raw || '',
+    raw: p.raw || '',
+    format: p.barcodeFormat || 'QR',
+    barcodeFormat: p.barcodeFormat || 'QR',
+    displayFormat: p.displayFormat || p.barcodeFormat || 'QR',
+    source: p.source || 'BCBP',
+    addedAt: Number.isFinite(p.addedAt) ? p.addedAt : (Number.isFinite(p.createdAt) ? p.createdAt : Date.now()),
+    createdAt: Number.isFinite(p.createdAt) ? p.createdAt : (Number.isFinite(p.addedAt) ? p.addedAt : Date.now()),
+    archivedAt: Number.isFinite(p.archivedAt) ? p.archivedAt : 0,
+    passengerName: p.passenger || '',
+    passenger: p.passenger || '',
+    pnr: p.pnr || '',
+    fromIata: p.from || '',
+    from: p.from || '',
+    toIata: p.to || '',
+    to: p.to || '',
+    flightNumber: p.number || '',
+    number: p.number || '',
+    flightDateIso: p.date || '',
+    date: p.date || '',
+    seat: p.seat || '',
+    fastTrackCode: p.fastTrackCode || '',
+    loungeAccessCode: p.loungeAccessCode || '',
+    loungeProvider: p.loungeProvider || '',
+    baggageInfo: p.baggageInfo || '',
+  }
+}
+
+export function normalizeWirePassForBackup(w) {
+  if (!w || typeof w !== 'object') return null
   const normDisp = v => {
     const s = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '')
     return s === 'pdf417' || s === 'aztec' || s === 'qr' ? s : undefined
   }
-  const restored = wirePasses.map(w => {
-    if (!w || typeof w !== 'object') return null
-    const raw = String(w.raw || w.rawValue || '').trim()
-    const dateStr = w.date || w.flightDateIso || ''
-    const refDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(dateStr + 'T12:00:00Z') : new Date()
-    const parsed = raw ? parseBcbp(raw, refDate) : null
-    return normalizePass({
-      ...(parsed || {}),
-      ...w,
-      id: w.id || undefined,
-      raw,
-      number: w.number || w.flightNumber || parsed?.number || '',
-      from: w.from || w.fromIata || parsed?.from || '',
-      to: w.to || w.toIata || parsed?.to || '',
-      date: dateStr || parsed?.date || '',
-      passenger: w.passenger || w.passengerName || parsed?.passenger || '',
-      pnr: w.pnr || parsed?.pnr || '',
-      seat: w.seat || parsed?.seat || '',
-      source: w.source || 'Backup',
-      barcodeFormat: w.barcodeFormat || w.format || 'QR',
-      displayFormat: normDisp(w.displayFormat || w.barcodeFormat || w.format),
-      archivedAt: Number.isFinite(w.archivedAt) ? w.archivedAt : 0,
-      createdAt: Number.isFinite(w.createdAt) ? w.createdAt : (Number.isFinite(w.addedAt) ? w.addedAt : Date.now()),
-      fastTrackCode: w.fastTrackCode || '',
-      loungeAccessCode: w.loungeAccessCode || '',
-      loungeProvider: w.loungeProvider || '',
-      baggageInfo: w.baggageInfo || parsed?.baggageInfo || '',
-    })
-  }).filter(Boolean)
+  const raw = String(w.raw || w.rawValue || '').trim()
+  const dateStr = w.date || w.flightDateIso || ''
+  const refDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(dateStr + 'T12:00:00Z') : new Date()
+  const parsed = raw ? parseBcbp(raw, refDate) : null
+  const ts = Number.isFinite(w.createdAt) ? w.createdAt : (Number.isFinite(w.addedAt) ? w.addedAt : Date.now())
+  return normalizePass({
+    ...(parsed || {}),
+    ...w,
+    id: w.id || undefined,
+    raw,
+    number: w.number || w.flightNumber || parsed?.number || '',
+    from: w.from || w.fromIata || parsed?.from || '',
+    to: w.to || w.toIata || parsed?.to || '',
+    date: dateStr || parsed?.date || '',
+    passenger: w.passenger || w.passengerName || parsed?.passenger || '',
+    pnr: w.pnr || parsed?.pnr || '',
+    seat: w.seat || parsed?.seat || '',
+    source: w.source || 'Backup',
+    barcodeFormat: w.barcodeFormat || w.format || 'QR',
+    displayFormat: normDisp(w.displayFormat || w.barcodeFormat || w.format),
+    archivedAt: Number.isFinite(w.archivedAt) ? w.archivedAt : 0,
+    createdAt: ts,
+    addedAt: ts,
+    fastTrackCode: w.fastTrackCode || '',
+    loungeAccessCode: w.loungeAccessCode || '',
+    loungeProvider: w.loungeProvider || '',
+    baggageInfo: w.baggageInfo || parsed?.baggageInfo || '',
+  })
+}
+
+export function restorePassesFromBackupResult(wirePasses) {
+  if (!Array.isArray(wirePasses) || !wirePasses.length) return { ok: true, count: 0, reason: null, error: null }
+  const restored = wirePasses.map(normalizeWirePassForBackup).filter(Boolean)
   if (!restored.length) return { ok: true, count: 0, reason: null, error: null }
   const byId = new Map(loadPasses().map(p => [p.id, p]))
   for (const rp of restored) if (byId.has(rp.id) || ![...byId.values()].some(p=>samePass(p,rp))) byId.set(rp.id, rp)
@@ -2356,34 +2399,20 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       wbStatus.style.color = kind === 'error' ? 'var(--err)' : kind === 'ok' ? 'var(--ok)' : ''
       report(display, kind)
     }
-    const loadGuestArr = () => { try { const r = JSON.parse(localStorage.getItem('skyobs.guestPasses.v1') || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
     wbExp.onclick = async () => {
       try {
-        const bundle = {
-          baggageItems: loadBaggageItems(),
-          loungeCards: loadLounges(),
-          travelWalletItems: loadTw(),
-          boardingPasses: passes.map(p => ({
-            id: p.id, rawValue: p.raw || '', raw: p.raw || '',
-            format: p.barcodeFormat || 'QR', displayFormat: p.displayFormat || p.barcodeFormat || 'QR',
-            source: p.source || 'BCBP', addedAt: p.addedAt || Date.now(), archivedAt: p.archivedAt || 0,
-            passengerName: p.passenger || '', passenger: p.passenger || '',
-            pnr: p.pnr || '', fromIata: p.from || '', from: p.from || '',
-            toIata: p.to || '', to: p.to || '', flightNumber: p.number || '', number: p.number || '',
-            flightDateIso: p.date || '', date: p.date || '', seat: p.seat || '',
-            fastTrackCode: p.fastTrackCode || '', loungeAccessCode: p.loungeAccessCode || '',
-            loungeProvider: p.loungeProvider || '', baggageInfo: p.baggageInfo || '',
-          })),
-          tickets: loadTickets(),
-          guestPassIds: loadGuestArr(),
-        }
-        const bytes = await encodeWalletBackup(bundle, wbPwd.value)
+        const { bundle, bytes } = await exportEncryptedWalletBackup(wbPwd.value)
         const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
         const a = document.createElement('a'); a.href = url; a.download = 'skyobs-wallet.skyobs-wallet'; a.click()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
-        showWb('Копия кошелька зашифрована и сохранена', 'ok')
+        showWb(formatWalletExportSummary(bundle, lang), 'ok')
       } catch (e) {
-        showWb(e?.message === 'password' ? 'Пароль должен быть не короче 12 символов' : 'Не удалось создать копию', 'error')
+        showWb(
+          e?.message === 'password'
+            ? tr('Пароль должен быть не короче 12 символов.', 'Password must be at least 12 characters.', lang)
+            : tr('Не удалось создать копию кошелька.', 'Could not create wallet backup.', lang),
+          'error',
+        )
       }
     }
     wbImp.onchange = async () => {
@@ -2392,27 +2421,25 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       let pwd = wbPwd.value
       if (!pwd) {
         pwd = (await askInlineInput(t('Пароль от копии (.skyobs-wallet)', 'Backup password (.skyobs-wallet)'), t('Введите пароль', 'Enter password'), true)) || ''
-        if (!pwd) { showWb('Импорт отменён: пароль не введён', 'error'); return }
+        if (!pwd) {
+          showWb(tr('Импорт отменён: пароль не введён.', 'Import cancelled: password not entered.', lang), 'error')
+          return
+        }
       }
       try {
-        const decoded = await decodeWalletBackup(new Uint8Array(await file.arrayBuffer()), pwd)
-        saveBaggageItems(decoded.baggageItems)
-        saveLounges(decoded.loungeCards)
-        saveTw(decoded.travelWalletItems)
-        if (decoded.boardingPasses?.length) {
-          restorePassesFromBackup(decoded.boardingPasses)
-          passes = loadPasses()
+        const { decoded, plan, missingAttachments } = await decodeAndPlanWalletBackup(new Uint8Array(await file.arrayBuffer()), pwd)
+        const mode = await openWalletRestorePreviewDialog(plan, missingAttachments, lang)
+        if (!mode) return
+        const res = applyWalletBackupRestore(decoded, { mode })
+        if (!res.ok) {
+          showWb(storageErrorMessage(res.reason, lang) + ' ' + tr('Не удалось восстановить копию. Предыдущие данные сохранены.', 'Restore failed. Previous data was preserved.', lang), 'error')
+          return
         }
-        if (decoded.tickets?.length) saveTickets(decoded.tickets)
-        if (decoded.guestPassIds?.length) {
-          try { localStorage.setItem('skyobs.guestPasses.v1', JSON.stringify(decoded.guestPassIds)) } catch {}
-        }
-        const passPart = decoded.boardingPasses?.length ? `, талоны ${decoded.boardingPasses.length}` : ''
-        const tkPart = decoded.tickets?.length ? `, билеты ${decoded.tickets.length}` : ''
-        showWb(`Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}${passPart}${tkPart}`, 'ok')
+        passes = loadPasses()
+        showWb(formatWalletRestoreSummary(res.plan, missingAttachments, lang), 'ok')
         paint()
       } catch {
-        showWb('Неверный пароль или повреждённый файл', 'error')
+        showWb(tr('Неверный пароль или повреждённый файл .skyobs-wallet.', 'Wrong password or damaged .skyobs-wallet file.', lang), 'error')
       }
     }
   }

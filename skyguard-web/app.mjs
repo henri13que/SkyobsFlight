@@ -67,6 +67,7 @@ import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 import {isNativeIos,initIosNative,iosHaptic,iosShare,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission} from './ios-bridge.mjs'
 import {STORAGE_KEYS,writeLocalItem,storageErrorMessage} from './storage-io.mjs'
+import {exportEncryptedWalletBackup,decodeAndPlanWalletBackup,openWalletRestorePreviewDialog,applyWalletBackupRestore,formatWalletExportSummary,formatWalletRestoreSummary} from './wallet-backup-flow.mjs'
 const $=s=>document.querySelector(s)
 const fragment=new URLSearchParams(location.hash.slice(1))
 const standalone=document.documentElement.dataset.mode==='local'
@@ -3152,20 +3153,11 @@ function setupSettingsHub(){
   if($('#dhOpenKeys'))$('#dhOpenKeys').onclick=()=>{dlg?.close();$('#settings')?.click()}
   if($('#dhExportWallet'))$('#dhExportWallet').onclick=async()=>{
     try{
-      const bundle={
-        baggageItems:loadBaggageItems(),
-        loungeCards:readArr('skyobs.loungeCards.v1'),
-        travelWalletItems:readArr('skyobs.travelWallet.v1'),
-        boardingPasses:readArr('skyobs_passes_v1'),
-        tickets:readArr('skyobs.tickets.v1'),
-        guestPassIds:readArr('skyobs.guestPasses.v1'),
-        tripEvents:loadTripEvents(),
-      }
-      const bytes=await encodeWalletBackup(bundle,pwd?.value||'')
+      const {bundle,bytes}=await exportEncryptedWalletBackup(pwd?.value||'')
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
       const a=document.createElement('a');a.href=url;a.download='skyobs-wallet.skyobs-wallet';a.click()
       setTimeout(()=>URL.revokeObjectURL(url),1000)
-      showHubStatus(tr('✓ Копия кошелька .skyobs-wallet сохранена.','✓ Wallet backup .skyobs-wallet saved.'),'ok')
+      showHubStatus('✓ '+formatWalletExportSummary(bundle,getWebLang()),'ok')
     }catch(e){
       showHubStatus(e?.message==='password'?tr('Пароль должен быть не короче 12 символов.','Password must be at least 12 characters.'):tr('Не удалось создать копию кошелька.','Could not create wallet backup.'),'error')
     }
@@ -3173,18 +3165,18 @@ function setupSettingsHub(){
   if($('#dhImportWallet'))$('#dhImportWallet').onchange=async()=>{
     const file=$('#dhImportWallet').files?.[0];$('#dhImportWallet').value=''
     if(!file)return
+    const lang=getWebLang()
     try{
-      const decoded=await decodeWalletBackup(new Uint8Array(await file.arrayBuffer()),pwd?.value||'')
-      saveBaggageItems(decoded.baggageItems)
-      localStorage.setItem('skyobs.loungeCards.v1',JSON.stringify(decoded.loungeCards))
-      localStorage.setItem('skyobs.travelWallet.v1',JSON.stringify(decoded.travelWalletItems))
-      const restoredPasses=decoded.boardingPasses?.length?restorePassesFromBackup(decoded.boardingPasses):0
-      const restoredEvents=decoded.tripEvents?.length?mergeTripEventsFromBackup(decoded.tripEvents):0
-      if(decoded.tickets?.length)localStorage.setItem('skyobs.tickets.v1',JSON.stringify(decoded.tickets))
-      if(decoded.guestPassIds?.length)localStorage.setItem('skyobs.guestPasses.v1',JSON.stringify(decoded.guestPassIds))
+      const {decoded,plan,missingAttachments}=await decodeAndPlanWalletBackup(new Uint8Array(await file.arrayBuffer()),pwd?.value||'')
+      const mode=await openWalletRestorePreviewDialog(plan,missingAttachments,lang)
+      if(!mode)return
+      const res=applyWalletBackupRestore(decoded,{mode})
+      if(!res.ok){
+        showHubStatus(storageErrorMessage(res.reason,lang)+' '+tr('Не удалось восстановить копию. Предыдущие данные сохранены.','Restore failed. Previous data was preserved.',lang),'error')
+        return
+      }
       refreshHubCounts()
-      const extra=[restoredPasses?tr(`, талоны ${restoredPasses}`,`, passes ${restoredPasses}`):'',decoded.tickets?.length?tr(`, билеты ${decoded.tickets.length}`,`, tickets ${decoded.tickets.length}`):'',restoredEvents?tr(`, брони ${restoredEvents}`,`, bookings ${restoredEvents}`):''].join('')
-      showHubStatus(tr(`✓ Восстановлено: багаж ${decoded.baggageItems.length}, лаунж ${decoded.loungeCards.length}, карточки ${decoded.travelWalletItems.length}${extra}`,`✓ Restored: bags ${decoded.baggageItems.length}, lounge ${decoded.loungeCards.length}, cards ${decoded.travelWalletItems.length}${extra}`),'ok')
+      showHubStatus('✓ '+formatWalletRestoreSummary(res.plan,missingAttachments,lang),'ok')
       if(currentTab==='wallet')renderWallet()
       if(currentTab==='flights')render()
     }catch{

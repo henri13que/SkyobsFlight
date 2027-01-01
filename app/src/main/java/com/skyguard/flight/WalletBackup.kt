@@ -55,6 +55,21 @@ internal data class WalletBackupBundle(
     val tripEvents: List<TripEvent> = emptyList(),
 )
 
+internal enum class WalletRestoreMode { MERGE, REPLACE }
+
+internal data class WalletRestorePlan(
+    val incoming: WalletBackupBundle,
+    val merged: WalletBackupBundle,
+    val incomingTotal: Int,
+    val existingTotal: Int,
+    val newCount: Int,
+    val matchingCount: Int,
+    val conflictingCount: Int,
+    val missingCategories: List<String>,
+    val replaceRemovedCount: Int,
+    val missingAttachmentsCount: Int,
+)
+
 internal object WalletBackup {
     private val header = "SkyWal01".toByteArray()
     private const val LIMIT = 16_777_216
@@ -127,6 +142,9 @@ internal object WalletBackup {
         val pnr: String? = null,
         val ticketNumber: String? = null,
         val route: String? = null,
+        val flightDate: String? = null,
+        val date: String? = null,
+        val flightNumber: String? = null,
         val vendor: String? = null,
         val baggageFare: String? = null,
         val price: String? = null,
@@ -268,6 +286,9 @@ internal object WalletBackup {
                     pnr = it.pnr,
                     ticketNumber = it.ticketNumber,
                     route = it.route,
+                    flightDate = it.flightDate.takeIf(String::isNotBlank),
+                    date = it.flightDate.takeIf(String::isNotBlank),
+                    flightNumber = it.flightNumber.takeIf(String::isNotBlank),
                     vendor = it.vendor,
                     baggageFare = it.baggageFare,
                     price = it.price,
@@ -377,12 +398,14 @@ internal object WalletBackup {
                 baggageFare = w.baggageFare.orEmpty(),
                 price = w.price.orEmpty(),
                 addedAt = w.addedAt ?: System.currentTimeMillis(),
+                flightDate = (w.flightDate ?: w.date).orEmpty(),
+                flightNumber = w.flightNumber.orEmpty(),
             )
         }
         val guestIds = wire.guestPassIds.orEmpty().filter(String::isNotBlank).toSet()
         val tripEvents = wire.tripEvents.orEmpty()
             .map(TripEvent::sanitized)
-            .filter { it.title.isNotBlank() && it.startDate.isNotBlank() }
+            .filter { it.title.isNotBlank() && isValidIsoCalendarDate(it.startDate) }
         return WalletBackupBundle(
             baggageItems = baggage,
             loungeCards = lounge,
@@ -394,30 +417,263 @@ internal object WalletBackup {
         )
     }
 
-    fun applyToDevice(context: android.content.Context, bundle: WalletBackupBundle) {
-        BaggageStore.saveAll(context, bundle.baggageItems)
-        TravelWalletStore.replaceAll(context, bundle.travelWalletItems)
-        if (bundle.tripEvents.isNotEmpty()) {
-            TripEventStore.mergeFromBackup(context, bundle.tripEvents)
-        }
-        if (bundle.tickets.isNotEmpty()) {
-            val existingTickets = TicketStore.load(context)
-            val mergedTickets = (existingTickets + bundle.tickets).associateBy { it.id }.values.toList()
-            TicketStore.save(context, mergedTickets)
-        }
-        if (bundle.guestPassIds.isNotEmpty()) {
-            val mergedGuests = GuestPassStore.load(context) + bundle.guestPassIds
-            GuestPassStore.replaceAll(context, mergedGuests)
-        }
-        context.getSharedPreferences("skyguard_prefs", android.content.Context.MODE_PRIVATE).edit {
-            putString("profile_lounge_codes_v1", gson.toJson(bundle.loungeCards))
-            if (bundle.boardingPasses.isNotEmpty()) {
-                val existing = SkyGuardRepository(context).getSavedBoardingPasses()
-                val merged = (existing + bundle.boardingPasses).associateBy { it.id }.values.toList()
-                putString("boarding_passes_v1", gson.toJson(merged))
+    private data class MergeOutcome<T>(
+        val merged: List<T>,
+        val newCount: Int,
+        val matchingCount: Int,
+        val conflictingCount: Int,
+    )
+
+    private fun <T> mergeCategory(
+        existing: List<T>,
+        incoming: List<T>,
+        idOf: (T) -> String,
+        fingerprintOf: (T) -> String,
+        timestampOf: (T) -> Long,
+        contentEqual: (T, T) -> Boolean,
+    ): MergeOutcome<T> {
+        val out = existing.toMutableList()
+        var newCount = 0
+        var matchingCount = 0
+        var conflictingCount = 0
+        for (inc in incoming) {
+            val incId = idOf(inc)
+            val incFp = fingerprintOf(inc)
+            val idx = out.indexOfFirst { ex ->
+                (incId.isNotBlank() && idOf(ex) == incId) || (incFp.isNotBlank() && fingerprintOf(ex) == incFp)
+            }
+            if (idx == -1) {
+                out.add(inc)
+                newCount++
+                continue
+            }
+            val ex = out[idx]
+            if (contentEqual(ex, inc)) {
+                matchingCount++
+                continue
+            }
+            conflictingCount++
+            // Preserve newer user edits: incoming wins ONLY when strictly newer.
+            if (timestampOf(inc) > timestampOf(ex)) {
+                out[idx] = inc
             }
         }
+        return MergeOutcome(out, newCount, matchingCount, conflictingCount)
     }
+
+    fun collectFromDevice(
+        context: android.content.Context,
+        profileLoungeCodes: List<ProfileLoungeCode>? = null,
+    ): WalletBackupBundle {
+        val prefs = context.getSharedPreferences("skyguard_prefs", android.content.Context.MODE_PRIVATE)
+        val storedLounges = profileLoungeCodes ?: runCatching {
+            val raw = prefs.getString("profile_lounge_codes_v1", null)
+            if (raw.isNullOrBlank()) emptyList()
+            else gson.fromJson(raw, Array<ProfileLoungeCode>::class.java)?.toList().orEmpty()
+        }.getOrDefault(emptyList())
+        return WalletBackupBundle(
+            baggageItems = BaggageStore.loadAll(context),
+            loungeCards = storedLounges,
+            travelWalletItems = TravelWalletStore.load(context),
+            boardingPasses = SkyGuardRepository(context).getSavedBoardingPasses(),
+            tickets = TicketStore.load(context),
+            guestPassIds = GuestPassStore.load(context),
+            tripEvents = TripEventStore.load(context),
+        )
+    }
+
+    fun planRestore(
+        incoming: WalletBackupBundle,
+        current: WalletBackupBundle,
+        existingDocIds: Set<String> = emptySet(),
+    ): WalletRestorePlan {
+        val bagM = mergeCategory(
+            existing = current.baggageItems,
+            incoming = incoming.baggageItems,
+            idOf = { it.id },
+            fingerprintOf = { "${it.passId}|${(it.tagNumber?.takeIf(String::isNotBlank) ?: it.label).trim().lowercase()}" },
+            timestampOf = { it.updatedAt },
+            contentEqual = { a, b ->
+                a.passId == b.passId && a.kind == b.kind && a.status == b.status &&
+                    a.label.trim() == b.label.trim() && a.tagNumber.orEmpty().trim() == b.tagNumber.orEmpty().trim() &&
+                    a.weightKg == b.weightKg && a.notes.orEmpty().trim() == b.notes.orEmpty().trim()
+            },
+        )
+        val loungeM = mergeCategory(
+            existing = current.loungeCards,
+            incoming = incoming.loungeCards,
+            idOf = { it.id },
+            fingerprintOf = { "${it.service.trim().lowercase()}|${it.rawValue.trim()}" },
+            timestampOf = { 0L },
+            contentEqual = { a, b ->
+                a.service.trim() == b.service.trim() && a.rawValue.trim() == b.rawValue.trim() && a.format == b.format
+            },
+        )
+        val travelM = mergeCategory(
+            existing = current.travelWalletItems,
+            incoming = incoming.travelWalletItems,
+            idOf = { it.id },
+            fingerprintOf = { "${it.kind.name}|${it.title.trim().lowercase()}|${it.code.orEmpty().trim().lowercase()}|${it.qrPayload.orEmpty().trim()}" },
+            timestampOf = { it.addedAt },
+            contentEqual = { a, b ->
+                a.kind == b.kind && a.title.trim() == b.title.trim() &&
+                    a.subtitle.orEmpty().trim() == b.subtitle.orEmpty().trim() &&
+                    a.code.orEmpty().trim() == b.code.orEmpty().trim() &&
+                    a.validUntil.orEmpty().trim() == b.validUntil.orEmpty().trim() &&
+                    a.phone.orEmpty().trim() == b.phone.orEmpty().trim() &&
+                    a.notes.orEmpty().trim() == b.notes.orEmpty().trim() &&
+                    a.qrPayload.orEmpty().trim() == b.qrPayload.orEmpty().trim()
+            },
+        )
+        val passM = mergeCategory(
+            existing = current.boardingPasses,
+            incoming = incoming.boardingPasses,
+            idOf = { it.id },
+            fingerprintOf = {
+                it.rawValue.trim().takeIf(String::isNotBlank)
+                    ?: "${it.flightNumber.orEmpty().trim().uppercase()}|${it.fromIata.orEmpty().uppercase()}|${it.toIata.orEmpty().uppercase()}|${it.flightDateIso.orEmpty()}|${it.passengerName.orEmpty().trim().uppercase()}"
+            },
+            timestampOf = { it.addedAt },
+            contentEqual = { a, b ->
+                a.rawValue.trim() == b.rawValue.trim() && a.safeOriginalFormat == b.safeOriginalFormat &&
+                    a.safeDisplayFormat == b.safeDisplayFormat && a.archivedAt == b.archivedAt &&
+                    a.seat.orEmpty().trim() == b.seat.orEmpty().trim() &&
+                    a.pnr.orEmpty().trim() == b.pnr.orEmpty().trim() &&
+                    a.fastTrackCode.orEmpty().trim() == b.fastTrackCode.orEmpty().trim() &&
+                    a.loungeAccessCode.orEmpty().trim() == b.loungeAccessCode.orEmpty().trim() &&
+                    a.loungeProvider.orEmpty().trim() == b.loungeProvider.orEmpty().trim() &&
+                    a.baggageInfo.orEmpty().trim() == b.baggageInfo.orEmpty().trim()
+            },
+        )
+        val ticketM = mergeCategory(
+            existing = current.tickets,
+            incoming = incoming.tickets,
+            idOf = { it.id },
+            fingerprintOf = {
+                val digits = it.ticketNumber.filter(Char::isDigit)
+                if (digits.length >= 10) "tn:$digits"
+                else "${it.pnr.trim().lowercase()}|${it.flightNumber.trim().lowercase()}|${it.route.trim().lowercase()}|${it.flightDate.trim()}"
+            },
+            timestampOf = { it.addedAt },
+            contentEqual = { a, b ->
+                a.pnr.trim() == b.pnr.trim() && a.ticketNumber.trim() == b.ticketNumber.trim() &&
+                    a.route.trim() == b.route.trim() && a.flightDate.trim() == b.flightDate.trim() &&
+                    a.flightNumber.trim() == b.flightNumber.trim() && a.vendor.trim() == b.vendor.trim() &&
+                    a.baggageFare.trim() == b.baggageFare.trim() && a.price.trim() == b.price.trim()
+            },
+        )
+        val eventM = mergeCategory(
+            existing = current.tripEvents,
+            incoming = incoming.tripEvents,
+            idOf = { it.id },
+            fingerprintOf = { "${it.kind}|${it.startDate.take(10)}|${it.title.trim().lowercase()}|${it.confirmationCode.orEmpty().trim().lowercase()}" },
+            timestampOf = { it.addedAt },
+            contentEqual = { a, b ->
+                a.kind == b.kind && a.title == b.title && a.startDate == b.startDate && a.endDate == b.endDate &&
+                    a.confirmationCode == b.confirmationCode && a.address == b.address && a.localAddress == b.localAddress &&
+                    a.roomOrDetails == b.roomOrDetails && a.externalUrl == b.externalUrl && a.notes == b.notes &&
+                    a.bookingStatus == b.bookingStatus && a.priceAmount == b.priceAmount && a.currency == b.currency &&
+                    a.mandatoryFee == b.mandatoryFee && a.depositHold == b.depositHold &&
+                    a.personalShare == b.personalShare && a.shareLabel == b.shareLabel &&
+                    a.cardLabel == b.cardLabel && a.freeCancelUntil == b.freeCancelUntil &&
+                    a.docFileName == b.docFileName
+            },
+        )
+        val guestNew = incoming.guestPassIds.count { it !in current.guestPassIds }
+        val guestMatching = incoming.guestPassIds.count { it in current.guestPassIds }
+        val mergedGuests = current.guestPassIds + incoming.guestPassIds
+
+        val merged = WalletBackupBundle(
+            baggageItems = bagM.merged,
+            loungeCards = loungeM.merged,
+            travelWalletItems = travelM.merged,
+            boardingPasses = passM.merged,
+            tickets = ticketM.merged,
+            guestPassIds = mergedGuests,
+            tripEvents = eventM.merged,
+        )
+        val counts = listOf(
+            "baggageItems" to (incoming.baggageItems.size to current.baggageItems.size),
+            "loungeCards" to (incoming.loungeCards.size to current.loungeCards.size),
+            "travelWalletItems" to (incoming.travelWalletItems.size to current.travelWalletItems.size),
+            "boardingPasses" to (incoming.boardingPasses.size to current.boardingPasses.size),
+            "tickets" to (incoming.tickets.size to current.tickets.size),
+            "guestPassIds" to (incoming.guestPassIds.size to current.guestPassIds.size),
+            "tripEvents" to (incoming.tripEvents.size to current.tripEvents.size),
+        )
+        val incomingTotal = counts.sumOf { it.second.first }
+        val existingTotal = counts.sumOf { it.second.second }
+        val newCount = bagM.newCount + loungeM.newCount + travelM.newCount + passM.newCount + ticketM.newCount + eventM.newCount + guestNew
+        val matchingCount = bagM.matchingCount + loungeM.matchingCount + travelM.matchingCount + passM.matchingCount + ticketM.matchingCount + eventM.matchingCount + guestMatching
+        val conflictingCount = bagM.conflictingCount + loungeM.conflictingCount + travelM.conflictingCount + passM.conflictingCount + ticketM.conflictingCount + eventM.conflictingCount
+        val missingCategories = counts.filter { it.second.first == 0 }.map { it.first }
+        val replaceRemovedCount = (existingTotal - matchingCount - conflictingCount).coerceAtLeast(0)
+        val missingAttachments = incoming.tripEvents.count { ev ->
+            !ev.docFileName.isNullOrBlank() && ev.id !in existingDocIds
+        }
+        return WalletRestorePlan(
+            incoming = incoming,
+            merged = merged,
+            incomingTotal = incomingTotal,
+            existingTotal = existingTotal,
+            newCount = newCount,
+            matchingCount = matchingCount,
+            conflictingCount = conflictingCount,
+            missingCategories = missingCategories,
+            replaceRemovedCount = replaceRemovedCount,
+            missingAttachmentsCount = missingAttachments,
+        )
+    }
+
+    fun applyToDevice(
+        context: android.content.Context,
+        bundle: WalletBackupBundle,
+        mode: WalletRestoreMode = WalletRestoreMode.MERGE,
+    ): Boolean {
+        val current = collectFromDevice(context)
+        val plan = planRestore(bundle, current)
+        val target = if (mode == WalletRestoreMode.REPLACE) plan.incoming else plan.merged
+        return try {
+            BaggageStore.saveAll(context, target.baggageItems)
+            TravelWalletStore.replaceAll(context, target.travelWalletItems)
+            TripEventStore.saveAll(context, target.tripEvents)
+            TicketStore.save(context, target.tickets)
+            GuestPassStore.replaceAll(context, target.guestPassIds)
+            val committed = context.getSharedPreferences("skyguard_prefs", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putString("profile_lounge_codes_v1", gson.toJson(target.loungeCards))
+                .putString("boarding_passes_v1", gson.toJson(target.boardingPasses))
+                .commit()
+            if (!committed) throw java.io.IOException("Failed to commit wallet preferences")
+            true
+        } catch (_: Throwable) {
+            // Roll back all stores to previous snapshot on partial failure.
+            runCatching { BaggageStore.saveAll(context, current.baggageItems) }
+            runCatching { TravelWalletStore.replaceAll(context, current.travelWalletItems) }
+            runCatching { TripEventStore.saveAll(context, current.tripEvents) }
+            runCatching { TicketStore.save(context, current.tickets) }
+            runCatching { GuestPassStore.replaceAll(context, current.guestPassIds) }
+            runCatching {
+                context.getSharedPreferences("skyguard_prefs", android.content.Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("profile_lounge_codes_v1", gson.toJson(current.loungeCards))
+                    .putString("boarding_passes_v1", gson.toJson(current.boardingPasses))
+                    .commit()
+            }
+            false
+        }
+    }
+}
+
+private fun walletCategoryLabel(key: String): String = when (key) {
+    "baggageItems" -> tr("Багаж", "Baggage")
+    "loungeCards" -> tr("Карты бизнес-залов", "Lounge cards")
+    "travelWalletItems" -> tr("Другие карточки", "Travel cards")
+    "boardingPasses" -> tr("Посадочные талоны", "Boarding passes")
+    "tickets" -> tr("Билеты", "Tickets")
+    "guestPassIds" -> tr("Чужие талоны", "Guest passes")
+    "tripEvents" -> tr("Бронирования", "Bookings")
+    else -> key
 }
 
 @Composable
@@ -433,7 +689,8 @@ internal fun WalletBackupPanel(
     var repeat by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
-    var pending by remember { mutableStateOf<WalletBackupBundle?>(null) }
+    var pending by remember { mutableStateOf<WalletRestorePlan?>(null) }
+    var confirmFullReplace by remember { mutableStateOf(false) }
 
     val msgSaved = stringResource(R.string.wb_saved)
     val msgError = stringResource(R.string.wb_error)
@@ -447,28 +704,34 @@ internal fun WalletBackupPanel(
         working = true
         scope.launch {
             try {
+                var excludedAttachments = 0
                 pending = withContext(Dispatchers.IO) {
                     if (save) {
-                        val bundle = WalletBackupBundle(
-                            baggageItems = BaggageStore.loadAll(context),
-                            loungeCards = profileLoungeCodes,
-                            travelWalletItems = TravelWalletStore.load(context),
-                            boardingPasses = SkyGuardRepository(context).getSavedBoardingPasses(),
-                            tickets = TicketStore.load(context),
-                            guestPassIds = GuestPassStore.load(context),
-                            tripEvents = TripEventStore.load(context),
-                        )
+                        val bundle = WalletBackup.collectFromDevice(context, profileLoungeCodes)
+                        excludedAttachments = bundle.tripEvents.count { !it.docFileName.isNullOrBlank() }
                         val bytes = WalletBackup.encode(bundle, secret)
                         requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
                         null
                     } else {
                         val data = requireNotNull(resolver.openInputStream(uri)).use { it.readUpTo(16_777_217) }
-                        WalletBackup.decode(data, secret)
+                        val decoded = WalletBackup.decode(data, secret)
+                        val current = WalletBackup.collectFromDevice(context, profileLoungeCodes)
+                        val localDocIds = decoded.tripEvents
+                            .filter { TripEventStore.findDocFile(context, it.id) != null }
+                            .map { it.id }
+                            .toSet()
+                        WalletBackup.planRestore(decoded, current, localDocIds)
                     }
                 }
+                confirmFullReplace = false
                 if (save) {
                     BackupReminder.markSaved(context, BackupKind.WALLET)
-                    statusText = msgSaved
+                    statusText = if (excludedAttachments > 0) {
+                        "$msgSaved\n" + tr(
+                            "Вложения броней (%1\$d) не входят в .skyobs-wallet — экспортируются только данные броней.",
+                            "Booking attachments (%1\$d) are not included in .skyobs-wallet — only booking details are exported.",
+                        ).format(java.util.Locale.ROOT, excludedAttachments)
+                    } else msgSaved
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -531,36 +794,147 @@ internal fun WalletBackupPanel(
         )
     }
 
-    pending?.let { bundle ->
+    pending?.let { plan ->
+        val bundle = plan.incoming
         AlertDialog(
-            onDismissRequest = { pending = null },
+            onDismissRequest = { pending = null; confirmFullReplace = false },
             title = { Text(stringResource(R.string.wb_confirm_title)) },
             text = {
-                val base = stringResource(
-                    R.string.wb_confirm_body,
-                    bundle.baggageItems.size,
-                    bundle.loungeCards.size,
-                    bundle.travelWalletItems.size,
-                )
-                val extras = listOfNotNull(
-                    bundle.boardingPasses.takeIf { it.isNotEmpty() }?.let {
-                        tr("Посадочные талоны: ", "Boarding passes: ") + it.size
-                    },
-                    bundle.tickets.takeIf { it.isNotEmpty() }?.let {
-                        stringResource(R.string.tickets_title) + ": " + it.size
-                    },
-                ).joinToString("\n")
-                Text(if (extras.isNotBlank()) "$base\n\n$extras" else base)
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        tr("Записей в копии: %1\$d", "Records in backup: %1\$d")
+                            .format(java.util.Locale.ROOT, plan.incomingTotal),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        tr("Новых: %1\$d · Совпадающих: %2\$d · Конфликтов: %3\$d", "New: %1\$d · Matching: %2\$d · Conflicts: %3\$d")
+                            .format(java.util.Locale.ROOT, plan.newCount, plan.matchingCount, plan.conflictingCount),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (plan.conflictingCount > 0) {
+                        Text(
+                            tr("При конфликтах сохраняются более свежие изменения.", "Conflict resolution: newer edits are kept."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        stringResource(
+                            R.string.wb_confirm_body,
+                            bundle.baggageItems.size,
+                            bundle.loungeCards.size,
+                            bundle.travelWalletItems.size,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    val extras = listOfNotNull(
+                        bundle.boardingPasses.takeIf { it.isNotEmpty() }?.let {
+                            tr("Посадочные талоны: ", "Boarding passes: ") + it.size
+                        },
+                        bundle.tickets.takeIf { it.isNotEmpty() }?.let {
+                            stringResource(R.string.tickets_title) + ": " + it.size
+                        },
+                        bundle.tripEvents.takeIf { it.isNotEmpty() }?.let {
+                            tr("Бронирования", "Bookings") + ": " + it.size
+                        },
+                    ).joinToString("\n")
+                    if (extras.isNotBlank()) {
+                        Text(extras, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (plan.missingCategories.isNotEmpty()) {
+                        val names = plan.missingCategories.joinToString(", ", transform = ::walletCategoryLabel)
+                        Text(
+                            tr(
+                                "Отсутствуют в копии (при объединении сохранятся): %1\$s",
+                                "Empty categories in backup (kept in merge): %1\$s",
+                            ).format(java.util.Locale.ROOT, names),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (plan.existingTotal > 0) {
+                        Text(
+                            tr(
+                                "Сейчас на устройстве: %1\$d записей. Полная замена удалит существующих записей: %2\$d.",
+                                "Current data on device: %1\$d records. Full replace will remove %2\$d existing records.",
+                            ).format(java.util.Locale.ROOT, plan.existingTotal, plan.replaceRemovedCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (plan.missingAttachmentsCount > 0) {
+                        Text(
+                            tr(
+                                "Файлы вложений (%1\$d) отсутствуют на этом устройстве и не перенесены из копии.",
+                                "Attachment files (%1\$d) are not on this device and were not transferred from the backup.",
+                            ).format(java.util.Locale.ROOT, plan.missingAttachmentsCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (confirmFullReplace) {
+                        Text(
+                            tr(
+                                "Существующие данные кошелька будут полностью заменены данными из копии. Продолжить?",
+                                "Existing wallet data will be replaced with the backup snapshot. Continue?",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    pending = null
-                    WalletBackup.applyToDevice(context, bundle)
-                    onRestored()
-                    statusText = "\u2713 $msgRestored"
-                }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.wb_restore)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!confirmFullReplace) {
+                        TextButton(onClick = {
+                            val ok = WalletBackup.applyToDevice(context, bundle, WalletRestoreMode.MERGE)
+                            pending = null
+                            if (ok) {
+                                onRestored()
+                                statusText = if (plan.missingAttachmentsCount > 0) {
+                                    "\u2713 $msgRestored\n" + tr(
+                                        "Файлы вложений (%1\$d) отсутствуют на этом устройстве и не перенесены из копии.",
+                                        "Attachment files (%1\$d) are not on this device and were not transferred from the backup.",
+                                    ).format(java.util.Locale.ROOT, plan.missingAttachmentsCount)
+                                } else "\u2713 $msgRestored"
+                            } else {
+                                statusText = tr(
+                                    "Не удалось восстановить копию. Предыдущие данные сохранены.",
+                                    "Restore failed. Previous data was preserved.",
+                                )
+                            }
+                        }, shape = MaterialTheme.shapes.small) {
+                            Text(tr("Объединить данные", "Merge data"))
+                        }
+                        TextButton(onClick = { confirmFullReplace = true }, shape = MaterialTheme.shapes.small) {
+                            Text(tr("Полностью заменить", "Replace all"), color = MaterialTheme.colorScheme.error)
+                        }
+                    } else {
+                        TextButton(onClick = {
+                            val ok = WalletBackup.applyToDevice(context, bundle, WalletRestoreMode.REPLACE)
+                            pending = null
+                            confirmFullReplace = false
+                            if (ok) {
+                                onRestored()
+                                statusText = "\u2713 $msgRestored"
+                            } else {
+                                statusText = tr(
+                                    "Не удалось восстановить копию. Предыдущие данные сохранены.",
+                                    "Restore failed. Previous data was preserved.",
+                                )
+                            }
+                        }, shape = MaterialTheme.shapes.small) {
+                            Text(tr("Подтвердить полную замену", "Confirm full replacement"), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
             },
-            dismissButton = { TextButton(onClick = { pending = null }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.bag_cancel)) } },
+            dismissButton = {
+                TextButton(onClick = { pending = null; confirmFullReplace = false }, shape = MaterialTheme.shapes.small) {
+                    Text(stringResource(R.string.bag_cancel))
+                }
+            },
         )
     }
 }
