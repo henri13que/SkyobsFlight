@@ -376,7 +376,7 @@ class TripEventsTest {
             val first = TripEventStore.saveDocBytesToDir(dir, "ev-1", pdf1, "voucher.pdf", "application/pdf")
             assertNotNull(first)
             assertEquals("ev-1.pdf", first!!.name)
-            assertArrayEquals(pdf1, first.readBytes())
+            org.junit.Assert.assertArrayEquals(pdf1, first.readBytes())
 
             // 2. Simulated disk-full / IOException during PDF -> PNG replacement preserves original PDF untouched & cleans temp
             val failedReplace = TripEventStore.saveDocBytesToDir(dir, "ev-1", pngValid, "shot.png", "image/png") { tmp, _ ->
@@ -387,7 +387,7 @@ class TripEventsTest {
             val stillOriginal = TripEventStore.findDocFileInDir(dir, "ev-1")
             assertNotNull(stillOriginal)
             assertEquals("ev-1.pdf", stillOriginal!!.name)
-            assertArrayEquals(pdf1, stillOriginal.readBytes())
+            org.junit.Assert.assertArrayEquals(pdf1, stillOriginal.readBytes())
             assertTrue(dir.listFiles().orEmpty().none { it.name.contains(".tmp.") || it.name.contains(".bak.") })
 
             // 3. Same-extension replacement failure also preserves original PDF intact
@@ -395,18 +395,18 @@ class TripEventsTest {
                 throw java.io.IOException("I/O write error")
             }
             assertNull(failedSameExt)
-            assertArrayEquals(pdf1, TripEventStore.findDocFileInDir(dir, "ev-1")!!.readBytes())
+            org.junit.Assert.assertArrayEquals(pdf1, TripEventStore.findDocFileInDir(dir, "ev-1")!!.readBytes())
 
             // 4. Corrupt signature or oversized (>12 MiB) replacement preserves original PDF
             assertNull(TripEventStore.saveDocBytesToDir(dir, "ev-1", "corrupt-bytes".toByteArray(), "bad.png", "image/png"))
             assertNull(TripEventStore.saveDocBytesToDir(dir, "ev-1", ByteArray(12 * 1024 * 1024 + 1), "huge.pdf", "application/pdf"))
-            assertArrayEquals(pdf1, TripEventStore.findDocFileInDir(dir, "ev-1")!!.readBytes())
+            org.junit.Assert.assertArrayEquals(pdf1, TripEventStore.findDocFileInDir(dir, "ev-1")!!.readBytes())
 
             // 5. Successful PDF -> PNG replacement removes old .pdf ONLY after .png is verified
             val replacedPng = TripEventStore.saveDocBytesToDir(dir, "ev-1", pngValid, "shot.png", "image/png")
             assertNotNull(replacedPng)
             assertEquals("ev-1.png", replacedPng!!.name)
-            assertArrayEquals(pngValid, replacedPng.readBytes())
+            org.junit.Assert.assertArrayEquals(pngValid, replacedPng.readBytes())
             assertFalse(java.io.File(dir, "ev-1.pdf").exists())
             assertEquals("ev-1.png", TripEventStore.findDocFileInDir(dir, "ev-1")!!.name)
 
@@ -414,7 +414,7 @@ class TripEventsTest {
             val replacedPdf = TripEventStore.saveDocBytesToDir(dir, "ev-1", pdf2, "voucher2.pdf", "application/pdf")
             assertNotNull(replacedPdf)
             assertEquals("ev-1.pdf", replacedPdf!!.name)
-            assertArrayEquals(pdf2, replacedPdf.readBytes())
+            org.junit.Assert.assertArrayEquals(pdf2, replacedPdf.readBytes())
             assertFalse(java.io.File(dir, "ev-1.png").exists())
 
             // 7. Foreign file untouched & findDocFileInDir ignores stray .tmp. files
