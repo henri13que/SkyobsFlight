@@ -119,6 +119,8 @@ import com.skyguard.flight.scheduledClock
 import com.skyguard.flight.skyChannel
 import com.skyguard.flight.countdownDuration
 import com.skyguard.flight.airportAssignmentDetails
+import com.skyguard.flight.liveDataNote
+import com.skyguard.flight.preDepartureLiveState
 import com.skyguard.flight.isSavedStatus
 import com.skyguard.flight.statusSourceDetails
 import com.skyguard.flight.weatherSourceDetails
@@ -206,7 +208,11 @@ internal fun FlightsTab(
     val online = rememberOnlineState()
     val groupRev by com.skyguard.flight.ManualTripGroupStore.revision.collectAsState()
     val groupingPrefs = remember(groupRev) { com.skyguard.flight.ManualTripGroupStore.load(context) }
+    val tripEvents by com.skyguard.flight.TripEventStore.observe(context).collectAsState()
     var showGroupDialog by rememberSaveable { mutableStateOf(false) }
+    var showAddTripEvent by rememberSaveable { mutableStateOf(false) }
+    var taxiEvent by remember { mutableStateOf<com.skyguard.flight.TripEvent?>(null) }
+    var offlineDocPair by remember { mutableStateOf<Pair<String, String>?>(null) }
     val focus = flights.focusFlight(now)
     var finishedOpen by rememberSaveable { mutableStateOf(false) }
     val pairs = androidx.compose.runtime.remember(flights, now, archive) {
@@ -223,12 +229,24 @@ internal fun FlightsTab(
             },
         )
     }
+    if (showAddTripEvent) {
+        AddTripEventDialog(
+            onDismiss = { showAddTripEvent = false },
+            onSaved = { showAddTripEvent = false },
+        )
+    }
+    taxiEvent?.let { ev ->
+        TaxiDriverDialog(event = ev, onDismiss = { taxiEvent = null })
+    }
+    offlineDocPair?.let { (docTitle, docHtml) ->
+        OfflineHtmlDocDialog(title = docTitle, html = docHtml, onDismiss = { offlineDocPair = null })
+    }
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize().padding(contentPadding),
     ) {
-        if (flights.isEmpty()) {
+        if (flights.isEmpty() && tripEvents.isEmpty()) {
             Column(Modifier.fillMaxSize()) {
                 if (missingBackups.isNotEmpty()) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     BackupReminderCard(missingBackups, onBackup, onBackupLater)
@@ -238,8 +256,14 @@ internal fun FlightsTab(
                     title = stringResource(R.string.ui_no_tracked),
                     subtitle = stringResource(R.string.ui_no_tracked_hint),
                     action = {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Button(onClick = onAdd, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.add_title)) }
+                            OutlinedButton(onClick = { showAddTripEvent = true }, shape = MaterialTheme.shapes.small) {
+                                Text("+ " + com.skyguard.flight.tr("Отель / Поезд / Бронь", "Hotel / Train / Booking"))
+                            }
                             firstSteps?.invoke()
                         }
                     },
@@ -312,22 +336,31 @@ internal fun FlightsTab(
                 val upcomingTrips = upcoming.sortedByDescending { group ->
                     group.legs.any { it.id == focus?.id }
                 }
-                if (flights.size >= 2) {
-                    item(key = "group_trips_action") {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                if (upcomingTrips.isNotEmpty()) com.skyguard.flight.tr("Ближайшие", "Upcoming") else "",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            TextButton(
-                                onClick = { showGroupDialog = true },
-                                shape = MaterialTheme.shapes.small,
+                item(key = "group_trips_action") {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (upcomingTrips.isNotEmpty()) com.skyguard.flight.tr("Ближайшие", "Upcoming") else "",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilledTonalButton(
+                                onClick = { showAddTripEvent = true },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             ) {
-                                Text(com.skyguard.flight.tr("Собрать поездку", "Group trip"))
+                                Text("+ " + com.skyguard.flight.tr("Отель / Поезд / Бронь", "Hotel / Train / Booking"), style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (flights.size >= 2) {
+                                TextButton(
+                                    onClick = { showGroupDialog = true },
+                                    shape = MaterialTheme.shapes.small,
+                                ) {
+                                    Text(com.skyguard.flight.tr("Собрать поездку", "Group trip"))
+                                }
                             }
                         }
                     }
@@ -436,6 +469,27 @@ internal fun FlightsTab(
                         }
                     }
                 }
+                if (tripEvents.isNotEmpty()) {
+                    item(key = "trip_events_header") {
+                        Text(
+                            com.skyguard.flight.tr("Отели, поезда и брони", "Trip bookings"),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    tripEvents.forEach { ev ->
+                        item(key = "trip_ev_${ev.id}") {
+                            TripEventCard(
+                                event = ev,
+                                onDelete = { com.skyguard.flight.TripEventStore.delete(context, ev.id) },
+                                onShowTaxi = { taxiEvent = ev },
+                                onOpenDoc = { file, mime ->
+                                    openLocalTripDocument(context, file, mime) { t, h -> offlineDocPair = t to h }
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -540,6 +594,8 @@ private fun FlightCardContent(
                             tint = headerFg,
                             onBrand = if (brand != null) headerFg else null,
                             transparentLightStrip = brand == null,
+                            forceKnockout = brand?.knockoutLogo,
+                            brandBg = brand?.background,
                         )
                         Column(Modifier.weight(1f)) {
                             val number = displayFlightNumber(flight.flightNumber)
@@ -556,6 +612,9 @@ private fun FlightCardContent(
                             ).joinToString(" · ")
                             if (sub.isNotBlank()) {
                                 Text(sub, fontSize = 12.sp, color = headerSub)
+                            }
+                            com.skyguard.flight.operatingCarrierSubtitle(flight)?.let { opLine ->
+                                Text(opLine, fontSize = 11.5.sp, color = headerSub)
                             }
                         }
                         if (!headerLargeFont) {
@@ -608,7 +667,9 @@ private fun FlightCardContent(
                 depBestMs != null && now >= depBestMs && (arrBestMs == null || now < arrBestMs)
             val arrivalTime = flight.arrival?.actualInstant?.toEpochMilli()?.takeIf { it <= now }
             val revised = flight.departure?.revisedInstant
-            val countdownAnchor = if (landed) arrivalTime else depBestMs
+            val boardingTarget = if (depBestMs != null && depBestMs - now in 1..10_800_000L && !landed && !departed)
+                flight.preDepartureLiveState(now).countdownTargetMs?.takeIf { it < depBestMs } else null
+            val countdownAnchor = if (landed) arrivalTime else boardingTarget ?: depBestMs
             val countdownEnabled = countdownAnchor != null && flight.archivedByEstimate != true && !awaitingDeparture &&
                 (landed || (flight.status?.isFinal != true && !departed &&
                     arrBestMs?.let { it > now } != false))
@@ -749,6 +810,11 @@ private fun FlightCardContent(
             if (!atAirport && !landed) {
                 shortcut?.invoke()
             }
+            if (detailed && !landed && !isDisrupted) {
+                flight.liveDataNote(rememberOnlineState(), now)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (countdownEnabled) {
                 val delta = requireNotNull(countdownAnchor) - now
                 val minutes = (if (delta > 0) (delta + 59_999L) / 60_000L else -delta / 60_000L)
@@ -760,7 +826,13 @@ private fun FlightCardContent(
                     delta > 0 -> R.string.scheduled_departure_countdown
                     else -> R.string.scheduled_departure_elapsed
                 }
-                Text(stringResource(label, LocalContext.current.countdownDuration(minutes)), style = MaterialTheme.typography.bodySmall)
+                val duration = context.countdownDuration(minutes)
+                val text = when {
+                    boardingTarget != null -> "≈ " + com.skyguard.flight.tr("До начала посадки", "Until boarding starts") + " · " + duration
+                    delta > 0 && !landed -> com.skyguard.flight.tr("До вылета", "Until departure") + " · " + duration
+                    else -> stringResource(label, duration)
+                }
+                Text(text, style = MaterialTheme.typography.bodySmall)
             }
             if (!atAirport && !landed) {
                 renderFactsGrid(factItems)
@@ -1374,6 +1446,7 @@ private fun TelemetryLine(live: LiveTelemetry) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FlightDetailsDialog(
+    monitoredFlights: List<TrackedFlight> = emptyList(),
     flight: TrackedFlight,
     airspace: Map<String, AirspaceStatus?> = emptyMap(),
     skyKeys: com.skyguard.flight.ApiKeys? = null,
@@ -1518,6 +1591,7 @@ fun FlightDetailsDialog(
                             FlightMap(route, Modifier.fillMaxWidth().height(236.dp), onMapVisibilityChanged, isMapActive)
                         } else MessageList(listOf(stringResource(R.string.ui_no_map_data)))
                     }
+                    item { TelemetryPanel(flight,monitoredFlights,now) }
                     item {
                         FlightCard(
                             flight,
@@ -1526,9 +1600,34 @@ fun FlightDetailsDialog(
                             detailed = true,
                             showArrivalDetails = !flight.hasLandedAtDestination(now),
                             shortcut = {
-                                if (onPass != null) PassengerShortcuts(flight, passes, onPass)
-                                if (flight.statusUpdatedAt != null || flight.statusIssue != null)
-                                    Text(context.statusSourceDetails(flight, now).orEmpty(), style = MaterialTheme.typography.bodySmall)
+                                val accents by AviationRegistry.airlineBrandAccents.collectAsState()
+                                val detailBrand = remember(flight.flightNumber, flight.airlineName, accents) { flight.brandStyle(accents) }
+                                if (onPass != null) PassengerShortcuts(flight, passes, onPass, brandBg = detailBrand?.background)
+                                if (flight.statusUpdatedAt != null || flight.statusIssue != null) {
+                                    var showSourceDiag by rememberSaveable(flight.id) { mutableStateOf(false) }
+                                    val diagText = context.statusSourceDetails(flight, now).orEmpty()
+                                    if (diagText.isNotBlank()) {
+                                        Surface(
+                                            onClick = { showSourceDiag = !showSourceDiag },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        ) {
+                                            Text(
+                                                text = "ⓘ " + com.skyguard.flight.tr("Источники", "Sources") + if (showSourceDiag) " ▴" else " ▾",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                        if (showSourceDiag) {
+                                            Text(
+                                                diagText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
                             },
                         )
                     }
@@ -1587,12 +1686,20 @@ fun FlightDetailsDialog(
                             }
                         }
                     }
+                    if (!archived) item { TravelNotes(flight, now, weatherOn) }
                     if (weatherOn) item {
                         val summary = flight.arrivalOutlook?.firstOrNull { it.startsWith("К прилёту") || it.startsWith("On arrival") }?.takeIf { flight.outlookEta == flight.arrival?.expectedInstant?.toEpochMilli() && flight.arrWeather?.forecastReading?.isExpired(now) == false && !flight.hasLandedAtDestination(now) }
                         MetroFold(stringResource(R.string.weather321), weather, summary?.let { com.skyguard.flight.arrivalLine(it) }.takeUnless { weather }) { weather = !weather }
                     }
                     if (weatherOn && weather) item {
                         FlightWeatherCard(flight = flight, now = now)
+                    }
+                    if (!archived && !flight.isDemo && flight.date != null && flight.departure?.iata != null && flight.arrival?.iata != null &&
+                        com.skyguard.flight.skyLinkNumber(flight.flightNumber) != null) item {
+                        InsightPanel(skyKeys, com.skyguard.flight.InsightTarget(
+                            com.skyguard.flight.skyLinkNumber(flight.flightNumber).orEmpty(), flight.date,
+                            flight.departure.iata, flight.arrival.iata
+                        ))
                     }
                     item { MetroFold(stringResource(R.string.ui_aircraft), aircraft,
                         listOfNotNull(flight.effectiveAircraftModel, flight.aircraftReg).joinToString(" · "),

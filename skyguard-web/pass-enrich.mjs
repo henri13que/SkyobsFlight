@@ -1,4 +1,4 @@
-import { translateText } from './i18n.mjs'
+import { tr, translateText, uiFormat } from './i18n.mjs'
 
 // Zero-network boarding pass enrichment:
 // 1) IATA 3-digit airline numeric ticket prefix lookup (validating carrier vs operating carrier)
@@ -149,7 +149,29 @@ export function localizedBcbpLabel(decode, code, lang) {
   return label === String(code ?? '').trim().toUpperCase() ? label : translateText(label, lang)
 }
 
-export function parsePassText(rawText) {
+const PASS_FIELD_STOP_WORDS = new Set([
+  'GATE', 'SEAT', 'TERM', 'TERMINAL', 'BOARD', 'BOARDING', 'TIME', 'GROUP', 'ZONE',
+  'FLIGHT', 'DATE', 'SEQ', 'CLASS', 'CABIN', 'FROM', 'TO', 'PNR', 'PASS', 'NAME',
+  'BAG', 'BAGGAGE', 'DESK', 'CHECK', 'OPEN', 'CLOSE', 'CLOSES', 'INFO', 'TBD', 'TBA',
+  'NONE', 'NULL', 'ВЫХОД', 'ГЕЙТ', 'МЕСТО', 'ТЕРМ', 'ПОСАДКА', 'РЕЙС', 'ЗОНА', 'ГРУППА',
+])
+
+export function sanitizePassTerminal(raw) {
+  const clean = String(raw || '').trim().toUpperCase()
+  if (!clean || PASS_FIELD_STOP_WORDS.has(clean)) return ''
+  return /^(?:T?[0-9]{1,2}[A-Z]?|[A-Z]{1,2}|INTL|DOM)$/.test(clean) ? clean : ''
+}
+
+export function sanitizePassGate(raw, seat = '') {
+  const clean = String(raw || '').trim().toUpperCase()
+  if (!clean || PASS_FIELD_STOP_WORDS.has(clean)) return ''
+  if (!/^[A-Z]?\d{1,3}[A-Z]?$/.test(clean)) return ''
+  const normSeat = String(seat || '').trim().toUpperCase().replace(/^0+/, '')
+  if (normSeat && clean.replace(/^0+/, '') === normSeat) return ''
+  return clean
+}
+
+export function parsePassText(rawText, knownSeat = '') {
   const text = String(rawText || '')
   if (!text.trim()) return null
   const out = {}
@@ -167,8 +189,8 @@ export function parsePassText(rawText) {
   if (board) out.boarding = board[1].padStart(5, '0')
 
   // Boarding group / zone
-  const grp = /(?:групп[аы]\s*посадки|зон[аы]\s*посадки|boarding\s*(?:group|zone)|group|zone)[:\s#-]*([A-Z0-9]{1,4})/i.exec(text)
-  if (grp) out.boardingGroup = grp[1].toUpperCase()
+  const grp = /(?:групп[аы]\s*посадки|зон[аы]\s*посадки|boarding\s*(?:group|zone)|group|zone)[ \t:#-]*([A-Z0-9]{1,4})/i.exec(text)
+  if (grp && !PASS_FIELD_STOP_WORDS.has(grp[1].toUpperCase())) out.boardingGroup = grp[1].toUpperCase()
 
   // Checked baggage (e.g. 23 кг, 23kg, 1PC, 2x23kg)
   const bag = /(?:багаж|checked\s*bag(?:gage)?|baggage)[:\s]*([0-9]+\s*(?:x\s*[0-9]+\s*)?(?:кг|kg|pc|шт|мест[ао]?))/i.exec(text)
@@ -180,14 +202,18 @@ export function parsePassText(rawText) {
   if (carry) out.carryOn = carry[1].replace(/\s+/g, ' ').trim().toUpperCase()
 
   // Fare code / family (e.g. Тариф: YFLEX, Fare basis: SOWRU)
-  const fare = /(?:тариф|fare(?:\s*basis|\s*code|\s*class)?)[:\s]*([A-Z0-9]{2,10})/i.exec(text)
-  if (fare) out.fareCode = fare[1].toUpperCase()
+  const fare = /(?:тариф|fare(?:\s*basis|\s*code|\s*class)?)[ \t:]*([A-Z0-9]{2,10})/i.exec(text)
+  if (fare && !PASS_FIELD_STOP_WORDS.has(fare[1].toUpperCase())) out.fareCode = fare[1].toUpperCase()
 
-  // Gate & Terminal
-  const gate = /(?:выход|гейт|gate)[:\s#-]*([A-Z]?\d{1,3}[A-Z]?)\b/i.exec(text)
-  if (gate) out.gate = gate[1].toUpperCase()
-  const term = /(?:терминал|terminal)[:\s#-]*([A-Z0-9]{1,4})\b/i.exec(text)
-  if (term) out.terminal = term[1].toUpperCase()
+  // Gate & Terminal (ignore column headers like "TERMINAL GATE" and never steal seat as gate)
+  const seatMatch = /(?:место|seat)[ \t:#-]*(\d{1,2}[A-K])\b/i.exec(text)
+  const detectedSeat = knownSeat || (seatMatch ? seatMatch[1] : '')
+  const gate = /(?:выход|гейт|gate)[ \t:#-]*([A-Z]?\d{1,3}[A-Z]?)\b/i.exec(text)
+  const cleanGate = gate ? sanitizePassGate(gate[1], detectedSeat) : ''
+  if (cleanGate) out.gate = cleanGate
+  const term = /(?:терминал|terminal)[ \t:#-]*([A-Z0-9]{1,4})\b/i.exec(text)
+  const cleanTerm = term ? sanitizePassTerminal(term[1]) : ''
+  if (cleanTerm) out.terminal = cleanTerm
 
   // PNR / Booking reference
   const pnr = /(?:pnr|код\s*брони(?:рования)?|бронь|booking\s*(?:ref|code)|confirmation)[:\s#-]*([A-Z0-9]{5,8})\b/i.exec(text)
@@ -238,35 +264,65 @@ function detectCabinLayout(model) {
   if (!m) return 'unknown'
   if (/\b(E170|E175|E190|E195|E290|E295|E75|E90|E95|ERJ|CRJ|ATR|DH8|Q400|DHC)\b/.test(m) || m.includes('EMBRAER')) return 'regional_2_2'
   if (/\b(A220|BCS|RRJ|SSJ|B717|MD-?8|MD-?9)\b/.test(m) || m.includes('SUPERJET')) return 'regional_2_3'
-  if (/\b(A318|A319|A320|A321|A19N|A20N|A21N|B73[0-9]|73[3-9]|B3[789]M|737|738|739|B75[237]|75[23]|MC-?21|MS-?21|TU-?204|TU-?214)\b/.test(m)) return 'narrow_3_3'
-  if (/\b(A33[02389]|33[02389]|A34[0-9]|A35[09K]|35[09K]|A38[08]|B74[0-9]|74[48]|B76[0-9]|76[234]|B77[0-9W]|77[23W]|B78[0-9X]|78[89X])\b/.test(m)) return 'wide'
+  if (/\b(A318|A319|A320|A321|318|319|320|321|A19N|A20N|A21N|B73[0-9]|73[3-9]|B3[789]M|737|738|739|B75[237]|75[237]|MC-?21|MS-?21|TU-?204|TU-?214)\b/.test(m)) return 'narrow_3_3'
+  if (/\b(A33[02389]|33[02389]|A34[0-9]|34[0-9]|A35[09K]|35[09K]|A38[08]|38[08]|B74[0-9]|74[478]|B76[0-9]|76[2347]|B77[0-9W]|77[237W]|B78[0-9X]|78[789X])\b/.test(m)) return 'wide'
   return 'unknown'
 }
 
-export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, aircraftModel = '', aircraftReg = '') {
+export function isConfirmedWindowSeat(seat, aircraftModel = '') {
+  const s = String(seat || '').trim().toUpperCase().replace(/^0+/, '')
+  const m = /^(\d{1,2})([A-K])$/.exec(s)
+  if (!m) return false
+  const col = m[2]
+  const layout = detectCabinLayout(aircraftModel)
+  if (layout === 'regional_2_2') return col === 'A' || col === 'D'
+  if (layout === 'regional_2_3' || layout === 'narrow_3_3') return col === 'A' || col === 'F'
+  if (layout === 'wide') return col === 'A' || col === 'K'
+  return false
+}
+
+export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, aircraftModel = '', aircraftReg = '', lang = 'ru') {
   const s = String(seat || '').trim().toUpperCase().replace(/^0+/, '')
   const m = /^(\d{1,2})([A-K])$/.exec(s)
   if (!m) return null
   const col = m[2]
   const layout = detectCabinLayout(aircraftModel)
+  const loc = (ru, en) => tr(ru, en, lang)
   let position
   if (layout === 'regional_2_2') {
-    position = (col === 'A' || col === 'D') ? 'окно' : (col === 'B' || col === 'C') ? 'проход' : `место ${col}`
+    position = (col === 'A' || col === 'D') ? loc('окно', 'window')
+      : (col === 'B' || col === 'C') ? loc('проход', 'aisle')
+        : uiFormat(loc('место %1$s', 'seat %1$s'), col)
   } else if (layout === 'regional_2_3') {
-    position = (col === 'A' || col === 'F') ? 'окно' : col === 'E' ? 'у окна / середина' : (col === 'C' || col === 'D') ? 'проход' : 'середина / проход'
+    position = (col === 'A' || col === 'F') ? loc('окно', 'window')
+      : col === 'E' ? loc('у окна / середина', 'window / middle')
+        : (col === 'C' || col === 'D') ? loc('проход', 'aisle')
+          : loc('середина / проход', 'middle / aisle')
   } else if (layout === 'narrow_3_3') {
-    position = (col === 'A' || col === 'F') ? 'окно' : (col === 'B' || col === 'E') ? 'середина' : (col === 'C' || col === 'D') ? 'проход' : `место ${col}`
+    position = (col === 'A' || col === 'F') ? loc('окно', 'window')
+      : (col === 'B' || col === 'E') ? loc('середина', 'middle')
+        : (col === 'C' || col === 'D') ? loc('проход', 'aisle')
+          : uiFormat(loc('место %1$s', 'seat %1$s'), col)
   } else if (layout === 'wide') {
-    position = (col === 'A' || col === 'K') ? 'окно' : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? 'проход' : (col === 'E' || col === 'F') ? 'середина' : 'середина / окно (зависит от компоновки)'
+    position = (col === 'A' || col === 'K') ? loc('окно', 'window')
+      : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? loc('проход', 'aisle')
+        : (col === 'E' || col === 'F') ? loc('середина', 'middle')
+          : loc('середина / окно (зависит от компоновки)', 'middle / window (layout varies)')
   } else {
-    position = (col === 'A' || col === 'F' || col === 'K') ? 'окно' : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? 'проход (или у окна на малых бортах)' : 'середина'
+    position = (col === 'A' || col === 'F' || col === 'K') ? loc('окно', 'window')
+      : (col === 'C' || col === 'D' || col === 'G' || col === 'H') ? loc('проход (или у окна на малых бортах)', 'aisle (or window on small jets)')
+        : loc('середина', 'middle')
   }
   const side = layout === 'regional_2_2'
     ? (col <= 'B' ? 'left' : 'right')
     : layout === 'wide'
       ? (col <= 'C' ? 'left' : col >= 'H' ? 'right' : 'center')
       : (col <= 'C' ? 'left' : 'right')
-  const sideLabel = side === 'left' ? 'левый борт' : side === 'right' ? 'правый борт' : 'центральный блок'
+  const sideLabel = side === 'left'
+    ? loc('левый борт', 'left side')
+    : side === 'right'
+      ? loc('правый борт', 'right side')
+      : loc('центральный блок', 'center block')
 
   let sunNote = ''
   if (side !== 'center' && fromPort && toPort && Number.isFinite(fromPort[3]) && Number.isFinite(toPort[3]) && Number.isFinite(depMs) && depMs > 0) {
@@ -275,15 +331,15 @@ export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, ai
     const midLon = (fromPort[4] + toPort[4]) / 2
     const sun = approxSolarAzimuth(midLat, midLon, depMs + 3600000)
     if (sun.night) {
-      sunNote = 'в полёте темно'
+      sunNote = loc('в полёте темно', 'night flight')
     } else {
       const rel = ((sun.azimuth - brg) + 360) % 360
       if (rel > 20 && rel < 160) {
-        sunNote = side === 'right' ? 'солнце справа (в окно)' : 'тень (солнце с другого борта)'
+        sunNote = side === 'right' ? loc('солнце справа (в окно)', 'sun on right (window)') : loc('тень (солнце с другого борта)', 'shade (sun on opposite side)')
       } else if (rel > 200 && rel < 340) {
-        sunNote = side === 'left' ? 'солнце слева (в окно)' : 'тень (солнце с другого борта)'
+        sunNote = side === 'left' ? loc('солнце слева (в окно)', 'sun on left (window)') : loc('тень (солнце с другого борта)', 'shade (sun on opposite side)')
       } else {
-        sunNote = 'солнце по курсу / сзади'
+        sunNote = loc('солнце по курсу / сзади', 'sun ahead / behind')
       }
     }
   }
@@ -291,12 +347,12 @@ export function describeSeat(seat, fromPort = null, toPort = null, depMs = 0, ai
   const modelTrim = String(aircraftModel || '').trim()
   const regTrim = String(aircraftReg || '').trim()
   const sourceTag = regTrim && modelTrim
-    ? `подтверждено: ${regTrim} (${modelTrim})`
+    ? uiFormat(loc('подтверждено: %1$s (%2$s)', 'confirmed: %1$s (%2$s)'), regTrim, modelTrim)
     : regTrim
-      ? `подтверждено по борту ${regTrim}`
+      ? uiFormat(loc('подтверждено по борту %1$s', 'confirmed tail %1$s'), regTrim)
       : modelTrim
-        ? `предполагаемый борт: ${modelTrim}`
-        : 'приблизительно, тип борта пока неизвестен'
+        ? uiFormat(loc('предполагаемый борт: %1$s', 'estimated aircraft: %1$s'), modelTrim)
+        : loc('приблизительно, тип борта пока неизвестен', 'approx., aircraft type unknown')
 
   return {
     position,

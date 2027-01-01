@@ -6,7 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -53,14 +53,14 @@ private fun TravelWalletKind.tint(): Color = when (this) {
     TravelWalletKind.ESIM -> Color(0xFF334155)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun TravelWalletSection() {
     val context = LocalContext.current
     var items by remember { mutableStateOf(TravelWalletStore.load(context)) }
     var filterKind by remember { mutableStateOf<TravelWalletKind?>(null) }
     var addSheetOpen by remember { mutableStateOf(false) }
-    var addInitialKind by remember { mutableStateOf(TravelWalletKind.LOYALTY) }
+    val addKind = filterKind ?: TravelWalletKind.TRANSIT
     var editingItem by remember { mutableStateOf<TravelWalletItem?>(null) }
     var viewingItem by remember { mutableStateOf<TravelWalletItem?>(null) }
 
@@ -68,113 +68,102 @@ internal fun TravelWalletSection() {
         if (filterKind == null) items else items.filter { it.kind == filterKind }
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.tw_section_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.tw_section_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                stringResource(R.string.tw_section_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // Category filter chips
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilterChip(
+                    selected = filterKind == null,
+                    onClick = { filterKind = null },
+                    label = { Text(stringResource(R.string.ui_airports_all) + " (" + items.size + ")") },
+                    shape = MaterialTheme.shapes.small,
                 )
-                Text(
-                    stringResource(R.string.tw_section_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                TravelWalletKind.entries.forEach { kind ->
+                    val count = items.count { it.kind == kind }
+                    FilterChip(
+                        selected = filterKind == kind,
+                        onClick = { filterKind = if (filterKind == kind) null else kind },
+                        leadingIcon = { Icon(kind.icon(), null, Modifier.size(16.dp)) },
+                        label = {
+                            val base = stringResource(kind.labelRes)
+                            Text(if (count > 0) "$base · $count" else base)
+                        },
+                        shape = MaterialTheme.shapes.small,
+                    )
+                }
             }
-            FilledTonalButton(
-                onClick = {
-                    addInitialKind = filterKind ?: TravelWalletKind.LOYALTY
-                    addSheetOpen = true
-                },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+
+            if (shown.isEmpty()) {
+                Surface(
+                    shape = androidx.compose.material3.MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { addSheetOpen = true },
+                ) {
+                    Row(
+                        Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            addKind.icon(),
+                            null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                stringResource(R.string.tw_empty_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                stringResource(addKind.hintRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    shown.forEach { item ->
+                        TravelWalletCardRow(item = item, onClick = { viewingItem = item })
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = { addSheetOpen = true },
+                modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.small,
             ) {
                 Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.tw_add_btn))
-            }
-        }
-
-        // Category filter chips
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            FilterChip(
-                selected = filterKind == null,
-                onClick = { filterKind = null },
-                label = { Text(stringResource(R.string.ui_airports_all)) },
-                shape = MaterialTheme.shapes.small,
-            )
-            TravelWalletKind.entries.forEach { kind ->
-                val count = items.count { it.kind == kind }
-                FilterChip(
-                    selected = filterKind == kind,
-                    onClick = { filterKind = if (filterKind == kind) null else kind },
-                    leadingIcon = { Icon(kind.icon(), null, Modifier.size(16.dp)) },
-                    label = {
-                        val base = stringResource(kind.labelRes)
-                        Text(if (count > 0) "$base · $count" else base)
-                    },
-                    shape = MaterialTheme.shapes.small,
-                )
-            }
-        }
-
-        if (shown.isEmpty()) {
-            Surface(
-                shape = androidx.compose.material3.MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    addInitialKind = filterKind ?: TravelWalletKind.LOYALTY
-                    addSheetOpen = true
-                },
-            ) {
-                Row(
-                    Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(
-                        (filterKind ?: TravelWalletKind.LOYALTY).icon(),
-                        null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            stringResource(R.string.tw_empty_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            stringResource((filterKind ?: TravelWalletKind.LOYALTY).hintRes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                shown.forEach { item ->
-                    TravelWalletCardRow(item = item, onClick = { viewingItem = item })
-                }
+                Text(stringResource(if (addKind == TravelWalletKind.TRANSIT) R.string.tw_add_ticket else R.string.tw_add_btn))
             }
         }
     }
 
     if (addSheetOpen || editingItem != null) {
         TravelWalletAddSheet(
-            initialKind = editingItem?.kind ?: addInitialKind,
+            initialKind = editingItem?.kind ?: addKind,
             existing = editingItem,
             onDismiss = {
                 addSheetOpen = false
@@ -271,7 +260,7 @@ private fun TravelWalletCardRow(item: TravelWalletItem, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TravelWalletAddSheet(
     initialKind: TravelWalletKind,
@@ -316,12 +305,18 @@ private fun TravelWalletAddSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                stringResource(if (existing == null) R.string.tw_add_title else R.string.tw_edit_title),
+                stringResource(
+                    when {
+                        existing != null -> R.string.tw_edit_title
+                        kind == TravelWalletKind.TRANSIT -> R.string.tw_add_ticket
+                        else -> R.string.tw_add_title
+                    },
+                ),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 TravelWalletKind.entries.forEach { k ->

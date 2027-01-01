@@ -55,6 +55,7 @@ internal fun VariFlightSearchFlight.toTrackedFlight(
     expectedFlightNumber: String,
     requestedDate: String,
     receivedAt: Long? = null,
+    sourceLabel: String = "VariFlight",
 ): TrackedFlight? {
     val expectedNumber = FlightIdentity.normalize(expectedFlightNumber).takeIf(String::isNotBlank)
         ?: return null
@@ -79,15 +80,15 @@ internal fun VariFlightSearchFlight.toTrackedFlight(
         arrival = arrival,
         aircraftReg = aircraftReg?.trim()?.takeIf(String::isNotEmpty),
         aircraftModeS = aircraftModeS.openSkyHex(),
-        dataSource = "VariFlight",
+        dataSource = sourceLabel,
         lastUpdated = updatedAt,
         scheduleUpdatedAt = updatedAt,
-        scheduleSource = "VariFlight",
-        identityHistory = listOf(FlightIdentity.resolve(expectedFlightNumber, source = "VariFlight search").evidence),
+        scheduleSource = sourceLabel,
+        identityHistory = listOf(FlightIdentity.resolve(expectedFlightNumber, source = "$sourceLabel search").evidence),
     )
     return VariFlightObservation(observed, departureScheduled, status, departureTerminal,
         departureGate, checkInDesk, arrivalTerminal, departureEstimated, departureActual,
-        arrivalEstimated, arrivalActual).applyTo(flight)
+        arrivalEstimated, arrivalActual).applyTo(flight, sourceLabel)
 }
 
 /** Местное время аэропорта. Пустые значения вида «0000-00-00» отбрасываются. */
@@ -154,8 +155,11 @@ internal data class VariFlightObservation(
     val actual: String? = null,
     val arrivalEstimated: String? = null,
     val arrivalActual: String? = null,
+    val baggage: String? = null,
+    val aircraftReg: String? = null,
+    val aircraftModeS: String? = null,
 ) {
-    fun applyTo(flight: TrackedFlight): TrackedFlight {
+    fun applyTo(flight: TrackedFlight, sourceLabel: String = "VariFlight"): TrackedFlight {
         val dep = flight.departure ?: return flight
         val scheduledLocal = dep.effectiveTimeZoneId?.let { zone ->
             dep.scheduledInstant?.atZone(ZoneId.of(zone))?.toLocalDateTime()?.truncatedTo(ChronoUnit.MINUTES)
@@ -165,7 +169,7 @@ internal data class VariFlightObservation(
         val at = Instant.ofEpochSecond(observedAt).toEpochMilli()
         val scheduleChanged = scheduledLocal != null && reported.truncatedTo(ChronoUnit.MINUTES) != scheduledLocal
         val state = variFlightStatus(status)
-        val ownsTimes = flight.statusSource == "VariFlight"
+        val ownsTimes = flight.statusSource.orEmpty().startsWith("VariFlight", ignoreCase = true)
         /** Прогноз и факт дополняют рейс, но не заменяют время другого источника. */
         fun FlightEndpoint.withTimes(estimate: String?, fact: String?): FlightEndpoint {
             val expected = variFlightTime(estimate)?.takeIf { revisedInstant == null || ownsTimes }
@@ -175,13 +179,13 @@ internal data class VariFlightObservation(
                 actual = happened?.toString() ?: actual, actualUtc = if (happened != null) null else actualUtc,
             )
         }
-        val departure = (if (scheduleChanged && (dep.revisedInstant == null || flight.statusSource == "VariFlight")) {
+        val departure = (if (scheduleChanged && (dep.revisedInstant == null || ownsTimes)) {
             dep.copy(revised = reported.toString(), revisedUtc = null)
         } else dep).withTimes(estimated, actual)
         val reachesDestination = state != FlightStatus.DIVERTED && state != FlightStatus.CANCELED
         val arrival = flight.arrival?.let { if (reachesDestination) it.withTimes(arrivalEstimated, arrivalActual) else it }
         val evidence = AirportAssignmentEvidence(AirportAssignmentSource.VARIFLIGHT, confirmedAt = at)
-        fun FlightEndpoint.supplement(t: String?, g: String?, d: String?): FlightEndpoint {
+        fun FlightEndpoint.supplement(t: String?, g: String?, d: String?, b: String? = null): FlightEndpoint {
             val currentTerminal = knownField(terminal)
             val currentGate = displayGate
             val newTerminal = knownField(t).takeIf {
@@ -192,15 +196,22 @@ internal data class VariFlightObservation(
             }
             return copy(terminal = newTerminal ?: terminal, terminalEvidence = if (newTerminal != null) evidence else terminalEvidence,
                 gate = newGate ?: gate, gateEvidence = if (newGate != null) evidence else gateEvidence,
-                checkInDesk = knownField(checkInDesk) ?: knownField(d))
+                checkInDesk = knownField(checkInDesk) ?: knownField(d),
+                baggageBelt = knownField(baggageBelt) ?: knownField(b))
         }
-        val enriched = flight.copy(departure = departure.supplement(terminal, gate, desk),
-            arrival = arrival?.supplement(arrivalTerminal, null, null))
+        val cleanReg = aircraftReg?.trim()?.uppercase()?.takeIf { it.length in 3..12 }
+        val cleanHex = aircraftModeS.openSkyHex()
+        val enriched = flight.copy(
+            departure = departure.supplement(terminal, gate, desk),
+            arrival = arrival?.supplement(arrivalTerminal, null, null, if (reachesDestination) baggage else null),
+            aircraftReg = flight.aircraftReg?.takeIf(String::isNotBlank) ?: cleanReg,
+            aircraftModeS = flight.aircraftModeS.openSkyHex() ?: cleanHex,
+        )
         if ((flight.statusUpdatedAt ?: 0L) > at) return enriched
         if (state == null) return enriched
-        if (flight.hasRecognizedStatus && flight.statusSource != "VariFlight" &&
+        if (flight.hasRecognizedStatus && !ownsTimes &&
             (state == FlightStatus.EXPECTED || at <= (flight.statusUpdatedAt ?: 0L))) return enriched
-        return enriched.copy(status = state, statusRaw = status, statusSource = "VariFlight", statusUpdatedAt = at)
+        return enriched.copy(status = state, statusRaw = status, statusSource = sourceLabel, statusUpdatedAt = at)
     }
 
     fun hasMaterialChanges(flight: TrackedFlight): Boolean {
@@ -211,6 +222,9 @@ internal data class VariFlightObservation(
             updated.departure?.displayGate != flight.departure?.displayGate ||
             updated.departure?.displayTerminal != flight.departure?.displayTerminal ||
             updated.departure?.checkInDesk != flight.departure?.checkInDesk ||
-            updated.arrival?.displayTerminal != flight.arrival?.displayTerminal
+            updated.arrival?.displayTerminal != flight.arrival?.displayTerminal ||
+            updated.arrival?.baggageBelt != flight.arrival?.baggageBelt ||
+            updated.aircraftReg != flight.aircraftReg ||
+            updated.aircraftModeS != flight.aircraftModeS
     }
 }

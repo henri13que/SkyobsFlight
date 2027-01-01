@@ -44,7 +44,7 @@ internal fun decideStatus(old: TrackedFlight, fresh: TrackedFlight): StatusDecis
     val statusObservations = observationsBySource.values.toList()
     fun statusPriority(source: String): Int = when (source.trim().lowercase()) {
         "oag flight info" -> 50
-        "variflight" -> 40
+        "variflight", "variflight mcp", "variflight api" -> 40
         "aerodatabox" -> 30
         "aviationstack" -> 20
         "yandex.расписания", "yandex" -> 10
@@ -52,8 +52,44 @@ internal fun decideStatus(old: TrackedFlight, fresh: TrackedFlight): StatusDecis
         else -> 15
     }
     val recognizedObservations = statusObservations.filter { it.status != FlightStatus.UNKNOWN }
-    val winningStatus = (recognizedObservations.ifEmpty { statusObservations })
+    val rawWinner = (recognizedObservations.ifEmpty { statusObservations })
         .maxWithOrNull(compareBy<FlightStatusObservation> { it.observedAt }.thenBy { statusPriority(it.source) })
+
+    // Guard against lifecycle regression caused by an incomplete/lagging secondary provider
+    // (e.g. schedule-only EXPECTED arriving 2 minutes after OAG confirmed BOARDING, EN_ROUTE, or ARRIVED).
+    // Never let an older incoming snapshot override a newer saved status.
+    val incomingIsOlder = fresh.isOlderSnapshotThan(old)
+    val hasConfirmedArrival = old.arrival?.actualInstant != null ||
+        (!incomingIsOlder && fresh.arrival?.actualInstant != null) ||
+        old.status == FlightStatus.ARRIVED
+    val hasConfirmedDeparture = hasConfirmedArrival ||
+        old.departure?.actualInstant != null ||
+        (!incomingIsOlder && fresh.departure?.actualInstant != null) ||
+        old.status in setOf(FlightStatus.DEPARTED, FlightStatus.EN_ROUTE, FlightStatus.APPROACHING)
+    val isDisruption = rawWinner?.status == FlightStatus.CANCELED || rawWinner?.status == FlightStatus.DIVERTED
+    val preDepartureStatuses = setOf(FlightStatus.EXPECTED, FlightStatus.CHECK_IN, FlightStatus.BOARDING, FlightStatus.GATE_CLOSED, FlightStatus.DELAYED)
+    val airborneStatuses = setOf(FlightStatus.DEPARTED, FlightStatus.EN_ROUTE, FlightStatus.APPROACHING)
+    val winningStatus = when {
+        rawWinner == null || isDisruption -> rawWinner
+        hasConfirmedArrival && rawWinner.status != FlightStatus.ARRIVED ->
+            recognizedObservations.filter { it.status == FlightStatus.ARRIVED }
+                .maxWithOrNull(compareBy<FlightStatusObservation> { it.observedAt }.thenBy { statusPriority(it.source) })
+                ?: rawWinner
+        hasConfirmedDeparture && rawWinner.status in preDepartureStatuses ->
+            recognizedObservations.filter { it.status in airborneStatuses || it.status == FlightStatus.ARRIVED }
+                .maxWithOrNull(compareBy<FlightStatusObservation> { it.observedAt }.thenBy { statusPriority(it.source) })
+                ?: rawWinner
+        rawWinner.status == FlightStatus.EXPECTED && old.status in setOf(FlightStatus.BOARDING, FlightStatus.GATE_CLOSED) -> {
+            val oldDep = old.departure?.expectedInstant?.toEpochMilli()
+            val newDep = fresh.departure?.expectedInstant?.toEpochMilli()
+            val pushedLater = oldDep != null && newDep != null && newDep - oldDep >= 20 * 60_000L
+            if (pushedLater) rawWinner
+            else recognizedObservations.filter { it.status in setOf(FlightStatus.BOARDING, FlightStatus.GATE_CLOSED) }
+                .maxWithOrNull(compareBy<FlightStatusObservation> { it.observedAt }.thenBy { statusPriority(it.source) })
+                ?: rawWinner
+        }
+        else -> rawWinner
+    }
     val freshObservations = fresh.statusObservations.orEmpty() + listOfNotNull(currentObservation(fresh))
     val freshStatusWins = winningStatus != null && freshObservations.any { it == winningStatus }
     return StatusDecision(statusObservations, winningStatus, freshStatusWins)

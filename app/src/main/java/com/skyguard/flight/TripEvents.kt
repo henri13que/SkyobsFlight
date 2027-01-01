@@ -1,0 +1,583 @@
+package com.skyguard.flight
+
+import android.content.Context
+import android.util.Base64
+import androidx.core.content.edit
+import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+internal enum class TripEventKind(val wire: String, val glyph: String) {
+    HOTEL("hotel", "\uD83C\uDFE8"),
+    TRAIN("train", "\uD83D\uDE84"),
+    BUS("bus", "\uD83D\uDE8C"),
+    TRANSFER("transfer", "\uD83D\uDE90"),
+    CAR_RENTAL("car", "\uD83D\uDE97"),
+    ACTIVITY("activity", "\uD83C\uDFAB"),
+    INSURANCE("insurance", "\uD83D\uDEE1\uFE0F");
+
+    fun label(): String = when (this) {
+        HOTEL -> tr("Отель", "Hotel")
+        TRAIN -> tr("Поезд", "Train")
+        BUS -> tr("Автобус", "Bus")
+        TRANSFER -> tr("Трансфер", "Transfer")
+        CAR_RENTAL -> tr("Аренда авто", "Car rental")
+        ACTIVITY -> tr("Активность", "Activity")
+        INSURANCE -> tr("Страховка", "Insurance")
+    }
+
+    companion object {
+        fun fromWire(raw: String?): TripEventKind = entries.firstOrNull {
+            it.wire.equals(raw?.trim(), ignoreCase = true) || it.name.equals(raw?.trim(), ignoreCase = true)
+        } ?: HOTEL
+    }
+}
+
+/**
+ * Cross-platform multimodal trip event (Hotel, Train, Bus, Transfer, Car Rental, Activity, Insurance).
+ * Wire-compatible 1:1 with skyguard-web/trip-events.mjs and .skyobs-wallet backups.
+ */
+data class TripEvent(
+    val id: String = UUID.randomUUID().toString(),
+    val kind: String = TripEventKind.HOTEL.wire,
+    val title: String,
+    val localTitle: String? = null,
+    val startDate: String,
+    val startTime: String? = null,
+    val endDate: String? = null,
+    val endTime: String? = null,
+    val city: String? = null,
+    val address: String? = null,
+    val localAddress: String? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val fromStation: String? = null,
+    val toStation: String? = null,
+    val trainNumber: String? = null,
+    val coach: String? = null,
+    val seat: String? = null,
+    val direct: Boolean? = null,
+    val confirmationCode: String? = null,
+    val provider: String? = null,
+    val roomOrDetails: String? = null,
+    val notes: String? = null,
+    val docFileName: String? = null,
+    val docMime: String? = null,
+    val tripGroupId: String? = null,
+    val addedAt: Long = System.currentTimeMillis(),
+) {
+    internal val eventKind: TripEventKind get() = TripEventKind.fromWire(kind)
+
+    fun nightsCount(): Int? {
+        if (eventKind != TripEventKind.HOTEL) return null
+        val s = runCatching { LocalDate.parse(startDate.take(10)) }.getOrNull() ?: return null
+        val e = endDate?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+        val diff = ChronoUnit.DAYS.between(s, e).toInt()
+        return diff.takeIf { it > 0 }
+    }
+
+    fun sortKey(): String = startDate.take(10) + "T" + (startTime?.take(5) ?: "00:00")
+}
+
+internal object TripEventStore {
+    private const val PREFS = "skyobs_trip_events_v1"
+    private const val KEY = "events_json"
+    private const val DOCS_DIR = "trip_docs"
+    private const val MAX_DOC_BYTES = 12 * 1024 * 1024
+    private val gson = Gson()
+    private val listType = object : TypeToken<List<TripEvent>>() {}.type
+    private val state = MutableStateFlow<List<TripEvent>>(emptyList())
+    @Volatile private var loaded = false
+
+    fun observe(context: Context): StateFlow<List<TripEvent>> {
+        if (!loaded) load(context)
+        return state.asStateFlow()
+    }
+
+    fun load(context: Context): List<TripEvent> {
+        val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        val parsed = if (raw.isNullOrBlank()) emptyList() else runCatching {
+            gson.fromJson<List<TripEvent>>(raw, listType).orEmpty()
+        }.getOrDefault(emptyList())
+        val sorted = parsed.sortedBy(TripEvent::sortKey)
+        loaded = true
+        state.value = sorted
+        return sorted
+    }
+
+    fun saveAll(context: Context, items: List<TripEvent>) {
+        val sorted = items.distinctBy { it.id }.sortedBy(TripEvent::sortKey)
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY, gson.toJson(sorted))
+        }
+        loaded = true
+        state.value = sorted
+    }
+
+    fun upsert(context: Context, event: TripEvent): List<TripEvent> {
+        val current = load(context).filterNot { it.id == event.id } + event
+        saveAll(context, current)
+        return state.value
+    }
+
+    fun delete(context: Context, id: String): List<TripEvent> {
+        deleteDoc(context, id)
+        val current = load(context).filterNot { it.id == id }
+        saveAll(context, current)
+        return state.value
+    }
+
+    fun mergeFromBackup(context: Context, incoming: List<TripEvent>): Int {
+        if (incoming.isEmpty()) return 0
+        val existing = load(context)
+        val existingKeys = existing.map { "${it.kind}|${it.startDate}|${it.title.lowercase()}|${it.confirmationCode.orEmpty()}" }.toMutableSet()
+        var added = 0
+        val next = existing.toMutableList()
+        for (ev in incoming) {
+            val k = "${ev.kind}|${ev.startDate}|${ev.title.lowercase()}|${ev.confirmationCode.orEmpty()}"
+            if (existing.none { it.id == ev.id } && existingKeys.add(k)) {
+                next.add(ev)
+                added++
+            }
+        }
+        if (added > 0) saveAll(context, next)
+        return added
+    }
+
+    fun docDir(context: Context): File = File(context.applicationContext.filesDir, DOCS_DIR).apply { mkdirs() }
+
+    private fun safeExt(fileName: String?, mime: String?): String {
+        val ext = fileName?.substringAfterLast('.', "")?.lowercase()?.filter(Char::isLetterOrDigit).orEmpty()
+        return when {
+            ext in setOf("pdf", "html", "htm", "eml", "txt") -> ext
+            mime?.contains("pdf", true) == true -> "pdf"
+            mime?.contains("html", true) == true -> "html"
+            mime?.contains("rfc822", true) == true -> "eml"
+            else -> "bin"
+        }
+    }
+
+    fun saveDocBytes(context: Context, eventId: String, bytes: ByteArray, fileName: String?, mime: String?): File? {
+        if (bytes.isEmpty() || bytes.size > MAX_DOC_BYTES) return null
+        val safeId = eventId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64).ifBlank { "doc" }
+        val ext = safeExt(fileName, mime)
+        deleteDoc(context, eventId)
+        val out = File(docDir(context), "$safeId.$ext")
+        out.writeBytes(bytes)
+        return out
+    }
+
+    fun findDocFile(context: Context, eventId: String): File? {
+        val safeId = eventId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64)
+        if (safeId.isBlank()) return null
+        return docDir(context).listFiles()?.firstOrNull { it.name.startsWith("$safeId.") && it.isFile }
+    }
+
+    fun deleteDoc(context: Context, eventId: String) {
+        val safeId = eventId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64)
+        if (safeId.isBlank()) return
+        docDir(context).listFiles()?.filter { it.name.startsWith("$safeId.") }?.forEach { it.delete() }
+    }
+}
+
+/**
+ * 100% local, zero-cloud booking parser for HTML/EML confirmation emails and PDFs.
+ * Priority 1: schema.org JSON-LD (Booking.com, Trip.com, Agoda, Airbnb, Trainline, Eurostar, DB).
+ * Priority 2: cleaned HTML / PDF text heuristics.
+ */
+internal object TripDocumentParser {
+    private val SCRIPT_LD_RE = Regex(
+        """<script\b[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>([\s\S]*?)</script>""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ISO_DATE_RE = Regex("""\b(20\d{2}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?""")
+    private val DMY_DATE_RE = Regex("""\b(\d{1,2})[./-](\d{1,2})[./-](20\d{2})\b""")
+    private val TAG_RE = Regex("""<[^>]+>""")
+    private val STYLE_SCRIPT_RE = Regex("""<(?:script|style)\b[^>]*>[\s\S]*?</(?:script|style)>""", RegexOption.IGNORE_CASE)
+
+    fun decodeQuotedPrintable(input: String): String {
+        val unwrapped = input.replace("=\r\n", "").replace("=\n", "")
+        val out = ByteArrayOutputStream(unwrapped.length)
+        var i = 0
+        while (i < unwrapped.length) {
+            val ch = unwrapped[i]
+            if (ch == '=' && i + 2 < unwrapped.length) {
+                val hex = unwrapped.substring(i + 1, i + 3)
+                val b = hex.toIntOrNull(16)
+                if (b != null) {
+                    out.write(b)
+                    i += 3
+                    continue
+                }
+            }
+            out.write(ch.code and 0xFF)
+            i++
+        }
+        return out.toString(StandardCharsets.UTF_8.name())
+    }
+
+    /** Extracts the richest HTML or plain-text payload from a raw .eml RFC-822 email message locally. */
+    fun decodeEmlToHtmlOrText(raw: String): String {
+        val normalized = raw.replace("\r\n", "\n")
+        val splitIdx = normalized.indexOf("\n\n")
+        if (splitIdx < 0) return raw
+        val headerBlock = normalized.substring(0, splitIdx)
+        val body = normalized.substring(splitIdx + 2)
+        val boundaryMatch = Regex("""boundary\s*=\s*"?([^";\s]+)"?""", RegexOption.IGNORE_CASE).find(headerBlock)
+        if (boundaryMatch != null) {
+            val boundary = "--" + boundaryMatch.groupValues[1]
+            val parts = body.split(boundary).drop(1).filterNot { it.startsWith("--") }
+            var htmlCandidate: String? = null
+            var textCandidate: String? = null
+            for (part in parts) {
+                val trimmed = part.trimStart('\n')
+                val pSplit = trimmed.indexOf("\n\n")
+                if (pSplit < 0) continue
+                val pHead = trimmed.substring(0, pSplit)
+                val pBody = trimmed.substring(pSplit + 2).trim()
+                val decoded = decodeMimeBody(pHead, pBody)
+                if (pHead.contains("multipart/", ignoreCase = true)) {
+                    val nested = decodeEmlToHtmlOrText(trimmed)
+                    if (nested.contains("<script", ignoreCase = true) || nested.contains("<html", ignoreCase = true)) {
+                        htmlCandidate = nested
+                    } else if (textCandidate == null) {
+                        textCandidate = nested
+                    }
+                } else if (pHead.contains("text/html", ignoreCase = true)) {
+                    htmlCandidate = decoded
+                } else if (pHead.contains("text/plain", ignoreCase = true) && textCandidate == null) {
+                    textCandidate = decoded
+                }
+            }
+            return htmlCandidate ?: textCandidate ?: raw
+        }
+        return decodeMimeBody(headerBlock, body)
+    }
+
+    private fun decodeMimeBody(headers: String, body: String): String = when {
+        headers.contains("quoted-printable", ignoreCase = true) -> decodeQuotedPrintable(body)
+        headers.contains("base64", ignoreCase = true) -> runCatching {
+            val clean = body.replace(Regex("\\s+"), "")
+            val bytes = runCatching { Base64.decode(clean, Base64.DEFAULT) }
+                .getOrElse { java.util.Base64.getMimeDecoder().decode(clean) }
+            String(bytes, StandardCharsets.UTF_8)
+        }.getOrDefault(body)
+        else -> body
+    }
+
+    /** Priority 1: Parse schema.org JSON-LD reservation blocks from confirmation HTML/EML emails. */
+    fun parseJsonLdReservations(html: String): List<TripEvent> {
+        val out = mutableListOf<TripEvent>()
+        for (m in SCRIPT_LD_RE.findAll(html)) {
+            val rawJson = m.groupValues[1].trim()
+            if (rawJson.isEmpty()) continue
+            val root = runCatching { JsonParser.parseString(rawJson) }.getOrNull() ?: continue
+            collectJsonLdObjects(root).forEach { obj ->
+                parseReservationObject(obj)?.let(out::add)
+            }
+        }
+        return out.distinctBy { "${it.kind}|${it.startDate}|${it.title}|${it.confirmationCode.orEmpty()}" }
+    }
+
+    private fun collectJsonLdObjects(el: JsonElement): List<JsonObject> {
+        val out = mutableListOf<JsonObject>()
+        when {
+            el.isJsonArray -> el.asJsonArray.forEach { out.addAll(collectJsonLdObjects(it)) }
+            el.isJsonObject -> {
+                val obj = el.asJsonObject
+                out.add(obj)
+                obj.get("@graph")?.let { out.addAll(collectJsonLdObjects(it)) }
+            }
+        }
+        return out
+    }
+
+    private fun str(obj: JsonObject?, vararg keys: String): String? {
+        if (obj == null) return null
+        for (k in keys) {
+            val el = obj.get(k) ?: continue
+            if (el.isJsonPrimitive) {
+                val v = el.asString.trim()
+                if (v.isNotEmpty()) return v
+            }
+        }
+        return null
+    }
+
+    private fun obj(parent: JsonObject?, key: String): JsonObject? =
+        parent?.get(key)?.takeIf { it.isJsonObject }?.asJsonObject
+
+    private fun extractDateAndTime(raw: String?): Pair<String?, String?> {
+        if (raw.isNullOrBlank()) return null to null
+        val m = ISO_DATE_RE.find(raw)
+        if (m != null) return m.groupValues[1] to m.groupValues[2].takeIf(String::isNotBlank)
+        val dmy = DMY_DATE_RE.find(raw)
+        if (dmy != null) {
+            val d = dmy.groupValues[1].padStart(2, '0')
+            val mo = dmy.groupValues[2].padStart(2, '0')
+            return "${dmy.groupValues[3]}-$mo-$d" to null
+        }
+        return null to null
+    }
+
+    private fun formatPostalAddress(addrEl: JsonElement?): Pair<String?, String?> {
+        if (addrEl == null) return null to null
+        if (addrEl.isJsonPrimitive) return addrEl.asString.trim().takeIf(String::isNotBlank) to null
+        if (!addrEl.isJsonObject) return null to null
+        val a = addrEl.asJsonObject
+        val city = str(a, "addressLocality")
+        val full = listOfNotNull(
+            str(a, "streetAddress"),
+            city,
+            str(a, "addressRegion"),
+            str(a, "postalCode"),
+            str(a, "addressCountry"),
+        ).distinct().joinToString(", ").takeIf(String::isNotBlank)
+        return full to city
+    }
+
+    private fun parseReservationObject(o: JsonObject): TripEvent? {
+        val rawType = (str(o, "@type") ?: o.get("@type")?.takeIf { it.isJsonArray }?.asJsonArray?.firstOrNull()?.asString)
+            ?.substringAfterLast('/')
+            ?.lowercase()
+            ?: return null
+        val resFor = obj(o, "reservationFor")
+        val confirmation = str(o, "reservationNumber", "reservationId")
+        val provider = str(obj(o, "provider"), "name") ?: str(obj(o, "broker"), "name")
+        return when (rawType) {
+            "lodgingreservation" -> {
+                val (inDate, inTime) = extractDateAndTime(str(o, "checkinTime", "checkinDate"))
+                val (outDate, outTime) = extractDateAndTime(str(o, "checkoutTime", "checkoutDate"))
+                val hotelName = str(resFor, "name") ?: return null
+                val (addr, city) = formatPostalAddress(resFor?.get("address"))
+                val geo = obj(resFor, "geo")
+                val lat = geo?.get("latitude")?.takeIf { it.isJsonPrimitive }?.asString?.toDoubleOrNull()
+                val lon = geo?.get("longitude")?.takeIf { it.isJsonPrimitive }?.asString?.toDoubleOrNull()
+                val room = str(o, "lodgingUnitDescription") ?: str(obj(o, "lodgingUnitType"), "name")
+                TripEvent(
+                    kind = TripEventKind.HOTEL.wire,
+                    title = hotelName,
+                    startDate = inDate ?: return null,
+                    startTime = inTime,
+                    endDate = outDate,
+                    endTime = outTime,
+                    city = city,
+                    address = addr,
+                    lat = lat,
+                    lon = lon,
+                    confirmationCode = confirmation,
+                    provider = provider,
+                    roomOrDetails = room,
+                )
+            }
+            "trainreservation" -> {
+                val (depDate, depTime) = extractDateAndTime(str(resFor, "departureTime") ?: str(o, "departureTime"))
+                val (arrDate, arrTime) = extractDateAndTime(str(resFor, "arrivalTime") ?: str(o, "arrivalTime"))
+                val from = str(obj(resFor, "departureStation"), "name") ?: str(resFor, "departureStation")
+                val to = str(obj(resFor, "arrivalStation"), "name") ?: str(resFor, "arrivalStation")
+                val trainNum = str(resFor, "trainNumber", "trainName")
+                val seatObj = obj(obj(o, "reservedTicket"), "ticketedSeat")
+                val coach = str(seatObj, "seatSection")
+                val seat = str(seatObj, "seatNumber")
+                val title = listOfNotNull(trainNum, if (from != null && to != null) "$from → $to" else null)
+                    .joinToString(" · ").ifBlank { from ?: to ?: return null }
+                TripEvent(
+                    kind = TripEventKind.TRAIN.wire,
+                    title = title,
+                    startDate = depDate ?: return null,
+                    startTime = depTime,
+                    endDate = arrDate,
+                    endTime = arrTime,
+                    fromStation = from,
+                    toStation = to,
+                    trainNumber = trainNum,
+                    coach = coach,
+                    seat = seat,
+                    confirmationCode = confirmation,
+                    provider = provider ?: str(obj(resFor, "provider"), "name"),
+                )
+            }
+            "busreservation" -> {
+                val (depDate, depTime) = extractDateAndTime(str(resFor, "departureTime"))
+                val (arrDate, arrTime) = extractDateAndTime(str(resFor, "arrivalTime"))
+                val from = str(obj(resFor, "departureBusStop"), "name") ?: str(resFor, "departureBusStop")
+                val to = str(obj(resFor, "arrivalBusStop"), "name") ?: str(resFor, "arrivalBusStop")
+                val busNum = str(resFor, "busNumber", "busName")
+                val seatObj = obj(obj(o, "reservedTicket"), "ticketedSeat")
+                val title = listOfNotNull(busNum, if (from != null && to != null) "$from → $to" else null)
+                    .joinToString(" · ").ifBlank { from ?: to ?: return null }
+                TripEvent(
+                    kind = TripEventKind.BUS.wire,
+                    title = title,
+                    startDate = depDate ?: return null,
+                    startTime = depTime,
+                    endDate = arrDate,
+                    endTime = arrTime,
+                    fromStation = from,
+                    toStation = to,
+                    trainNumber = busNum,
+                    seat = str(seatObj, "seatNumber"),
+                    confirmationCode = confirmation,
+                    provider = provider ?: str(obj(resFor, "provider"), "name"),
+                )
+            }
+            "rentalcarreservation" -> {
+                val (pDate, pTime) = extractDateAndTime(str(o, "pickupTime"))
+                val (dDate, dTime) = extractDateAndTime(str(o, "dropoffTime"))
+                val carName = str(resFor, "name", "model") ?: tr("Аренда авто", "Car rental")
+                val pickupLoc = obj(o, "pickupLocation")
+                val (addr, city) = formatPostalAddress(pickupLoc?.get("address"))
+                TripEvent(
+                    kind = TripEventKind.CAR_RENTAL.wire,
+                    title = carName,
+                    startDate = pDate ?: return null,
+                    startTime = pTime,
+                    endDate = dDate,
+                    endTime = dTime,
+                    city = city,
+                    address = addr ?: str(pickupLoc, "name"),
+                    confirmationCode = confirmation,
+                    provider = provider,
+                )
+            }
+            "taxireservation" -> {
+                val (pDate, pTime) = extractDateAndTime(str(o, "pickupTime"))
+                val pickupLoc = obj(o, "pickupLocation")
+                val (addr, city) = formatPostalAddress(pickupLoc?.get("address"))
+                TripEvent(
+                    kind = TripEventKind.TRANSFER.wire,
+                    title = str(resFor, "name") ?: tr("Трансфер", "Transfer"),
+                    startDate = pDate ?: return null,
+                    startTime = pTime,
+                    city = city,
+                    address = addr ?: str(pickupLoc, "name"),
+                    confirmationCode = confirmation,
+                    provider = provider,
+                )
+            }
+            "eventreservation", "foodestablishmentreservation" -> {
+                val (sDate, sTime) = extractDateAndTime(str(resFor, "startDate") ?: str(o, "startTime"))
+                val name = str(resFor, "name") ?: return null
+                val loc = obj(resFor, "location") ?: resFor
+                val (addr, city) = formatPostalAddress(loc?.get("address"))
+                TripEvent(
+                    kind = TripEventKind.ACTIVITY.wire,
+                    title = name,
+                    startDate = sDate ?: return null,
+                    startTime = sTime,
+                    city = city,
+                    address = addr ?: str(loc, "name"),
+                    confirmationCode = confirmation,
+                    provider = provider,
+                )
+            }
+            else -> null
+        }
+    }
+
+    /** Priority 2: Fallback heuristic parser for plain text / stripped HTML / PDF text streams. */
+    fun parseHeuristicText(rawInput: String, fileName: String? = null): List<TripEvent> {
+        val cleaned = TAG_RE.replace(STYLE_SCRIPT_RE.replace(rawInput, " "), " ")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace(Regex("[ \\t]+"), " ")
+            .replace(Regex("\\n{2,}"), "\n")
+            .trim()
+        if (cleaned.length < 12) return emptyList()
+        val lower = cleaned.lowercase()
+        val isTrain = Regex("""\b(train|eurostar|frecciarossa|italo|tgv|ice\s+\d|поезд|вагон|ржд|sapsan|сапсан|rail|trainline)\b""").containsMatchIn(lower)
+        val isBus = Regex("""\b(flixbus|autobus|bus ticket|автобус|coach station)\b""").containsMatchIn(lower)
+        val isTransfer = Regex("""\b(transfer|трансфер|shuttle|аэроэкспресс|aeroexpress|taxi)\b""").containsMatchIn(lower)
+        val isHotel = Regex("""\b(check-?in|check-?out|hotel|resort|hostel|apartment|заезд|выезд|отель|гостиница|booking\.com|agoda|airbnb|trip\.com)\b""").containsMatchIn(lower)
+        val kind = when {
+            isHotel && !isTrain -> TripEventKind.HOTEL
+            isTrain -> TripEventKind.TRAIN
+            isBus -> TripEventKind.BUS
+            isTransfer -> TripEventKind.TRANSFER
+            else -> return emptyList()
+        }
+        val dates = ISO_DATE_RE.findAll(cleaned).map { it.groupValues[1] }.distinct().toList()
+            .ifEmpty {
+                DMY_DATE_RE.findAll(cleaned).map {
+                    "${it.groupValues[3]}-${it.groupValues[2].padStart(2, '0')}-${it.groupValues[1].padStart(2, '0')}"
+                }.distinct().toList()
+            }
+        val startDate = dates.firstOrNull() ?: return emptyList()
+        val endDate = dates.getOrNull(1)?.takeIf { it != startDate }
+        val conf = Regex("""(?:confirmation|booking\s*(?:no|number|id|#)|pin|pnr|номер\s*брони|код\s*брони)[:\s#]*([A-Z0-9-]{4,18})""", RegexOption.IGNORE_CASE)
+            .find(cleaned)?.groupValues?.getOrNull(1)
+        val coach = Regex("""(?:coach|car|вагон)[:\s#]*([A-Z0-9]{1,4})""", RegexOption.IGNORE_CASE)
+            .find(cleaned)?.groupValues?.getOrNull(1)
+        val seat = Regex("""(?:seat|место)[:\s#]*([0-9]{1,3}[A-Z]?)""", RegexOption.IGNORE_CASE)
+            .find(cleaned)?.groupValues?.getOrNull(1)
+        val titleLine = Regex("""(?:hotel|property|отель|гостиница)[:\s]+([^\n]{3,70})""", RegexOption.IGNORE_CASE)
+            .find(cleaned)?.groupValues?.getOrNull(1)?.trim()
+            ?: fileName?.substringBeforeLast('.')?.replace('_', ' ')?.trim()?.takeIf { it.length >= 3 }
+            ?: kind.label()
+        val addressLine = Regex("""(?:address|адрес)[:\s]+([^\n]{5,110})""", RegexOption.IGNORE_CASE)
+            .find(cleaned)?.groupValues?.getOrNull(1)?.trim()
+        return listOf(
+            TripEvent(
+                kind = kind.wire,
+                title = titleLine,
+                startDate = startDate,
+                endDate = endDate,
+                address = addressLine,
+                coach = coach,
+                seat = seat,
+                confirmationCode = conf,
+            ),
+        )
+    }
+
+    /** Unified zero-cloud parser for HTML, EML, plain text, or PDF bytes. */
+    fun parseDocumentBytes(bytes: ByteArray, fileName: String? = null, mime: String? = null): List<TripEvent> {
+        if (bytes.isEmpty()) return emptyList()
+        val lowerName = fileName?.lowercase().orEmpty()
+        val lowerMime = mime?.lowercase().orEmpty()
+        val isPdf = lowerName.endsWith(".pdf") || lowerMime.contains("pdf") ||
+            (bytes.size >= 4 && bytes[0] == '%'.code.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'D'.code.toByte() && bytes[3] == 'F'.code.toByte())
+        if (isPdf) {
+            val extracted = extractPrintablePdfStrings(bytes)
+            return parseHeuristicText(extracted, fileName).map {
+                it.copy(docFileName = fileName, docMime = "application/pdf")
+            }
+        }
+        val rawStr = String(bytes, StandardCharsets.UTF_8)
+        val isEml = lowerName.endsWith(".eml") || lowerMime.contains("rfc822") ||
+            (rawStr.contains("MIME-Version:", ignoreCase = true) && rawStr.contains("Content-Type:", ignoreCase = true))
+        val htmlOrText = if (isEml) decodeEmlToHtmlOrText(rawStr) else rawStr
+        val jsonLd = parseJsonLdReservations(htmlOrText)
+        val found = jsonLd.ifEmpty { parseHeuristicText(htmlOrText, fileName) }
+        val storedMime = when {
+            isEml -> "message/rfc822"
+            lowerName.endsWith(".html") || lowerName.endsWith(".htm") || lowerMime.contains("html") || htmlOrText.contains("<html", true) -> "text/html"
+            else -> mime ?: "text/plain"
+        }
+        return found.map { it.copy(docFileName = fileName, docMime = storedMime) }
+    }
+
+    private fun extractPrintablePdfStrings(bytes: ByteArray): String {
+        // Lightweight local extraction of PDF text literals (...) without external libraries
+        val latin = String(bytes, StandardCharsets.ISO_8859_1)
+        val sb = StringBuilder()
+        for (m in Regex("""\(([^()\\]{2,120})\)""").findAll(latin)) {
+            val chunk = m.groupValues[1]
+            if (chunk.all { it.code in 32..126 || it.code >= 160 }) {
+                sb.append(chunk).append(' ')
+            }
+        }
+        return sb.toString()
+    }
+}

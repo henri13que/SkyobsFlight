@@ -201,4 +201,96 @@ class FlightPollingTest {
         assertEquals(3600_000L, RequestBackoff.delayMillis(429, "3600", 1, now))
         assertEquals(3600_000L, RequestBackoff.delayMillis(429, "Sun, 6 Dec 2026 13:00:00 GMT", 1, now))
     }
+
+    @Test fun takeoffTriggerAndHonestInboundMapLabel() {
+        val depScheduled = Instant.ofEpochMilli(now - 5 * 60_000L).toString()
+        val climbingObs = LiveTelemetry(
+            lat = 55.45, lon = 37.05, altitudeM = 950, speedKmh = 360,
+            onGround = false, source = "ADSB.lol", fetchedAt = now - 30_000L,
+            openSky = OpenSkyDetails(
+                icao24 = "4ba94b", callsign = "THY409", originCountry = "Turkey",
+                lastContact = now / 1000, barometricMeters = 950.0, geometricMeters = 980.0,
+                verticalRate = 8.0, spi = false, positionSource = 0, category = 0,
+                sensors = null, snapshotAt = now / 1000,
+            ),
+        )
+        val preDep = TrackedFlight(
+            id = "tk410", flightNumber = "TK0410", status = FlightStatus.EXPECTED,
+            departure = FlightEndpoint(iata = "VKO", lat = 55.5915, lon = 37.2615, scheduledUtc = depScheduled),
+            arrival = FlightEndpoint(iata = "IST", lat = 41.2753, lon = 28.7519),
+            aircraftReg = "TC-JSK",
+            live = climbingObs,
+        )
+        assertTrue(FlightPolling.detectTakeoffTrigger(preDep, now))
+        assertFalse(FlightPolling.detectTakeoffTrigger(preDep.copy(live = climbingObs.copy(onGround = true, altitudeM = 0, speedKmh = 20)), now))
+        // Pre-departure map label must NEVER call inbound THY409 as TK0410
+        assertEquals(
+            "Inbound aircraft · THY409",
+            com.skyguard.flight.ui.mapAircraftTitle(preDep, climbingObs, now, "Inbound aircraft"),
+        )
+        // Once departed, label switches to our flight number
+        val departed = preDep.copy(status = FlightStatus.EN_ROUTE)
+        assertEquals(
+            "TK0410",
+            com.skyguard.flight.ui.mapAircraftTitle(departed, climbingObs, now, "Inbound aircraft"),
+        )
+    }
+
+    @Test fun landingTriggerIgnoresStaleAdsbAndExtendedPostEtaApproachWindow() {
+        val depScheduled = Instant.ofEpochMilli(now - 140 * 60_000L).toString()
+        val arrScheduled = Instant.ofEpochMilli(now - 40 * 60_000L).toString()
+        val staleObs = LiveTelemetry(
+            lat = 41.28, lon = 28.75, altitudeM = 500, speedKmh = 200,
+            onGround = false, source = "ADSB.lol", fetchedAt = now - 25 * 60_000L,
+        )
+        val airborneOverdue = TrackedFlight(
+            id = "tk411", flightNumber = "TK411", status = FlightStatus.EN_ROUTE,
+            departure = FlightEndpoint(iata = "VKO", lat = 55.59, lon = 37.26, actualUtc = depScheduled),
+            arrival = FlightEndpoint(iata = "IST", lat = 41.2753, lon = 28.7519, scheduledUtc = arrScheduled),
+            live = staleObs,
+        )
+        assertFalse("Stale (>15m) ADS-B must not trigger landing", FlightPolling.detectLandingTrigger(airborneOverdue, now))
+        assertEquals(
+            "40 min past ETA still keeps 5-min approach polling",
+            5 * 60_000L,
+            FlightPolling.intervalMillis(airborneOverdue, now, manual = false, economy = false),
+        )
+    }
+
+    @Test fun incompleteSecondarySourceCannotRegressConfirmedLifecycleAndDiversionClearsArrivalBelt() {
+        val arrived = TrackedFlight(
+            id = "su100", flightNumber = "SU100", status = FlightStatus.ARRIVED,
+            statusSource = "OAG Flight Info", statusUpdatedAt = now - 120_000L,
+            departure = FlightEndpoint(iata = "SVO", actualUtc = Instant.ofEpochMilli(now - 3 * 3600_000L).toString()),
+            arrival = FlightEndpoint(iata = "IST", actualUtc = Instant.ofEpochMilli(now - 180_000L).toString(), baggageBelt = "7"),
+        )
+        val staleSchedule = arrived.copy(
+            status = FlightStatus.EXPECTED,
+            statusSource = "Яндекс.Расписания",
+            statusUpdatedAt = now,
+            arrival = FlightEndpoint(iata = "IST"),
+        )
+        assertEquals(FlightStatus.ARRIVED, SkyGuardRepository.mergeFresh(arrived, staleSchedule).status)
+
+        val enRoute = arrived.copy(
+            status = FlightStatus.EN_ROUTE,
+            arrival = FlightEndpoint(iata = "IST", baggageBelt = "7", terminal = "1"),
+        )
+        val laggingExpected = enRoute.copy(
+            status = FlightStatus.EXPECTED,
+            statusSource = "AeroDataBox",
+            statusUpdatedAt = now,
+        )
+        assertEquals(FlightStatus.EN_ROUTE, SkyGuardRepository.mergeFresh(enRoute, laggingExpected).status)
+
+        val diverted = enRoute.copy(
+            status = FlightStatus.DIVERTED,
+            statusSource = "OAG Flight Info",
+            statusUpdatedAt = now + 60_000L,
+        )
+        val afterDivert = SkyGuardRepository.mergeFresh(enRoute, diverted)
+        assertEquals(FlightStatus.DIVERTED, afterDivert.status)
+        assertNull("Diverted flight clears planned airport baggage belt", afterDivert.arrival?.baggageBelt)
+        assertNull("Diverted flight clears planned airport terminal", afterDivert.arrival?.terminal)
+    }
 }

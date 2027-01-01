@@ -2,11 +2,13 @@ package com.skyguard.flight
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -155,14 +157,14 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                         }
                     }
                     if (state.tab == AppTab.WALLET || (state.tab == AppTab.FLIGHTS && state.flights.isNotEmpty())) {
-                        androidx.compose.material3.FilledIconButton(
+                        androidx.compose.material3.FilledTonalIconButton(
                             onClick = {
                                 if (state.tab == AppTab.WALLET) {
                                     walletDocuments = false
                                     walletImportRequest = true
                                 } else adding = true
                             },
-                            shape = MaterialTheme.shapes.small,
+                            shape = androidx.compose.foundation.shape.CircleShape,
                         ) { Icon(Icons.Default.Add, stringResource(R.string.add_short)) }
                     }
                     IconButton(onClick = { openSources = false; openData = false; viewModel.openSettings(true) }) { Icon(Icons.Outlined.Settings, stringResource(R.string.ui_settings)) }
@@ -178,25 +180,49 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                     fontScale = baseDensity.fontScale.coerceAtMost(1.15f),
                 ),
             ) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    TABS.forEach { spec ->
-                        NavigationBarItem(
-                            selected = state.tab == spec.tab,
-                            onClick = { viewModel.selectTab(spec.tab) },
-                            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                            ),
-                            icon = { Icon(spec.icon, null) },
-                            label = {
-                                Text(
-                                    stringResource(spec.label),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    style = MaterialTheme.typography.labelSmall,
+                // 2026 Floating Glass Capsule Dock (Material 3 Expressive + Liquid Glass)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+                        shadowElevation = 10.dp,
+                        border = androidx.compose.foundation.BorderStroke(
+                            0.75.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        NavigationBar(
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            tonalElevation = 0.dp,
+                            windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                        ) {
+                            TABS.forEach { spec ->
+                                NavigationBarItem(
+                                    selected = state.tab == spec.tab,
+                                    onClick = { viewModel.selectTab(spec.tab) },
+                                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                    icon = { Icon(spec.icon, null) },
+                                    label = {
+                                        Text(
+                                            stringResource(spec.label),
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                        )
+                                    },
                                 )
-                            },
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -266,6 +292,11 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
                 onSwap = viewModel::swapSchedule,
                 onDate = { viewModel.updateSchedule(date = it) },
                 onSearch = viewModel::searchSchedule,
+                onVariFlightMcp = if (moduleOn(AppModule.VARIFLIGHT) && state.keys.variFlightMcpDirect != null)
+                    ({ viewModel.searchSchedule(true, true) }) else null,
+                onVariFlight = if (moduleOn(AppModule.VARIFLIGHT) &&
+                    (state.keys.variFlightAviationDirect != null || state.keys.variFlightProxy != null))
+                    ({ viewModel.searchSchedule(true, false) }) else null,
                 onTrackRoute = viewModel::trackFromSchedule,
                 onTrackFlight = { viewModel.track(it) },
                 contentPadding = padding,
@@ -385,6 +416,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     state.selectedFlight?.let { flight ->
         LaunchedEffect(flight.id, flight.inboundQuery()?.key) { viewModel.loadInboundAircraft(flight) }
         FlightDetailsDialog(
+            monitoredFlights = state.flights,
             flight = flight,
             airspace = state.airspace,
             skyKeys = state.keys,
@@ -408,7 +440,9 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             onBoostFlight = if (
                 flight.isDemo || (
                     state.keys.rapidApi.isBlank() &&
+                        state.keys.oagKey.isBlank() &&
                         state.keys.variFlightKey.isBlank() &&
+                        state.keys.variFlightMcpKey.isBlank() && state.keys.skyLinkKey.isBlank() &&
                         !(state.keys.variFlightUseProxy && state.keys.variFlightProxy != null)
                     )
             ) null else viewModel::boostFlightData,
@@ -464,6 +498,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
         LaunchedEffect(ap.iata) { viewModel.loadAirportPersonal(ap.iata) }
         com.skyguard.flight.ui.AirportDetailsDialog(
             airport = ap,
+            insightKeys = state.keys,
             personal = state.airportPersonal[ap.iata] ?: AirportPersonal(),
             isFavorite = ap.iata in state.favoriteAirports,
             onToggleFavorite = { viewModel.toggleFavoriteAirport(ap.iata) },
@@ -485,6 +520,8 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
             snackbar = snackbar,
             tracked = state.flights,
             loadPilot = viewModel::pilotBoard,
+            loadVariFlightLive = if (moduleOn(AppModule.VARIFLIGHT) && state.keys.variFlightMcpDirect != null)
+                viewModel::variFlightLiveBoard else null,
             busyKeys = state.busyAdding,
             onDirection = viewModel::selectAirportBoardDirection,
             onDate = viewModel::changeAirportBoardDate,

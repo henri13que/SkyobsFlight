@@ -5,5 +5,5 @@
     <string name="schedule_use_route">Искать по маршруту</string>
     <string name="schedule_open_sources">Настроить источники</string>
     <string name="flight_number_format">Введите код авиакомпании и номер рейса, например TK1, S7-2039 или THY0001.</string>
-    <string name="flight_search_enable_sources">Подключите AeroDataBox, AviationStack или Яндекс Расписания в настройках источников.</string>
+    <string name="flight_search_enable_sources">Подключите SkyLink, OAG, AeroDataBox / VariFlight в настройках источников.</string>
 </resources>

@@ -1,5 +1,8 @@
 package com.skyguard.flight.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
+
 import androidx.compose.ui.res.stringResource
 import com.skyguard.flight.R
 import com.skyguard.flight.flightStatus
@@ -8,9 +11,11 @@ import com.skyguard.flight.ui.theme.SkyTheme
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.launch
@@ -18,7 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -120,6 +125,7 @@ import com.skyguard.flight.BarcodeImportResult
 import com.skyguard.flight.BoardingPass
 import com.skyguard.flight.ProfileLoungeCode
 import com.skyguard.flight.TrackedFlight
+import com.skyguard.flight.displayCarrierCode
 import com.skyguard.flight.matchesBoardingPass
 import com.skyguard.flight.hasDeparted
 import com.skyguard.flight.isCompletedForWallet
@@ -138,6 +144,7 @@ import com.skyguard.flight.walletGroups
 import com.skyguard.flight.atArrival
 import com.skyguard.flight.carrierPalette
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import com.skyguard.flight.BoardingAirportWeather
 import com.skyguard.flight.WuWeatherUtils
 import kotlin.math.roundToInt
@@ -493,6 +500,36 @@ fun WalletTab(
                         onOpenFlight = onOpenFlight,
                     )
                 }
+                item(key = "wallet_lounge_cards") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(R.string.ui_profile_lounge),
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                stringResource(R.string.wallet_lounge_sheet_hint),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedButton(
+                                onClick = { showLoungeSheet = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text(when (profileLoungeCodes.size) {
+                                    0 -> stringResource(R.string.ui_add_lounge)
+                                    1 -> stringResource(R.string.wallet_lounge_tile_one)
+                                    else -> stringResource(R.string.wallet_lounge_tile_many, profileLoungeCodes.size)
+                                })
+                            }
+                        }
+                    }
+                }
                 item(key = "travel_wallet_cards") { TravelWalletSection() }
                 item(key = "wallet_backup_panel") {
                     com.skyguard.flight.WalletBackupPanel(profileLoungeCodes, onRestored = onWalletRestored)
@@ -818,7 +855,7 @@ fun WalletTab(
 }
 
 @Composable
-private fun walletAirport(code: String?): AirportEntry? {
+internal fun walletAirport(code: String?): AirportEntry? {
     val context = LocalContext.current
     val revision by AviationRegistry.airportRevision.collectAsStateWithLifecycle()
     val registered = remember(code, revision) { AviationRegistry.findAirport(code) }
@@ -871,29 +908,133 @@ internal fun BoardingPassRoute(
     val arrivalWeather = routeWeather(to, arrivalDate, includeCurrent, forecastHour, loadWeather)
     val locale = LocalContext.current.uiLocale()
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Triple(pass.fromIata, from, departureWeather), Triple(pass.toIata, to, arrivalWeather))
-                .forEachIndexed { index, (code, airport, weather) ->
-                    if (code != null && airport != null) {
-                        Card(onClick = { onOpenAirport(airport) }, modifier = Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                                Text(stringResource(if (index == 0) R.string.ui_from_upper else R.string.ui_to_upper),
-                                    style = MaterialTheme.typography.labelSmall)
-                                val city = airport.displayCity(locale)
-                                val name = airport.displayName(locale)
-                                Text(city, style = MaterialTheme.typography.labelLarge)
-                                if (name.isNotBlank() && !name.equals(city, ignoreCase = true)) {
-                                    Text(name, style = MaterialTheme.typography.bodySmall)
-                                }
-                                BoardingRouteConditions(
-                                    conditions = weather,
-                                    sun = if (index == 0) departureSun else arrivalSun,
-                                )
-                            }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (flight != null && (flight.arrWeather != null || !flight.arrivalOutlook.isNullOrEmpty())) {
+            FlightWeatherCard(flight = flight, now = sourceClock(), onOpenAirport = onOpenAirport)
+        } else if (to != null) {
+            // Unified arrival weather card with 5-hour temperature/precip curve, daylight bar,
+            // and a single compact departure summary row right inside the card (no 2-column text table).
+            val arrPoints = remember(arrivalWeather, arrivalDate, departureDate, localArrival) {
+                buildArrivalHourlyPoints(arrivalWeather?.hourly, arrivalDate ?: departureDate, localArrival?.hour)
+            }
+            val arrCity = to.displayCity(locale)
+            val arrTemp = arrivalWeather?.current?.temperature?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() }
+                ?: arrivalWeather?.forecast?.tempMax
+            val arrTempText = arrTemp?.let { "${if (it > 0) "+$it" else "$it"}°" }
+                ?: arrivalWeather?.forecast?.let { f ->
+                    listOfNotNull(f.tempMin?.let { "$it°" }, f.tempMax?.let { "$it°" }).joinToString("…").ifBlank { "—" }
+                } ?: "—"
+            val arrCode = arrivalWeather?.current?.weatherCode ?: arrivalWeather?.forecast?.weatherCode
+            val arrGlyph = arrCode?.let(com.skyguard.flight.WuWeatherUtils::weatherCodeToGlyph)
+                ?: arrivalWeather?.forecast?.glyph?.takeIf { it != "—" }
+            val arrDesc = arrCode?.let(com.skyguard.flight.WuWeatherUtils::weatherCodeLabel)
+                ?: arrivalWeather?.forecast?.description
+            val arrWind = arrivalWeather?.current?.windSpeed?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() }
+                ?: arrivalWeather?.forecast?.gustMs
+
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenAirport(to) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = listOfNotNull(arrCity.takeIf(String::isNotBlank), to.iata).joinToString(" · "),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SkyTheme.colors.heading,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = listOfNotNull(
+                                com.skyguard.flight.tr("Погода прилёта", "Arrival weather"),
+                                localArrival?.toLocalTime()?.toString()?.take(5),
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SkyTheme.colors.muted,
+                        )
+                    }
+                    TextButton(onClick = { onOpenAirport(to) }, shape = MaterialTheme.shapes.small) {
+                        Text(com.skyguard.flight.tr("Детали", "Details") + " ›")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(arrTempText, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = SkyTheme.colors.heading)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (!arrDesc.isNullOrBlank()) {
+                            Text(arrDesc, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = SkyTheme.colors.heading)
+                        }
+                        val meta = listOfNotNull(
+                            arrivalWeather?.forecast?.let { f ->
+                                if (f.tempMin != null && f.tempMax != null) "${f.tempMin}° / ${f.tempMax}°" else null
+                            },
+                            arrWind?.let { stringResource(R.string.wind321, it) },
+                            arrivalWeather?.forecast?.precipChance?.takeIf { it > 0 }?.let { "$it%" },
+                        ).joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(meta, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
+                        }
+                    }
+                    if (!arrGlyph.isNullOrBlank()) Text(arrGlyph, fontSize = 28.sp)
+                }
+                if (arrPoints.size >= 2) {
+                    HourlyOutlookStrip(arrPoints)
+                    OutlookCurveChart(arrPoints)
+                }
+                DaylightTimelineBar(
+                    iata = to.iata,
+                    timeZoneId = arrivalZoneId,
+                    latitude = to.lat,
+                    longitude = to.lon,
+                    highlightTime = localArrival?.toLocalTime(),
+                    highlightLabel = localArrival?.toLocalTime()?.toString()?.take(5),
+                )
+                if (from != null) {
+                    val depTemp = departureWeather?.current?.temperature?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() }
+                        ?: departureWeather?.forecast?.tempMax
+                    val depCode = departureWeather?.current?.weatherCode ?: departureWeather?.forecast?.weatherCode
+                    val depGlyph = depCode?.let(com.skyguard.flight.WuWeatherUtils::weatherCodeToGlyph)
+                        ?: departureWeather?.forecast?.glyph?.takeIf { it != "—" }
+                    val depDesc = depCode?.let(com.skyguard.flight.WuWeatherUtils::weatherCodeLabel)
+                        ?: departureWeather?.forecast?.description
+                    val depSummary = listOfNotNull(
+                        depGlyph,
+                        depTemp?.let { "${if (it > 0) "+$it" else "$it"}°C" },
+                        depDesc,
+                    ).joinToString(" · ")
+                    Surface(
+                        onClick = { onOpenAirport(from) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = listOfNotNull(
+                                    com.skyguard.flight.tr("Вылет", "Departure") + " · " + from.iata,
+                                    depSummary.ifBlank { null },
+                                ).joinToString(": "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SkyTheme.colors.heading,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text("›", style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.muted)
                         }
                     }
                 }
+            }
         }
         if (departureDaylight != null && arrivalDaylight != null) {
             val difference = arrivalDaylight - departureDaylight
@@ -1410,7 +1551,7 @@ private class TicketShape(private val notchY: Float?) : Shape {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun BoardingPassFace(
     passengerIndex: Int, passengerCount: Int, changePassenger: (Int) -> Unit,
@@ -1423,9 +1564,7 @@ internal fun BoardingPassFace(
     val from = walletAirport(pass.fromIata)
     val to = walletAirport(pass.toIata)
     val issued = pass.pkPassFlightFields
-    val carrierCode = pass.carrierCode?.takeIf(String::isNotBlank)
-        ?: pass.flightNumber?.takeWhile(Char::isLetter)?.takeIf { it.length == 3 }
-        ?: pass.flightNumber?.take(2)
+    val carrierCode = pass.displayCarrierCode()
     val palette by AviationRegistry.airlineBrandAccents.collectAsStateWithLifecycle()
     val suppliedName = issued?.carrierName ?: trackedFlight?.airlineName
     val brandCode = com.skyguard.flight.boardingBrand(carrierCode, suppliedName)
@@ -1436,7 +1575,10 @@ internal fun BoardingPassFace(
     val scheme = MaterialTheme.colorScheme
     val background = brand ?: scheme.primaryContainer
     val foreground = if (brand == null) scheme.onPrimaryContainer
-        else if (background.luminance() > 0.179f) Color.Black else Color.White
+        else if (com.skyguard.flight.isLightBrandSurface(background, colors?.gradient?.map(::Color).orEmpty())) com.skyguard.flight.BrandDarkInk else Color.White
+    val liveryPattern = remember(brandCode, colors?.wordmark, foreground) {
+        com.skyguard.flight.liveryPatternFor(brandCode, colors?.wordmark == true, foreground)
+    }
     val accent = colors?.let { Color(it.accent) }
     val numberBackground = accent?.takeIf { brandCode == "W6" }
     val heading = accent?.takeIf {
@@ -1445,6 +1587,8 @@ internal fun BoardingPassFace(
         maxOf(a, b) / minOf(a, b) >= 4.5f
     } ?: foreground
     val carrier = if (ambiguous) com.skyguard.flight.internationalName(suppliedName, "Air Montenegro".takeIf { colors != null }, carrierCode)
+        else if (com.skyguard.flight.FlightIdentity.rossiyaLeg(pass.flightNumber) != null)
+            com.skyguard.flight.rossiyaDisplayName(locale)
         else com.skyguard.flight.carrierLabel(carrierCode, suppliedName)
     val baggageBadge = com.skyguard.flight.localizedBaggageAllowance(pass.baggageInfo, locale).takeUnless { pass.baggageInfo.isNullOrBlank() }
     val badges = listOfNotNull(issued?.membershipStatus, issued?.priorityStatus, issued?.fareClass ?: context.localizedCabin(pass), baggageBadge)
@@ -1459,12 +1603,15 @@ internal fun BoardingPassFace(
             val startInstant = depInstant.minusSeconds(leadMinutes * 60L)
             "≈" + DateTimeFormatter.ofPattern("HH:mm").format(startInstant.atZone(zone))
         }
+    val confirmedWindowSeat = remember(pass.seat, trackedFlight?.effectiveAircraftModel) {
+        pass.seat?.let { com.skyguard.flight.SeatHint.isConfirmedWindowSeat(it, trackedFlight?.effectiveAircraftModel) } == true
+    }
     val fields = listOfNotNull(
         boardingDisplay?.let { R.string.wallet_boarding_time to it },
         (trackedFlight?.departure?.displayTerminal ?: issued?.departureTerminal)?.let { R.string.ui_terminal to it },
         (trackedFlight?.departure?.displayGate ?: issued?.departureGate)?.let { R.string.ui_gate to it },
         issued?.boardingGroup?.let { R.string.wallet_boarding_group to it },
-        pass.seat?.let { R.string.ui_seat to it },
+        pass.seat?.let { seat -> R.string.ui_seat to seat },
     )
     val headerBrush = remember(colors) { colors?.headerBrush() }
     val foilSweep = remember(pass.id) { androidx.compose.animation.core.Animatable(-0.5f) }
@@ -1487,17 +1634,113 @@ internal fun BoardingPassFace(
         }
     }
     var notchY by remember { mutableStateOf<Float?>(null) }
+    var invertLogo by rememberSaveable(pass.id) { mutableStateOf(false) }
     val passShape = remember(notchY) { TicketShape(notchY) }
+    val defaultKnockout = colors?.knockoutLogo ?: false
+    val effectiveKnockout = if (invertLogo) !defaultKnockout else defaultKnockout
+    val logoOnBrand = if (invertLogo && colors?.mark != null) {
+        if (heading.luminance() > 0.5f) Color.Black else Color.White
+    } else heading
     CompositionLocalProvider(LocalContentColor provides foreground) {
-        Column(
+        Box(
             Modifier.fillMaxWidth()
                 .shadow(elevation = 10.dp, shape = passShape)
                 .clip(passShape)
+                .drawWithContent {
+                    drawContent()
+                    // The ticket outline clips the stripe at the corners and the tear notch.
+                    if (numberBackground == null && accent != null && accent != foreground) {
+                        drawRect(color = accent, topLeft = Offset.Zero, size = Size(4.dp.toPx(), size.height))
+                    }
+                }
                 // Фирменный градиент идёт через весь талон, а не только по шапке.
                 .then(if (headerBrush != null) Modifier.background(headerBrush) else Modifier.background(background))
                 .drawBehind {
-                    if (numberBackground == null && accent != null && accent != heading) {
-                        drawRect(accent, size = Size(5.dp.toPx(), size.height))
+                    // 1. Subtle radial metallic sheen at upper-right
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f), Color.Transparent),
+                            center = Offset(size.width * 0.92f, size.height * 0.06f),
+                            radius = size.width * 0.85f,
+                        ),
+                    )
+                    // 1b. Flagship livery vector patterns (Penpot renders_205 fidelity, lower safe zone)
+                    when (liveryPattern.kind) {
+                        com.skyguard.flight.LiveryPatternKind.BA_UNION_JACK -> {
+                            val cx = size.width * 0.78f
+                            val cy = size.height * 0.78f
+                            val r = size.width * 0.42f
+                            drawLine(liveryPattern.c1.copy(alpha = 0.09f), Offset(cx - r, cy - r * 0.6f), Offset(cx + r, cy + r * 0.6f), strokeWidth = 14.dp.toPx())
+                            drawLine(liveryPattern.c1.copy(alpha = 0.09f), Offset(cx - r, cy + r * 0.6f), Offset(cx + r, cy - r * 0.6f), strokeWidth = 14.dp.toPx())
+                            drawLine(liveryPattern.c2.copy(alpha = 0.13f), Offset(cx - r, cy - r * 0.6f), Offset(cx + r, cy + r * 0.6f), strokeWidth = 5.dp.toPx())
+                            drawLine(liveryPattern.c2.copy(alpha = 0.13f), Offset(cx - r, cy + r * 0.6f), Offset(cx + r, cy - r * 0.6f), strokeWidth = 5.dp.toPx())
+                            drawLine(liveryPattern.c1.copy(alpha = 0.10f), Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = 16.dp.toPx())
+                            drawLine(liveryPattern.c1.copy(alpha = 0.10f), Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = 16.dp.toPx())
+                            drawLine(liveryPattern.c2.copy(alpha = 0.14f), Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = 7.dp.toPx())
+                            drawLine(liveryPattern.c2.copy(alpha = 0.14f), Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = 7.dp.toPx())
+                        }
+                        com.skyguard.flight.LiveryPatternKind.AA_STRIPES -> {
+                            val stripes = listOf(liveryPattern.c1 to 0f, liveryPattern.c2 to 18.dp.toPx(), liveryPattern.c3 to 36.dp.toPx())
+                            stripes.forEach { (col, shift) ->
+                                drawLine(
+                                    col.copy(alpha = 0.18f),
+                                    Offset(size.width * 0.56f + shift, size.height),
+                                    Offset(size.width + shift, size.height * 0.52f),
+                                    strokeWidth = 11.dp.toPx(),
+                                )
+                            }
+                        }
+                        com.skyguard.flight.LiveryPatternKind.EY_FACETS -> {
+                            val step = 36.dp.toPx()
+                            val startY = size.height * 0.56f
+                            for (i in 0..4) {
+                                val x0 = size.width - (i + 1) * step
+                                val y0 = startY + (i % 2) * step * 0.65f
+                                val tri = Path().apply {
+                                    moveTo(x0, y0)
+                                    lineTo(x0 + step, y0 + step * 0.45f)
+                                    lineTo(x0 + step * 0.35f, y0 + step * 1.15f)
+                                    close()
+                                }
+                                drawPath(tri, (if (i % 2 == 0) liveryPattern.c1 else liveryPattern.c2).copy(alpha = 0.12f))
+                            }
+                        }
+                        com.skyguard.flight.LiveryPatternKind.AF_TRICOLOR -> {
+                            val ribbons = listOf(liveryPattern.c1 to 0f, liveryPattern.c2 to 15.dp.toPx(), liveryPattern.c3 to 30.dp.toPx())
+                            ribbons.forEach { (col, shift) ->
+                                drawLine(
+                                    col.copy(alpha = 0.16f),
+                                    Offset(size.width * 0.62f + shift, size.height),
+                                    Offset(size.width + shift * 0.8f, size.height * 0.55f),
+                                    strokeWidth = 9.dp.toPx(),
+                                )
+                            }
+                        }
+                        com.skyguard.flight.LiveryPatternKind.WORDMARK_SPEEDLINES -> {
+                            val baseAlpha = if (foreground.luminance() > 0.5f) 0.14f else 0.10f
+                            for (idx in 0..2) {
+                                val yStart = size.height - (22 + idx * 18).dp.toPx()
+                                val yEnd = yStart - 34.dp.toPx()
+                                drawLine(
+                                    foreground.copy(alpha = baseAlpha * (1f - idx * 0.18f)),
+                                    Offset(size.width * 0.55f, yStart),
+                                    Offset(size.width - 10.dp.toPx(), yEnd),
+                                    strokeWidth = (3.5f - idx * 0.7f).dp.toPx(),
+                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                )
+                            }
+                        }
+                        com.skyguard.flight.LiveryPatternKind.NONE -> Unit
+                    }
+                    // 2. Subtle accented dashed tear line at notchY
+                    notchY?.let { ny ->
+                        drawLine(
+                            color = (accent ?: foreground).copy(alpha = 0.38f),
+                            start = Offset(14.dp.toPx(), ny),
+                            end = Offset(size.width - 14.dp.toPx(), ny),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())),
+                        )
                     }
                     val p = foilSweep.value
                     if (p in -0.35f..1.35f) {
@@ -1514,36 +1757,106 @@ internal fun BoardingPassFace(
                 }
                 .border(0.75.dp, foreground.copy(alpha = 0.14f), passShape),
         ) {
+            // Authentic halftone watermark: large, upright, strictly in the lower QR-flanking zone (never behind route or passenger name)
+            val wmSlot = remember(brandCode, carrier) {
+                val key = (brandCode ?: carrier ?: "XX").uppercase()
+                var h = 0
+                for (ch in key) h = h * 31 + ch.code
+                (h and 0x7fffffff) % 4
+            }
+            val wmAlign = when (wmSlot) {
+                0, 2 -> Alignment.BottomEnd
+                else -> Alignment.BottomStart
+            }
+            if (liveryPattern.kind != com.skyguard.flight.LiveryPatternKind.WORDMARK_SPEEDLINES) {
+            Box(
+                Modifier.align(wmAlign)
+                    .padding(
+                        start = if (wmSlot == 1 || wmSlot == 3) 26.dp else 0.dp,
+                        end = if (wmSlot == 0 || wmSlot == 2) 26.dp else 0.dp,
+                        bottom = if (wmSlot == 0 || wmSlot == 1) 24.dp else 76.dp,
+                    )
+                    .graphicsLayer {
+                        scaleX = 4.2f
+                        scaleY = 4.2f
+                        alpha = if (foreground.luminance() > 0.5f) 0.14f else 0.10f
+                    }
+                    .clearAndSetSemantics {},
+            ) {
+                CarrierLogo(
+                    brandCode,
+                    colors?.mark,
+                    foreground,
+                    onBrand = foreground,
+                    forceKnockout = true,
+                    isWatermark = true,
+                )
+            }
+            }
+            Column(Modifier.fillMaxWidth()) {
             Column(
                 Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth().combinedClickable(
+                        onClick = {},
+                        onDoubleClick = { invertLogo = !invertLogo },
+                    ),
                 ) {
-                    CarrierLogo(brandCode, colors?.mark, heading)
-                    Text(
-                        carrier ?: pass.pkPassTitle ?: carrierCode ?: stringResource(R.string.ui_boarding_pass),
-                        color = heading,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Column(horizontalAlignment = Alignment.End) {
-                        pass.flightNumber?.let { number ->
+                    // Give the airline the whole line before an enlarged flight number can crowd it out.
+                    val stacked = maxWidth < 210.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+                    val airline: @Composable (Modifier) -> Unit = { width ->
+                        Row(
+                            modifier = width,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CarrierLogo(
+                                brandCode,
+                                colors?.mark,
+                                logoOnBrand,
+                                onBrand = logoOnBrand,
+                                forceKnockout = effectiveKnockout,
+                                brandBg = background,
+                            )
                             Text(
-                                number,
-                                modifier = if (numberBackground == null) Modifier else Modifier
-                                    .background(numberBackground, RoundedCornerShape(7.dp))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                                color = if (numberBackground == null) heading else Color.White,
-                                style = MaterialTheme.typography.labelLarge,
+                                carrier ?: pass.pkPassTitle ?: carrierCode ?: stringResource(R.string.ui_boarding_pass),
+                                color = heading,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        uiDate(pass.flightDateIso)?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                    }
+                    val flightInfo: @Composable () -> Unit = {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            pass.flightNumber?.let { number ->
+                                Text(
+                                    number,
+                                    modifier = if (numberBackground == null) Modifier else Modifier
+                                        .background(numberBackground, RoundedCornerShape(7.dp))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    color = if (numberBackground == null) heading else Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            uiDate(pass.flightDateIso)?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                        }
+                    }
+                    if (stacked) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            airline(Modifier.fillMaxWidth())
+                            flightInfo()
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            airline(Modifier.weight(1f))
+                            flightInfo()
+                        }
                     }
                 }
                 if (!pass.fromIata.isNullOrBlank() || !pass.toIata.isNullOrBlank()) {
@@ -1554,9 +1867,15 @@ internal fun BoardingPassFace(
                             Modifier.weight(1f), Alignment.Start, mainTime = true,
                         )
                         Icon(Icons.Outlined.FlightTakeoff, null, modifier = Modifier.size(22.dp))
+                        val depIso = trackedFlight?.departure?.scheduledDate ?: pass.flightDateIso
+                        val arrClockFace = trackedFlight?.arrival?.scheduledClock() ?: issued?.arrivalTime
+                        val arrRawFace = trackedFlight?.arrival?.let { arr ->
+                            com.skyguard.flight.airportDisplayTime(arr.actual ?: arr.revised ?: arr.scheduled, arr.bestInstant, arr.effectiveTimeZoneId)
+                        }
+                        val arrFaceDisplay = arrClockFace?.let { it + dayMark(arrRawFace, depIso) }
                         BoardingFaceAirport(
                             pass.toIata, to?.displayCity(locale) ?: issued?.arrivalCity,
-                            uiScheduledArrival(trackedFlight?.departure, trackedFlight?.arrival) ?: issued?.arrivalTime,
+                            arrFaceDisplay,
                             Modifier.weight(1f), Alignment.End,
                         )
                     }
@@ -1582,26 +1901,56 @@ internal fun BoardingPassFace(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         badges.forEach { badge ->
                             Surface(
-                                color = foreground,
-                                contentColor = if (foreground.luminance() > 0.179f) Color.Black else Color.White,
-                                shape = MaterialTheme.shapes.small,
+                                color = foreground.copy(alpha = 0.16f),
+                                contentColor = foreground,
+                                shape = RoundedCornerShape(999.dp),
+                                border = androidx.compose.foundation.BorderStroke(0.8.dp, foreground.copy(alpha = 0.28f)),
                             ) {
                                 Text(badge, style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
                             }
                         }
                     }
                 }
                 if (fields.isNotEmpty()) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        fields.forEach { (label, value) ->
-                            Column(Modifier.widthIn(min = 44.dp).weight(1f)) {
-                                Text(stringResource(label), style = MaterialTheme.typography.labelSmall)
-                                Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+                        val columns = ((maxWidth + 8.dp) / (70.dp * scale + 8.dp)).toInt().coerceIn(1, fields.size)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            maxItemsInEachRow = columns,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            fields.forEach { (label, value) ->
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        stringResource(label).uppercase(locale),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.6.sp),
+                                        color = foreground.copy(alpha = 0.80f),
+                                    )
+                                    if (label == R.string.ui_seat && confirmedWindowSeat) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Icon(
+                                                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_seat_porthole),
+                                                contentDescription = com.skyguard.flight.tr("Иллюминатор", "Window seat"),
+                                                tint = foreground.copy(alpha = 0.86f),
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                        Text(
+                                            com.skyguard.flight.tr("иллюминатор", "window"),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = foreground.copy(alpha = 0.78f),
+                                        )
+                                    } else {
+                                        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1610,6 +1959,7 @@ internal fun BoardingPassFace(
                     Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.CenterHorizontally))
                 }
                 code()
+            }
             }
         }
     }
@@ -1632,20 +1982,18 @@ private fun BoardingFaceAirport(
             AirportCodeText(it, 42.sp, FontWeight.Black)
         }
         time?.let {
-            Text(it, fontSize = if (mainTime) 23.sp else 18.sp,
-                lineHeight = 26.sp, fontWeight = if (mainTime) FontWeight.Bold else FontWeight.SemiBold)
+            AirportCodeText(
+                it,
+                if (mainTime) 23.sp else 18.sp,
+                if (mainTime) FontWeight.Bold else FontWeight.SemiBold,
+            )
         }
     }
 }
 
 @Composable
 internal fun PassInfoRows(pass: BoardingPass, flight: TrackedFlight?) {
-    val issuedGate = pass.pkPassFlightFields?.departureGate
-    val currentGate = flight?.departure?.displayGate
-    if (!issuedGate.isNullOrBlank() && !currentGate.isNullOrBlank() && !issuedGate.equals(currentGate, true)) {
-        Text(stringResource(R.string.gate_change320, issuedGate, currentGate),
-            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
-    }
+    // Gate/terminal differences are already reported once in PassControls (live flight takes precedence).
     flight?.let {
         KeyValueRow(stringResource(R.string.ui_status), LocalContext.current.flightStatus(it.status, it.statusRaw))
         val depLive = it.departure?.actualInstant ?: it.departure?.revisedInstant

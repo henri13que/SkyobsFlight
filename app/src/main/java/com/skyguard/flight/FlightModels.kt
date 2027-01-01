@@ -281,6 +281,8 @@ data class AirportWeatherSummary(
     val phenomenaRu: String? = null,
     val metarReading: WeatherReading? = null,
     val forecastReading: WeatherReading? = null,
+    val reportedAt: String? = null,
+    val precipitation: String? = null,
 )
 
 data class TrackedFlight(
@@ -652,6 +654,9 @@ data class SkyAttempt(
     val result: String,
     val address: String? = null,
     val aircraftOnly: LiveTelemetry? = null,
+    val misses: Int = 0,
+    val openSkyAt: Long = 0,
+    val recovered: Boolean = false,
 )
 
 data class ChannelCheck(val channel: String, val time: Long, val code: Int?, val rows: Int?, val accepted: Int)

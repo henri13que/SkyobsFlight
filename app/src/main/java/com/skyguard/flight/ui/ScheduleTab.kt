@@ -113,6 +113,8 @@ fun ScheduleTab(
     onSwap: () -> Unit,
     onDate: (String) -> Unit,
     onSearch: () -> Unit,
+    onVariFlightMcp: (() -> Unit)? = null,
+    onVariFlight: (() -> Unit)? = null,
     onTrackRoute: (YandexSegmentDto) -> Unit,
     onTrackFlight: (TrackedFlight) -> Unit,
     contentPadding: PaddingValues,
@@ -308,6 +310,21 @@ fun ScheduleTab(
             }
         }
         if (state.mode == ScheduleSearchMode.FLIGHT_NUMBER) {
+            if (onVariFlightMcp != null || onVariFlight != null) item {
+                Text(com.skyguard.flight.tr("Поиск по номеру и дате через VariFlight. Запрос расходует лимит ключа.", "Search by flight number and date with VariFlight. Each search uses your key’s quota."), style = MaterialTheme.typography.bodySmall)
+                if (onVariFlightMcp != null) {
+                    TextButton(onClick = onVariFlightMcp, enabled = !state.isLoading && state.flightNumber.isNotBlank(),
+                        shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+                        Text(com.skyguard.flight.tr("Найти через VariFlight MCP", "Search with VariFlight MCP"))
+                    }
+                }
+                if (onVariFlight != null) {
+                    TextButton(onClick = onVariFlight, enabled = !state.isLoading && state.flightNumber.isNotBlank(),
+                        shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+                        Text(com.skyguard.flight.tr("Найти через VariFlight API", "Search with VariFlight API"))
+                    }
+                }
+            }
             item { TextButton(onClick = onManual, enabled = !state.isLoading, shape = MaterialTheme.shapes.small) {
                 Text(stringResource(R.string.flight_manual_add))
             } }

@@ -44,6 +44,7 @@ import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.displayFlightNumber
 import com.skyguard.flight.formatClock
 import com.skyguard.flight.tr
+import com.skyguard.flight.hasFlightInternet
 import com.skyguard.flight.ui.theme.SkyTheme
 import java.util.concurrent.TimeUnit
 
@@ -113,22 +114,17 @@ internal fun computeFreshnessDisplay(
 @Composable
 internal fun rememberOnlineState(): Boolean {
     val context = LocalContext.current
-    fun checkNow(): Boolean = runCatching {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
-        val active = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(active) ?: return false
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }.getOrDefault(true)
+    fun checkNow() = context.hasFlightInternet()
 
     var online by remember { mutableStateOf(checkNow()) }
     DisposableEffect(context) {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (cm == null) return@DisposableEffect onDispose {}
         val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { online = true }
+            override fun onAvailable(network: Network) { online = checkNow() }
             override fun onLost(network: Network) { online = checkNow() }
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             }
         }
         val registered = runCatching { cm.registerDefaultNetworkCallback(cb); true }.getOrDefault(false)

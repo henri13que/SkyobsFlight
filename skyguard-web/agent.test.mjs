@@ -234,7 +234,8 @@ test('client preview uses departure zone across midnight and shows local arrival
   assert(ruFields.includes('TK414 · Москва → Стамбул'))
   assert(ruFields.includes('Внуково'))
   assert(ruFields.includes('Стамбул Новый'))
-  assert(ruFields.some(v=>v.endsWith(' · Turkish Airlines · Факт. перевозчик: Rossiya')))
+  assert(ruFields.some(v=>v.endsWith(' · Turkish Airlines')))
+  assert(ruFields.includes('↳ Выполняется Rossiya'))
   assert(ruFields.includes('Стойки регистрации'))
   assert(ruFields.includes('Выход на посадку'))
   assert(ruFields.includes('—'))
@@ -275,16 +276,18 @@ test('airlineBrand resolves boarding-pass colors, contrast and skips ambiguous 4
  const w9=airlineBrand('W95800','Wizz Air UK',catalog)
  assert.deepEqual(w9,{
    primary:'#C6007E',
-   gradient:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
-   background:'linear-gradient(115deg,#C6007E 0%,#87117F 52%,#312782 100%)',
-   accent:'#312782',
+   gradient:'linear-gradient(135deg,#C6007E 0%,#85128C 52%,#1E196E 100%)',
+   background:'linear-gradient(135deg,#C6007E 0%,#85128C 52%,#1E196E 100%)',
+   accent:'#FF70C0',
    mark:'wizzair',
    foreground:'#ffffff',
-   light:false
+   light:false,
+   knockout:true,
+   wordmark:true
  })
  const tk=airlineBrand('TK415','Turkish Airlines',catalog)
- assert.equal(tk.gradient,null)
- assert.equal(tk.background,'#C70A0C')
+ assert.match(tk.gradient,/^linear-gradient\(135deg,/)
+ assert.equal(tk.primary,'#E61923')
  const u2=airlineBrand('U28501','easyJet',catalog)
  assert.equal(u2.light,true)
  assert.equal(u2.foreground,'#0c1b2c')
@@ -372,12 +375,12 @@ test('3-hour TG window suppresses early/mid-flight alerts and sends arrival exac
   {i:0,field:'arrActual',from:null,to:leg.arrival+300000},
  ],[airborne],[{...airborne,arrActual:leg.arrival+300000}],[],base+3*3600000)
  assert.deepEqual(mid.map(x=>x.field),['arrActual'])
- // After arrActual already recorded: suppress duplicates and baggage changes
- const landed={...airborne,arrActual:leg.arrival+300000}
+ // After arrActual already recorded: suppress duplicate arrActual and subsequent baggage changes (first belt appearance is allowed once)
+ const landed={...airborne,arrActual:leg.arrival+300000,baggage:'7'}
  assert.equal(filterChangesForTelegram([
   {i:0,field:'arrActual',from:null,to:leg.arrival+300000},
-  {i:0,field:'baggage',from:null,to:'7'},
- ],[landed],[{...landed,baggage:'7'}],[],base+4.5*3600000).length,0)
+  {i:0,field:'baggage',from:'7',to:'8'},
+ ],[landed],[{...landed,baggage:'8'}],[],base+4.5*3600000).length,0)
 })
 
 test('Rosaviatsia long closure fires immediately when T-3h window opens',async()=>{
@@ -791,7 +794,7 @@ test('interface shape parity: Stats/Journal and Settings surfaces follow clean/s
  assert.match(settingsHub,/fun HubTab[\s\S]*?\.clip\(shape\)/)
  assert.match(settingsHub,/fun HubCard[\s\S]*?shape = MaterialTheme\.shapes\.large/)
  const themeKt=readApp('ui/theme/Theme.kt')
- assert.match(themeKt,/SkyShapes = Shapes\(\s*extraSmall = RoundedCornerShape\(12\.dp\)/)
+ assert.match(themeKt,/SkyShapes = Shapes\(\s*extraSmall = RoundedCornerShape\(8\.dp\)/)
 })
 
 test('large-font layout parity: statuses wrap cleanly and chrome labels stay intact on Android and Web',async()=>{
@@ -1018,4 +1021,251 @@ test('4.0.37: Telegram live pinned card formats all 10 languages with progress b
  assert.equal(shouldPollVariFlightBoarding(preDep,0,t0-10*60000),false)
  assert.equal(shouldPollVariFlightBoarding({...preDep,status:'Посадка'},0,t0-30*60000),false)
  assert.equal(shouldPollVariFlightBoarding({...preDep,depActual:t0-5*60000},0,t0-30*60000),false)
+})
+
+test('4.0.37: 205 airline liveries parity between Web LIVERIES_205 and Android AirlineLiveryRegistry.kt',async()=>{
+ const fs=await import('node:fs')
+ const {airlineBrand}=await import('./agent.mjs')
+ const {LIVERIES_205}=await import('./liveries-205.mjs')
+ const codes=Object.keys(LIVERIES_205)
+ assert.equal(codes.length,205)
+ const kt=fs.readFileSync(new URL('../app/src/main/java/com/skyguard/flight/AirlineLiveryRegistry.kt',import.meta.url),'utf8')
+ const ktCodes=[...kt.matchAll(/"([A-Z0-9]{2})" to AirlineLiverySpec\(/g)].map(m=>m[1])
+ assert.deepEqual([...codes].sort(),[...ktCodes].sort(),'Android and Web 205-livery code sets must match 1:1')
+ const cat=JSON.parse(fs.readFileSync(new URL('./catalog.json',import.meta.url),'utf8'))
+ for(const [num,expectKo] of [['W62041',true],['SU123',true],['LH1444',true],['QR338',true],['BA117',false],['AA100',false],['S7101',false],['U6205',false]]){
+  const b=airlineBrand(num,'',cat)
+  assert.ok(b&&b.gradient&&b.gradient.startsWith('linear-gradient(135deg,'),num)
+  assert.equal(b.knockout,expectKo,num)
+ }
+})
+
+test('4.0.37: detectTakeoffTrigger fires on airborne climb near departure airport',async()=>{
+ const {detectTakeoffTrigger}=await import('./live-extras.mjs')
+ const depPort=['VKO','Vnukovo','Europe/Moscow',55.5915,37.2615]
+ const t0=Date.UTC(2026,11,30,10,0,0)
+ // ~22 km south-west of VKO, climbing at 900 m and 360 km/h
+ const climbing={departure:t0,lat:55.45,lon:37.05,altitudeM:900,speedKmh:360,onGround:false,signal:t0+10*60000}
+ assert.equal(detectTakeoffTrigger(climbing,depPort,t0+11*60000),true)
+ // On ground at airport -> false
+ assert.equal(detectTakeoffTrigger({...climbing,onGround:true,altitudeM:0,speedKmh:25},depPort,t0+11*60000),false)
+ // Already has depActual -> false
+ assert.equal(detectTakeoffTrigger({...climbing,depActual:t0+5*60000},depPort,t0+11*60000),false)
+})
+
+test('4.0.37: Telegram Inline widget (@SkyObsBot TK410) filters active subscriptions & localizes across all 10 languages',async()=>{
+ const {buildInlineFlightResults}=await import('./agent-api.mjs')
+ const t0=Date.UTC(2026,11,30,10,0,0)
+ const sub={viewer:'v1',rawTok:'a'.repeat(64),card:{number:'TK0410',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:t0,arrival:t0+4*3600000,status:'Посадка',gate:'20'}}
+ const matched=buildInlineFlightResults('tk410',[sub],'ru','https://skyobs.fly',t0-30*60000)
+ assert.equal(matched.length,1)
+ assert.equal(matched[0].title,'✈️ TK410 · VKO → IST')
+ assert.doesNotMatch(matched[0].input_message_content.message_text,/\/stop/)
+ assert.ok(matched[0].reply_markup.inline_keyboard[0][0].url.includes('/track#'))
+ for(const lang of ['ru','en','de','es','hr','bs','sr-Latn','sr','cnr-Latn','cnr-Cyrl']){
+  const fb=buildInlineFlightResults('SU123',[],lang,'https://skyobs.fly',t0)
+  assert.equal(fb.length,1)
+  assert.equal(fb[0].title,'✈️ SU123 · SkyObs')
+  assert.ok(fb[0].description.length>5,lang)
+ }
+})
+
+test('4.0.37: T-5h pre-departure summary fires once & T-3h sends first gate + aircraft assignment',async()=>{
+ const {isInPre5hBriefWindow,formatPre5hBriefText,filterChangesForTelegram}=await import('./agent-api.mjs')
+ const t0=Date.UTC(2026,11,30,10,0,0)
+ const leg={number:'TK0410',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:t0,arrival:t0+4*3600000,status:'По расписанию',departureTerminal:'A',gate:'20',model:'A321',registration:'TC-JSK'}
+ assert.equal(isInPre5hBriefWindow(leg,t0-6*3600000),false)
+ assert.equal(isInPre5hBriefWindow(leg,t0-4.5*3600000),true)
+ assert.equal(isInPre5hBriefWindow(leg,t0-2*3600000),false)
+ assert.equal(isInPre5hBriefWindow({...leg,depActual:t0-1000},t0-4*3600000),false)
+ for(const lang of ['ru','en','de','es','hr','bs','sr-Latn','sr','cnr-Latn','cnr-Cyrl']){
+  const msg=formatPre5hBriefText(leg,lang)
+  assert.match(msg,/TK410 \(VKO → IST\)/,lang)
+  assert.match(msg,/TC-JSK/,lang)
+  assert.match(msg,/20/,lang)
+ }
+ // First gate & aircraft assignment pass filterChangesForTelegram inside T-3h window and are suppressed at T-4h
+ const ch=[{i:0,field:'gate',from:null,to:'20',at:t0-2*3600000},{i:0,field:'registration',from:null,to:'TC-JSK',at:t0-2*3600000}]
+ assert.equal(filterChangesForTelegram(ch,[{...leg,gate:undefined,registration:undefined}],[leg],[],t0-4*3600000).length,0)
+ assert.equal(filterChangesForTelegram(ch,[{...leg,gate:undefined,registration:undefined}],[leg],[],t0-2*3600000).length,2)
+ // Calm alerts: silent vs loud, >=15m delay threshold, and post-arrival baggage belt once
+ const {isSilentAlert}=await import('./agent-api.mjs')
+ assert.equal(isSilentAlert(ch),true)
+ assert.equal(isSilentAlert([{i:0,field:'gate',from:'20',to:'24'}]),false)
+ assert.equal(isSilentAlert([{i:0,field:'status',from:'По расписанию',to:'Посадка'}]),false)
+ // Jitter < 15m suppressed, >= 15m sent loudly
+ assert.equal(filterChangesForTelegram([{i:0,field:'depEstimate',from:t0,to:t0+10*60000}],[leg],[leg],[],t0-2*3600000).length,0)
+ assert.equal(filterChangesForTelegram([{i:0,field:'depEstimate',from:t0,to:t0+20*60000}],[leg],[leg],[],t0-2*3600000).length,1)
+ // Post-arrival first baggage belt passes once silently
+ const landedOld={...leg,arrActual:t0+4*3600000,baggage:undefined}
+ const landedNew={...landedOld,baggage:'7'}
+ assert.equal(filterChangesForTelegram([{i:0,field:'baggage',from:null,to:'7'}],[landedOld],[landedNew],[],t0+4*3600000+300000).length,1)
+ assert.equal(isSilentAlert([{i:0,field:'baggage',from:null,to:'7'}]),true)
+ // Rosaviatsia closure during flight for Russian arrival airport fires LOUDLY (silent=false), lifting fires silently (silent=true)
+ const {checkAndNotifyFavtDepartures,agentDigest}=await import('./agent-api.mjs')
+ const fx=await fixture()
+ const airborneToRu={number:'TK0409',from:'IST',to:'VKO',departure:now-2*3600000,arrival:now+2*3600000,depActual:now-2*3600000,updated:now-300000}
+ await fx.call({op:'create',owner,token,card:airborneToRu,code})
+ await fx.env.AGENT_DB.prepare('INSERT INTO notes(viewer,chat,lang) VALUES(?,?,?)').bind(await agentDigest(token),'999','ru').run()
+ const sentLog=[]
+ const sendMock=async(_e,chat,text,_m,silent)=>{sentLog.push({chat,text,silent});return true}
+ const c1=await checkAndNotifyFavtDepartures(fx.env.AGENT_DB,{}, {ok:true,byAirport:{VKO:{state:'restricted',at:now,text:'Временные ограничения в VKO'}}}, now, sendMock)
+ assert.equal(c1,1)
+ assert.equal(sentLog[0].silent,false)
+ assert.match(sentLog[0].text,/Рейс прилёта: TK409/)
+ const c2=await checkAndNotifyFavtDepartures(fx.env.AGENT_DB,{}, {ok:true,byAirport:{VKO:{state:'lifted',at:now+600000,text:'Ограничения сняты'}}}, now+600000, sendMock)
+ assert.equal(c2,1)
+ assert.equal(sentLog[1].silent,true)
+})
+
+test('4.0.38: incomplete source never regresses lifecycle, delayed flight honors expectedArrival in autoPoll, and WhatsApp webhook subscribes/notifies/unsubscribes',async()=>{
+ const {mergeFacts}=await import('./normalize.mjs')
+ const {autoPollIntervalForLeg,whatsappBot,whatsappReady}=await import('./agent-api.mjs')
+ const dep=Date.UTC(2027,1,10,10,0),arr=Date.UTC(2027,1,10,13,0)
+ // 1) Anti-regression in mergeFacts
+ const base={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,status:'В полёте',dep:{time:dep+60000,actual:true}}
+ const lagging={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,status:'По расписанию'}
+ assert.equal(mergeFacts(base,lagging).status,'В полёте')
+ const landed={...base,status:'Приземлился',arr:{time:arr,actual:true}}
+ assert.equal(mergeFacts(landed,{...lagging,status:'В полёте'}).status,'Приземлился')
+ const boarding={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,status:'Посадка'}
+ assert.equal(mergeFacts(boarding,{...lagging,status:'Статус не передан'}).status,'Посадка')
+ assert.equal(mergeFacts(boarding,lagging).status,'Посадка')
+
+ // 2) Boundary polling: 30m before ETA polls for early landing; delayed departure shifts landing poll window via expectedArrival
+ const airborne={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,depActual:dep}
+ assert.ok(autoPollIntervalForLeg(airborne,arr-30*60000)>0,'polls 30m before ETA for early landing')
+ const delayedAirborne={number:'SU2404',from:'SVO',to:'FCO',departure:dep,arrival:arr,depActual:dep+2*3600000}
+ assert.equal(autoPollIntervalForLeg(delayedAirborne,arr-10*60000),null,'does not waste polls at old planned arrival when delayed +2h')
+ assert.ok(autoPollIntervalForLeg(delayedAirborne,arr+2*3600000-30*60000)>0,'polls 30m before real delayed ETA')
+
+ // 3) WhatsApp Business Cloud API webhook lifecycle (GET verify + subscribe + START + alert + STOP)
+ const fx=await fixture()
+ assert.equal(whatsappReady(fx.env),false)
+ Object.assign(fx.env,{WA_PHONE_NUMBER_ID:'123456789',WA_ACCESS_TOKEN:'wa-token',WA_VERIFY_TOKEN:'wa-verify',WA_BOT_PHONE:'15551234567'})
+ const waEnv=fx.env
+ assert.equal(whatsappReady(waEnv),true)
+ const verifyRes=await whatsappBot(new Request('https://skyobs.fly/api/v1/whatsapp?hub.mode=subscribe&hub.verify_token=wa-verify&hub.challenge=CHAL42'),waEnv)
+ assert.equal(verifyRes.status,200)
+ assert.equal(await verifyRes.text(),'CHAL42')
+ const badVerify=await whatsappBot(new Request('https://skyobs.fly/api/v1/whatsapp?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=X'),waEnv)
+ assert.equal(badVerify.status,403)
+
+ const waCard={number:'TK410',from:'VKO',to:'IST',departure:now+2*3600000,arrival:now+5*3600000,updated:now-60000,status:'По расписанию'}
+ await fx.call({op:'create',owner,token,card:waCard,code})
+ const readRes=await fx.call({op:'read',token})
+ assert.equal(readRes.whatsapp,true)
+ const subRes=await fx.call({op:'subscribe',token,lang:'ru',channel:'whatsapp'})
+ assert.match(subRes.url,/^https:\/\/wa\.me\/15551234567\?text=START%20[a-f0-9]{32}$/)
+ const waSent=[]
+ const waFetch=async(url,init)=>{waSent.push({url,body:JSON.parse(init.body)});return new Response(JSON.stringify({messages:[{id:'wamid.1'}]}),{status:200})}
+ const startPayload={entry:[{changes:[{value:{messages:[{from:'79991112233',text:{body:subRes.command}}]}}]}]}
+ const startRes=await whatsappBot(new Request('https://skyobs.fly/api/v1/whatsapp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(startPayload)}),waEnv,waFetch,now)
+ assert.equal(startRes.status,200)
+ assert.equal(waSent.length,1)
+ assert.equal(waSent[0].body.to,'79991112233')
+ assert.match(waSent[0].body.text.body,/TK410/)
+ assert.match(waSent[0].body.text.body,/STOP/)
+ const stopPayload={entry:[{changes:[{value:{messages:[{from:'79991112233',text:{body:'STOP'}}]}}]}]}
+ await whatsappBot(new Request('https://skyobs.fly/api/v1/whatsapp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(stopPayload)}),waEnv,waFetch,now+60000)
+ assert.equal(waSent.length,2)
+ assert.match(waSent[1].body.text.body,/отключены|are off/i)
+})
+
+test('4.0.39 Wave 1A: multicolor tail logos stay original with clash badge and dark-red headers keep white text',async()=>{
+ const {airlineBrand,analyzeCarrierLogoPixels,carrierMarkNeedsLightBadge}=await import('./agent.mjs')
+ const fs=await import('node:fs')
+ const cat=JSON.parse(fs.readFileSync(new URL('./catalog.json',import.meta.url),'utf8'))
+ // QF408 red header & AA graphite header get crisp white foreground; VS is no longer knockout
+ const qf=airlineBrand('QF408','Qantas',cat)
+ assert.equal(qf.light,false)
+ assert.equal(qf.foreground,'#ffffff')
+ assert.equal(qf.knockout,false)
+ const vs=airlineBrand('VS22','Virgin Atlantic',cat)
+ assert.equal(vs.light,false)
+ assert.equal(vs.foreground,'#ffffff')
+ assert.equal(vs.knockout,false)
+ // UA, AS, FJ use clean monochrome knockout (no white pill); QF/VS keep multicolor tail with white pill
+ assert.equal(airlineBrand('UA10','United Airlines',cat).knockout,true)
+ assert.equal(airlineBrand('AS22','Alaska Airlines',cat).knockout,true)
+ assert.equal(airlineBrand('FJ810','Fiji Airways',cat).knockout,true)
+ const aa=airlineBrand('AA100','American Airlines',cat)
+ assert.equal(aa.light,false)
+ assert.equal(aa.foreground,'#ffffff')
+ // White kangaroo inside red Qantas tail -> not tintable, needs light badge on red header
+ const qfPx=analyzeCarrierLogoPixels(64,64,(x,y)=>{
+  if(x<14||x>50||y<12||y>52)return [0,0,0,0]
+  if(x>=24&&x<=36&&y>=24&&y<=36)return [255,255,255,255]
+  return [212,19,34,255]
+ })
+ assert.equal(qfPx.tintable,false)
+ assert.equal(carrierMarkNeedsLightBadge(qfPx,qf.primary),true)
+ assert.equal(carrierMarkNeedsLightBadge(qfPx,'#06245E'),false)
+ // Monochrome navy logo on transparent canvas stays tintable
+ const lhPx=analyzeCarrierLogoPixels(64,64,(x,y)=>x>=12&&x<=52&&y>=24&&y<=40?[5,22,77,255]:[0,0,0,0])
+ assert.equal(lhPx.tintable,true)
+ assert.equal(carrierMarkNeedsLightBadge(lhPx,'#05164D'),false)
+})
+
+test('auto poll persists the shared budget across providers, ticks and failed attempts',async()=>{
+ const dep=Date.UTC(2026,11,23,15)
+ for(const mode of ['oag','vf','both','both-two']){
+  const both=mode.startsWith('both'),cap=mode==='both-two'?2:1
+  const {call,env,db}=await fixture({OAG_KEY:mode==='vf'?'':'fixture',VARIFLIGHT_MCP_KEY:mode==='oag'?'':'fixture-offline',AUTO_POLL_DAILY_CAP:String(cap)})
+  await call({op:'create',owner,token,code,card:{number:'TK414',from:'VKO',to:'IST',departure:dep,arrival:dep+14400000,updated:dep-21600000}},dep-21600000)
+  db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'555')
+  db.exec('UPDATE streams SET boarding_boost=1')
+  const calls=[]
+  for(const min of [60,40,20]){
+   await runAutoPoll(env.AGENT_DB,env,dep-min*60000,async(url,init)=>{
+    calls.push(init.body?JSON.parse(init.body).method:'oag')
+    return new Response(null,{status:503})
+   },async()=>true)
+  }
+  assert.deepEqual(calls,both&&cap===2?['oag','tools/call']:[mode==='vf'?'tools/call':'oag'])
+  assert.equal(db.prepare('SELECT count FROM auto_poll_quota').get().count,cap)
+  assert.equal(db.prepare('SELECT vf_polls FROM auto_poll').get().vf_polls,Number(calls.includes('tools/call')))
+ }
+})
+
+test('boarding, departure, arrival and offline labels on all ten locales',async()=>{
+ const {preFlightCountdown,liveWeatherWords,carrierMarkNeedsLightBadge}=await import('./agent.mjs')
+ const {tr,SUPPORTED_LANGS}=await import('./i18n.mjs')
+ const expected={"ru": ["До начала посадки", "До вылета", "До прилёта", "Без сети", "Сохранённый статус", "Нет ответа от источника", "Время расчётное", "Место"], "en": ["Until boarding starts", "Until departure", "Until arrival", "Offline", "Saved status", "No response from source", "Estimated time", "Seat"], "de": ["Bis zum Boardingbeginn", "Bis Abflug", "Bis Ankunft", "Offline", "Gespeicherter Status", "Keine Antwort der Datenquelle", "Geschätzte Zeit", "Sitzplatz"], "es": ["Hasta el inicio del embarque", "Hasta la salida", "Hasta la llegada", "Sin conexión", "Estado guardado", "La fuente no responde", "Hora estimada", "Asiento"], "hr": ["Do početka ukrcaja", "Do polijetanja", "Do dolaska", "Bez mreže", "Spremljeni status", "Izvor ne odgovara", "Procijenjeno vrijeme", "Sjedalo"], "bs": ["Do početka ukrcavanja", "Do polijetanja", "Do dolaska", "Bez mreže", "Sačuvani status", "Izvor ne odgovara", "Procijenjeno vrijeme", "Sjedište"], "sr-Latn": ["Do početka ukrcavanja", "Do poletanja", "Do dolaska", "Bez mreže", "Sačuvani status", "Izvor ne odgovara", "Procenjeno vreme", "Sedište"], "sr": ["До почетка укрцавања", "До полетања", "До доласка", "Без мреже", "Сачувани статус", "Извор не одговара", "Процењено време", "Седиште"], "cnr-Latn": ["Do početka ukrcavanja", "Do polijetanja", "Do dolaska", "Bez mreže", "Sačuvani status", "Izvor ne odgovara", "Procijenjeno vrijeme", "Sjedište"], "cnr-Cyrl": ["До почетка укрцавања", "До полијетања", "До доласка", "Без мреже", "Сачувани статус", "Извор не одговара", "Процијењено вријеме", "Сједиште"]}
+ for(const lang of SUPPORTED_LANGS){
+  const labels=expected[lang]
+  assert.ok(preFlightCountdown(3600000,0,'',lang).startsWith('≈ '+labels[0]+' · '),lang)
+  assert.ok(preFlightCountdown(3600000,0,'Boarding',lang).startsWith(labels[1]+' · '),lang)
+  assert.equal(preFlightCountdown(0,1,'',lang),'')
+  for(const i of [2,3,4])assert.equal(tr(expected.ru[i],expected.en[i],lang),labels[i])
+  assert.match(liveWeatherWords('🌨️ Небольшой снег · -2°C',lang),/^[\p{L}].*-2°C/u)
+ }
+ assert.equal(carrierMarkNeedsLightBadge({hasOpaqueCorners:true},'#005DAA'),false)
+})
+
+test('previously shared SU 6xxx links display Rossiya and keep the marketing number',async()=>{
+ const {forClient,showTracking,flightBrandCode,airlineBrand}=await import('./agent.mjs')
+ const {SUPPORTED_LANGS}=await import('./i18n.mjs')
+ const catalog={airports:{},airlines:{SU:'Aeroflot',FV:'Rossiya'}}
+ for(const n of ['SU6000','su 06123','SU6999','SU-6999A','FV6123','AFL6123','SDM6123']){
+  assert.equal(flightBrandCode(n),'FV')
+  assert.deepEqual(airlineBrand(n,'Aeroflot',catalog),airlineBrand('FV6123','Rossiya',catalog))
+ }
+ for(const n of ['SU5999','SU7000','SU600','SU61234','SU60'])assert.equal(flightBrandCode(n),'SU')
+ const shared=forClient({...card,number:'SU6123'},catalog)
+ assert.equal(shared.airline,'Rossiya')
+ assert.equal(shared.number,'SU6123')
+ const prev=globalThis.document
+ try{
+  for(const lang of SUPPORTED_LANGS){
+   const fields=[]
+   const node=()=>({append(el){fields.push(el)},prepend(el){fields.push(el)},style:{setProperty(){}}})
+   globalThis.document={createElement:node}
+   showTracking(node(),{...shared,airline:'Aeroflot',operatingCarrier:'FV'},catalog,'',false,{lang,logos:false,map:false})
+   const text=fields.map(e=>e.textContent).join(' ')
+   assert.match(text,/SU6123/)
+   assert.equal(text.split(lang==='ru'?'Россия':'Rossiya Airlines').length,2,lang)
+   assert.doesNotMatch(text,/Aeroflot/)
+  }
+ }finally{globalThis.document=prev}
 })

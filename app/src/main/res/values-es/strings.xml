@@ -377,7 +377,7 @@
     <string name="flight_progress_estimate">En vuelo (%1$d%% est.)</string>
     <string name="flight_removed">Vuelo %1$s eliminado</string>
     <string name="flight_restored">Vuelo restaurado</string>
-    <string name="flight_search_enable_sources">Configura AeroDataBox, AviationStack o Yandex Schedules en los ajustes de fuentes.</string>
+    <string name="flight_search_enable_sources">Configura SkyLink, OAG, AeroDataBox / VariFlight en los ajustes de fuentes.</string>
     <string name="flight_widget_desc">Vuelo activo, barra de progreso, puerta/cinta, selector de vuelo y tarjeta de embarque en un toque.</string>
     <string name="flight_widget_name">SkyObs · Vuelo</string>
     <string name="fm_arr_marker">Llegada · %1$s</string>
@@ -805,10 +805,11 @@
     <string name="tickets_pnr_label">PNR / código de reserva · ABC123</string>
     <string name="tickets_price_label">Precio y moneda (opcional)</string>
     <string name="tickets_route_label">Ruta o viaje · SVO → FCO</string>
-    <string name="tickets_save">Guardar billete</string>
+    <string name="tickets_save">Guardar billete de avión</string>
     <string name="tickets_saved">Billete guardado localmente.</string>
     <string name="tickets_subtitle">PNR, número de billete electrónico, equipaje y precio — guardado solo localmente.</string>
-    <string name="tickets_title">Billetes y reservas</string>
+    <string name="tickets_title">Billetes de avión</string>
+    <string name="tickets_add_flight">Añadir billete de avión</string>
     <string name="tickets_vendor_label">Aerolínea o agencia</string>
     <string name="times321">Horas locales del aeropuerto</string>
     <string name="to_airport322">%1$d km al aeropuerto</string>
@@ -941,7 +942,8 @@
     <string name="trips">Viajes</string>
     <string name="trips_empty">Crea un viaje y añade vuelos seguidos o archivados.</string>
     <string name="turn320">Unos %1$d min entre la llegada del avión y la salida programada</string>
-    <string name="tw_add_btn">Añadir</string>
+    <string name="tw_add_btn">Añadir tarjeta</string>
+    <string name="tw_add_ticket">Añadir billete</string>
     <string name="tw_add_title">Nueva tarjeta de Cartera</string>
     <string name="tw_backup_items">Cartera · %1$d</string>
     <string name="tw_call_assistance">Llamar a asistencia</string>
@@ -966,12 +968,12 @@
     <string name="tw_kind_insurance">Seguro</string>
     <string name="tw_kind_loyalty">Fidelización</string>
     <string name="tw_kind_stay">Alojamiento y coche</string>
-    <string name="tw_kind_transit">Tránsito</string>
+    <string name="tw_kind_transit">Transporte</string>
     <string name="tw_privacy_note">No introduzcas números de pasaporte ni nombres completos. Se guarda solo en este dispositivo.</string>
     <string name="tw_qr_loaded">Código QR detectado y rellenado</string>
     <string name="tw_scan_qr_file">Cargar QR desde foto o PDF</string>
     <string name="tw_section_subtitle">Guardado localmente en este dispositivo · sin tarjetas bancarias</string>
-    <string name="tw_section_title">Tarjetas, billetes y pólizas</string>
+    <string name="tw_section_title">Otros billetes y reservas</string>
     <string name="ui_actual">Real</string>
     <string name="ui_add_lounge">Añadir tarjeta</string>
     <string name="ui_add_pass_hint">Siempre que sea posible, importa el archivo completo (.pkpass o PDF) para extraer automáticamente la hora de embarque, la zona, el equipaje y los datos del billete. Las capturas de pantalla y los escaneos de códigos de barras son una alternativa secundaria.</string>

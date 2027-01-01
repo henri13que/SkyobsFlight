@@ -6,7 +6,8 @@ import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 // validating carrier lookup (airlineNumericCode), offline seat/sun hint, live binding,
 // and local ICAO 9303 MRZ + visa/self-transfer verification.
 
-import { airlineBrand, createCarrierLogo, resolveBrandCssVars } from './agent.mjs'
+import { rossiyaLeg, flightBrandName, flightBrandCode, airlineBrand, createCarrierLogo, resolveBrandCssVars } from './agent.mjs'
+import { openRichAirportDialog, renderPassArrivalWeather } from './airport-card.mjs'
 import { wall } from './routes.mjs'
 import { parseMrz, verifyDocumentAgainstPass } from './mrz.mjs'
 import { visaScope, visaAvailable, loadDocsProfile, IATA_TIMATIC_URL } from './visa.mjs'
@@ -21,6 +22,7 @@ import {
   bcbpSourceRu,
   parsePassText,
   describeSeat,
+  isConfirmedWindowSeat,
 
 } from './pass-enrich.mjs'
 import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
@@ -603,12 +605,17 @@ function el(parent, tag, text = '', cls = '') {
 
 // A shortcut must identify a particular leg, even for a multi-segment pass.
 // Never guess from just the flight number or show an archived barcode.
+function samePassNumber(leg, row) {
+  if (normNum(leg.number) === normNum(row.number)) return true
+  const key = rossiyaLeg(leg.number)
+  return Boolean(key && leg.from && leg.to && leg.date && key === rossiyaLeg(row.number))
+}
 export function passesForFlight(passes, row, localDay) {
   if (!row.from || !row.to || !row.number || !localDay) return []
   return passes.flatMap(pass => {
     if (pass.archivedAt || !pass.raw) return []
     const legs = pass.segments?.length ? pass.segments : [pass]
-    return legs.filter(leg => normNum(leg.number) === normNum(row.number) &&
+    return legs.filter(leg => samePassNumber(leg, row) &&
       leg.from === row.from && leg.to === row.to && leg.date === localDay)
       .map(leg => ({ ...pass, ...leg }))
   })
@@ -646,6 +653,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const switcher = el(container, 'div', '', 'subTabs walletSwitch')
     const selectPanel = panel => {
       container.dataset.panel = panel
+      addBtn.textContent = panel === 'cards' ? t('Добавить посадочный талон', 'Add a boarding pass') : t('＋ Добавить', '＋ Add')
       for (const btn of switcher.children) btn.setAttribute('aria-pressed', String(btn.dataset.panel === panel))
     }
     for (const [key, label] of [['passes', t('Талоны', 'Passes')], ['cards', t('Карты и брони', 'Cards & bookings')]]) {
@@ -944,7 +952,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     }
 
     const isLegPast = leg => {
-      const m = rows.find(r => normNum(r.number) === normNum(leg.number) && (!leg.from || r.from === leg.from) && (!leg.to || r.to === leg.to) && (!leg.date || wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10) === leg.date))
+      const m = rows.find(r => samePassNumber(leg, r) && (!leg.from || r.from === leg.from) && (!leg.to || r.to === leg.to) && (!leg.date || wall(r.departure, catalog?.airports?.[r.from]?.[2] || 'UTC').slice(0, 10) === leg.date))
       if (m) {
         const arrMs = m.arr?.actual ? m.arr.time : (m.arr?.time ?? m.arrival)
         const finished = Boolean(m.arr?.actual || /прибыл|приземлился|отмен|arrived|landed|cancel/i.test(m.status || ''))
@@ -984,11 +992,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const spineBox = el(container, 'div', '', 'walletDeckSpines')
       for (const grp of rearGroups) {
         const rep = grp.items[0]
-        const repCode = rep.number.match(/^[A-Z]{3}(?=\d)/)?.[0] || rep.number.slice(0, 2)
+        const repCode = flightBrandCode(rep.number)
         const repBrand = airlineBrand(rep.number, catalog?.airlines?.[repCode] || '', catalog)
         const btn = el(spineBox, 'button', '', 'walletSpine')
         btn.type = 'button'
-        const spineVars = resolveBrandCssVars(repBrand, rep.passBg, rep.passFg)
+        const spineVars = rossiyaLeg(rep.number) ? resolveBrandCssVars(repBrand) : resolveBrandCssVars(repBrand, rep.passBg, rep.passFg)
         if (spineVars) {
           btn.style.setProperty('--brand-bg', spineVars.bg)
           btn.style.setProperty('--brand-primary', spineVars.primary)
@@ -996,13 +1004,17 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           if (spineVars.accent) btn.style.setProperty('--brand-accent', spineVars.accent)
         }
         const spineLeft = el(btn, 'span', '', 'walletSpineLeft')
-        const repLogoCode = String(rep.carrier || repCode || '').trim().toUpperCase()
+        const repLogoCode = rossiyaLeg(rep.number) ? 'FV' : String(rep.carrier || repCode || '').trim().toUpperCase()
         const sLogo = createCarrierLogo(repLogoCode, repBrand, catalog, 'walletSpineLogo', spineVars ? spineVars.fg : '')
         if (sLogo) spineLeft.append(sLogo)
         el(spineLeft, 'span', [rep.number, rep.from && rep.to ? `${rep.from} → ${rep.to}` : ''].filter(Boolean).join(' · '))
         if (grp.items.length > 1) el(btn, 'span', `×${grp.items.length}`, 'walletSpineCount')
         else if (rep.date) el(btn, 'small', calendarDate(rep.date))
-        btn.onclick = () => { activeGroupKey = grp.key; paint() }
+        btn.onclick = () => {
+          activeGroupKey = grp.key
+          paint()
+          container.querySelector('article.passFace')?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+        }
       }
     }
     const list = el(container, 'div', '', 'passList')
@@ -1012,7 +1024,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const seg = pass.segments?.[segIdx] || null
       const view = seg ? { ...pass, ...seg } : pass
       const matched = rows.find(r => {
-        if (normNum(r.number) !== normNum(view.number)) return false
+        if (!samePassNumber(view, r)) return false
         if (view.from && r.from !== view.from) return false
         if (view.to && r.to !== view.to) return false
         if (view.date) {
@@ -1021,9 +1033,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         }
         return true
       })
-      const opCode = view.number.match(/^[A-Z]{3}(?=\d)/)?.[0] || view.number.slice(0, 2)
-      const passLogoCode = String(view.carrier || opCode || '').trim().toUpperCase()
-      const airlineName = catalog?.airlines?.[opCode] || catalog?.airlines?.[passLogoCode] || ''
+      const opCode = flightBrandCode(view.number)
+      const isRossiya = Boolean(rossiyaLeg(view.number))
+      const passLogoCode = isRossiya ? 'FV' : String(view.carrier || opCode || '').trim().toUpperCase()
+      const airlineName = flightBrandName(view.number, catalog?.airlines?.[opCode] || catalog?.airlines?.[passLogoCode] || '', lang)
       const brand = airlineBrand(view.number, airlineName, catalog)
       const fromCode = view.from || matched?.from || ''
       const toCode = view.to || matched?.to || ''
@@ -1034,8 +1047,18 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const depDone = Boolean(matched && (matched.dep?.actual || matched.airborne || /в полёте|вылетел|прибыл|приземлился|in flight|departed|arrived|landed/i.test(matched.status || '')))
       const depMs = matched ? (matched.dep?.time ?? matched.departure) : NaN
       const arrMs = matched ? (matched.arr?.time ?? matched.arrival) : NaN
-      const depClock = (matched && Number.isFinite(depMs)) ? wall(depMs, fromPort?.[2] || 'UTC').slice(11, 16) : (view.departureTime || '')
-      const arrClock = (matched && Number.isFinite(arrMs)) ? wall(arrMs, toPort?.[2] || 'UTC').slice(11, 16) : (view.arrivalTime || '')
+      const depWallStr = (matched && Number.isFinite(depMs)) ? wall(depMs, fromPort?.[2] || 'UTC') : ''
+      const arrWallStr = (matched && Number.isFinite(arrMs)) ? wall(arrMs, toPort?.[2] || 'UTC') : ''
+      const depClock = depWallStr ? depWallStr.slice(11, 16) : (view.departureTime || '')
+      const arrClock = arrWallStr ? arrWallStr.slice(11, 16) : (view.arrivalTime || '')
+      let arrDayMark = ''
+      if (depWallStr && arrWallStr) {
+        const d0 = Date.parse(depWallStr.slice(0, 10) + 'T00:00:00Z')
+        const d1 = Date.parse(arrWallStr.slice(0, 10) + 'T00:00:00Z')
+        const diffDays = Math.round((d1 - d0) / 86400000)
+        if (diffDays > 0) arrDayMark = `+${diffDays}`
+        else if (diffDays < 0) arrDayMark = `${diffDays}`
+      }
       const distKm = fromPort && toPort ? haversineKm(fromPort[3], fromPort[4], toPort[3], toPort[4]) : 0
       const isDomestic = Boolean(fromPort?.[6] && toPort?.[6] && fromPort[6] === toPort[6])
       const deadlines = computeBoardingDeadlines({
@@ -1051,7 +1074,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         : '')
 
       // --- 1. BoardingPassFace (full-bleed brand gradient ticket, 1:1 with Android TicketShape) ---
-      const faceVars = resolveBrandCssVars(brand, pass.passBg, pass.passFg)
+      const faceVars = isRossiya ? resolveBrandCssVars(brand) : resolveBrandCssVars(brand, pass.passBg, pass.passFg)
       const faceWrap = el(list, 'div', '', 'passFaceShadow')
       const face = el(faceWrap, 'article', '', 'passFace' + (faceVars ? ' branded' : ''))
       const isWizz = /^(W6|W4|W9|5W|WZZ|WMT|WUK|WAZ)$/.test(passLogoCode)
@@ -1061,15 +1084,60 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         face.style.setProperty('--brand-fg', faceVars.fg)
         face.style.setProperty('--brand-heading', faceVars.heading)
         face.style.setProperty('--brand-badge-fg', faceVars.badgeFg)
-        if (faceVars.accent) {
+        if (faceVars.accent && faceVars.accent.toLowerCase() !== (faceVars.fg || '').toLowerCase()) {
           face.style.setProperty('--brand-accent', faceVars.accent)
-          if (!isWizz && faceVars.leftBar) face.classList.add('hasAccent')
+          if (!isWizz) {
+            face.classList.add('hasAccent')
+            const stripeEl = el(face, 'span', '', 'passAccentStripe')
+            stripeEl.setAttribute('aria-hidden', 'true')
+          }
+        }
+      }
+      // Flagship livery vector patterns (Penpot renders_205 fidelity: BA, AA, EY, AF + aerodynamic speedlines for wordmark carriers)
+      const isWordmarkCarrier = Boolean(brand?.wordmark)
+      if (faceVars && typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
+        const patCode = passLogoCode.slice(0, 2)
+        const patMarkup =
+          patCode === 'BA'
+            ? '<g opacity=".12"><line x1="200" y1="150" x2="380" y2="270" stroke="#fff" stroke-width="18"/><line x1="200" y1="270" x2="380" y2="150" stroke="#fff" stroke-width="18"/><line x1="200" y1="150" x2="380" y2="270" stroke="#EF3340" stroke-width="6"/><line x1="200" y1="270" x2="380" y2="150" stroke="#EF3340" stroke-width="6"/><line x1="200" y1="210" x2="380" y2="210" stroke="#fff" stroke-width="20"/><line x1="290" y1="120" x2="290" y2="300" stroke="#fff" stroke-width="20"/><line x1="200" y1="210" x2="380" y2="210" stroke="#EF3340" stroke-width="8"/><line x1="290" y1="120" x2="290" y2="300" stroke="#EF3340" stroke-width="8"/></g>'
+            : patCode === 'AA'
+              ? '<g opacity=".18"><line x1="215" y1="300" x2="365" y2="155" stroke="#0078D2" stroke-width="12"/><line x1="236" y1="300" x2="386" y2="155" stroke="#E2E8F0" stroke-width="12"/><line x1="257" y1="300" x2="407" y2="155" stroke="#C8102E" stroke-width="12"/></g>'
+              : patCode === 'EY'
+                ? '<g opacity=".13"><polygon points="260,175 305,195 275,230" fill="#fff"/><polygon points="305,195 350,175 325,235" fill="#7A4B06"/><polygon points="220,215 265,235 235,275" fill="#7A4B06"/><polygon points="275,230 325,235 295,280" fill="#fff"/></g>'
+                : patCode === 'AF'
+                  ? '<g opacity=".16"><line x1="235" y1="300" x2="365" y2="165" stroke="#1D52B3" stroke-width="10"/><line x1="253" y1="300" x2="383" y2="165" stroke="#fff" stroke-width="10"/><line x1="271" y1="300" x2="401" y2="165" stroke="#ED1B24" stroke-width="10"/></g>'
+                  : isWordmarkCarrier
+                    ? '<g opacity=".14" stroke="currentColor" stroke-linecap="round"><line x1="210" y1="278" x2="352" y2="242" stroke-width="3.5"/><line x1="226" y1="260" x2="352" y2="226" stroke-width="2.6"/><line x1="244" y1="242" x2="352" y2="210" stroke-width="1.8"/></g>'
+                    : ''
+        if (patMarkup) {
+          const patSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+          patSvg.setAttribute('viewBox', '0 0 360 300')
+          patSvg.setAttribute('preserveAspectRatio', 'xMaxYMax slice')
+          patSvg.setAttribute('class', 'passLiveryPattern')
+          patSvg.setAttribute('aria-hidden', 'true')
+          patSvg.innerHTML = patMarkup
+          face.append(patSvg)
+        }
+      }
+      // Authentic halftone watermark: real airline logo, large, upright (no rotation), varied placement per airline (skipped for wordmark carriers using speedlines)
+      if (faceVars && typeof document !== 'undefined' && !isWordmarkCarrier) {
+        const wmEl = !isRossiya && pass.passLogo
+          ? Object.assign(document.createElement('img'), { src: pass.passLogo, alt: '', className: 'passWatermarkLogo' })
+          : createCarrierLogo(passLogoCode, brand, catalog, 'passWatermarkLogo', faceVars.heading)
+        if (wmEl) {
+          wmEl.setAttribute('aria-hidden', 'true')
+          if (brand?.light) wmEl.classList.add('isLightPass')
+          const codeKey = passLogoCode || airlineName || 'XX'
+          let hash = 0
+          for (let i = 0; i < codeKey.length; i++) hash = (hash * 31 + codeKey.charCodeAt(i)) >>> 0
+          wmEl.classList.add('wmPos' + (hash % 4))
+          face.append(wmEl)
         }
       }
 
       const top = el(face, 'div', '', 'passFaceTop')
       const left = el(top, 'div', '', 'passBrandLeft')
-      if (pass.passLogo) {
+      if (!isRossiya && pass.passLogo) {
         const img = document.createElement('img')
         img.src = pass.passLogo
         img.alt = ''
@@ -1079,10 +1147,32 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const logo = createCarrierLogo(passLogoCode, brand, catalog, 'passPkLogo', faceVars ? faceVars.heading : '')
         if (logo) left.append(logo)
       }
+      left.ondblclick = () => {
+        const img = left.querySelector('img.passPkLogo')
+        if (img) {
+          const isTinted = img.classList.contains('logoTintLight') || img.classList.contains('logoTintDark')
+          img.classList.remove('logoTintLight', 'logoTintDark', 'logoFramed', 'logoOriginal')
+          if (isTinted) {
+            img.classList.add('logoOriginal')
+          } else {
+            const fgHex = faceVars?.heading || faceVars?.fg || '#ffffff'
+            img.classList.add(/^#(?:f|e|d|c|b|a|9|8)/i.test(fgHex) ? 'logoTintLight' : 'logoTintDark')
+          }
+          return
+        }
+        const svg = left.querySelector('svg.passPkLogo.carrierMark')
+        if (svg) svg.classList.toggle('logoInverted')
+      }
       el(left, 'strong', airlineName || passLogoCode || t('Посадочный талон', 'Boarding pass'), 'passCarrierName')
       const right = el(top, 'div', '', 'passDate')
       el(right, 'strong', view.number, 'passFlightNum' + (isWizz && faceVars?.accent ? ' isAccentPill' : ''))
-      el(right, 'small', view.date ? calendarDate(view.date) : (matched ? calendarDate(wall(matched.departure, fromPort?.[2] || 'UTC').slice(0, 10)) : '—'))
+      const flightDay = view.date || (matched ? wall(matched.departure, fromPort?.[2] || 'UTC').slice(0, 10) : '')
+      const fullDate = calendarDate(flightDay, lang)
+      const dateLabel = el(right, 'small', calendarDate(flightDay, lang, { compact: true }) || '—')
+      if (fullDate) {
+        dateLabel.title = fullDate
+        dateLabel.setAttribute('aria-label', fullDate)
+      }
 
       const route = el(face, 'div', '', 'passFaceRoute')
       const depCol = el(route, 'div', '', 'passPortCol')
@@ -1108,7 +1198,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       const arrCol = el(route, 'div', '', 'passPortCol arr')
       if (toCity) el(arrCol, 'small', toCity)
       el(arrCol, 'b', toCode || '—')
-      if (arrClock) el(arrCol, 'span', arrClock, 'passTimeSub')
+      if (arrClock) {
+        const arrTimeEl = el(arrCol, 'span', arrClock, 'passTimeSub')
+        if (arrDayMark) el(arrTimeEl, 'sup', arrDayMark, 'passDayMark')
+      }
 
       // Geometric ticket cutout spacer (measured dynamically to punch real CSS mask notches)
       let tearNode = null
@@ -1158,19 +1251,37 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
 
       // Exactly 5 clean key boarding fields inside the pass (APK parity)
+      const confirmedWinSeat = Boolean(view.seat && isConfirmedWindowSeat(view.seat, matched?.model || ''))
       const keyFields = [
-        [t('Посадка', 'Boarding'), boardingTile],
-        [t('Терминал', 'Terminal'), matched?.departureTerminal || view.terminal],
-        [t('Выход', 'Gate'), matched?.gate || view.gate],
-        [t('Группа', 'Group'), view.boardingGroup],
-        [t('Место', 'Seat'), view.seat],
+        [t('Посадка', 'Boarding'), boardingTile, false],
+        [t('Терминал', 'Terminal'), matched?.departureTerminal || view.terminal, false],
+        [t('Выход', 'Gate'), matched?.gate || view.gate, false],
+        [t('Группа', 'Group'), view.boardingGroup, false],
+        [t('Место', 'Seat'), view.seat || '', confirmedWinSeat],
       ].filter(([, v]) => Boolean(v))
       if (keyFields.length) {
         const kfRow = el(body, 'div', '', 'passFaceFields')
-        for (const [lbl, val] of keyFields) {
+        for (const [lbl, val, isWin] of keyFields) {
           const f = el(kfRow, 'div', '', 'passFaceField')
           el(f, 'small', lbl)
-          el(f, 'strong', val)
+          const st = el(f, 'strong', val)
+          if (isWin && typeof document.createElementNS === 'function') {
+            const ns = 'http://www.w3.org/2000/svg'
+            const svg = document.createElementNS(ns, 'svg')
+            svg.setAttribute('viewBox', '0 0 24 24')
+            svg.setAttribute('class', 'portholeIcon')
+            svg.setAttribute('aria-label', t('Иллюминатор', 'Window seat'))
+            const p1 = document.createElementNS(ns, 'path')
+            p1.setAttribute('d', 'M12 2.5C15.8 2.5 18.5 5.2 18.5 9V15C18.5 18.8 15.8 21.5 12 21.5C8.2 21.5 5.5 18.8 5.5 15V9C5.5 5.2 8.2 2.5 12 2.5Z')
+            p1.setAttribute('fill', 'none'); p1.setAttribute('stroke', 'currentColor'); p1.setAttribute('stroke-width', '1.8'); p1.setAttribute('stroke-linecap', 'round'); p1.setAttribute('stroke-linejoin', 'round')
+            const p2 = document.createElementNS(ns, 'path')
+            p2.setAttribute('d', 'M9.6 6.8H14.4'); p2.setAttribute('fill', 'none'); p2.setAttribute('stroke', 'currentColor'); p2.setAttribute('stroke-width', '1.4'); p2.setAttribute('stroke-linecap', 'round')
+            const p3 = document.createElementNS(ns, 'path')
+            p3.setAttribute('d', 'M6.8 14.8Q12 12.8 17.2 14.8'); p3.setAttribute('fill', 'none'); p3.setAttribute('stroke', 'currentColor'); p3.setAttribute('stroke-width', '1.4'); p3.setAttribute('stroke-linecap', 'round')
+            svg.append(p1, p2, p3)
+            st.append(' ', svg)
+            el(f, 'span', t('иллюминатор', 'window'), 'seatWindowSub')
+          }
         }
       }
       if (view.securityScreening) el(body, 'small', view.securityScreening, 'passFaceSec')
@@ -1265,8 +1376,43 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             el(routeFold, 'small', `⚠️ Росавиация · ${matched.from}: ${favt.state === 'approval' ? 'рейсы по согласованию' : 'действуют ограничения'}${favt.text ? ' — ' + String(favt.text).slice(0, 120) : ''}`, 'docLine error')
           }
         }
-        const wt = getWeatherText?.(matched)
-        if (wt) el(routeFold, 'small', wt, 'passHintLine')
+        const wxSlot = el(routeFold, 'div', '', 'passWxSlot')
+        let wxMounted = false
+        const mountPassWx = () => {
+          if (wxMounted) return
+          wxMounted = true
+          if (toCode && toPort && typeof document !== 'undefined') {
+            renderPassArrivalWeather(wxSlot, {
+              fromCode, fromCity, fromPort,
+              toCode, toCity, toPort,
+              lang,
+              onOpenAirport: code => {
+                const port = catalog?.airports?.[code]
+                if (port) openRichAirportDialog(code, port, favtState, catalog)
+              },
+            })
+          } else {
+            const wt = getWeatherText?.(matched)
+            if (wt) el(wxSlot, 'small', wt, 'passHintLine')
+          }
+        }
+        routeFold.addEventListener('toggle', () => { if (routeFold.open) mountPassWx() })
+      } else if (toCode && toPort && typeof document !== 'undefined') {
+        const wxSlot = el(routeFold, 'div', '', 'passWxSlot')
+        let wxMounted = false
+        routeFold.addEventListener('toggle', () => {
+          if (!routeFold.open || wxMounted) return
+          wxMounted = true
+          renderPassArrivalWeather(wxSlot, {
+            fromCode, fromCity, fromPort,
+            toCode, toCity, toPort,
+            lang,
+            onOpenAirport: code => {
+              const port = catalog?.airports?.[code]
+              if (port) openRichAirportDialog(code, port, favtState, catalog)
+            },
+          })
+        })
       }
 
       // Fold 2: Fast Track & Lounge access (MetroFold parity)
@@ -1350,8 +1496,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const bRow = el(extraFold, 'div', '', 'passBadgeRow')
         for (const [kind, label] of badges) el(bRow, 'span', label, 'passMiniBadge ' + kind)
       }
-      const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '')
-      if (seatInfo) el(extraFold, 'small', `Место ${view.seat}: ${seatInfo.label}`, 'passHintLine')
+      const seatInfo = describeSeat(view.seat, fromPort, toPort, matched?.dep?.time ?? matched?.departure ?? 0, matched?.model || '', matched?.registration || '', lang)
+      if (seatInfo) el(extraFold, 'small', `${t('Место', 'Seat')} ${view.seat}: ${seatInfo.label}`, 'passHintLine')
       if (view.docCheckStatus) {
         el(extraFold, 'small', t('Документы', 'Documents') + ': ' + localizedBcbpLabel(bcbpDocCheckStatusRu, view.docCheckStatus, lang), view.docCheckStatus === '1' ? 'docLine warn' : 'passHintLine')
       }
@@ -1709,7 +1855,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     })
     const tkWrap = el(container, 'section', '', 'walletTravelSection')
     tkWrap.id = 'ticketsSection'
-    el(tkWrap, 'h2', tr('Билеты и брони', 'Tickets & bookings'))
+    el(tkWrap, 'h2', t('Авиабилеты', 'Flight tickets'))
     el(tkWrap, 'small', tr('PNR, номер электронного билета, багаж и цена · хранятся локально.', 'PNR, e-ticket number, baggage and price · stored locally.'), 'muted')
     const tkFold = el(tkWrap, 'details', '', 'walletTextFold')
     tkFold.id = 'ticketsAddFold'
@@ -1725,10 +1871,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         fold.querySelector('textarea,input,select')?.focus({preventScroll:true})
       }
     }
-    jump(tr('Билет или бронь','Ticket or booking'),()=>tkFold)
+    jump(t('Авиабилеты', 'Flight tickets'), () => tkFold)
     jump(tr('Бизнес-зал','Lounge'),()=>lgFold)
-    jump(tr('Карта или полис','Card or policy'),()=>twFold)
-    el(tkFold, 'summary', tr('＋ Добавить билет или бронь', '＋ Add ticket or booking'))
+    jump(t('Другие билеты и брони', 'Other tickets and bookings'), () => openTravelForm('transit'))
+    jump(t('Карта или полис', 'Card or policy'), () => openTravelForm('loyalty'))
+    el(tkFold, 'summary', t('Добавить авиабилет', 'Add flight ticket'))
     const tkForm = el(tkFold, 'div', '', 'walletBcbp')
     const mkInput = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }
     const tkRaw = document.createElement('textarea')
@@ -1822,7 +1969,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         tkParseBtn.textContent=tr('Распознать текст брони','Parse booking text')
       }
     }
-    const tkBtn = el(tkForm, 'button', tr('Сохранить билет', 'Save ticket'), ''); tkBtn.type = 'button'
+    const tkBtn = el(tkForm, 'button', t('Сохранить авиабилет', 'Save flight ticket'), ''); tkBtn.type = 'button'
     tkBtn.onclick = () => {
       if (!tkPnr.value.trim() && !tkNo.value.trim() && !tkRoute.value.trim() && !tkFlight.value.trim()) return
       const flNum = tkFlight.value.trim().toUpperCase().slice(0, 12)
@@ -1946,7 +2093,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     el(lgWrap, 'h2', 'Карты бизнес-залов')
     el(lgWrap, 'small', 'LoungeKey, Visa Airport Companion, Priority Pass · хранятся локально.', 'muted')
     const lgFold = el(lgWrap, 'details', '', 'walletTextFold')
-    el(lgFold, 'summary', '＋ Добавить карту бизнес-зала')
+    el(lgFold, 'summary', translateText('＋ Добавить карту бизнес-зала', lang).replace(/^＋\s*/, ''))
     const lgForm = el(lgFold, 'div', '', 'walletBcbp')
     const lgSel = document.createElement('select')
     for (const s of ['LoungeKey', 'Visa Airport Companion', 'Priority Pass']) {
@@ -1986,26 +2133,26 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       ['stay', 'Отель и авто', 'Бронь отеля, аренда авто, парковка'],
       ['entry', 'e-Visa / ETA', 'TDAC, ETA-IL, KN-eTA и QR въезда (без номера паспорта)'],
       ['esim', 'eSIM / карты', 'Тариф, APN, проездные и ваучеры'],
-    ]
+    ].map(([key, label, hint]) => [key, translateText(label, lang), translateText(hint, lang)])
     const loadTw = () => { try { const r = JSON.parse(localStorage.getItem(TW_KEY) || '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
     const saveTw = arr => { try { localStorage.setItem(TW_KEY, JSON.stringify(arr)); return true } catch { return false } }
     const twItems = loadTw()
     const twWrap = el(container, 'section', '', 'walletTravelSection')
-    el(twWrap, 'h2', 'Карты, билеты и полисы')
+    twWrap.id = 'otherTicketsSection'
+    el(twWrap, 'h2', t('Другие билеты и брони', 'Other tickets and bookings'))
     el(twWrap, 'small', 'Только в этом браузере · без банковских карт и номеров паспортов.', 'muted')
     let twFilter = ''
     let twEditingId = ''
     const filterBar = el(twWrap, 'div', '', 'passSegBar')
     const twListHost = el(twWrap, 'div', '')
     const twFold = el(twWrap, 'details', '', 'walletTextFold')
-    const twSum = el(twFold, 'summary', '＋ Добавить карточку')
+    const twSum = el(twFold, 'summary', '')
     const twForm = el(twFold, 'div', '', 'walletBcbp')
     const kindSel = document.createElement('select')
     for (const [val, lbl] of TW_KINDS) {
       const o = document.createElement('option'); o.value = val; o.textContent = lbl; kindSel.append(o)
     }
-    const kindHint = el(twForm, 'small', TW_KINDS[0][2], 'muted')
-    kindSel.onchange = () => { kindHint.textContent = (TW_KINDS.find(x => x[0] === kindSel.value) || TW_KINDS[0])[2] }
+    const kindHint = el(twForm, 'small', '', 'muted')
     const inp = (ph) => { const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; return i }
     const tTitle = inp('Название')
     const tSub = inp('Программа, страна, маршрут или адрес')
@@ -2050,7 +2197,27 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       }
     }
     twForm.append(kindSel, kindHint, tTitle, tSub, tCode, tValid, tPhone, tQr, tQrScanLbl)
-    const twSaveBtn = el(twForm, 'button', 'Сохранить карточку', '')
+    const twSaveBtn = el(twForm, 'button', '')
+    function hasTravelDraft() {
+      return twEditingId || [tTitle, tSub, tCode, tValid, tPhone, tQr].some(field => field.value)
+    }
+    function openTravelForm(kind) {
+      if (!hasTravelDraft()) {
+        kindSel.value = kind
+        syncTravelForm()
+      }
+      return twFold
+    }
+    function syncTravelForm() {
+      const transit = kindSel.value === 'transit'
+      const kind = TW_KINDS.find(([value]) => value === kindSel.value)
+      kindHint.textContent = kind?.[2] || ''
+      if (!twEditingId) {
+        twSum.textContent = transit ? t('Добавить билет', 'Add ticket') : t('Добавить карточку', 'Add a card')
+      }
+      twSaveBtn.textContent = transit ? t('Сохранить билет', 'Save ticket') : translateText('Сохранить карточку', lang)
+    }
+    kindSel.onchange = syncTravelForm
     twSaveBtn.type = 'button'
     twSaveBtn.onclick = () => {
       const title = tTitle.value.trim()
@@ -2073,21 +2240,31 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (saveTw(next)) { twEditingId = ''; report('Карточка сохранена в кошелёк.', 'ok'); paint() }
     }
     const drawTwList = () => {
+      if (!twFold.open) openTravelForm(twFilter || 'transit')
       filterBar.replaceChildren()
-      const allBtn = el(filterBar, 'button', `Все (${twItems.length})`, twFilter === '' ? 'segChip active' : 'segChip')
+      const allBtn = el(filterBar, 'button', t('Все', 'All') + ' (' + twItems.length + ')', twFilter === '' ? 'segChip active' : 'segChip')
       allBtn.type = 'button'
+      allBtn.setAttribute('aria-pressed', String(!twFilter))
       allBtn.onclick = () => { twFilter = ''; drawTwList() }
       for (const [val, lbl] of TW_KINDS) {
         const cnt = twItems.filter(x => x.kind === val).length
         const b = el(filterBar, 'button', cnt ? `${lbl} · ${cnt}` : lbl, twFilter === val ? 'segChip active' : 'segChip')
         b.type = 'button'
+        b.setAttribute('aria-pressed', String(twFilter === val))
         b.onclick = () => { twFilter = twFilter === val ? '' : val; drawTwList() }
       }
       twListHost.replaceChildren()
       const visible = twFilter ? twItems.filter(x => x.kind === twFilter) : twItems
       if (!visible.length) {
-        const empty = el(twListHost, 'div', '', 'emptyTab')
-        el(empty, 'p', 'Нет карточек в этой категории')
+        const empty = el(twListHost, 'button', '', 'emptyTab')
+        empty.type = 'button'
+        el(empty, 'strong', t('Пока пусто — нажмите, чтобы добавить', 'Nothing here yet — tap to add'))
+        el(empty, 'small', TW_KINDS.find(([value]) => value === (twFilter || 'transit'))?.[2] || '', 'muted')
+        empty.onclick = () => {
+          openTravelForm(twFilter || 'transit')
+          twFold.open = true
+          tTitle.focus()
+        }
         return
       }
       const twList = el(twListHost, 'div', '', 'passList')
@@ -2099,29 +2276,29 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         const meta = [item.subtitle, item.code, item.validUntil].filter(Boolean).join(' · ')
         if (meta) el(card, 'small', meta)
         if (item.phone) {
-          const tel = el(card, 'a', 'Позвонить: ' + item.phone, 'fidsOfficial')
+          const tel = el(card, 'a', translateText('Позвонить: ' + item.phone, lang), 'fidsOfficial')
           tel.href = 'tel:' + item.phone.replace(/[^\d+]/g, '')
         }
         if (item.qrPayload) {
           expandableCode(card,item.qrPayload,'qr',item.title||item.kind)
         }
         const acts = el(card, 'div', '', 'actions')
-        const ed = el(acts, 'button', 'Изменить', 'quiet'); ed.type = 'button'
+        const ed = el(acts, 'button', translateText('Изменить', lang), 'quiet'); ed.type = 'button'
         ed.onclick = () => {
           twEditingId = item.id
           kindSel.value = item.kind
-          kindHint.textContent = (TW_KINDS.find(x => x[0] === item.kind) || TW_KINDS[0])[2]
+          syncTravelForm()
           tTitle.value = item.title || ''
           tSub.value = item.subtitle || ''
           tCode.value = item.code || ''
           tValid.value = item.validUntil || ''
           tPhone.value = item.phone || ''
           tQr.value = item.qrPayload || ''
-          twSum.textContent = 'Редактирование карточки'
+          twSum.textContent = translateText('Редактирование карточки', lang)
           twFold.open = true
           twFold.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
         }
-        const rm = el(acts, 'button', 'Удалить', 'quiet danger')
+        const rm = el(acts, 'button', translateText('Удалить', lang), 'quiet danger')
         rm.type = 'button'
         rm.onclick = () => {
           if (saveTw(loadTw().filter(x => x.id !== item.id))) paint()

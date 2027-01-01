@@ -1,44 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="SkyObs logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" role="img" aria-label="SkyObs Release logo">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="46%" r="65%">
-      <stop offset="0%" stop-color="#173D63"/>
-      <stop offset="55%" stop-color="#0D223A"/>
-      <stop offset="100%" stop-color="#071222"/>
+    <clipPath id="sq">
+      <rect x="0" y="0" width="64" height="64" rx="15"/>
+    </clipPath>
+    <radialGradient id="tegetBg" cx="30%" cy="22%" r="78%">
+      <stop offset="0%" stop-color="#194B96"/>
+      <stop offset="48%" stop-color="#0C2245"/>
+      <stop offset="100%" stop-color="#061226"/>
     </radialGradient>
-    <linearGradient id="arcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#56C5FF" stop-opacity="0.15"/>
-      <stop offset="55%" stop-color="#56C5FF" stop-opacity="0.92"/>
-      <stop offset="100%" stop-color="#9BE3FF" stop-opacity="1"/>
+    <radialGradient id="redGlow" cx="84%" cy="86%" r="42%">
+      <stop offset="0%" stop-color="#C8102E" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#C8102E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="48%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#56C5FF" stop-opacity="0.32"/>
-      <stop offset="100%" stop-color="#56C5FF" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="planeShadow" x="-25%" y="-25%" width="150%" height="150%">
-      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#030A14" flood-opacity="0.55"/>
-    </filter>
+    <linearGradient id="discGlass" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#6DA4F5" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#1B4D96" stop-opacity="0.08"/>
+    </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="256" cy="256" r="190" fill="url(#glow)"/>
-  <circle cx="256" cy="256" r="168" fill="none" stroke="#56C5FF" stroke-opacity="0.18" stroke-width="4"/>
-  <circle cx="256" cy="256" r="132" fill="none" stroke="#56C5FF" stroke-opacity="0.28" stroke-width="3" stroke-dasharray="10 14"/>
-  <path d="M 120 356 A 168 168 0 0 1 384 146" fill="none" stroke="url(#arcGrad)" stroke-width="10" stroke-linecap="round"/>
-  <circle cx="120" cy="356" r="11" fill="#56C5FF"/>
-  <circle cx="120" cy="356" r="20" fill="#56C5FF" fill-opacity="0.22"/>
-  <circle cx="384" cy="146" r="10" fill="#FFBD58"/>
-  <circle cx="384" cy="146" r="19" fill="#FFBD58" fill-opacity="0.24"/>
-  <!-- Smooth aerodynamic Tu-204 twinjet silhouette (angled 38° NE) -->
-  <g transform="translate(256 256) rotate(38) scale(4.95)" filter="url(#planeShadow)">
-    <!-- Wings with curved root fillet and smoothly rounded winglet tips -->
-    <path fill="#FFFFFF" d="M 0,-7.5 C 2.6,-7.5 3.6,-5.8 6.4,-4.1 L 19.6,3.4 C 21.1,4.3 21.5,5.9 20.1,6.4 C 18.8,6.8 14.5,4.8 10.6,3.3 C 7.6,2.2 5.4,2.1 3.6,3.2 C 2.4,3.9 1.3,4.8 0,4.8 C -1.3,4.8 -2.4,3.9 -3.6,3.2 C -5.4,2.1 -7.6,2.2 -10.6,3.3 C -14.5,4.8 -18.8,6.8 -20.1,6.4 C -21.5,5.9 -21.1,4.3 -19.6,3.4 L -6.4,-4.1 C -3.6,-5.8 -2.6,-7.5 0,-7.5 Z"/>
-    <!-- Smooth swept horizontal stabilizers -->
-    <path fill="#FFFFFF" d="M 0,13.6 C 1.8,13.6 3.0,14.8 4.4,16.0 L 8.2,18.9 C 9.0,19.5 8.8,20.8 7.8,20.7 C 6.2,20.5 3.2,19.2 1.2,18.6 C 0.6,18.4 0.3,18.4 0,18.4 C -0.3,18.4 -0.6,18.4 -1.2,18.6 C -3.2,19.2 -6.2,20.5 -7.8,20.7 C -8.8,20.8 -9.0,19.5 -8.2,18.9 L -4.4,16.0 C -3.0,14.8 -1.8,13.6 0,13.6 Z"/>
-    <!-- Smooth oval PS-90A twinjet engine nacelles (cleanly separated from fuselage) -->
-    <rect x="-9.6" y="-9.2" width="3.5" height="8.2" rx="1.75" ry="1.9" fill="#FFFFFF"/>
-    <rect x="6.1" y="-9.2" width="3.5" height="8.2" rx="1.75" ry="1.9" fill="#FFFFFF"/>
-    <!-- Slender rounded Tu-204 fuselage -->
-    <path fill="#FFFFFF" d="M 0,-23.2 C 1.5,-23.2 2.25,-20.2 2.25,-15.5 L 2.25,9.5 C 2.25,14.8 1.5,19.6 0.6,22.1 C 0.35,22.8 -0.35,22.8 -0.6,22.1 C -1.5,19.6 -2.25,14.8 -2.25,9.5 L -2.25,-15.5 C -2.25,-20.2 -1.5,-23.2 0,-23.2 Z"/>
-    <!-- Subtle vertical tail fin -->
-    <path fill="#0B2239" fill-opacity="0.72" d="M 0,14.0 C 0.38,14.4 0.55,16.5 0.55,19.4 C 0.55,21.0 0.28,22.0 0,22.0 C -0.28,22.0 -0.55,21.0 -0.55,19.4 C -0.55,16.5 -0.38,14.4 0,14.0 Z"/>
+  <g clip-path="url(#sq)">
+    <rect width="64" height="64" fill="url(#tegetBg)"/>
+    <rect width="64" height="64" fill="url(#redGlow)"/>
+    <rect width="64" height="31" fill="url(#glassSheen)"/>
+  </g>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#8EB9F5" stroke-opacity="0.30" stroke-width="1"/>
+  <g transform="translate(32 32) scale(1.04) translate(-32 -32)">
+    <circle cx="32" cy="32" r="25" fill="url(#discGlass)" stroke="#BDDAFF" stroke-opacity="0.34" stroke-width="1.25"/>
+    <path d="M12.03,16.95 A25,25 0 0 1 35.05,7.19" fill="none" stroke="#E32643" stroke-width="2.25" stroke-linecap="round"/>
+    <path d="M53.4,44.9 A25,25 0 0 1 51.6,47.5 M49.3,50.1 A25,25 0 0 1 46.8,52.1 M43.8,54.0 A25,25 0 0 1 40.9,55.3 M37.6,56.4 A25,25 0 0 1 34.4,56.9 M30.9,57.0 A25,25 0 0 1 27.8,56.6 M24.4,55.8 A25,25 0 0 1 21.4,54.6" fill="none" stroke="#5A94E8" stroke-opacity="0.92" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M23,14 C31,20 33,26 28,32 C23,37 16,38 14,45" fill="none" stroke="#5A94E8" stroke-opacity="0.82" stroke-width="1.45" stroke-linecap="round" stroke-dasharray="2.1 2.9"/>
+    <path d="M40,50 C33,44 31,38 36,32 C41,27 48,26 50,19" fill="none" stroke="#5A94E8" stroke-opacity="0.82" stroke-width="1.45" stroke-linecap="round" stroke-dasharray="2.1 2.9"/>
+    <path d="M15.5,19.4 L20.5,20.3 L24.8,16.8 C26,15.9 27.2,17.1 26.2,18.3 L23.5,21.2 L25.1,26.8 L23.6,28.1 L21.1,23.3 L18.8,24.9 L18.8,27.3 L17.3,28.1 L16.4,24.9 L13.5,24.2 L14.1,22.8 L16.6,22.8 L18.7,20.6 L14.2,19.7 Z" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
+    <rect x="36.2" y="16" width="12" height="11" rx="2.6" fill="#B4CCF0" fill-opacity="0.18" stroke="#B4CCF0" stroke-width="1.6"/>
+    <path d="M39.5,14 V17.2 M44.9,14 V17.2 M36.2,19.8 H48.2" fill="none" stroke="#B4CCF0" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="44.8" cy="23.4" r="1.55" fill="#E32643"/>
+    <path d="M15,44.2 L21.4,37.8 L23.5,39.9 C22.3,41.2 24,42.7 25.1,41.5 M15,44.2 L17.1,46.3 C18.4,45.1 19.9,46.7 18.7,47.9" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="23.6" cy="46" r="4" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="1.6"/>
+    <path d="M21.9,46 L23.1,47.2 L25.5,44.6" fill="none" stroke="#E32643" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="41.8" cy="41.8" r="4.5" fill="#B4CCF0" fill-opacity="0.18" stroke="#B4CCF0" stroke-width="1.6"/>
+    <path d="M45.2,45.2 L48.6,48.6" fill="none" stroke="#B4CCF0" stroke-width="1.9" stroke-linecap="round"/>
   </g>
 </svg>

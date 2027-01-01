@@ -44,6 +44,11 @@
 | Заголовок пересадки | Шеврон, аэропорт и фактический запас времени | MetroFold | .autoLink summary |
 | Пояснение пересадки | Расчётный минимум, причина и источник | estimateConnectionMct, fl_mct_line | estimateMct, connectionLabels |
 | Визовое предупреждение | Отдельное уведомление по транзиту или въезду | VisaRules, AutoTransferCard | .transferVisa, .visaPill |
+| Кнопка посадочного (Variant B) | Стеклянная пилюля в тоне ливреи с мини-QR рядом с «Детали ›» | FlightListActions.kt, PassengerShortcuts, BlurredMiniQrBadge | app.mjs, .passActionBtn, .passMiniQr |
+| Подпись кодшера | Строка фактического перевозчика «↳ Выполняется …» в шапке рейса | FlightPresentation.kt, operatingCarrierSubtitle | agent.mjs, .codeshareLine |
+| Событие поездки (мультимодал) | Отель, поезд, автобус, трансфер, авто, активность, страховка | TripEvents.kt, TripEventsSection.kt, TripEventCard | trip-events.mjs, #tripEventsList, .tripEventCard |
+| Режим «Таксисту» | Полноэкранная крупная карточка названия и адреса на местном языке | TripEventsSection.kt, TaxiDriverDialog | trip-events.mjs, openTaxiDialog, .taxiDlg |
+| Офлайн-просмотр брони | Безопасный просмотр сохранённого HTML/EML/PDF без сети и скриптов | TripEventsSection.kt, OfflineHtmlDocDialog, openLocalTripDocument | trip-events.mjs, openOfflineTripDoc, .offlineDocDlg |
 | Детали рейса | Карта, самолёт, погода, история | FlightDetailsDialog, FlightMap | .flightExtra |
 
 **Пример по экрану VKO → IST → CDG.** Общая рамка — группа. TK410 и TK1825 — две карточки рейсов. Между ними одна карточка пересадки. 7 ч 55 мин — интервал между рейсами. 60 мин — оценка минимального времени пересадки. Предупреждение о визах обсуждается отдельно от расчёта времени.
@@ -79,7 +84,10 @@
 | Миниатюра кода | Код в составе карточки | BarcodePreviewBox | pass-code.mjs |
 | Полноэкранный код | Увеличенный код для сканирования | AccessCodeDialog, FullScreenBoardingPassDialog | #passViewer, pass-code.mjs |
 | Сканер | Чтение кода камерой | BoardingPassScannerDialog | wallet.mjs |
-| Карта бизнес-зала | Быстрый доступ к коду программы | LoungeQuickTile | wallet.mjs |
+| Авиабилеты | Брони перелётов, номера билетов и багаж | TicketsSection | #ticketsSection |
+| Карты бизнес-залов | Хранение и показ кода программы | WalletTab, LoungeQuickTile | wallet.mjs |
+| Другие билеты и брони | Транспорт, отели, авто, программы лояльности, полисы, документы и eSIM | TravelWalletSection | #otherTicketsSection |
+| Погода по прилёту в талоне | График температуры/осадков и световой день аэропорта прилёта + 1 строка вылета | WalletTab.kt, BoardingPassRoute, HourlyOutlookStrip | airport-card.mjs, renderPassArrivalWeather |
 | Архив талонов | Завершённые перелёты и экспорт | WalletTab | wallet.mjs |
 
 У самого талона отдельно называем **фон**, **градиент**, **акцентную полосу**, **логотип**, **номер рейса**, **маршрут**, **имя пассажира**, **место**, **выход**, **время посадки** и **область кода**. Панель под талоном можно менять отдельно от его лицевой стороны.
@@ -129,3 +137,25 @@
 - Для проверки указываем платформу, язык, светлую или тёмную тему, форму Clean или Soft и размер шрифта.
 
 В Android общие элементы находятся в [UiKit.kt](../app/src/main/java/com/skyguard/flight/ui/UiKit.kt) и [Metro.kt](../app/src/main/java/com/skyguard/flight/ui/Metro.kt), оформление — в [ui/theme](../app/src/main/java/com/skyguard/flight/ui/theme). В Web ориентиры — [index.html](../skyguard-web/index.html), [style.css](../skyguard-web/style.css) и [theme.js](../skyguard-web/theme.js). Названия в этом словаре служат для обсуждения и не меняют надписи в приложении.
+
+## Статус рейса · 4.0.42
+
+| Компонент | Назначение | Реализация |
+|---|---|---|
+| Капсула рейса | Самая узкая системная строка с выходом и местом | Android LiveChipRotation и formatLiveChipText. На Web персональное место в общую ссылку не передаётся |
+| Значок этапа | Посадка, полёт, снижение, багаж | Android FlightLiveNotifications и ic_stat_boarding. На Web этап обозначен текстом в showTracking |
+| Актуальность рейса | Отдельно состояние сети и время получения статуса | LiveStatus.kt, FlightFreshnessAndGrouping.kt, agent.mjs |
+| Погода в статусе | Описание словами и температура в аэропорту текущего этапа | liveWords, liveWeatherWords |
+| Счётчик SkyLink | Локальный расход и редактируемый предел запросов за 30 дней | SettingsHub.kt, RequestBudgetInterceptor.kt, sources.mjs, api-client.mjs |
+
+## Детали рейса и аэропорта · волны C, A и B
+
+| Компонент | Содержание и границы |
+|---|---|
+| Панель VariFlight | Две кнопки в личных деталях рейса либо зарубежного аэропорта. Каждая операция запускается отдельно. |
+| Подсказка к прилёту | Один совет по прогнозу на час прилёта. Рядом отдельно показывается время наблюдения METAR. |
+| Вид из иллюминатора | Расчётное событие на дуге маршрута и сторона при определённом направлении. |
+| Смена часового пояса | Город, часы прилёта и разница с городом вылета в момент прилёта. |
+| Профиль полёта | Высота и скорость. Одна точка даёт число, промежутки без наблюдений остаются пустыми. |
+| Входящий борт | Карта сохранённого рейса, который прибывает в аэропорт вылета на том же самолёте. |
+| Новый самолёт | Меньше года со дня первого полёта, подтверждённого полной датой. |

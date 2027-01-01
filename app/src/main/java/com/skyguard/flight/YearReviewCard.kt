@@ -153,16 +153,16 @@ internal fun renderYearReviewBitmap(data: YearReviewData, portrait9x16: Boolean)
     val h = if (portrait9x16) 1920 else 1080
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
-    val bgTop = android.graphics.Color.parseColor("#07111F")
-    val bgMid = android.graphics.Color.parseColor("#0F2442")
-    val bgBot = android.graphics.Color.parseColor("#081527")
-    val accent = android.graphics.Color.parseColor("#38BDF8")
-    val accent2 = android.graphics.Color.parseColor("#A855F7")
-    val gold = android.graphics.Color.parseColor("#FBBF24")
-    val white = android.graphics.Color.WHITE
-    val soft = android.graphics.Color.parseColor("#94A3B8")
-    val cardFill = android.graphics.Color.parseColor("#142640")
-    val cardStroke = android.graphics.Color.parseColor("#25436B")
+    val bgTop = android.graphics.Color.parseColor("#0B0C0E")
+    val bgMid = android.graphics.Color.parseColor("#121418")
+    val bgBot = android.graphics.Color.parseColor("#0D0F12")
+    val accent = android.graphics.Color.parseColor("#D6DBE3")
+    val accent2 = android.graphics.Color.parseColor("#969EA9")
+    val gold = android.graphics.Color.parseColor("#F5C86E")
+    val white = android.graphics.Color.parseColor("#F2F4F7")
+    val soft = android.graphics.Color.parseColor("#969EA9")
+    val cardFill = android.graphics.Color.parseColor("#15171B")
+    val cardStroke = android.graphics.Color.parseColor("#272B33")
 
     // Background gradient
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -170,23 +170,23 @@ internal fun renderYearReviewBitmap(data: YearReviewData, portrait9x16: Boolean)
     }
     c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
 
-    // Subtle radial sky glow
+    // Subtle radial platinum glow
     val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(w * 0.85f, h * 0.16f, w * 0.7f, android.graphics.Color.argb(65, 56, 189, 248), 0, Shader.TileMode.CLAMP)
+        shader = RadialGradient(w * 0.85f, h * 0.16f, w * 0.65f, android.graphics.Color.argb(26, 214, 219, 227), 0, Shader.TileMode.CLAMP)
     }
     c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glowPaint)
 
-    // Top rainbow/sky accent strip (Metro 0px)
+    // Top hairline platinum-gold accent strip
     val stripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(accent, accent2, gold), null, Shader.TileMode.CLAMP)
     }
-    c.drawRect(0f, 0f, w.toFloat(), 14f, stripPaint)
+    c.drawRect(0f, 0f, w.toFloat(), 8f, stripPaint)
 
     // Decorative flight arcs in background
     val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3f
-        color = android.graphics.Color.argb(36, 56, 189, 248)
+        strokeWidth = 2f
+        color = android.graphics.Color.argb(26, 214, 219, 227)
     }
     val arcPath = Path().apply {
         moveTo(-40f, h * 0.72f)

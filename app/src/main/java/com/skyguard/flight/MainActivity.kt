@@ -130,8 +130,35 @@ class MainActivity : ComponentActivity() {
             ?.trim()
             ?.lowercase()
             .orEmpty()
-        val displayNameLooksPkPass = BarcodeCodec.queryDisplayName(this, uri)
-            ?.endsWith(".pkpass", ignoreCase = true) == true
+        val displayName = BarcodeCodec.queryDisplayName(this, uri)
+        val displayNameLooksPkPass = displayName?.endsWith(".pkpass", ignoreCase = true) == true
+        val isBookingEmailOrHtml = mime in setOf("text/html", "message/rfc822") ||
+            displayName?.endsWith(".html", ignoreCase = true) == true ||
+            displayName?.endsWith(".htm", ignoreCase = true) == true ||
+            displayName?.endsWith(".eml", ignoreCase = true) == true
+        if (isBookingEmailOrHtml) {
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val events = TripDocumentParser.parseDocumentBytes(bytes, displayName, mime)
+                    if (events.isNotEmpty()) {
+                        events.forEach { ev ->
+                            TripEventStore.upsert(applicationContext, ev)
+                            TripEventStore.saveDocBytes(applicationContext, ev.id, bytes, displayName, mime)
+                        }
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            viewModel.selectTab(AppTab.FLIGHTS)
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                tr("Добавлено броней: %1\$d", "Imported bookings: %1\$d").format(java.util.Locale.ROOT, events.size),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+            }
+            return null
+        }
         val isPkPass = mime == PkPassImport.MIME_TYPE ||
             (mime in setOf("", "application/octet-stream", "application/zip", "*/*") && displayNameLooksPkPass)
         val supported = isPkPass || mime == "application/pdf" || mime.startsWith("image/")

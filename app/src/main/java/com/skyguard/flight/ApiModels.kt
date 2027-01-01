@@ -97,6 +97,7 @@ data class AdbFidsItemDto(
     @Transient val receivedAt: Long? = null,
     val yandexThreadUid: String? = null,
     @Transient val fromAeroBoard: Boolean = false,
+    @Transient val fromVariFlightBoard: Boolean = false,
     val callSign: String? = null,
     val status: String? = null,
     val codeshareStatus: String? = null,
@@ -158,7 +159,7 @@ interface AeroDataBoxApi {
 
 // ===================== airplanes.live (ADS-B) =====================
 
-data class AirplanesLiveResponse(val ac: List<AdsbAircraftDto>? = null)
+data class AirplanesLiveResponse(val ac: List<AdsbAircraftDto>? = null, val now: Double? = null)
 
 data class AdsbAircraftDto(
     val hex: String? = null,
@@ -200,7 +201,7 @@ interface AdsbLolApi {
 }
 
 interface AdsbFiApi {
-    @GET("v2/reg/{reg}")
+    @GET("v2/registration/{reg}")
     suspend fun byRegistration(@Path("reg") reg: String): Response<AirplanesLiveResponse>
 
     @GET("v2/hex/{hex}")

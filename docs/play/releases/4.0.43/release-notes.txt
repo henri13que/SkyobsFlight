@@ -1,0 +1,18 @@
+<ru-RU>
+Подключайте SkyLink для уточнения статуса рейса, выхода на посадку и ленты багажа. В разделе «Источники и подключение» видно, какие сервисы работают бесплатно и где нужен ключ. Можно отключать источники по отдельности, сохраняя ключи, и менять лимит SkyLink. Сократили повторные запросы к AeroDataBox.
+</ru-RU>
+<en-US>
+Connect SkyLink for flight status, gate and baggage belt updates. Sources and setup shows which services are free and which need a key. Turn individual sources off without deleting your keys and adjust your SkyLink limit. We also reduced repeat requests to AeroDataBox.
+</en-US>
+<de-DE>
+Mit SkyLink können Sie Flugstatus, Gate und Gepäckband prüfen. Unter „Datenquellen und Einrichtung“ sehen Sie, welche Dienste kostenlos sind und wo Sie einen Schlüssel benötigen. Sie können einzelne Quellen ausschalten, ohne Schlüssel zu löschen, und das SkyLink-Limit ändern. AeroDataBox wird seltener abgefragt.
+</de-DE>
+<es-ES>
+Conecta SkyLink para consultar el estado del vuelo, la puerta de embarque y la cinta de equipaje. En «Fuentes y configuración» puedes ver qué servicios son gratuitos y cuáles requieren clave. Desactiva fuentes sin borrar sus claves y ajusta el límite de SkyLink. Hemos reducido las consultas repetidas a AeroDataBox.
+</es-ES>
+<hr>
+Povežite SkyLink za provjeru statusa leta, izlaza za ukrcaj i trake za prtljagu. U odjeljku „Izvori i postavljanje” pogledajte koje su usluge besplatne i za koje je potreban ključ. Isključite pojedine izvore bez brisanja ključeva i prilagodite ograničenje za SkyLink. Smanjili smo broj ponovljenih upita za AeroDataBox.
+</hr>
+<sr>
+Повежите SkyLink за проверу статуса лета, излаза за укрцавање и траке за пртљаг. У одељку „Извори и повезивање“ погледајте које су услуге бесплатне и за које је потребан кључ. Искључите поједине изворе без брисања кључева и прилагодите ограничење за SkyLink. Смањили смо број поновљених упита за AeroDataBox.
+</sr>

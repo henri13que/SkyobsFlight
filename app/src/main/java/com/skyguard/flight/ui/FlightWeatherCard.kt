@@ -33,6 +33,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.material3.TextButton
+import com.skyguard.flight.AirportEntry
+import java.time.LocalTime
+import java.time.ZoneId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +92,7 @@ internal fun parseOutlookPoints(lines: List<String>): List<OutlookPoint> = lines
 internal fun FlightWeatherCard(
     flight: TrackedFlight,
     now: Long,
+    onOpenAirport: ((AirportEntry) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val hasArr = flight.arrWeather != null || !flight.arrivalOutlook.isNullOrEmpty()
@@ -207,6 +214,32 @@ internal fun FlightWeatherCard(
             OutlookCurveChart(points)
         }
 
+        // Unified airport daylight timeline (arrival/departure with flight time marker)
+        val activeAirport = walletAirport(code)
+        if (activeAirport != null) {
+            val eventZone = (activePoint?.effectiveTimeZoneId ?: activeAirport.timeZoneId)?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+            val eventLocalTime: LocalTime? = activePoint?.expectedInstant?.let { inst ->
+                eventZone?.let { inst.atZone(it).toLocalTime() }
+            }
+            val eventClock = eventLocalTime?.toString()?.take(5)
+            DaylightTimelineBar(
+                iata = activeAirport.iata,
+                timeZoneId = activePoint?.effectiveTimeZoneId ?: activeAirport.timeZoneId,
+                latitude = activeAirport.lat,
+                longitude = activeAirport.lon,
+                highlightTime = eventLocalTime,
+                highlightLabel = eventClock,
+            )
+            if (onOpenAirport != null) {
+                TextButton(
+                    onClick = { onOpenAirport(activeAirport) },
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(tr("Подробнее · %1\$s ›", "Full weather · %1\$s ›").format(java.util.Locale.ROOT, activeAirport.iata))
+                }
+            }
+        }
+
         // Collapsible technical METAR & source attribution
         MetroFold(
             title = tr("Источники и METAR", "Sources & METAR"),
@@ -238,8 +271,47 @@ private fun WeatherTabPill(label: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
+internal fun buildArrivalHourlyPoints(
+    hourly: com.skyguard.flight.OpenMeteoHourly?,
+    targetDate: String?,
+    arrivalHour: Int?,
+): List<OutlookPoint> {
+    val times = hourly?.time.orEmpty()
+    if (times.isEmpty()) return emptyList()
+    val temps = hourly?.temperature.orEmpty()
+    val precips = hourly?.precipitationProbability.orEmpty()
+    val winds = hourly?.windSpeed.orEmpty()
+    data class Row(val idx: Int, val date: String, val hour: Int, val clock: String)
+    val rows = times.mapIndexedNotNull { idx, iso ->
+        val tIdx = iso.indexOf('T')
+        if (tIdx < 10 || iso.length < tIdx + 6) return@mapIndexedNotNull null
+        val d = iso.substring(0, 10)
+        val clk = iso.substring(tIdx + 1, tIdx + 6)
+        val h = clk.substring(0, 2).toIntOrNull() ?: return@mapIndexedNotNull null
+        Row(idx, d, h, clk)
+    }
+    if (rows.isEmpty()) return emptyList()
+    val dayRows = targetDate?.let { d -> rows.filter { it.date == d } }.orEmpty().ifEmpty { rows.take(24) }
+    val selected = if (arrivalHour != null) {
+        val center = dayRows.minByOrNull { kotlin.math.abs(it.hour - arrivalHour) }
+        val cPos = dayRows.indexOf(center).coerceAtLeast(0)
+        val start = (cPos - 2).coerceIn(0, (dayRows.size - 5).coerceAtLeast(0))
+        dayRows.subList(start, (start + 5).coerceAtMost(dayRows.size))
+    } else {
+        val step = (dayRows.size / 5).coerceAtLeast(1)
+        dayRows.filterIndexed { i, _ -> i % step == 0 }.take(5)
+    }
+    return selected.mapNotNull { r ->
+        val temp = temps.getOrNull(r.idx)?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() } ?: return@mapNotNull null
+        val precip = precips.getOrNull(r.idx)?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt().coerceIn(0, 100) } ?: 0
+        val wind = winds.getOrNull(r.idx)?.takeIf(Double::isFinite)?.let { kotlin.math.round(it).toInt() }
+        val isArr = arrivalHour != null && kotlin.math.abs(r.hour - arrivalHour) == selected.minOf { kotlin.math.abs(it.hour - arrivalHour) }
+        OutlookPoint(r.clock, temp, precip, wind, isArr, "${r.clock} ${if (temp > 0) "+$temp" else "$temp"}°C")
+    }
+}
+
 @Composable
-private fun HourlyOutlookStrip(points: List<OutlookPoint>) {
+internal fun HourlyOutlookStrip(points: List<OutlookPoint>) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -291,37 +363,42 @@ private fun HourlyOutlookStrip(points: List<OutlookPoint>) {
 }
 
 @Composable
-private fun OutlookCurveChart(points: List<OutlookPoint>) {
+internal fun OutlookCurveChart(points: List<OutlookPoint>) {
     val lineColor = SkyTheme.colors.warn
-    val barColor = SkyTheme.colors.accent.copy(alpha = 0.4f)
+    val barColor = SkyTheme.colors.accent.copy(alpha = 0.45f)
     val arrivalDot = MaterialTheme.colorScheme.primary
     val baseLine = SkyTheme.colors.muted.copy(alpha = 0.25f)
+    val warmArgb = lineColor.toArgb()
+    val coolArgb = arrivalDot.toArgb()
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(82.dp)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         val w = size.width
         val h = size.height
+        val padTop = 16.dp.toPx()
+        val padBot = 16.dp.toPx()
+        val plotH = (h - padTop - padBot).coerceAtLeast(18f)
         val minT = points.minOf { it.tempC }.toFloat()
         val maxT = points.maxOf { it.tempC }.toFloat()
         val span = (maxT - minT).coerceAtLeast(2f)
         val step = if (points.size > 1) w / (points.size - 1) else w
 
         // Baseline
-        drawLine(baseLine, Offset(0f, h - 2f), Offset(w, h - 2f), strokeWidth = 1.5f)
+        drawLine(baseLine, Offset(0f, h - padBot), Offset(w, h - padBot), strokeWidth = 1.5f)
 
         // Precipitation bars underneath
         val barW = (step * 0.28f).coerceIn(6f, 18f)
         points.forEachIndexed { idx, pt ->
             if (pt.precipPct > 0) {
                 val cx = idx * step
-                val bh = (pt.precipPct / 100f) * (h * 0.45f)
+                val bh = (pt.precipPct / 100f) * (plotH * 0.65f)
                 drawRoundRect(
                     color = barColor,
-                    topLeft = Offset((cx - barW / 2f).coerceIn(0f, w - barW), h - bh - 2f),
+                    topLeft = Offset((cx - barW / 2f).coerceIn(0f, w - barW), h - padBot - bh),
                     size = Size(barW, bh),
                     cornerRadius = CornerRadius(4f, 4f),
                 )
@@ -332,7 +409,7 @@ private fun OutlookCurveChart(points: List<OutlookPoint>) {
         val coords = points.mapIndexed { idx, pt ->
             val x = idx * step
             val norm = (pt.tempC - minT) / span
-            val y = h * 0.72f - norm * (h * 0.56f)
+            val y = padTop + (1f - norm) * plotH
             Offset(x, y)
         }
         val path = Path().apply {
@@ -353,6 +430,35 @@ private fun OutlookCurveChart(points: List<OutlookPoint>) {
                 color = if (isArr) arrivalDot else lineColor,
                 radius = if (isArr) 7.5f else 5f,
                 center = pt,
+            )
+        }
+
+        // Label high & low extremes directly on the curve
+        val extPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 10.5.sp.toPx()
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        val maxIdx = points.indices.maxByOrNull { points[it].tempC }
+        val minIdx = points.indices.minByOrNull { points[it].tempC }
+        if (maxIdx != null) {
+            val t = points[maxIdx].tempC
+            extPaint.color = warmArgb
+            drawContext.canvas.nativeCanvas.drawText(
+                "${if (t > 0) "+$t" else "$t"}°",
+                coords[maxIdx].x.coerceIn(16f, w - 16f),
+                (coords[maxIdx].y - 6.dp.toPx()).coerceAtLeast(10.sp.toPx()),
+                extPaint,
+            )
+        }
+        if (minIdx != null && minIdx != maxIdx) {
+            val t = points[minIdx].tempC
+            extPaint.color = coolArgb
+            drawContext.canvas.nativeCanvas.drawText(
+                "${if (t > 0) "+$t" else "$t"}°",
+                coords[minIdx].x.coerceIn(16f, w - 16f),
+                (coords[minIdx].y + 13.dp.toPx()).coerceAtMost(h - 2.dp.toPx()),
+                extPaint,
             )
         }
     }

@@ -29,7 +29,7 @@
   function apply() {
     const next = resolve(), changed = root.dataset.theme !== next
     root.dataset.theme = next
-    const color = next === 'dark' ? '#0B1221' : '#F2F5FA'
+    const color = next === 'dark' ? '#0E1014' : '#F7F8FA'
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', color)
     paintTelegram(color)
     syncPickers()

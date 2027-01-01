@@ -800,3 +800,43 @@ Object.assign(BOT_PACK["es"], {
   "Flight": "Vuelo",
   "Ask the airline for the new arrival airport.": "Consulta el nuevo aeropuerto de llegada con la aerolínea."
 })
+
+// 4.0.37 Telegram Inline widget (@SkyObsBot)
+Object.assign(BOT_PACK["hr"], {"Open flight lookup in SkyObs": "Otvori pretragu leta u SkyObs", "Open SkyObs": "Otvori SkyObs"})
+Object.assign(BOT_PACK["bs"], {"Open flight lookup in SkyObs": "Otvori pretragu leta u SkyObs", "Open SkyObs": "Otvori SkyObs"})
+Object.assign(BOT_PACK["cnr-Latn"], {"Open flight lookup in SkyObs": "Otvori pretragu leta u SkyObs", "Open SkyObs": "Otvori SkyObs"})
+Object.assign(BOT_PACK["cnr-Cyrl"], {"Open flight lookup in SkyObs": "Отвори претрагу лета у SkyObs", "Open SkyObs": "Отвори SkyObs"})
+Object.assign(BOT_PACK["sr-Latn"], {"Open flight lookup in SkyObs": "Otvori pretragu leta u SkyObs", "Open SkyObs": "Otvori SkyObs"})
+Object.assign(BOT_PACK["sr"], {"Open flight lookup in SkyObs": "Отвори претрагу лета у SkyObs", "Open SkyObs": "Отвори SkyObs"})
+Object.assign(BOT_PACK["de"], {"Open flight lookup in SkyObs": "Flugsuche in SkyObs öffnen", "Open SkyObs": "SkyObs öffnen"})
+Object.assign(BOT_PACK["es"], {"Open flight lookup in SkyObs": "Abrir búsqueda de vuelo en SkyObs", "Open SkyObs": "Abrir SkyObs"})
+
+// 4.0.37 Pre-5h brief & aircraft alert
+Object.assign(BOT_PACK["hr"], {"Pre-departure summary": "Sažetak prije polaska", "Aircraft: ": "Zrakoplov: "})
+Object.assign(BOT_PACK["bs"], {"Pre-departure summary": "Sažetak prije polaska", "Aircraft: ": "Avion: "})
+Object.assign(BOT_PACK["cnr-Latn"], {"Pre-departure summary": "Sažetak prije polaska", "Aircraft: ": "Avion: "})
+Object.assign(BOT_PACK["cnr-Cyrl"], {"Pre-departure summary": "Сажетак прије поласка", "Aircraft: ": "Авион: "})
+Object.assign(BOT_PACK["sr-Latn"], {"Pre-departure summary": "Sažetak pre polaska", "Aircraft: ": "Avion: "})
+Object.assign(BOT_PACK["sr"], {"Pre-departure summary": "Сажетак пре поласка", "Aircraft: ": "Авион: "})
+Object.assign(BOT_PACK["de"], {"Pre-departure summary": "Übersicht vor Abflug", "Aircraft: ": "Flugzeug: "})
+Object.assign(BOT_PACK["es"], {"Pre-departure summary": "Resumen antes de la salida", "Aircraft: ": "Aeronave: "})
+
+// 4.0.37 Calm-alert reassurance line
+Object.assign(BOT_PACK["hr"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Pratim vaš let — prikvačena kartica ažurira se sama, javit ću se pri važnim promjenama."})
+Object.assign(BOT_PACK["bs"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Pratim vaš let — prikačena kartica se ažurira sama, javit ću se pri važnim promjenama."})
+Object.assign(BOT_PACK["cnr-Latn"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Pratim vaš let — prikačena kartica se ažurira sama, javiću se pri važnim promjenama."})
+Object.assign(BOT_PACK["cnr-Cyrl"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Пратим ваш лет — прикачена картица се ажурира сама, јавићу се при важним промјенама."})
+Object.assign(BOT_PACK["sr-Latn"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Pratim vaš let — zakačena kartica se ažurira sama, javiću se pri važnim promenama."})
+Object.assign(BOT_PACK["sr"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Пратим ваш лет — закачена картица се ажурира сама, јавићу се при важним променама."})
+Object.assign(BOT_PACK["de"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Ich verfolge deinen Flug — die angepinnte Karte aktualisiert sich automatisch, bei wichtigen Änderungen melde ich mich."})
+Object.assign(BOT_PACK["es"], {"Tracking your flight — the pinned card updates automatically, I will message you on important changes.": "Sigo tu vuelo — la tarjeta fijada se actualiza sola, te avisaré si hay cambios importantes."})
+
+// 4.0.37 Rosaviatsia arrival closure alert
+Object.assign(BOT_PACK["hr"], {"Arriving flight: ": "Dolazni let: "})
+Object.assign(BOT_PACK["bs"], {"Arriving flight: ": "Dolazni let: "})
+Object.assign(BOT_PACK["cnr-Latn"], {"Arriving flight: ": "Dolazni let: "})
+Object.assign(BOT_PACK["cnr-Cyrl"], {"Arriving flight: ": "Долазни лет: "})
+Object.assign(BOT_PACK["sr-Latn"], {"Arriving flight: ": "Dolazni let: "})
+Object.assign(BOT_PACK["sr"], {"Arriving flight: ": "Долазни лет: "})
+Object.assign(BOT_PACK["de"], {"Arriving flight: ": "Ankommender Flug: "})
+Object.assign(BOT_PACK["es"], {"Arriving flight: ": "Vuelo de llegada: "})

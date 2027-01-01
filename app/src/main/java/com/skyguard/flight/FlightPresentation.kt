@@ -43,6 +43,7 @@ internal fun Context.durationText(minutes: Int): String {
 internal fun Context.airportAssignmentDetails(evidence: AirportAssignmentEvidence?, zoneId: String?, now: Long): String {
     val source = when (evidence?.source) {
         AirportAssignmentSource.AERODATABOX -> "AeroDataBox"
+        AirportAssignmentSource.SKYLINK -> "SkyLink"
         AirportAssignmentSource.OAG -> OAG_SOURCE
         AirportAssignmentSource.VARIFLIGHT -> "VariFlight"
         AirportAssignmentSource.AVIATIONSTACK -> "AviationStack"
@@ -235,8 +236,24 @@ internal fun Context.flightHeaderRoute(flight: TrackedFlight): String? =
 internal fun Context.localizedAirportName(point: FlightEndpoint?): String? =
     point?.let { AviationRegistry.findAirport(it.iata, it.icao, it.airportName)?.displayName(uiLocale()) ?: internationalName(it.airportName, it.iata, it.icao) }
 
+internal fun rossiyaDisplayName(locale: Locale): String {
+    val carrier = AviationRegistry.findAirline("FV")
+    return (if (locale.language == "ru") carrier?.nameRu else carrier?.nameEn)
+        ?.takeIf(String::isNotBlank) ?: "Rossiya Airlines"
+}
+
 internal fun Context.localizedAirline(flight: TrackedFlight): String? =
-    carrierLabel(carrierPrefix(flight.flightNumber), flight.airlineName)
+    if (FlightIdentity.rossiyaLeg(flight.flightNumber) != null) rossiyaDisplayName(uiLocale())
+    else carrierLabel(carrierPrefix(flight.flightNumber), flight.airlineName)
+
+internal fun operatingCarrierSubtitle(flight: TrackedFlight): String? {
+    val opCode = flight.operatingCarrierIata?.trim()?.uppercase()?.takeIf(String::isNotBlank) ?: return null
+    val marketing = carrierPrefix(flight.flightNumber)?.uppercase()
+    if (opCode == marketing) return null
+    if (opCode in setOf("FV", "SDM") && FlightIdentity.rossiyaLeg(flight.flightNumber) != null) return null
+    val name = carrierLabel(opCode, null)?.takeIf(String::isNotBlank) ?: opCode
+    return "↳ " + tr("Выполняется %1\$s", "Operated by %1\$s").format(java.util.Locale.ROOT, name)
+}
 
 internal fun Context.localizedAircraftAge(flight: TrackedFlight): String? {
     if (uiLocale().language != "en") return flight.ageLabel

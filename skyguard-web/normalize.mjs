@@ -51,6 +51,12 @@ export function parseFlights(raw,filter={},updated=Date.now()){
       checkIn:clean(s?.departure?.checkInCounter),baggage:diverted?'':clean(s?.arrival?.baggage),
       departureTerminal:terminalOf(s?.departure?.actualTerminal??d.terminal),gate:clean(s?.departure?.gate??d.gate),terminal:diverted?'':terminalOf(s?.arrival?.actualTerminal??a.terminal),
       dep:event(s?.departure??d,false),arr:diverted?undefined:event(s?.arrival??a,true)}
+    const cs=clean(s?.callSign??x.callSign??x.callsign,9)
+    if(/^[A-Z0-9]{2,8}$/.test(cs))row.operationalCallsign=cs
+    const op=clean(x.operatingCarrier?.iata??x.operatingAirline?.iata,3)
+    if(/^[A-Z0-9]{2}$/.test(op))row.operatingCarrier=op
+    const opNumber=clean(x.operatingFlightNumber,8)
+    if(opNumber)row.operatingNumber=op&&/^\d/.test(opNumber)?op+opNumber:opNumber
     const key=[number,from,to,departure].join('/')
     result.set(key,mergeFacts(result.get(key),row))
   }
@@ -59,6 +65,12 @@ export function parseFlights(raw,filter={},updated=Date.now()){
 export function mergeFacts(old,row){
   if(!old||old.from!==row.from||old.to!==row.to||old.departure!==row.departure||canonical(old.number)!==canonical(row.number))return row
   const next={...old,...row}
+  const regKey=v=>clean(v).replace(/-/g,'')
+  if(row.registration&&old.registration&&regKey(row.registration)!==regKey(old.registration)){
+    for(const k of ['hex','trackedHex','signal','lat','lon','skySource','airborne','heading','altitudeM','speedKmh','onGround','approx','operationalCallsign','callsign','aircraftModeS']){
+      if(row[k]==null)delete next[k]
+    }
+  }
   const unknownIncoming=!row.status||row.status==='Статус не получен'||row.status==='Статус не передан'
   for(const k of ['arr','dep']){
     if(k==='arr'&&row.status==='Изменён маршрут'){delete next.arr;continue}
@@ -75,8 +87,24 @@ export function mergeFacts(old,row){
   for(const k of ['gate','departureTerminal','checkIn','registration','baggage']){
     if(!row[k]&&!(k==='registration'&&row.model&&old.model&&row.model!==old.model)&&!(k==='baggage'&&row.status==='Изменён маршрут'))next[k]=old[k]||''
   }
-  if(row.status==='Статус не получен'&&old.status)next.status=old.status
-  if(next.arr?.actual&&!['У гейта','Приземлился'].includes(next.status))next.status='Прибыл'
+  if(unknownIncoming&&old.status)next.status=old.status
+  // Guard against lifecycle regression from incomplete/lagging secondary providers (Android parity).
+  const isCrit=s=>s==='Отменён'||s==='Изменён маршрут'
+  const isArrivedStatus=s=>s==='Приземлился'||s==='У гейта'||s==='Прибыл'
+  const isAirborneStatus=s=>s==='В полёте'||s==='Отход от гейта'
+  const isPreDepStatus=s=>s==='По расписанию'||s==='Ожидается'||s==='Посадка'||s==='Задержан'
+  if(!isCrit(next.status)){
+    if((old.arr?.actual||isArrivedStatus(old.status))&&!isArrivedStatus(next.status)){
+      next.status=old.status
+    }else if((next.dep?.actual||isAirborneStatus(old.status))&&isPreDepStatus(next.status)){
+      next.status=isAirborneStatus(old.status)?old.status:'В полёте'
+    }else if(old.status==='Посадка'&&(next.status==='По расписанию'||next.status==='Ожидается')){
+      const oldDep=old.dep?.time||old.departure||0
+      const newDep=next.dep?.time||next.departure||0
+      if(!(oldDep&&newDep&&newDep-oldDep>=20*60000))next.status=old.status
+    }
+  }
+  if(next.arr?.actual&&!['У гейта','Приземлился','Прибыл'].includes(next.status)&&!isCrit(next.status))next.status='Прибыл'
   return next
 }
 export function oagQuery(input){

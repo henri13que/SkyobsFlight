@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_line">#00A8FF</color>
-    <color name="brand_name">#00A8FF</color>
+    <color name="brand_line">#0E62C7</color>
+    <color name="brand_name">#5B3CE8</color>
+    <color name="pro_primary">#12203A</color>
+    <color name="pro_c1">#D92B4B</color>
+    <color name="pro_c2">#D97706</color>
+    <color name="pro_c3">#059669</color>
+    <color name="pro_c4">#0E62C7</color>
+    <color name="pro_c5">#7C3AED</color>
 </resources>

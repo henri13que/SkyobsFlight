@@ -2,8 +2,10 @@ package com.skyguard.flight.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.Icons
@@ -57,28 +59,99 @@ internal fun FlightOptions(flight: TrackedFlight, onDelete: () -> Unit) {
 }
 
 @Composable
-internal fun PassengerShortcuts(flight: TrackedFlight, passes: List<BoardingPass>, open: (String, Int) -> Unit) {
+private fun BlurredMiniQrBadge(tint: Color) {
+    androidx.compose.foundation.Canvas(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+            .background(tint.copy(alpha = 0.16f))
+            .padding(3.5.dp),
+    ) {
+        val u = size.width / 5f
+        val r = androidx.compose.ui.geometry.CornerRadius(u * 0.35f)
+        // Stylized soft 3-corner QR finders + micro data modules
+        val finder = tint.copy(alpha = 0.78f)
+        val soft = tint.copy(alpha = 0.42f)
+        drawRoundRect(finder, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Size(u * 2f, u * 2f), r)
+        drawRoundRect(finder, androidx.compose.ui.geometry.Offset(u * 3f, 0f), androidx.compose.ui.geometry.Size(u * 2f, u * 2f), r)
+        drawRoundRect(finder, androidx.compose.ui.geometry.Offset(0f, u * 3f), androidx.compose.ui.geometry.Size(u * 2f, u * 2f), r)
+        drawRoundRect(soft, androidx.compose.ui.geometry.Offset(u * 2.3f, u * 2.3f), androidx.compose.ui.geometry.Size(u * 1.2f, u * 1.2f), r)
+        drawRoundRect(soft, androidx.compose.ui.geometry.Offset(u * 3.8f, u * 3.6f), androidx.compose.ui.geometry.Size(u * 1.2f, u * 1.4f), r)
+    }
+}
+
+@Composable
+internal fun PassengerShortcuts(
+    flight: TrackedFlight,
+    passes: List<BoardingPass>,
+    open: (String, Int) -> Unit,
+    brandBg: Color? = null,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+) {
     val options = remember(flight, passes) { flight.passOptions(passes) }
     if (options.isEmpty()) return
     var choose by remember(flight.id) { mutableStateOf(false) }
-    Button(
-        onClick = {
-            val only = options.singleOrNull()
-            if (only == null) choose = true else open(only.passId, only.segment)
-        },
-        shape = androidx.compose.material3.MaterialTheme.shapes.small,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(if (options.size == 1) R.string.sg_show_pass else R.string.sg_pick_pass))
+    val sky = SkyTheme.colors
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val tintBase = brandBg?.takeUnless { isDark && it.luminance() < 0.04f } ?: sky.accent
+    val pillBg = tintBase.copy(alpha = if (isDark) 0.22f else 0.12f)
+    val pillBorder = tintBase.copy(alpha = if (isDark) 0.44f else 0.30f)
+    val pillInk = if (isDark) MaterialTheme.colorScheme.onSurface else if (tintBase.luminance() < 0.35f) tintBase else sky.heading
+    val onlyPass = options.singleOrNull()?.let { opt ->
+        passes.firstOrNull { it.id == opt.passId }?.forSegment(opt.segment)
     }
-    DropdownMenu(choose, onDismissRequest = { choose = false }) {
-        options.forEachIndexed { index, option ->
-            val pass = passes.first { it.id == option.passId }.forSegment(option.segment)
-            DropdownMenuItem(
-                text = { Text(listOfNotNull(pass.passengerName, pass.seat).joinToString(" · ")
-                    .ifBlank { stringResource(R.string.ui_boarding_pass) + " " + (index + 1) }) },
-                onClick = { choose = false; open(option.passId, option.segment) },
-            )
+    val seatRaw = onlyPass?.seat?.takeIf(String::isNotBlank)
+    val seatConfirmedWindow = seatRaw != null && com.skyguard.flight.SeatHint.isConfirmedWindowSeat(seatRaw, flight.effectiveAircraftModel)
+    val label = if (options.size == 1) {
+        listOfNotNull(tr("Талон", "Pass"), seatRaw).joinToString(" · ")
+    } else {
+        stringResource(R.string.sg_pick_pass) + " · ×${options.size}"
+    }
+    Box(modifier) {
+        Surface(
+            onClick = {
+                val only = options.singleOrNull()
+                if (only == null) choose = true else open(only.passId, only.segment)
+            },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            color = pillBg,
+            contentColor = pillInk,
+            border = androidx.compose.foundation.BorderStroke(0.85.dp, pillBorder),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                BlurredMiniQrBadge(tint = pillInk)
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (seatConfirmedWindow) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_seat_porthole),
+                        contentDescription = tr("Иллюминатор", "Window seat"),
+                        tint = pillInk.copy(alpha = 0.85f),
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+        DropdownMenu(choose, onDismissRequest = { choose = false }) {
+            options.forEachIndexed { index, option ->
+                val pass = passes.first { it.id == option.passId }.forSegment(option.segment)
+                DropdownMenuItem(
+                    text = { Text(listOfNotNull(pass.passengerName, pass.seat).joinToString(" · ")
+                        .ifBlank { stringResource(R.string.ui_boarding_pass) + " " + (index + 1) }) },
+                    onClick = { choose = false; open(option.passId, option.segment) },
+                )
+            }
         }
     }
 }
@@ -105,13 +178,21 @@ internal fun CompactFlight(
     val number = displayFlightNumber(flight.flightNumber)
     val route = context.flightHeaderRoute(flight)
     val headerBrush = remember(brand) { brand?.headerBrush() }
+    val glowBrush = remember(brand, sky) {
+        brand?.background?.let { bg ->
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(bg.copy(alpha = 0.09f), Color.Transparent),
+                endY = 180f,
+            )
+        }
+    }
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onOpen),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = sky.card),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (featured) sky.outline else sky.line),
+        border = androidx.compose.foundation.BorderStroke(0.7.dp, (if (featured) sky.outline else sky.line).copy(alpha = 0.55f)),
     ) {
-        Column {
+        Column(if (glowBrush != null) Modifier.background(glowBrush) else Modifier) {
             CompositionLocalProvider(LocalContentColor provides headerFg) {
                 Row(
                     Modifier.fillMaxWidth()
@@ -145,13 +226,23 @@ internal fun CompactFlight(
                         tint = headerFg,
                         onBrand = if (brand != null) headerFg else null,
                         transparentLightStrip = brand == null,
+                        forceKnockout = brand?.knockoutLogo,
+                        brandBg = brand?.background,
                     )
-                    Text(
-                        listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = headerFg,
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            listOfNotNull(number.takeIf(String::isNotBlank), route).joinToString(" · "),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = headerFg,
+                        )
+                        operatingCarrierSubtitle(flight)?.let { opLine ->
+                            Text(
+                                opLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = headerFg.copy(alpha = 0.84f),
+                            )
+                        }
+                    }
                     if (onDelete != null) FlightOptions(flight, onDelete)
                 }
             }
@@ -194,12 +285,45 @@ internal fun CompactFlight(
                     }
                 }
                 AirspaceBriefRow(flight, airspace, now)
-                if (onPass != null && flight.status?.isFinal != true && !flight.hasLandedAtDestination(now)) {
-                    PassengerShortcuts(flight, passes, onPass)
-                }
-                if (featured) {
-                    OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
-                        Text(tr("Детали рейса", "Flight details"))
+                val showPassPill = onPass != null && flight.status?.isFinal != true && !flight.hasLandedAtDestination(now) &&
+                    remember(flight, passes) { flight.passOptions(passes).isNotEmpty() }
+                if (showPassPill || featured) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showPassPill && onPass != null) {
+                            PassengerShortcuts(
+                                flight = flight,
+                                passes = passes,
+                                open = onPass,
+                                brandBg = brand?.background,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (featured) {
+                            Surface(
+                                onClick = onOpen,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                contentColor = sky.heading,
+                                border = androidx.compose.foundation.BorderStroke(0.75.dp, sky.line),
+                                modifier = (if (showPassPill) Modifier else Modifier.fillMaxWidth()).heightIn(min = 42.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = (if (showPassPill) tr("Детали", "Details") else tr("Детали рейса", "Flight details")) + " ›",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (flight.hasLandedAtDestination(now)) {

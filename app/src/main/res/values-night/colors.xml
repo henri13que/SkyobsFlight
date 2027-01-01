@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="skyguard_bg_primary">#0B101C</color>
-    <color name="widget_bg">#121A2A</color>
-    <color name="widget_track">#26324F</color>
-    <color name="widget_accent">#4CC3FF</color>
-    <color name="widget_good">#4ADE80</color>
-    <color name="widget_muted">#8FA3BF</color>
-    <color name="widget_text">#EAF4FF</color>
-    <color name="widget_on_tone">#070B14</color>
-    <color name="brand_line">#7ED6FF</color>
-    <color name="brand_name">#4CC3FF</color>
-    <color name="brand_detail">#EAF4FF</color>
+    <color name="skyguard_bg_primary">#0E1014</color>
+    <color name="widget_bg">#171A20</color>
+    <color name="widget_track">#2A2F3A</color>
+    <color name="widget_accent">#E2E6EE</color>
+    <color name="widget_good">#82C4A5</color>
+    <color name="widget_muted">#B0B8C5</color>
+    <color name="widget_text">#F6F7F9</color>
+    <color name="widget_on_tone">#0E1014</color>
+    <color name="brand_line">#B4CCF0</color>
+    <color name="brand_name">#E2E6EE</color>
+    <color name="brand_detail">#FFFFFF</color>
+    <color name="brand_route">#5A94E8</color>
+    <color name="brand_accent">#E32643</color>
 </resources>

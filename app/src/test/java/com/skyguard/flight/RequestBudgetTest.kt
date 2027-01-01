@@ -17,6 +17,27 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class RequestBudgetTest {
+    @Test fun actualSkyBalanceAndSeparateProviderCounters() {
+        val budget = RequestBudgetInterceptor(MemoryPreferences(), MemoryPreferences())
+        val http = OkHttpClient.Builder().addInterceptor(budget).addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").header("X-Rate-Limit-Remaining", "3996")
+                .body("{}".toResponseBody()).build()
+        }.build()
+        http.newCall(Request.Builder().url("https://opensky-network.org/api/states/all").build()).execute().close()
+        listOf("variflight_api", "variflight_mcp", "variflight_mcp", "variflight_status", "variflight_search", "variflight_health",
+            "air-quality-api.open-meteo.com", "api.open-meteo.com").forEach(budget::recordExternalRequest)
+        val rows = budget.monthlyQuotaRows().associateBy { it.key }
+        assertEquals(4L, rows.getValue("opensky_states").used)
+        assertEquals(2L, rows.getValue("variflight_mcp").used)
+        assertEquals(1L, rows.getValue("variflight_api").used)
+        if (!Edition.play) assertEquals(2L, rows.getValue("variflight_search").used)
+        assertTrue("Open-Meteo · AQI" in budget.summary())
+        budget.setQuotaSettings("variflight_api", 500, 23, 15)
+        budget.recordExternalRequest("variflight_api")
+        assertEquals(24L, budget.monthlyQuotaRows().first { it.key == "variflight_api" }.used)
+    }
+
     @Test fun openSkyApiAndProxyHaveSeparateDailyCountsAndNoSharedCache() {
         val budget = RequestBudgetInterceptor(MemoryPreferences(), MemoryPreferences())
         val count = AtomicInteger()

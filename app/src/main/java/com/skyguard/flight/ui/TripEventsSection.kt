@@ -1,0 +1,547 @@
+package com.skyguard.flight.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.webkit.WebView
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import com.skyguard.flight.*
+import com.skyguard.flight.ui.theme.SkyTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.time.LocalDate
+
+@Composable
+internal fun TripEventCard(
+    event: TripEvent,
+    onDelete: () -> Unit,
+    onShowTaxi: () -> Unit,
+    onOpenDoc: (File, String?) -> Unit,
+) {
+    val context = LocalContext.current
+    val kind = event.eventKind
+    val sky = SkyTheme.colors
+    val docFile = remember(event.id, event.docFileName) { TripEventStore.findDocFile(context, event.id) }
+
+    SectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+            ) {
+                Text(
+                    text = "${kind.glyph} ${kind.label()}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            event.confirmationCode?.takeIf(String::isNotBlank)?.let { pnr ->
+                Surface(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("PNR", pnr))
+                        Toast.makeText(context, tr("Код скопирован", "Code copied"), Toast.LENGTH_SHORT).show()
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                ) {
+                    Text(
+                        text = "PNR · $pnr",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Outlined.DeleteOutline,
+                    contentDescription = tr("Удалить бронь", "Delete booking"),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        Text(
+            text = event.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = sky.heading,
+        )
+
+        val d1 = uiDate(event.startDate) ?: event.startDate
+        val d2 = event.endDate?.let { uiDate(it) ?: it }
+        val nights = event.nightsCount()
+        val dateText = buildString {
+            append(listOfNotNull(d1, event.startTime).joinToString(" "))
+            if (!d2.isNullOrBlank() || !event.endTime.isNullOrBlank()) {
+                append(" → ")
+                append(listOfNotNull(d2?.takeIf { it != d1 }, event.endTime).joinToString(" "))
+            }
+            if (nights != null) {
+                append(" · ")
+                append(tr("Ночей: %1\$d", "Nights: %1\$d").format(java.util.Locale.ROOT, nights))
+            }
+        }
+        Text(
+            text = dateText,
+            style = MaterialTheme.typography.bodySmall,
+            color = sky.muted,
+        )
+
+        if (!event.fromStation.isNullOrBlank() && !event.toStation.isNullOrBlank()) {
+            Text(
+                text = "${event.fromStation} → ${event.toStation}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = sky.heading,
+            )
+        }
+
+        val chips = listOfNotNull(
+            event.trainNumber?.takeIf(String::isNotBlank),
+            event.coach?.takeIf(String::isNotBlank)?.let { "${tr("Вагон", "Coach")} $it" },
+            event.seat?.takeIf(String::isNotBlank)?.let { "${tr("Место", "Seat")} $it" },
+            if (event.direct == true) tr("Прямой", "Direct") else null,
+            event.roomOrDetails?.takeIf(String::isNotBlank),
+            event.provider?.takeIf(String::isNotBlank),
+        )
+        if (chips.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                chips.forEach { chip ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+                    ) {
+                        Text(
+                            chip,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        event.address?.takeIf(String::isNotBlank)?.let { addr ->
+            Text(addr, style = MaterialTheme.typography.bodySmall, color = sky.muted)
+        }
+
+        val hasTaxi = kind == TripEventKind.HOTEL && (!event.address.isNullOrBlank() || !event.localAddress.isNullOrBlank() || !event.localTitle.isNullOrBlank())
+        val hasMap = (event.lat != null && event.lon != null) || !event.address.isNullOrBlank()
+        if (hasTaxi || hasMap || docFile != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (hasTaxi) {
+                    FilledTonalButton(
+                        onClick = onShowTaxi,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("\uD83D\uDE95 " + tr("Таксисту", "Show to taxi"), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (hasMap) {
+                    OutlinedButton(
+                        onClick = {
+                            val uri = if (event.lat != null && event.lon != null) {
+                                Uri.parse("geo:${event.lat},${event.lon}?q=${event.lat},${event.lon}(${Uri.encode(event.title)})")
+                            } else {
+                                Uri.parse("geo:0,0?q=${Uri.encode(listOfNotNull(event.title, event.address).joinToString(", "))}")
+                            }
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.75.dp, sky.line),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("\uD83D\uDCCD " + tr("Карта", "Map"), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (docFile != null) {
+                    OutlinedButton(
+                        onClick = { onOpenDoc(docFile, event.docMime) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.75.dp, sky.line),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        val docLabel = if (kind == TripEventKind.HOTEL) tr("Ваучер", "Voucher") else tr("Билет", "Ticket")
+                        Text("\uD83D\uDCC4 $docLabel", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TaxiDriverDialog(event: TripEvent, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val mainTitle = event.localTitle?.takeIf(String::isNotBlank) ?: event.title
+    val mainAddress = event.localAddress?.takeIf(String::isNotBlank) ?: event.address.orEmpty()
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 8.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    tr("Покажите этот экран водителю", "Show this screen to the driver"),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = mainTitle,
+                    fontSize = 26.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (mainTitle != event.title) {
+                    Text(event.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (mainAddress.isNotBlank()) {
+                    Text(
+                        text = mainAddress,
+                        fontSize = 20.sp,
+                        lineHeight = 27.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (!event.localAddress.isNullOrBlank() && !event.address.isNullOrBlank() && event.localAddress != event.address) {
+                    Text(event.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    if (mainAddress.isNotBlank()) {
+                        OutlinedButton(onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Address", "$mainTitle, $mainAddress"))
+                            Toast.makeText(context, tr("Скопировано", "Copied"), Toast.LENGTH_SHORT).show()
+                        }) {
+                            Text(tr("Скопировать адрес", "Copy address"))
+                        }
+                    }
+                    Button(onClick = onDismiss) {
+                        Text(tr("Закрыть", "Close"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OfflineHtmlDocDialog(title: String, html: String, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Outlined.Close, tr("Закрыть", "Close"))
+                    }
+                }
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = false
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.blockNetworkLoads = true
+                            loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+internal fun openLocalTripDocument(
+    context: Context,
+    file: File,
+    mime: String?,
+    onShowHtml: (String, String) -> Unit,
+) {
+    val isPdf = file.extension.equals("pdf", true) || mime?.contains("pdf", true) == true
+    if (isPdf) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            Toast.makeText(context, tr("Не удалось открыть PDF.", "Could not open PDF."), Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+    val raw = runCatching { file.readText(StandardCharsets.UTF_8) }.getOrDefault("")
+    val content = if (file.extension.equals("eml", true) || mime?.contains("rfc822", true) == true) {
+        TripDocumentParser.decodeEmlToHtmlOrText(raw)
+    } else raw
+    val safeHtml = if (content.contains("<html", true) || content.contains("<body", true) || content.contains("<div", true)) {
+        content
+    } else {
+        "<html><body style='font-family:sans-serif;padding:16px;white-space:pre-wrap'>" +
+            android.text.TextUtils.htmlEncode(content) +
+            "</body></html>"
+    }
+    onShowHtml(file.name, safeHtml)
+}
+
+@Composable
+internal fun AddTripEventDialog(
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var kind by remember { mutableStateOf(TripEventKind.HOTEL) }
+    var title by remember { mutableStateOf("") }
+    var startDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var endDate by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var localAddress by remember { mutableStateOf("") }
+    var roomOrDetails by remember { mutableStateOf("") }
+    var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingName by remember { mutableStateOf<String?>(null) }
+    var pendingMime by remember { mutableStateOf<String?>(null) }
+    var importHint by remember { mutableStateOf<String?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+                    val name = BarcodeCodec.queryDisplayName(context, uri) ?: "booking"
+                    val mime = context.contentResolver.getType(uri)
+                    Triple(bytes, name, mime)
+                }.getOrNull()
+            } ?: return@launch
+            val (bytes, name, mime) = loaded
+            val parsed = withContext(Dispatchers.Default) {
+                TripDocumentParser.parseDocumentBytes(bytes, name, mime)
+            }
+            if (parsed.size > 1) {
+                parsed.forEach { ev ->
+                    TripEventStore.upsert(context, ev)
+                    TripEventStore.saveDocBytes(context, ev.id, bytes, name, mime)
+                }
+                Toast.makeText(
+                    context,
+                    tr("Добавлено броней: %1\$d", "Imported bookings: %1\$d").format(java.util.Locale.ROOT, parsed.size),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                onSaved()
+                onDismiss()
+                return@launch
+            }
+            pendingBytes = bytes
+            pendingName = name
+            pendingMime = mime
+            val single = parsed.firstOrNull()
+            if (single != null) {
+                kind = single.eventKind
+                title = single.title
+                startDate = single.startDate
+                endDate = single.endDate.orEmpty()
+                confirmation = single.confirmationCode.orEmpty()
+                address = single.address.orEmpty()
+                roomOrDetails = single.roomOrDetails.orEmpty()
+                importHint = tr("Прикреплено локально: %1\$s", "Attached locally: %1\$s").format(java.util.Locale.ROOT, name)
+            } else {
+                importHint = tr("Бронирования в файле не распознаны. Поля можно заполнить вручную.", "No bookings recognized in this file. You can fill in the fields manually.")
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Отель / Поезд / Бронь", "Hotel / Train / Booking")) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    tr("Разбирается локально на устройстве · никуда не отправляется", "Parsed locally on device · never uploaded"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilledTonalButton(
+                    onClick = { picker.launch(arrayOf("text/html", "message/rfc822", "application/pdf", "text/plain", "*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.Outlined.UploadFile, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Импорт HTML / EML / PDF", "Import HTML / EML / PDF"))
+                }
+                importHint?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TripEventKind.entries.forEach { k ->
+                        FilterChip(
+                            selected = kind == k,
+                            onClick = { kind = k },
+                            label = { Text("${k.glyph} ${k.label()}") },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(tr("Название или отель", "Title or hotel name")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = startDate,
+                        onValueChange = { startDate = it },
+                        label = { Text(tr("Дата заезда", "Check-in date")) },
+                        placeholder = { Text("YYYY-MM-DD") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = endDate,
+                        onValueChange = { endDate = it },
+                        label = { Text(tr("Дата выезда", "Check-out date")) },
+                        placeholder = { Text("YYYY-MM-DD") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedTextField(
+                    value = confirmation,
+                    onValueChange = { confirmation = it },
+                    label = { Text(tr("Код брони / PIN", "Confirmation / PIN")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text(tr("Адрес", "Address")) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = localAddress,
+                    onValueChange = { localAddress = it },
+                    label = { Text(tr("Название или адрес на местном языке (для такси)", "Local name or address (for taxi)")) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = roomOrDetails,
+                    onValueChange = { roomOrDetails = it },
+                    label = { Text(tr("Номер / детали", "Room / details")) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = title.isNotBlank() && startDate.matches(Regex("""\d{4}-\d{2}-\d{2}""")),
+                onClick = {
+                    val ev = TripEvent(
+                        kind = kind.wire,
+                        title = title.trim(),
+                        startDate = startDate.trim(),
+                        endDate = endDate.trim().takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}""")) },
+                        confirmationCode = confirmation.trim().takeIf(String::isNotBlank),
+                        address = address.trim().takeIf(String::isNotBlank),
+                        localAddress = localAddress.trim().takeIf(String::isNotBlank),
+                        roomOrDetails = roomOrDetails.trim().takeIf(String::isNotBlank),
+                        docFileName = pendingName,
+                        docMime = pendingMime,
+                    )
+                    TripEventStore.upsert(context, ev)
+                    pendingBytes?.let { bytes ->
+                        TripEventStore.saveDocBytes(context, ev.id, bytes, pendingName, pendingMime)
+                    }
+                    Toast.makeText(context, tr("Бронь сохранена", "Booking saved"), Toast.LENGTH_SHORT).show()
+                    onSaved()
+                    onDismiss()
+                },
+            ) { Text(tr("Сохранить", "Save")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+        },
+    )
+}

@@ -89,11 +89,11 @@ internal fun PassControls(pass: BoardingPass, flight: TrackedFlight?) {
         }
         val changes = pass.passDifferences(flight)
         if (changes.isNotEmpty()) {
-            Text(stringResource(R.string.sg_mismatch), color = MaterialTheme.colorScheme.error,
+            Text(stringResource(R.string.sg_mismatch), color = MaterialTheme.colorScheme.tertiary,
                 style = MaterialTheme.typography.labelLarge)
             changes.forEach { (field, values) ->
                 Text(stringResource(R.string.sg_difference, stringResource(field), values.first, values.second),
-                    style = MaterialTheme.typography.bodyMedium)
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

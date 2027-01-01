@@ -87,6 +87,13 @@ export const WEB_DICT = {
 
 // Comprehensive RU -> EN phrase map for static HTML and dynamic DOM content.
 export const RU_TO_EN_EXACT = {
+  "Источники и подключение": "Sources and setup",
+  "Статус рейса, терминалы, выход, стойки и лента багажа.": "Flight status, terminals, gate, check-in desks and baggage belt.",
+  "Free — только для личного некоммерческого использования. Один запрос в секунду, 1 000 за 30 дней с первого запроса.": "Free is for personal, non-commercial use only. One request per second, 1,000 per 30 days from the first request.",
+  "Введите личный ключ Direct API, номер рейса и дату вылета.": "Enter your personal Direct API key, flight number and departure date.",
+  "Лимит на 30 дней": "30-day limit",
+  "Использовано на этом устройстве": "Used on this device",
+  "Лимит исчерпан или источник временно на паузе.": "Limit reached or source temporarily paused.",
   'Форма интерфейса': 'Interface shape',
   'Чёткие линии': 'Clean lines',
   'Мягкие формы': 'Soft curves',
@@ -210,6 +217,7 @@ export const RU_TO_EN_EXACT = {
   'Прогноз на 5 дней': '5-day forecast',
   'Карточка аэропорта': 'Airport card',
   'Официальное табло ↗': 'Official board ↗',
+  'Живое табло · VariFlight MCP': 'Live board · VariFlight MCP',
   'Открыть табло': 'Open board',
   'Маршрут': 'Directions',
   'Обзор': 'Overview',
@@ -616,10 +624,12 @@ function syncObserver(doc, lang) {
 // title / placeholder / aria-label attributes are matched after whitespace is collapsed.
 // The settings dialogs (UNTRANSLATED_DIALOGS) are translated by translateTree instead.
 export const STATIC_EN = {
+  "Источники и подключение": "Sources and setup",
   'Аэропорты': 'Airports',
   'Политика конфиденциальности': 'Privacy Policy',
   'Сообщить об ошибке': 'Report an issue',
   'Из брони': 'From booking',
+  'Отель / Поезд / Бронь': 'Hotel / Train / Booking',
   'Дневник полётов: рейсы, посадочные и статистика в одном месте. Без аккаунта и рекламы. Живой статус — по желанию.': 'Flight logbook: flights, boarding passes and stats in one place. No account, no ads. Live status is optional.',
   'Состав списка меняется в «Мой SkyObs». Зелёная галочка — ключ добавлен или не нужен.': 'The list changes in My SkyObs. Green check — key saved or not required.',
   // Header, footer, navigation
@@ -681,6 +691,7 @@ export const STATIC_EN = {
   'Вылеты': 'Departures',
   'Прилёты': 'Arrivals',
   'Другая дата': 'Another date',
+  'Живое табло · VariFlight MCP': 'Live board · VariFlight MCP',
   'Номер рейса, город или аэропорт': 'Flight number, city or airport',
   // Search
   'Поиск и табло': 'Search & boards',
@@ -1494,9 +1505,10 @@ export function cityLabel(catalog,code,lang=getWebLang()){
 }
 
 // A calendar date has no timezone. Never shift it when the device changes timezone.
-export function calendarDate(iso,lang=getWebLang()){
+export function calendarDate(iso,lang=getWebLang(),{compact=false}={}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return iso||''
   const day=new Date(iso+'T12:00:00Z')
   if(!Number.isFinite(day.valueOf())||day.toISOString().slice(0,10)!==iso)return iso
-  return new Intl.DateTimeFormat(intlLocale(lang),{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'UTC'}).format(day)
+  const format=compact ? {day:'numeric',month:'short'} : {year:'numeric',month:'2-digit',day:'2-digit'}
+  return new Intl.DateTimeFormat(intlLocale(lang),{...format,timeZone:'UTC'}).format(day)
 }

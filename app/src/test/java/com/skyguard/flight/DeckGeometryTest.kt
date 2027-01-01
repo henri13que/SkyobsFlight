@@ -19,6 +19,18 @@ class DeckGeometryTest {
         assertEquals(8 * 76f, deck.frontTop(1f))
     }
 
+    @Test fun tallExpandedRowsFitWithoutChangingTheCollapsedStack() {
+        val count = 5
+        val peek = 60f
+        val minimumStep = 152f
+        val tallRow = 211f
+        val deck = DeckGeometry(count, peek, minimumStep, tallRow)
+        val baseline = DeckGeometry(count, peek, minimumStep)
+        assertEquals(baseline.tops(count, 0f), deck.tops(count, 0f))
+        assertTrue(deck.tops(count, 1f).zipWithNext().all { (a, b) -> b - a >= tallRow })
+        assertEquals(0f, deck.tilt(2f, 1f), 0.001f)
+    }
+
     @Test fun everyCardMovesDownWhileTheDeckOpens() {
         val deck = DeckGeometry(8, 30f, 76f)
         for (step in 1..20) {

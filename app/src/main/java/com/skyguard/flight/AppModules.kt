@@ -15,14 +15,14 @@ internal fun visaScope() = tr("Только для граждан России",
 internal fun DocsProfile.showVisaHints() = visaAvailable() && enabled && "RU" in citizenships
 internal fun selectableModules() = Edition.modules.filter { it != AppModule.VISA || visaAvailable() }
 
-internal enum class AppModule { MAP, WEATHER, GUEST, LOGOS, YANDEX, SKY, OAG, VISA, ALERTS }
+internal enum class AppModule { MAP, WEATHER, GUEST, LOGOS, YANDEX, SKY, OAG, SKYLINK, VARIFLIGHT, VISA, ALERTS }
 
 /** Источники, которые можно проверить одним запросом из настроек. */
-internal enum class TrialSource { OAG, RAPID, YANDEX, VARIFLIGHT, ADSB }
+internal enum class TrialSource { OAG, RAPID, SKYLINK, YANDEX, VARIFLIGHT, VARIFLIGHT_MCP, ADSB }
 
 internal enum class ModulePreset(val modules: Set<AppModule>) {
     MINIMUM(emptySet()),
-    TRAVEL(setOf(AppModule.MAP, AppModule.WEATHER, AppModule.GUEST, AppModule.LOGOS, AppModule.OAG, AppModule.YANDEX, AppModule.SKY, AppModule.ALERTS)),
+    TRAVEL(setOf(AppModule.MAP, AppModule.WEATHER, AppModule.GUEST, AppModule.LOGOS, AppModule.OAG, AppModule.SKYLINK, AppModule.VARIFLIGHT, AppModule.YANDEX, AppModule.SKY, AppModule.ALERTS)),
     ALL(AppModule.entries.toSet());
 
     /** Состав набора в этой версии приложения. */
@@ -32,10 +32,12 @@ internal enum class ModulePreset(val modules: Set<AppModule>) {
 /** Ключи выключенного модуля остаются в памяти телефона, но в запросах не участвуют. */
 internal fun ApiKeys.forModules(on: Set<AppModule>, agent: Boolean): ApiKeys {
     var result = if (agent) this else copy(openSkyUseProxy = false, variFlightUseProxy = false)
+    if (AppModule.SKYLINK !in on) result = result.copy(skyLinkKey = "")
     if (AppModule.YANDEX !in on) result = result.copy(yandex = "")
     if (AppModule.OAG !in on) result = result.copy(
-        rapidApi = "", oagKey = "", oagConnectionsKey = "", oagMasterDataKey = "", oagEnabled = false, variFlightKey = "", variFlightUseProxy = false,
+        rapidApi = "", oagKey = "", oagConnectionsKey = "", oagMasterDataKey = "", oagEnabled = false,
     )
+    if (AppModule.VARIFLIGHT !in on) result = result.copy(variFlightKey = "", variFlightMcpKey = "", variFlightUseProxy = false)
     if (AppModule.SKY !in on) result = result.copy(openSkyLicenseConfirmed = false)
     return result
 }
@@ -59,7 +61,17 @@ internal object AppModules {
     fun observe(context: Context): StateFlow<Set<AppModule>> {
         if (!loaded) synchronized(this) {
             if (!loaded) {
-                state.value = parse(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY, null))
+                val settings = prefs(context)
+                val saved = settings.getStringSet(KEY, null)
+                // Until 4.0.40 VariFlight used the OAG toggle. Migrate exactly once.
+                val modules = parse(saved).let {
+                    if (!settings.contains("independent_vf") && AppModule.OAG in it) it + AppModule.VARIFLIGHT else it
+                }.let {
+                    if (!settings.contains("independent_skylink") && AppModule.OAG in it) it + AppModule.SKYLINK else it
+                }
+                if (!settings.contains("independent_vf") || !settings.contains("independent_skylink")) settings.edit()
+                    .putStringSet(KEY, modules.map { it.name }.toSet()).putBoolean("independent_vf", true).putBoolean("independent_skylink", true).apply()
+                state.value = modules
                 loaded = true
             }
         }
@@ -89,7 +101,7 @@ internal object AppModules {
     fun save(context: Context, modules: Set<AppModule>) {
         val own = modules - external
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putStringSet(KEY, own.map { it.name }.toSet()).apply()
+            .putStringSet(KEY, own.map { it.name }.toSet()).putBoolean("independent_vf", true).putBoolean("independent_skylink", true).apply()
         loaded = true
         state.value = own
     }

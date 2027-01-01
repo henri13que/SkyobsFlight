@@ -20,6 +20,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.layout.ContentScale
@@ -501,6 +503,7 @@ private fun AirportCard(
 @Composable
 fun FidsDialog(
     loadPilot: suspend (String, String, Boolean) -> com.skyguard.flight.FidsDirectionState,
+    loadVariFlightLive: (suspend (String, String, Boolean) -> com.skyguard.flight.FidsDirectionState)? = null,
     state: FidsState,
     tracked: List<com.skyguard.flight.TrackedFlight>,
     snackbar: androidx.compose.material3.SnackbarHostState,
@@ -516,11 +519,22 @@ fun FidsDialog(
     var pilot by remember(airport.iata, state.date, state.isDeparture) {
         mutableStateOf<com.skyguard.flight.FidsDirectionState?>(null)
     }
+    var vfLive by remember(airport.iata, state.date, state.isDeparture) {
+        mutableStateOf<com.skyguard.flight.FidsDirectionState?>(null)
+    }
     LaunchedEffect(airport.iata, state.date, state.isDeparture, pilot?.isLoading) {
         if (pilot?.isLoading == true) pilot = loadPilot(airport.iata, state.date, state.isDeparture)
     }
-    val direction = pilot?.takeIf { it.rows.isNotEmpty() } ?: state.selected
-    val usingPilot = direction !== state.selected
+    LaunchedEffect(airport.iata, state.date, state.isDeparture, vfLive?.isLoading) {
+        if (vfLive?.isLoading == true && loadVariFlightLive != null) {
+            vfLive = loadVariFlightLive(airport.iata, state.date, state.isDeparture)
+        }
+    }
+    val direction = vfLive?.takeIf { it.rows.isNotEmpty() }
+        ?: pilot?.takeIf { it.rows.isNotEmpty() }
+        ?: state.selected
+    val usingVfLive = vfLive != null && direction === vfLive
+    val usingPilot = pilot != null && direction === pilot
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val officialBoard = officialAirportBoardUrl(airport.iata, state.isDeparture)
@@ -557,7 +571,7 @@ fun FidsDialog(
                         title = {
                             SkyGuardBrandMark(
                                 screenTitle = stringResource(R.string.text_flight_board, airport.iata),
-                                subtitle = "${airport.displayCity(LocalContext.current.uiLocale())} · ${if (usingPilot) "AeroDataBox" else stringResource(R.string.ui_yandex_schedules)}",
+                                subtitle = "${airport.displayCity(LocalContext.current.uiLocale())} · ${if (usingPilot) "AeroDataBox" else direction.sourceLabel ?: stringResource(R.string.ui_yandex_schedules)}",
                             )
                         },
                         navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back)) } },
@@ -573,9 +587,37 @@ fun FidsDialog(
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 DateSelector(state.date, onDate, Modifier.padding(horizontal = 16.dp), zone)
-                if (usingPilot || com.skyguard.flight.pilotDay(airport.iata, System.currentTimeMillis(), zone) == state.date) {
+                val isBoardToday = remember(airport.iata, state.date, zone) {
+                    (com.skyguard.flight.AirportSunCalculator.localNowForAirport(zone)?.toLocalDate()?.toString() ?: com.skyguard.flight.today()) == state.date
+                }
+                if (loadVariFlightLive != null && (usingVfLive || (isBoardToday && state.selected.sourceLabel == null))) {
                     TextButton(
-                        onClick = { pilot = if (usingPilot) null else com.skyguard.flight.FidsDirectionState(isLoading = true) },
+                        onClick = {
+                            if (usingVfLive) {
+                                vfLive = null
+                            } else {
+                                pilot = null
+                                vfLive = com.skyguard.flight.FidsDirectionState(isLoading = true)
+                            }
+                        },
+                        enabled = vfLive?.isLoading != true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Text(when {
+                            usingVfLive -> com.skyguard.flight.tr("Вернуться к расписанию Яндекса", "Back to Yandex schedule")
+                            vfLive?.isLoading == true -> com.skyguard.flight.tr("Загружаем живое табло VariFlight MCP…", "Loading VariFlight MCP live board…")
+                            else -> com.skyguard.flight.tr("Живое табло · VariFlight MCP", "Live board · VariFlight MCP")
+                        })
+                    }
+                    vfLive?.error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
+                }
+                if (usingPilot || (!usingVfLive && com.skyguard.flight.pilotDay(airport.iata, System.currentTimeMillis(), zone) == state.date)) {
+                    TextButton(
+                        onClick = {
+                            vfLive = null
+                            pilot = if (usingPilot) null else com.skyguard.flight.FidsDirectionState(isLoading = true)
+                        },
                         enabled = pilot?.isLoading != true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.small,
@@ -630,7 +672,15 @@ fun FidsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!usingPilot && direction.rows.isNotEmpty()) {
+                    direction.fallbackNote?.let { note ->
+                        Text(
+                            note,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SkyTheme.colors.accent,
+                        )
+                    }
+                    if (!usingPilot && !usingVfLive && direction.sourceLabel == null && direction.rows.isNotEmpty()) {
                         YandexAttribution(direction.yandexCopyright, Modifier.padding(horizontal = 16.dp))
                     }
                 }
@@ -864,6 +914,7 @@ private fun FidsRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AirportDetailsDialog(
+    insightKeys: com.skyguard.flight.ApiKeys? = null,
     airport: AirportMonitorState,
     personal: AirportPersonal = AirportPersonal(),
     isFavorite: Boolean = false,
@@ -976,6 +1027,9 @@ fun AirportDetailsDialog(
                         }
                         if (mapsFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
+                }
+                if (airport.countryCode?.matches(Regex("[A-Z]{2}")) == true && airport.countryCode != "RU") item {
+                    InsightPanel(insightKeys, com.skyguard.flight.InsightTarget(station = airport.iata))
                 }
                 item {
                     Card(
@@ -1220,6 +1274,7 @@ fun AirportDetailsDialog(
                                         }
                                     }
                                 }
+                                DailyOverlayChart(airport.dailyForecast)
                                 val day = airport.dailyForecast[safeIndex]
                                 Surface(
                                     shape = MaterialTheme.shapes.small,
@@ -1275,36 +1330,187 @@ fun AirportDetailsDialog(
 }
 
 @Composable
+private fun DailyOverlayChart(days: List<com.skyguard.flight.DailyForecastItem>) {
+    val maxTemps = days.map { it.tempMax }
+    val minTemps = days.map { it.tempMin }
+    if (days.size < 2 || (maxTemps.all { it == null } && minTemps.all { it == null })) return
+    val warmColor = SkyTheme.colors.warn
+    val coolColor = MaterialTheme.colorScheme.primary
+    val rainColor = SkyTheme.colors.accent.copy(alpha = 0.42f)
+    val snowColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val labelWarmArgb = warmColor.toArgb()
+    val labelCoolArgb = coolColor.toArgb()
+    val labelRainArgb = SkyTheme.colors.accent.toArgb()
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .padding(top = 4.dp, bottom = 2.dp),
+    ) {
+        val w = size.width
+        val h = size.height
+        val padTop = 18.dp.toPx()
+        val padBot = 18.dp.toPx()
+        val plotH = (h - padTop - padBot).coerceAtLeast(16f)
+        val colW = w / days.size
+
+        // Day column dividers
+        for (i in 1 until days.size) {
+            val dx = i * colW
+            drawLine(dividerColor, Offset(dx, padTop * 0.5f), Offset(dx, h - padBot * 0.4f), strokeWidth = 1f)
+        }
+
+        // Precipitation bars (rain / snow)
+        val maxWater = days.maxOfOrNull { (it.rainMm ?: 0.0) + (it.snowCm ?: 0.0) * 1.2 }?.coerceAtLeast(4.0) ?: 4.0
+        val barW = (colW * 0.34f).coerceIn(8f, 22f)
+        val rainPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = labelRainArgb
+            textSize = 9.5.sp.toPx()
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        days.forEachIndexed { idx, d ->
+            val pct = (d.precipChance ?: 0).coerceIn(0, 100)
+            val water = (d.rainMm ?: 0.0) + (d.snowCm ?: 0.0) * 1.2
+            if (pct > 0 || water >= 0.2) {
+                val share = maxOf(pct / 100f * 0.65f, (water / maxWater).toFloat().coerceIn(0f, 1f) * 0.85f)
+                val bh = (share * plotH * 0.72f).coerceAtLeast(4f)
+                val cx = (idx + 0.5f) * colW
+                val isSnow = (d.snowCm ?: 0.0) >= 0.2
+                drawRoundRect(
+                    color = if (isSnow) snowColor else rainColor,
+                    topLeft = Offset(cx - barW / 2f, h - padBot - bh),
+                    size = Size(barW, bh),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f),
+                )
+                if (pct >= 15) {
+                    drawContext.canvas.nativeCanvas.drawText("$pct%", cx, h - 4.dp.toPx(), rainPaint)
+                }
+            }
+        }
+
+        val allVals = (maxTemps + minTemps).filterNotNull()
+        val hi = allVals.max().toFloat()
+        val lo = allVals.min().toFloat()
+        val span = (hi - lo).coerceAtLeast(3f)
+        fun yFor(t: Int): Float = padTop + (1f - (t - lo) / span) * plotH
+
+        val hiPts = days.mapIndexedNotNull { idx, d -> d.tempMax?.let { idx to Offset((idx + 0.5f) * colW, yFor(it)) } }
+        val loPts = days.mapIndexedNotNull { idx, d -> d.tempMin?.let { idx to Offset((idx + 0.5f) * colW, yFor(it)) } }
+
+        fun smoothPath(pts: List<Offset>): androidx.compose.ui.graphics.Path = androidx.compose.ui.graphics.Path().apply {
+            if (pts.isEmpty()) return@apply
+            moveTo(pts.first().x, pts.first().y)
+            for (i in 0 until pts.lastIndex) {
+                val p0 = pts[i]; val p1 = pts[i + 1]
+                val midX = (p0.x + p1.x) / 2f
+                cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+            }
+        }
+
+        if (hiPts.size >= 2 && loPts.size >= 2) {
+            val band = androidx.compose.ui.graphics.Path().apply {
+                addPath(smoothPath(hiPts.map { it.second }))
+                val rev = loPts.map { it.second }.reversed()
+                lineTo(rev.first().x, rev.first().y)
+                for (i in 0 until rev.lastIndex) {
+                    val p0 = rev[i]; val p1 = rev[i + 1]
+                    val midX = (p0.x + p1.x) / 2f
+                    cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                }
+                close()
+            }
+            drawPath(band, color = warmColor.copy(alpha = 0.12f))
+        }
+        if (hiPts.size >= 2) {
+            drawPath(smoothPath(hiPts.map { it.second }), color = warmColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.5f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        if (loPts.size >= 2) {
+            drawPath(smoothPath(loPts.map { it.second }), color = coolColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        hiPts.forEach { (_, p) -> drawCircle(warmColor, radius = 4f, center = p) }
+        loPts.forEach { (_, p) -> drawCircle(coolColor, radius = 3.5f, center = p) }
+
+        // Label global high & low extremes directly on the curves (WuDailyForecast style)
+        val extPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 11.sp.toPx()
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        hiPts.maxByOrNull { days[it.first].tempMax ?: Int.MIN_VALUE }?.let { (idx, pt) ->
+            val t = days[idx].tempMax ?: return@let
+            extPaint.color = labelWarmArgb
+            val txt = "${if (t > 0) "+$t" else "$t"}°"
+            drawContext.canvas.nativeCanvas.drawText(txt, pt.x.coerceIn(18f, w - 18f), (pt.y - 6.dp.toPx()).coerceAtLeast(11.sp.toPx()), extPaint)
+        }
+        loPts.minByOrNull { days[it.first].tempMin ?: Int.MAX_VALUE }?.let { (idx, pt) ->
+            val t = days[idx].tempMin ?: return@let
+            extPaint.color = labelCoolArgb
+            val txt = "${if (t > 0) "+$t" else "$t"}°"
+            drawContext.canvas.nativeCanvas.drawText(txt, pt.x.coerceIn(18f, w - 18f), (pt.y + 13.dp.toPx()).coerceAtMost(h - 3.dp.toPx()), extPaint)
+        }
+    }
+}
+
+@Composable
 private fun DaylightTimeline(airport: AirportMonitorState) {
-    var deviceTimeMillis by remember(airport.iata) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(airport.iata) {
+    DaylightTimelineBar(
+        iata = airport.iata,
+        timeZoneId = airport.timeZoneId,
+        latitude = airport.latitude,
+        longitude = airport.longitude,
+        fallbackSunrise = airport.sunrise,
+        fallbackSunset = airport.sunset,
+        fallbackDaylightMinutes = airport.daylightMinutes,
+        fallbackDaylightHours = airport.daylightHours,
+    )
+}
+
+@Composable
+internal fun DaylightTimelineBar(
+    iata: String,
+    timeZoneId: String?,
+    latitude: Double?,
+    longitude: Double?,
+    fallbackSunrise: String? = null,
+    fallbackSunset: String? = null,
+    fallbackDaylightMinutes: Int? = null,
+    fallbackDaylightHours: String? = null,
+    highlightTime: java.time.LocalTime? = null,
+    highlightLabel: String? = null,
+) {
+    var deviceTimeMillis by remember(iata) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(iata) {
         while (true) {
             delay(30.seconds)
             deviceTimeMillis = System.currentTimeMillis()
         }
     }
-    val airportNow = remember(deviceTimeMillis, airport.timeZoneId) {
+    val airportNow = remember(deviceTimeMillis, timeZoneId) {
         AirportSunCalculator.localNowForAirport(
-            airport.timeZoneId,
+            timeZoneId,
             ZonedDateTime.ofInstant(Instant.ofEpochMilli(deviceTimeMillis), ZoneId.systemDefault()),
         )
     }
-    val solarTimes = remember(airport.iata, airportNow?.toLocalDate(), airport.latitude, airport.longitude) {
-        if (airport.latitude != null && airport.longitude != null && airportNow != null) {
-            AirportSunCalculator.forDate(airport.latitude, airport.longitude, airportNow.toLocalDate(), airport.timeZoneId)
+    val solarTimes = remember(iata, airportNow?.toLocalDate(), latitude, longitude) {
+        if (latitude != null && longitude != null && airportNow != null) {
+            AirportSunCalculator.forDate(latitude, longitude, airportNow.toLocalDate(), timeZoneId)
         } else null
     }
-    val sunrise = solarTimes?.sunrise ?: airport.sunrise?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
-    val sunset = solarTimes?.sunset ?: airport.sunset?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
-    val daylight = solarTimes?.daylightMinutes?.let { uiDuration(it) } ?: airport.daylightMinutes?.let { uiDuration(it) } ?: airport.daylightHours
+    val sunrise = solarTimes?.sunrise ?: fallbackSunrise?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+    val sunset = solarTimes?.sunset ?: fallbackSunset?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+    val daylight = solarTimes?.daylightMinutes?.let { uiDuration(it) } ?: fallbackDaylightMinutes?.let { uiDuration(it) } ?: fallbackDaylightHours
     val progress = airportNow?.toLocalTime()?.toSecondOfDay()?.div(86_400f)
+    val highlightProgress = highlightTime?.toSecondOfDay()?.div(86_400f)
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val sunColor = MaterialTheme.colorScheme.tertiary
     val markerColor = MaterialTheme.colorScheme.primary
+    val eventColor = SkyTheme.colors.good
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.text_day_cycle, friendlyTimeZoneLabel(airport.timeZoneId, locale = LocalContext.current.uiLocale()) ?: stringResource(R.string.text_local_time)), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.text_day_cycle, friendlyTimeZoneLabel(timeZoneId, locale = LocalContext.current.uiLocale()) ?: stringResource(R.string.text_local_time)), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             airportNow?.let { Text(stringResource(R.string.text_time_now, it.toLocalTime().toString().take(5)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -1337,10 +1543,16 @@ private fun DaylightTimeline(airport: AirportMonitorState) {
                 drawLine(markerColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
                 drawCircle(markerColor, radius = 4.dp.toPx(), center = Offset(x, size.height / 2f))
             }
+            highlightProgress?.let { hp ->
+                val hx = (size.width * hp).coerceIn(0f, size.width)
+                drawLine(eventColor, Offset(hx, 0f), Offset(hx, size.height), strokeWidth = 2.2.dp.toPx())
+                drawCircle(eventColor, radius = 4.5.dp.toPx(), center = Offset(hx, size.height / 2f))
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("00:00", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             sunrise?.let { Text("☀↑ $it", fontSize = 12.sp, color = sunColor) }
+            highlightLabel?.let { Text("★ $it", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = eventColor) }
             sunset?.let { Text("☀↓ $it", fontSize = 12.sp, color = sunColor) }
             Text("24:00", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

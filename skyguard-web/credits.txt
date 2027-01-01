@@ -1,4 +1,5 @@
 SkyObs · airport and airline directory, compact web adaptation.
+Navigation icons QrCode2 and Domain (Outlined), adapted from Compose Material Icons to SVG. Copyright 2025 The Android Open Source Project. Apache License 2.0.
 Route outlines: Natural Earth 1:110m, public domain, simplified. https://naturalearthdata.com/
 SkyGuard Flight airport reference data
 

@@ -6,11 +6,11 @@ from zipfile import ZipFile, ZIP_DEFLATED
 web = Path(__file__).resolve().parent
 output = web.parent / "build" / "skyobs-pages.zip"
 output.parent.mkdir(exist_ok=True)
-assets = ("index.html","track.html","agent.mjs","track.mjs", "app.mjs", "style.css", "theme.js", "sw.js", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","airport-zones.mjs","api-client.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","favt.mjs","boarding-rules.mjs","baggage.mjs","i18n.mjs","i18n-texts.mjs","i18n-bcsm.mjs","i18n-de-es.mjs","bot-i18n.mjs","terms.mjs","wallet.mjs","mrz.mjs","visa.mjs","visa-rules.json","pass-enrich.mjs","qr.mjs","pdf417.mjs","pass-code.mjs","barcode-scan.mjs","jsqr.js","zxing.js","country-info.mjs","airport-card.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
+assets = ("index.html","track.html","agent.mjs","liveries-205.mjs","track.mjs", "app.mjs", "style.css", "theme.js", "sw.js", "model.mjs", "sources.mjs","journal.mjs","stats.mjs","builder.mjs","normalize.mjs","personal-api.mjs","airport-zones.mjs","api-client.mjs","feed-settings.mjs","routes.mjs","ics.mjs","skyobs-backup.mjs","live-extras.mjs","favt.mjs","boarding-rules.mjs","baggage.mjs","i18n.mjs","i18n-texts.mjs","i18n-bcsm.mjs","i18n-de-es.mjs","bot-i18n.mjs","terms.mjs","wallet.mjs","trip-events.mjs","mrz.mjs","visa.mjs","visa-rules.json","pass-enrich.mjs","qr.mjs","pdf417.mjs","pass-code.mjs","barcode-scan.mjs","jsqr.js","zxing.js","country-info.mjs","airport-card.mjs","catalog.json","credits.txt","icon.svg", "manifest.webmanifest")
 binary_assets = ('pdf.min.mjs', 'pdf.worker.min.mjs', 'ocr.mjs', 'ocr-worker.js', 'ocr-core.js', 'eng.traineddata.gz', 'rus.traineddata.gz', 'document-reader.mjs', "apple-touch-icon.png", "mulish_regular.ttf", "mulish_semibold.ttf", "mulish_bold.ttf", "source_serif_semibold.ttf")
 assert (web / 'normalize.mjs').read_bytes() == (web.parent / 'backend/flight/normalize.mjs').read_bytes()
 assert (web / 'visa-rules.json').read_bytes() == (web.parent / 'data/visa-rules.json').read_bytes()
-assert '1.0.2' in (web / 'index.html').read_text('utf8')
+assert '1.0.10' in (web / 'index.html').read_text('utf8')
 # Pages Direct Upload accepts a single Worker module. Bundle only local pure source files.
 def bundle(name):
     text = (web / name).read_text(encoding="utf8")
@@ -20,7 +20,7 @@ def bundle(name):
 
 worker = "\n".join(bundle(n) for n in ("normalize.mjs","airport-zones.mjs","personal-api.mjs","country-info.mjs","terms.mjs","bot-i18n.mjs","agent-api.mjs","favt.mjs","gateway.mjs"))
 assert worker.count('export default') == 1
-assert "siteVersion='1.0.2'" in worker
+assert "siteVersion='1.0.10'" in worker
 assert "personalVersion='0.7.5'" in worker
 asset_ver = hashlib.sha256(b"".join((web / n).read_bytes() for n in ("style.css", "theme.js", "app.mjs", "wallet.mjs", "agent.mjs", "track.mjs"))).hexdigest()[:8]
 with ZipFile(output, "w", ZIP_DEFLATED) as archive:
@@ -45,14 +45,14 @@ with ZipFile(output, "w", ZIP_DEFLATED) as archive:
     archive.writestr("_headers", """/*
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://telegram.org; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com https://tile.openstreetmap.org https://airport-data.com https://cdn.planespotters.net https://t.planespotters.net https://thumb.wikimedia.org https://upload.wikimedia.org https://cdn.jsdelivr.net https://pics.avs.io; connect-src 'self' https://api.open-meteo.com https://air-quality-api.open-meteo.com https://services.swpc.noaa.gov https://api.oag.com https://api.rasp.yandex-net.ru https://opensky-network.org https://aerodatabox.p.rapidapi.com https://api.adsb.lol https://opendata.adsb.fi https://api.planespotters.net; frame-src https://yandex.st https://yastatic.net https://rasp.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://telegram.org; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com https://tile.openstreetmap.org https://airport-data.com https://cdn.planespotters.net https://t.planespotters.net https://thumb.wikimedia.org https://upload.wikimedia.org https://cdn.jsdelivr.net https://pics.avs.io; connect-src 'self' https://api.open-meteo.com https://air-quality-api.open-meteo.com https://services.swpc.noaa.gov https://api.oag.com https://data.skylinkapi.com https://api.rasp.yandex-net.ru https://opensky-network.org https://aerodatabox.p.rapidapi.com https://api.adsb.lol https://opendata.adsb.fi https://api.planespotters.net; frame-src https://yandex.st https://yastatic.net https://rasp.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'self'
   Cache-Control: no-cache
 """)
 print(output)
 
 # Portable BYOK site for users preferring a gateway on the same computer.
 # Keep the file list explicit. Neither provider secrets nor bot configuration are included.
-portable = output.with_name("SkyObs-Web-1.0.2-local.zip")
+portable = output.with_name("SkyObs-Web-1.0.10-local.zip")
 with ZipFile(output) as site, ZipFile(portable, "w", ZIP_DEFLATED) as archive:
     for name in assets + binary_assets:
         archive.writestr(name, site.read(name))

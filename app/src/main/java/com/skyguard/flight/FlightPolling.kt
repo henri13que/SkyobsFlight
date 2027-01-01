@@ -69,6 +69,7 @@ internal data class FlightPollState(
     val scheduleAttemptedAt: Long = 0,
     val openSkyAttemptedAt: Long = 0,
     val oagAttemptedAt: Long = 0,
+    val skyLinkStages: Set<String>? = null,
 )
 
 internal fun TrackedFlight.hasLandedAtDestination(now: Long = System.currentTimeMillis()): Boolean {
@@ -87,7 +88,7 @@ internal object FlightPolling {
     const val MANUAL_COOLDOWN = 120_000L
     const val LANDING_TRIGGER_COOLDOWN = 180_000L
     const val APPROACH_WINDOW_BEFORE_ETA_MS = 35 * 60_000L
-    const val APPROACH_WINDOW_AFTER_ETA_MS = 20 * 60_000L
+    const val APPROACH_WINDOW_AFTER_ETA_MS = 60 * 60_000L
     val DISTANT_INTERVAL = TimeUnit.HOURS.toMillis(6)
 
     fun intervalMillis(flight: TrackedFlight, now: Long, manual: Boolean = false, economy: Boolean = Economy.on): Long? {
@@ -107,6 +108,7 @@ internal object FlightPolling {
             return TimeUnit.MINUTES.toMillis(if (arrival != null && arrival - now <= TimeUnit.HOURS.toMillis(1)) 10 else 30)
         }
         if (isDistant(flight, now)) return DISTANT_INTERVAL
+        if (detectTakeoffTrigger(flight, now)) return LANDING_TRIGGER_COOLDOWN
         return when {
             toDeparture == null -> TimeUnit.MINUTES.toMillis(30)
             toDeparture > TimeUnit.HOURS.toMillis(4) -> TimeUnit.HOURS.toMillis(2)
@@ -124,6 +126,7 @@ internal object FlightPolling {
             else -> TimeUnit.HOURS.toMillis(1)
         }
         if (isDistant(flight, now)) return TimeUnit.HOURS.toMillis(24)
+        if (detectTakeoffTrigger(flight, now)) return TimeUnit.MINUTES.toMillis(10)
         return when {
             toDeparture == null -> TimeUnit.HOURS.toMillis(2)
             toDeparture > TimeUnit.HOURS.toMillis(6) -> TimeUnit.HOURS.toMillis(6)
@@ -201,6 +204,28 @@ internal object FlightPolling {
     }
 
     /**
+     * Двухступенчатый триггер взлёта (OFF): бесплатный ADS-B замечает набор высоты
+     * рядом с аэропортом вылета в окне вылета и ускоряет подтверждающий вызов к OAG/AeroDataBox.
+     */
+    fun detectTakeoffTrigger(flight: TrackedFlight, now: Long): Boolean {
+        if (flight.hasDeparted(now) || flight.status?.isFinal == true) return false
+        val depLat = flight.departure?.effectiveLat ?: return false
+        val depLon = flight.departure?.effectiveLon ?: return false
+        val depMs = flight.departure?.expectedInstant?.toEpochMilli() ?: return false
+        if (now !in (depMs - TimeUnit.MINUTES.toMillis(30))..(depMs + TimeUnit.HOURS.toMillis(3))) return false
+        val obs = flight.routeObservation(now) ?: return false
+        if (now - obs.fetchedAt !in 0..POSITION_WINDOW_MS) return false
+        if (obs.source.contains("район приёмника", ignoreCase = true)) return false
+        if (obs.onGround == true) return false
+        val distKm = haversineKm(obs.lat, obs.lon, depLat, depLon)
+        if (distKm !in 4.0..140.0) return false
+        val fieldElevationM = flight.departure?.resolvedAirport?.elevationMeters ?: 0
+        val agl = obs.altitudeM?.let { it - fieldElevationM }
+        val speed = obs.speedKmh
+        return agl != null && agl >= 150 && speed != null && speed >= 180
+    }
+
+    /**
      * Двухступенчатый триггер посадки: бесплатный ADS-B замечает касание/снижение
      * рядом с аэропортом прилёта и запрашивает 1 подтверждающий вызов к OAG/AeroDataBox.
      */
@@ -209,6 +234,7 @@ internal object FlightPolling {
         val arrLat = flight.arrival?.effectiveLat ?: return false
         val arrLon = flight.arrival?.effectiveLon ?: return false
         val obs = flight.routeObservation(now) ?: return false
+        if (now - obs.fetchedAt !in 0..POSITION_WINDOW_MS) return false
         if (obs.source.contains("район приёмника", ignoreCase = true)) return false
         val distKm = haversineKm(obs.lat, obs.lon, arrLat, arrLon)
         if (obs.onGround == true && distKm <= 25.0) return true
@@ -230,6 +256,31 @@ internal object FlightPolling {
         return 2 * r * Math.asin(Math.sqrt(a.coerceIn(0.0, 1.0)))
     }
 
+    // Keep the original status and OpenSky schedules independent of ADS-B.
+    fun trackingInterval(flight: TrackedFlight, now: Long): Long {
+        val normal = openSkyIntervalMillis(flight, now)
+        if (normal == OVERDUE_SKY_INTERVAL) return normal
+        val attempt = flight.skyAttempt
+        val misses = attempt?.misses ?: 0
+        val live = flight.live?.takeUnless { it.receiverArea }
+        if (misses == 0 && live != null && now - live.fetchedAt in 0..POSITION_WINDOW_MS) return normal
+        val departedAt = (flight.departure?.actualInstant ?: flight.departure?.expectedInstant)?.toEpochMilli()
+        if (departedAt != null && now - departedAt in 0 until 300_000L && live?.openSky == null) return 30_000L
+        if (live == null) return normal
+        return minOf(normal, when (misses) {
+            1 -> 30_000L
+            2 -> 60_000L
+            3 -> 120_000L
+            else -> normal
+        })
+    }
+
+    fun nextSkyWake(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {
+        nextOpenSky(flight, state, now)?.let { return it }
+        val start = flight.departure?.expectedInstant?.toEpochMilli()?.minus(900_000L) ?: return null
+        return start.takeIf { it > now && nextOpenSky(flight, state, it) != null }
+    }
+
     fun nextOpenSky(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {
         if (flight.isDemo || flight.status?.isFinal == true || flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null
         val depBest = flight.departure?.actualInstant?.toEpochMilli() ?: flight.departure?.expectedInstant?.toEpochMilli()
@@ -243,7 +294,10 @@ internal object FlightPolling {
         }
         val last = maxOf(state.openSkyAttemptedAt,
             flight.live?.takeIf { it.source == OPEN_SKY_SOURCE }?.fetchedAt ?: 0L)
-        return if (last <= 0 || last > now) now else last + openSkyIntervalMillis(flight, now)
+        if (last <= 0 || last > now) return now
+        val due = last + trackingInterval(flight, now)
+        val retry = flight.skyRetryAt?.takeIf { it > last && flight.skyAttempt?.result != "ok" }
+        return if (retry == null || openSkyIntervalMillis(flight, now) == OVERDUE_SKY_INTERVAL) due else minOf(due, retry)
     }
 
     fun openSkyDue(flight: TrackedFlight, state: FlightPollState, now: Long, manual: Boolean): Boolean {

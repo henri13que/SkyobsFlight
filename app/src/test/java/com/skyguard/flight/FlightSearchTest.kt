@@ -95,6 +95,27 @@ class FlightSearchTest {
     }
 
     @Test
+    fun rossiyaBoardingAliasIsLocalToTheSameLeg() {
+        val row = flight("JFK").copy(flightNumber = "FV6123", departure = FlightEndpoint(iata = "IST"),
+            arrival = FlightEndpoint(iata = "JFK"))
+        val pass = BoardingPass(id = "wallet", rawValue = "test", fromIata = "IST", toIata = "JFK",
+            flightNumber = "SU 06123", carrierCode = "SU", flightDateIso = "2026-12-07")
+        assertEquals("FV", pass.displayCarrierCode())
+        assertTrue(row.matchesBoardingPass(pass))
+        assertTrue(row.copy(flightNumber = "SU6123").matchesBoardingPass(pass.copy(flightNumber = "FV6123")))
+        assertTrue(!row.matchesBoardingPass(pass.copy(toIata = "LED")))
+        assertTrue(!row.matchesBoardingPass(pass.copy(flightDateIso = "2026-12-08")))
+        assertTrue(!row.matchesBoardingPass(pass.copy(flightNumber = "SU6124")))
+        assertEquals("SU6123", FlightIdentity.normalize(pass.flightNumber.orEmpty()))
+        for (n in listOf("SU6000", "su 6999", "AFL6123", "SDM6123")) {
+            assertEquals("FV", pass.copy(flightNumber = n).displayCarrierCode())
+        }
+        for (n in listOf("SU600", "SU5999", "SU7000", "SU61234", "SU60")) {
+            assertEquals("SU", pass.copy(flightNumber = n).displayCarrierCode())
+        }
+    }
+
+    @Test
     fun refreshCandidateWithTheOperatingCallsignMatchesTheTrackedMarketingNumber() {
         val tracked = flight("IST").copy(flightNumber = "LH2460", callsign = "THY1085", operatingCarrierIata = "TK")
         val refresh = flight("IST").copy(flightNumber = "TK1085", callsign = "THY1085")

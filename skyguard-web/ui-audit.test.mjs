@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,readdirSync} from 'node:fs'
-import {SUPPORTED_LANGS,WEB_DICT,STATIC_EN,RU_TO_EN_EXACT,staticEn,tr,translateText,uiFormat} from './i18n.mjs'
+import {calendarDate,intlLocale,SUPPORTED_LANGS,WEB_DICT,STATIC_EN,RU_TO_EN_EXACT,staticEn,tr,translateText,uiFormat} from './i18n.mjs'
 import {EXTRA_EN} from './i18n-texts.mjs'
 import {BCSM_PACKS} from './i18n-bcsm.mjs'
 import {DE_ES_PACKS} from './i18n-de-es.mjs'
@@ -100,5 +100,69 @@ test('format after lookup and never translate a value or substitute it twice',()
     if(lang!=='en')assert.doesNotMatch(result,/Delete the pass/)
     assert.equal(uiFormat('%2$s %1$s',value,'A12'),'A12 '+value)
     assert.match(tr(' · снимок на ',' · snapshot of ',lang),/^ · .+ $/)
+  }
+})
+
+test('Wallet labels and ticket actions agree in Web, Android Pro and Play for every language',()=>{
+  const dirs={
+    ru:'values',en:'values-en',hr:'values-hr',bs:'values-bs',
+    'cnr-Latn':'values-bs-rME','cnr-Cyrl':'values-sr-rME',
+    'sr-Latn':'values-b+sr+Latn',sr:'values-sr',de:'values-de',es:'values-es',
+  }
+  const pairs=[
+    ['tickets_title', 'Авиабилеты', 'Flight tickets'],
+    ['tickets_add_flight', 'Добавить авиабилет', 'Add flight ticket'],
+    ['tickets_save', 'Сохранить авиабилет', 'Save flight ticket'],
+    ['tw_section_title', 'Другие билеты и брони', 'Other tickets and bookings'],
+    ['tw_add_ticket', 'Добавить билет', 'Add ticket'],
+    ['tw_add_btn', 'Добавить карточку', 'Add a card'],
+    ['tw_empty_title', 'Пока пусто — нажмите, чтобы добавить', 'Nothing here yet — tap to add'],
+  ]
+  const wallet=read('wallet.mjs')
+  assert.deepEqual(Object.keys(dirs).sort(),[...SUPPORTED_LANGS].sort())
+  for(const [key,ru,en] of pairs){
+    const call="t('"+ru+"', '"+en+"')"
+    assert.ok(wallet.includes(call),key)
+    if(key==='tickets_title' || key==='tw_section_title'){
+      assert.ok(wallet.includes("'h2', "+call),key)
+      assert.ok(wallet.includes('jump('+call),key)
+    }
+  }
+  for(const [lang,dir] of Object.entries(dirs)){
+    const day='2090-09-28'
+    const date=new Date(day+'T00:00:00Z')
+    const expected=date.toLocaleDateString(intlLocale(lang),{month:'short',day:'numeric',timeZone:'UTC'})
+    assert.equal(calendarDate(day,lang,{compact:true}),expected,lang)
+    assert.match(calendarDate(day,lang),/2090/,lang)
+    assert.equal(calendarDate('2026-02-29',lang,{compact:true}),'2026-02-29')
+    const root='../app/src/main/res/'+dir+'/'
+    const xml=readdirSync(new URL(root,import.meta.url)).filter(name=>name.endsWith('.xml')).map(name=>read(root+name)).join('\n')
+    for(const [key,ru,en] of pairs){
+      const value=xml.match(new RegExp('<string name="'+key+'">([^<]+)</string>'))?.[1]
+      assert.ok(value,lang+' '+key)
+      assert.equal(tr(ru,en,lang),value,lang+' '+key)
+      if(lang!=='en') assert.notEqual(value,en,lang+' '+key)
+    }
+  }
+})
+
+test('The pass mask clips a single full-height accent flush with the left edge',()=>{
+  const css=read('style.css')
+  const stripe=css.match(/\.passAccentStripe\s*\{([^}]*)\}/)?.[1]||''
+  assert.match(stripe,/inset:\s*0 auto 0 0;/)
+  assert.match(stripe,/width:\s*4px;/)
+  assert.doesNotMatch(css,/\.passFace[^{}]*\{[^{}]*box-shadow:\s*inset [^;{}]*var\(--brand-accent\)/)
+  const face=read('../app/src/main/java/com/skyguard/flight/ui/WalletTab.kt')
+  assert.match(face,/\.clip\(passShape\)\s*\.drawWithContent\s*\{[\s\S]*?drawRect\(color = accent, topLeft = Offset\.Zero, size = Size\(4\.dp\.toPx\(\), size\.height\)\)/)
+})
+
+test('Wallet and airports use the Android dock symbols on Web',()=>{
+  const dashboard=read('../app/src/main/java/com/skyguard/flight/DashboardScreen.kt')
+  const html=read('index.html')
+  for(const [tab,android,icon] of [['wallet','WALLET','QrCode2'],['boards','AIRPORTS','Domain']]){
+    assert.ok(dashboard.includes('AppTab.'+android+', R.string.tab_'+android.toLowerCase()+', Icons.Outlined.'+icon))
+    const button=html.split('data-tab-btn="'+tab+'"')[1].split('</button>')[0]
+    assert.ok(button.includes('data-material-icon="'+icon+'"'))
+    assert.match(button,/<svg viewBox="0 0 24 24" aria-hidden="true"[^>]*><path d="M[^"]+Z"\/><\/svg><span>[^<]+<\/span>/)
   }
 })

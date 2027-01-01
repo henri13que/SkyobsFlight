@@ -23,11 +23,32 @@ import com.skyguard.flight.R
 
 @Composable
 internal fun MetroTitle(label: String) {
-    Column {
-        Text("SKYOBS", fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 2.sp, fontFamily = com.skyguard.flight.ui.theme.TextFamily,
-            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-        Text(label, style = MaterialTheme.typography.displaySmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_skyobs_mark),
+            contentDescription = null,
+            modifier = Modifier.size(28.dp),
+        )
+        Column {
+            Text(
+                "SKYOBS",
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                letterSpacing = 2.2.sp,
+                fontFamily = com.skyguard.flight.ui.theme.TextFamily,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                label,
+                style = MaterialTheme.typography.displaySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -35,15 +56,15 @@ internal fun MetroTitle(label: String) {
 internal fun MetroFold(title: String, open: Boolean, detail: String? = null,
     accent: Color = MaterialTheme.colorScheme.primary, toggle: () -> Unit) {
     val description = stringResource(if (open) R.string.open321 else R.string.closed321)
-    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant)
-        .semantics { stateDescription = description }.clickable(onClick = toggle).heightIn(min = 58.dp),
+    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerLow)
+        .semantics { stateDescription = description }.clickable(onClick = toggle).heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
             Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
+                contentDescription = null, tint = accent, modifier = Modifier.size(26.dp))
         }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium)
+        Column(Modifier.weight(1f).padding(end = 14.dp, top = 10.dp, bottom = 10.dp)) {
+            Text(title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
             if (!detail.isNullOrBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -52,8 +73,15 @@ internal fun MetroFold(title: String, open: Boolean, detail: String? = null,
 
 @Composable
 internal fun MetroStat(label: String, value: String, modifier: Modifier, color: Color) {
-    Column(modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-        Text(value, color = color, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+    Column(modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        Text(
+            value,
+            color = color,
+            fontSize = 24.sp,
+            lineHeight = 30.sp,
+            fontWeight = FontWeight.Bold,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+        )
     }
 }

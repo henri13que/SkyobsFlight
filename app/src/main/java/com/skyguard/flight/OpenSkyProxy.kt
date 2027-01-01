@@ -334,6 +334,11 @@ internal fun preferredPosition(previous: LiveTelemetry?, fresh: LiveTelemetry?, 
             point.source.contains("adsb.fi", true) || point.source.contains("ADS-B", true) -> 2
         else -> 1
     }
+    if (previous.receiverArea != fresh.receiverArea) return if (previous.receiverArea) fresh else previous
+    val difference = kotlin.math.abs(previous.fetchedAt - fresh.fetchedAt)
+    if (difference > POSITION_WINDOW_MS || difference > 15_000L && rank(previous) >= 2 && rank(fresh) >= 2) {
+        return if (previous.fetchedAt > fresh.fetchedAt) previous else fresh
+    }
     val diff = rank(previous) - rank(fresh)
     return if (diff > 0 || (diff == 0 && previous.fetchedAt > fresh.fetchedAt)) previous else fresh
 }
@@ -349,6 +354,7 @@ internal fun TrackedFlight.candidateSkyCallsigns(): List<String> = buildList {
         FlightIdentity.withCarrier(flightNumber, operatingCarrierIata)?.let(FlightIdentity::icaoCallsign)?.let(::add)
     }
     FlightIdentity.icaoCallsign(flightNumber)?.let(::add)
+    if (isEmpty()) FlightIdentity.normalize(flightNumber).takeIf { it.isNotEmpty() }?.let(::add)
 }.map { it.trim().uppercase() }.filter { it.matches(Regex("[A-Z0-9]{2,8}")) }.distinct().take(4)
 
 internal fun AdsbAircraftDto.toAdsbLolTelemetry(
@@ -361,13 +367,13 @@ internal fun AdsbAircraftDto.toAdsbLolTelemetry(
     val approxLat = rrLat?.takeIf { it.isFinite() && it in -90.0..90.0 }
     val approxLon = rrLon?.takeIf { it.isFinite() && it in -180.0..180.0 }
     val hasExact = exactLat != null && exactLon != null
-    val latitude = exactLat ?: approxLat ?: return null
-    val longitude = exactLon ?: approxLon ?: return null
+    val latitude = (if (hasExact) exactLat else approxLat) ?: return null
+    val longitude = (if (hasExact) exactLon else approxLon) ?: return null
     val onGround = (altBaro as? String)?.equals("ground", true) == true
     val altitudeFeet = (altBaro as? Number)?.toDouble()
     val altitudeMeters = if (onGround) 0 else altitudeFeet?.takeIf { it in -2000.0..100000.0 }?.let { (it * 0.3048).roundToInt() }
-    val ageSec = (if (hasExact) seenPos ?: seen else seen)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-    val observedAt = (now - (ageSec * 1000.0).toLong()).coerceAtLeast(0L)
+    val ageSec = (if (hasExact) seenPos else seen)?.takeIf { it.isFinite() && it >= 0.0 }
+    val observedAt = ageSec?.let { (now - (it * 1000.0).toLong()).coerceAtLeast(0L) } ?: 0L
     val cleanHex = hex.openSkyHex()
     val cleanCallsign = flight?.trim()?.takeIf(String::isNotEmpty)
     val vRateMs = baroRate?.takeIf { it.isFinite() && it in -20000.0..20000.0 }?.let { it * 0.00508 }
@@ -378,7 +384,7 @@ internal fun AdsbAircraftDto.toAdsbLolTelemetry(
         speedKmh = gs?.takeIf { it.isFinite() && it in 0.0..2000.0 }?.let { (it * 1.852).roundToInt() },
         headingDeg = track?.takeIf { it.isFinite() && it in 0.0..360.0 }?.let { if (it == 360.0) 0.0 else it },
         squawk = squawk?.trim()?.takeIf { it.matches(Regex("[0-7]{4}")) },
-        onGround = onGround,
+        onGround = if (!onGround && altitudeMeters == null) null else onGround,
         source = if (hasExact) exactSource else approxSource,
         fetchedAt = observedAt,
         openSky = if (cleanHex != null || cleanCallsign != null) {

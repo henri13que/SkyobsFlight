@@ -377,7 +377,7 @@
     <string name="flight_progress_estimate">У лету (проц. %1$d%%)</string>
     <string name="flight_removed">Лет %1$s уклоњен</string>
     <string name="flight_restored">Лет враћен</string>
-    <string name="flight_search_enable_sources">Подесите AeroDataBox, АвиатионСтацк или Yandex Сцхедулес у подешавањима извора.</string>
+    <string name="flight_search_enable_sources">Подесите SkyLink, OAG, AeroDataBox / VariFlight у подешавањима извора.</string>
     <string name="flight_widget_desc">Активан лет, трака напретка, гејт/трака за пртљаг, пребацивање летова и бординг карта једним додиром.</string>
     <string name="flight_widget_name">SkyObs · Лет</string>
     <string name="fm_arr_marker">Долазак · %1$s</string>
@@ -801,10 +801,11 @@
     <string name="tickets_pnr_label">PNR / код резервације · АБЦ123</string>
     <string name="tickets_price_label">Цена и валута (опционо)</string>
     <string name="tickets_route_label">Рута или путовање · SVO → ФЦО</string>
-    <string name="tickets_save">Сачувај карту</string>
+    <string name="tickets_save">Сачувај авионску карту</string>
     <string name="tickets_saved">Карта је сачувана локално.</string>
     <string name="tickets_subtitle">PNR, број е-карте, пртљаг и цена — сачувано само локално.</string>
-    <string name="tickets_title">Карте и резервације</string>
+    <string name="tickets_title">Авионске карте</string>
+    <string name="tickets_add_flight">Додај авионску карту</string>
     <string name="tickets_vendor_label">Авио-компанија или агенција</string>
     <string name="times321">Локална времена аеродрома</string>
     <string name="to_airport322">%1$d км до аеродрома</string>
@@ -937,7 +938,8 @@
     <string name="trips">Путовања</string>
     <string name="trips_empty">Креирајте путовање и додајте праћене или архивиране летове.</string>
     <string name="turn320">Око %1$d мин између доласка авиона и планираног поласка</string>
-    <string name="tw_add_btn">Додај</string>
+    <string name="tw_add_btn">Додај картицу</string>
+    <string name="tw_add_ticket">Додај карту</string>
     <string name="tw_add_title">Нова картица новчаника</string>
     <string name="tw_backup_items">Новчаник · %1$d</string>
     <string name="tw_call_assistance">Позови помоћ</string>
@@ -962,12 +964,12 @@
     <string name="tw_kind_insurance">Осигурање</string>
     <string name="tw_kind_loyalty">Лојалност</string>
     <string name="tw_kind_stay">Смештај и ауто</string>
-    <string name="tw_kind_transit">Транзит</string>
+    <string name="tw_kind_transit">Превоз</string>
     <string name="tw_privacy_note">Не уносите бројеве пасоша ни пуна имена. Сачувано само на овом уређају.</string>
     <string name="tw_qr_loaded">QR код препознат и попуњен</string>
     <string name="tw_scan_qr_file">Учитај QR са фотографије или из PDF-а</string>
     <string name="tw_section_subtitle">Сачувано локално на овом уређају · без банковних картица</string>
-    <string name="tw_section_title">Картице, карте и полисе</string>
+    <string name="tw_section_title">Остале карте и резервације</string>
     <string name="ui_actual">Стварно</string>
     <string name="ui_add_lounge">Додај картицу</string>
     <string name="ui_add_pass_hint">Кад год је могуће, увезите целу датотеку (.pkpass или PDF) да би се време укрцавања, зона, пртљаг и подаци о карти аутоматски издвојили. Снимци екрана и скенирања баркода су резервна опција.</string>

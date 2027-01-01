@@ -34,6 +34,7 @@ import kotlin.coroutines.resumeWithException
 data class DecodedBarcode(
     val rawValue: String,
     val format: BarcodeDisplayFormat,
+    val pageDetails: ExtractedPassDetails? = null,
 )
 
 data class BarcodeImportResult(
@@ -210,14 +211,15 @@ object BarcodeCodec {
                             val pageCodes = mutableListOf<DecodedBarcode>()
                             extractBarcodesFromBitmap(bitmap, scanner, pageCodes)
                             if (pageCodes.isNotEmpty()) {
-                                out += pageCodes
-                                // Read surrounding text only on pages carrying a boarding pass barcode (max 3 pages).
-                                if (ocrReader != null && ocrPages < 3) {
+                                // Read surrounding text strictly per page so multi-segment PDFs never bleed boarding time / terminal across pages.
+                                val pageDetails = if (ocrReader != null && ocrPages < 12) {
                                     ocrPages++
-                                    extractDetailsFromBitmap(bitmap, ocrReader)?.let { details ->
-                                        extractedHolder[0] = extractedHolder[0]?.mergeWith(details) ?: details
-                                    }
+                                    extractDetailsFromBitmap(bitmap, ocrReader)
+                                } else null
+                                if (pageDetails != null) {
+                                    extractedHolder[0] = extractedHolder[0]?.mergeWith(pageDetails) ?: pageDetails
                                 }
+                                out += pageCodes.map { it.copy(pageDetails = pageDetails) }
                             }
                         } finally {
                             bitmap.recycle()

@@ -57,6 +57,8 @@ data class FidsDirectionState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val yandexCopyright: YandexCopyright? = null,
+    val sourceLabel: String? = null,
+    val fallbackNote: String? = null,
 )
 
 data class FidsState(
@@ -496,6 +498,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     fun requestStatistics(): String = repo.requestStatistics()
     internal fun monthlyQuotaRows(): List<SourceQuotaRow> = repo.monthlyQuotaRows()
     internal fun setCustomQuotaLimit(key: String, limit: Int?) = repo.setCustomQuotaLimit(key, limit)
+    internal fun setQuotaSettings(key: String, limit: Int?, usedNow: Int?, resetDay: Int?) =
+        repo.setQuotaSettings(key, limit, usedNow, resetDay)
     internal fun aeroDataBoxLimit(): ProviderQuotaObservation? = repo.aeroDataBoxLimit()
 
     /** Расширенный пример (8 рейсов с пересадками) для знакомства с приложением без ключей. */
@@ -790,7 +794,26 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         val provider = repo.aeroBoard() ?: return FidsDirectionState(error = app.getString(R.string.sg_key))
         val result = provider.board(iata, date, departure, 0)
         val page = result.value ?: return FidsDirectionState(error = result.error ?: app.getString(R.string.sg_aero_error))
-        return FidsDirectionState(page.items, null, page.total, page.receivedAt)
+        return FidsDirectionState(page.items, null, page.total, page.receivedAt, sourceLabel = "AeroDataBox")
+    }
+
+    suspend fun variFlightLiveBoard(iata: String, date: String, departure: Boolean): FidsDirectionState {
+        if (!repo.hasVariFlightUniversalBoard()) {
+            return FidsDirectionState(
+                error = tr("Добавьте ключ VariFlight MCP в «Мои API».", "Add your VariFlight MCP key in My APIs."),
+            )
+        }
+        val res = withContext(Dispatchers.IO) { repo.variFlightAirportBoard(iata, date, departure) }
+        val page = res.value ?: return FidsDirectionState(
+            error = res.error ?: app.getString(R.string.board_error),
+        )
+        return FidsDirectionState(
+            rows = page.items,
+            nextOffset = null,
+            total = page.total,
+            receivedAt = page.receivedAt,
+            sourceLabel = tr("VariFlight MCP · Живое табло", "VariFlight MCP · Live board"),
+        )
     }
 
     fun loadAirportBoard() {
@@ -808,8 +831,55 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             }
         }
 
-        updateSelected { it.copy(isLoading = true, error = null) }
+        val zone = airport.timeZoneId ?: AviationRegistry.findAirport(airport.iata)?.timeZoneId
+        val localToday = AirportSunCalculator.localNowForAirport(zone)?.toLocalDate()?.toString() ?: today()
+        val isToday = board.date == localToday
+        val route = chooseAirportBoardSource(
+            iata = airport.iata,
+            countryCode = airport.countryCode,
+            hasVariFlightUniversal = repo.hasVariFlightUniversalBoard(),
+            hasYandex = repo.keys.yandex.isNotBlank(),
+            isToday = isToday,
+        )
+        val initialSource = if (offset == 0 && route == AirportBoardRoute.VARIFLIGHT_LIVE) {
+            tr("VariFlight MCP · Живое табло", "VariFlight MCP · Live board")
+        } else null
+        updateSelected { it.copy(isLoading = true, error = null, sourceLabel = initialSource, fallbackNote = null) }
         airportBoardJob = viewModelScope.launch {
+            if (offset == 0 && route == AirportBoardRoute.VARIFLIGHT_LIVE) {
+                val vf = withContext(Dispatchers.IO) {
+                    repo.variFlightAirportBoard(airport.iata, board.date, board.isDeparture)
+                }
+                val vfPage = vf.value
+                if (vfPage != null && (vfPage.items.isNotEmpty() || repo.keys.yandex.isBlank())) {
+                    updateSelected {
+                        it.copy(
+                            rows = vfPage.items,
+                            nextOffset = null,
+                            total = vfPage.total,
+                            receivedAt = vfPage.receivedAt,
+                            isLoading = false,
+                            error = null,
+                            yandexCopyright = null,
+                            sourceLabel = tr("VariFlight MCP · Живое табло", "VariFlight MCP · Live board"),
+                            fallbackNote = null,
+                        )
+                    }
+                    return@launch
+                }
+                if (repo.keys.yandex.isBlank()) {
+                    updateSelected {
+                        it.copy(
+                            isLoading = false,
+                            error = vf.error ?: app.getString(R.string.board_error),
+                            sourceLabel = tr("VariFlight MCP · Живое табло", "VariFlight MCP · Live board"),
+                        )
+                    }
+                    return@launch
+                }
+                updateSelected { it.copy(sourceLabel = null) }
+            }
+            var yandexHadError = false
             while (isActive) {
                 val result = repo.schedules.board(
                     airport.iata, board.date, board.isDeparture, offset,
@@ -817,6 +887,29 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                 )
                 val page = result.value
                 if (page == null) {
+                    yandexHadError = true
+                    if (offset == 0 && isToday && repo.hasVariFlightUniversalBoard()) {
+                        val vf = withContext(Dispatchers.IO) {
+                            repo.variFlightAirportBoard(airport.iata, board.date, board.isDeparture)
+                        }
+                        val vfPage = vf.value
+                        if (vfPage != null && vfPage.items.isNotEmpty()) {
+                            updateSelected {
+                                it.copy(
+                                    rows = vfPage.items,
+                                    nextOffset = null,
+                                    total = vfPage.total,
+                                    receivedAt = vfPage.receivedAt,
+                                    isLoading = false,
+                                    error = null,
+                                    yandexCopyright = null,
+                                    sourceLabel = tr("VariFlight MCP · Живое табло", "VariFlight MCP · Live board"),
+                                    fallbackNote = tr("Яндекс не ответил · открыто живое табло VariFlight MCP", "Yandex unavailable · showing VariFlight MCP live board"),
+                                )
+                            }
+                            return@launch
+                        }
+                    }
                     updateSelected { it.copy(isLoading = false, error = result.error ?: app.getString(R.string.board_error)) }
                     break
                 }
@@ -845,6 +938,27 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                     }
                 }
                 offset = next ?: break
+            }
+            if (!yandexHadError && offset == 0 && _ui.value.fids.selected.rows.isEmpty() && isToday && repo.hasVariFlightUniversalBoard()) {
+                val vf = withContext(Dispatchers.IO) {
+                    repo.variFlightAirportBoard(airport.iata, board.date, board.isDeparture)
+                }
+                val vfPage = vf.value
+                if (vfPage != null && vfPage.items.isNotEmpty()) {
+                    updateSelected {
+                        it.copy(
+                            rows = vfPage.items,
+                            nextOffset = null,
+                            total = vfPage.total,
+                            receivedAt = vfPage.receivedAt,
+                            isLoading = false,
+                            error = null,
+                            yandexCopyright = null,
+                            sourceLabel = tr("VariFlight MCP · Живое табло", "VariFlight MCP · Live board"),
+                            fallbackNote = tr("В расписании Яндекса пусто · открыто живое табло VariFlight MCP", "Yandex schedule empty · showing VariFlight MCP live board"),
+                        )
+                    }
+                }
             }
         }
     }
@@ -1012,7 +1126,9 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
 
     fun swapSchedule() = updateSchedule(swap = true)
 
-    fun searchSchedule() {
+    fun searchSchedule() = searchSchedule(false, null)
+
+    fun searchSchedule(variFlightOnly: Boolean, variFlightMcpOnly: Boolean? = null) {
         val schedule = _ui.value.schedule
         if (schedule.isLoading || (schedule.mode == ScheduleSearchMode.FLIGHT_NUMBER && schedule.flightNumber.isBlank())) return
         val from = schedule.selectedOrigin()?.iata.orEmpty()
@@ -1055,7 +1171,8 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                     )
                 }
                 ScheduleSearchMode.FLIGHT_NUMBER -> pending.copy(
-                    flightSearch = repo.searchFlight(schedule.flightNumber, schedule.date, enrich = false),
+                    flightSearch = if (variFlightOnly) repo.searchVariFlightOnly(schedule.flightNumber, schedule.date, variFlightMcpOnly)
+                        else repo.searchFlight(schedule.flightNumber, schedule.date, enrich = false),
                 )
             }
             _ui.update {
@@ -1218,7 +1335,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         }
         val passes = if (kind == ScanKind.BOARDING_PASS) codes.map {
             val base = document.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
-            document.extractedDetails?.applyTo(base) ?: base
+            (it.pageDetails ?: document.extractedDetails)?.applyTo(base) ?: base
         } else emptyList()
         val selected = if (kind == ScanKind.BOARDING_PASS) {
             val matched = passes.indices.filter { document.pkPass != null || passes[it].isIataBcbp }.toSet()
@@ -1261,7 +1378,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
             val importedPasses = if ((preview.kind != ScanKind.FAST_TRACK && preview.kind != ScanKind.LOUNGE) || passId == null) {
                 selected.map {
                     val base = preview.pkPass ?: IataBcbpParser.parse(it.rawValue, originalFormat = it.format, source = "Файл / PDF")
-                    preview.extractedDetails?.applyTo(base) ?: base
+                    (it.pageDetails ?: preview.extractedDetails)?.applyTo(base) ?: base
                 }
             } else emptyList()
             val updated = when {

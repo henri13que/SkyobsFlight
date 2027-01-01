@@ -74,8 +74,8 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
 
     val validatingCode = pass.airlineNumericCode ?: extractedFromDetails?.airlineNumericCode
     val validatingName = remember(validatingCode) { AirlineTicketPrefix.nameFor(validatingCode) }
-    val isEnglish = context.uiLocale().language.equals("en", ignoreCase = true)
-    val seatHint = remember(pass.seat, fromPort, toPort, flight?.departure?.bestInstant, flight?.aircraftModel, flight?.aircraftReg, isEnglish) {
+    val uiLang = com.skyguard.flight.activeUiLang()
+    val seatHint = remember(pass.seat, fromPort, toPort, flight?.departure?.bestInstant, flight?.aircraftModel, flight?.aircraftReg, uiLang) {
         SeatHint.describe(
             seat = pass.seat,
             fromLat = fromPort?.lat,
@@ -85,7 +85,6 @@ internal fun PassEnrichmentSection(pass: BoardingPass, flight: TrackedFlight?) {
             depInstantMs = flight?.departure?.bestInstant?.toEpochMilli(),
             aircraftModel = flight?.aircraftModel,
             aircraftReg = flight?.aircraftReg,
-            english = isEnglish,
         )
     }
     val isInternational = fromPort != null && toPort != null && !fromPort.country.equals(toPort.country, true)

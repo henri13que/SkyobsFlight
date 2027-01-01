@@ -79,6 +79,7 @@ import com.skyguard.flight.TrackedFlight
 import com.skyguard.flight.WalletTicket
 import com.skyguard.flight.boardingBrand
 import com.skyguard.flight.carrierPalette
+import com.skyguard.flight.displayCarrierCode
 import com.skyguard.flight.matchesBoardingPass
 
 // ============================ CameraX + ML Kit Сканер ============================
@@ -271,9 +272,7 @@ internal fun resolvePassBrandColors(
     trackedFlight: TrackedFlight?,
 ): Triple<Color, Color, String?> {
     val issued = pass.pkPassFlightFields
-    val carrierCode = pass.carrierCode?.takeIf(String::isNotBlank)
-        ?: pass.flightNumber?.takeWhile(Char::isLetter)?.takeIf { it.length == 3 }
-        ?: pass.flightNumber?.take(2)
+    val carrierCode = pass.displayCarrierCode()
     val palette by AviationRegistry.airlineBrandAccents.collectAsStateWithLifecycle()
     val suppliedName = issued?.carrierName ?: trackedFlight?.airlineName
     val brandCode = boardingBrand(carrierCode, suppliedName)
@@ -284,7 +283,7 @@ internal fun resolvePassBrandColors(
     val scheme = MaterialTheme.colorScheme
     val background = brand ?: scheme.primaryContainer
     val foreground = if (brand == null) scheme.onPrimaryContainer
-    else if (background.luminance() > 0.179f) Color.Black else Color.White
+    else if (com.skyguard.flight.isLightBrandSurface(background, colors?.gradient?.map(::Color).orEmpty())) com.skyguard.flight.BrandDarkInk else Color.White
     return Triple(background, foreground, brandCode)
 }
 
@@ -311,7 +310,8 @@ internal fun NextFlightQuickTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            CarrierLogo(brandCode, carrierPalette(brandCode, matched?.airlineName)?.mark, fg)
+            val palette = carrierPalette(brandCode, matched?.airlineName)
+            CarrierLogo(brandCode, palette?.mark, fg, onBrand = fg, forceKnockout = palette?.knockoutLogo, brandBg = bg)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     if (totalOthers > 1) stringResource(R.string.wallet_more_flights, totalOthers) else (pass.flightNumber ?: stringResource(R.string.wallet_next_flight)),

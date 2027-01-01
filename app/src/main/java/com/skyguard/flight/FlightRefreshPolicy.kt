@@ -106,3 +106,17 @@ internal fun TrackedFlight.supplementMissingStatus(fallback: TrackedFlight): Tra
         arrival = supplement(arrival, fallback.arrival),
     )
 }
+
+/** Limit only automatic status lookups. Manual checks and free position reports stay independent. */
+internal fun aeroStatusDue(flight: TrackedFlight, now: Long, attempted: Long): Boolean {
+    val left = flight.nextStatusMilestone(now)?.minus(now)
+    val interval = when {
+        flight.needsArrivalDetails(now) -> 15L
+        left == null -> 60L
+        !flight.hasDeparted(now) && left > 24 * oneHour -> 360L
+        left in -oneHour..(if (flight.hasDeparted(now)) 45L else 120L) * 60_000L -> 15L
+        else -> 60L
+    }
+    val last = maxOf(attempted, flight.statusUpdatedAt ?: 0L)
+    return last == 0L || now < last || now - last >= interval * 60_000L
+}

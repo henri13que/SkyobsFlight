@@ -8,31 +8,31 @@
    data-theme ставит theme.js до первой отрисовки. Новый цвет добавляйте сразу в обе темы. */
 :root,:root[data-theme=light]{
   color-scheme:light;
-  --bg:#F2F5FA;--surface:#FFFFFF;--surface-2:#F6F8FC;--surface-hover:#EDF3FB;--field:#F6F8FC;
-  --text:#0C1829;--text-soft:#334763;--muted:#52657F;
-  --blue:#0062CC;--accent:#0062CC;--accent-fill:#0062CC;--accent-line:#B6D2F2;--on-accent:#FFFFFF;
-  --tint:#DCEBFA;--tint-strong:#D3E5FA;--quiet:#E6ECF4;--track:#E6ECF4;
-  --line:#D8E1EE;--line-strong:#C8D4E4;
-  --ok:#14532D;--ok-bg:#E8F7EE;--ok-line:#15803D;--glow-ok:rgba(21,128,61,.16);
-  --warn:#92400E;--warn-bg:#FEF3C7;--warn-line:#B45309;--gold:#B45309;
-  --err:#991B1B;--err-bg:#FDECEC;--err-line:#C8102E;
-  --ticket:#DCEBFA;--bar:rgba(255,255,255,.96);--float:rgba(255,255,255,.94);--backdrop:rgba(12,24,41,.45);
-  --card-shadow:0 8px 24px rgba(12,24,41,.10);--logo-halo:rgba(12,24,41,.18);
-  --map-bg:#E6EFF7;--map-land:#4A6E8F;--map-route:#0062CC;--map-from:#0B6B63;--map-to:#6B2FB3;--map-plane:#0C1829;--map-stale:#B45309;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.94);--map-near:rgba(180,83,9,.14);
+  --bg:#F7F8FA;--surface:#FFFFFF;--surface-2:#F1F4F8;--surface-hover:#E8EDF5;--field:#F1F4F8;
+  --text:#16325C;--text-soft:#2B456E;--muted:#4E6482;
+  --blue:#0E4DA4;--accent:#0E4DA4;--accent-fill:#0E4DA4;--accent-line:#BDD2EE;--on-accent:#FFFFFF;
+  --tint:#E6EEF8;--tint-strong:#DAE6F6;--quiet:#E5E9F0;--track:#E5E9F0;
+  --line:#DDE3EE;--line-strong:#C7D0DF;
+  --ok:#174533;--ok-bg:#EAF3EF;--ok-line:#23664C;--glow-ok:rgba(35,102,76,.14);
+  --warn:#7A3500;--warn-bg:#FEF3DC;--warn-line:#A64B00;--gold:#A64B00;
+  --err:#8C0D21;--err-bg:#FCECEF;--err-line:#C8102E;
+  --ticket:#E6EEF8;--bar:rgba(255,255,255,.97);--float:rgba(255,255,255,.95);--backdrop:rgba(22,50,92,.45);
+  --card-shadow:0 6px 20px rgba(22,50,92,.07);--logo-halo:rgba(22,50,92,.18);
+  --map-bg:#DCE8F4;--map-land-fill:#EEF2F6;--map-land:#6B849E;--map-border:#B5C4D4;--map-route:#0E4DA4;--map-from:#1E3A5F;--map-to:#9B1B30;--map-plane:#16325C;--map-stale:#A64B00;--map-halo:#FFFFFF;--map-label:rgba(255,255,255,.95);--map-near:rgba(166,75,0,.14);
 }
 :root[data-theme=dark]{
   color-scheme:dark;
-  --bg:#0B1220;--surface:#141F32;--surface-2:#1E2D44;--surface-hover:#1E2C45;--field:#0E1626;
-  --text:#F3F7FF;--text-soft:#C9D3E6;--muted:#A9BCD5;
-  --blue:#61CEFF;--accent:#61CEFF;--accent-fill:#61CEFF;--accent-line:#28506D;--on-accent:#0B1220;
-  --tint:#153950;--tint-strong:#1F4767;--quiet:#1E2D44;--track:#2C405B;
-  --line:#2C405B;--line-strong:#3A4A6B;
-  --ok:#8EE5BE;--ok-bg:#103C39;--ok-line:#64E3BC;--glow-ok:rgba(74,222,128,.18);
-  --warn:#FFD580;--warn-bg:#422F1E;--warn-line:#FFCF80;--gold:#FFBC56;
-  --err:#FFB4AA;--err-bg:#432631;--err-line:#FF9B9F;
-  --ticket:#153950;--bar:rgba(11,16,28,.96);--float:rgba(11,16,28,.94);--backdrop:rgba(3,8,17,.8);
-  --card-shadow:0 8px 24px rgba(0,0,0,.35);--logo-halo:rgba(255,255,255,.65);
-  --map-bg:#102944;--map-land:#5D92B0;--map-route:#55C7FF;--map-from:#5FDCC4;--map-to:#C3A6FF;--map-plane:#FFFFFF;--map-stale:#FFBC56;--map-halo:#0B1220;--map-label:rgba(11,16,28,.94);--map-near:rgba(255,188,86,.14);
+  --bg:#0E1014;--surface:#171A20;--surface-2:#20242C;--surface-hover:#282D37;--field:#13161B;
+  --text:#F7F8FA;--text-soft:#DCE1EA;--muted:#B0B8C5;
+  --blue:#E2E6EE;--accent:#E2E6EE;--accent-fill:#E2E6EE;--accent-line:#383E4A;--on-accent:#0E1014;
+  --tint:#262B35;--tint-strong:#2F3542;--quiet:#20242C;--track:#2A2F3A;
+  --line:#303642;--line-strong:#444C5C;
+  --ok:#B2DFC9;--ok-bg:#17241F;--ok-line:#82C4A5;--glow-ok:rgba(130,196,165,.15);
+  --warn:#FDE3A8;--warn-bg:#2E2416;--warn-line:#F6CE7A;--gold:#F6CE7A;
+  --err:#FFC0C6;--err-bg:#321A1F;--err-line:#F89CA3;
+  --ticket:#262B35;--bar:rgba(14,16,20,.97);--float:rgba(20,23,29,.95);--backdrop:rgba(0,0,0,.82);
+  --card-shadow:0 8px 24px rgba(0,0,0,.45);--logo-halo:rgba(255,255,255,.65);
+  --map-bg:#0E1B2E;--map-land-fill:#1F252F;--map-land:#536074;--map-border:#333D4C;--map-route:#E2E6EE;--map-from:#B4C0D1;--map-to:#EAC98A;--map-plane:#FFFFFF;--map-stale:#F6CE7A;--map-halo:#0E1014;--map-label:rgba(23,26,32,.95);--map-near:rgba(246,206,122,.14);
 }
 
 canvas{display:block;width:100%;background:var(--map-bg)}
@@ -160,16 +160,19 @@ header small#host{margin-left:0}
 .utilBtn.langPill{width:auto;min-width:36px;padding:0 9px;border-radius:var(--form-control);font-size:11px;font-weight:700;letter-spacing:.04em}
 .utilBtn.settingsPill{width:auto;height:36px;min-height:36px;padding:0 13px;border-radius:var(--form-control);font-size:12.5px;font-weight:600;letter-spacing:0;gap:5px;white-space:nowrap}
 .utilHook{display:none!important}
-#mainTabs{position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:20;width:min(100%,700px);display:grid;grid-template-columns:repeat(5,1fr);margin:0;padding:6px 6px calc(6px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)));background:var(--bar);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);border-bottom:0;gap:2px}
-#mainTabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;padding:6px 2px;background:transparent;border-radius:var(--form-control);border:0;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:0}
+/* 2026 Floating Glass Bottom Dock (Liquid Glass + Material 3 Expressive) */
+#mainTabs{position:fixed;left:50%;transform:translateX(-50%);bottom:max(10px,max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)));z-index:20;width:min(calc(100% - 20px),540px);display:grid;grid-template-columns:repeat(5,1fr);margin:0;padding:5px;border-radius:26px!important;background:color-mix(in srgb,var(--bar) 86%,transparent);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid color-mix(in srgb,var(--line-strong) 75%,transparent);box-shadow:0 12px 32px rgba(0,0,0,.20);gap:2px}
+#mainTabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:50px;padding:6px 2px;background:transparent;border-radius:20px!important;border:0;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:0;transition:background-color .18s ease,color .18s ease,transform .14s ease}
+#mainTabs button:active{transform:scale(.95)}
 #mainTabs button svg{width:22px;height:22px;fill:currentColor}
+#mainTabs button svg[data-material-icon]{width:24px;height:24px;flex:none}
 #mainTabs button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
-body:not([data-tab="flights"]) :is(#flightHeading,#zone,#notice,#tools,#cards,#intro,footer){display:none}
+body:not([data-tab="flights"]) :is(#flightHeading,#zone,#notice,#tools,#cards,#tripEventsList,#intro,footer){display:none}
 body[data-tab="boards"] #boardsSection{display:block!important}
 body[data-tab="wallet"] #walletSection{display:block!important}
 body[data-tab="search"] #searchSection{display:block!important}
 body[data-tab="stats"] #journal{display:block!important}
-.statsOpen :is(#flightHeading,#notice,#zone,#tools,#cards,#intro,footer){display:none}
+.statsOpen :is(#flightHeading,#notice,#zone,#tools,#cards,#tripEventsList,#intro,footer){display:none}
 .boardFilterRow{margin:10px 0}
 .boardSearchLabel{color:var(--accent);margin:8px 0 12px}
 .boardSearchLabel input{text-transform:none}
@@ -200,7 +203,9 @@ body[data-tab="stats"] #journal{display:block!important}
 .boardBadge.lifted{background:var(--ok-bg);color:var(--ok)}
 .boardCard .actions{gap:6px;margin-top:2px}
 .boardCard .actions button,.boardCard .actions a{min-height:34px;padding:6px 11px;font-size:12px;border-radius:var(--form-control);text-decoration:none;display:inline-flex;align-items:center;background:var(--quiet);color:var(--text-soft)}
-.walletHead h1{margin:24px 0 0}
+.walletHead{flex-wrap:wrap;gap:10px}
+.walletHead h1{margin:0}
+.walletHead .actions{margin:0;max-width:100%;min-width:0}
 .walletFormFold{margin:10px 0 16px;padding:0 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--form-item)}
 .walletFormFold summary{padding:12px 0;font-weight:600;color:var(--accent)}
 .walletForm input,.walletBcbp input{text-transform:none}
@@ -231,7 +236,17 @@ body[data-tab="stats"] #journal{display:block!important}
   background:var(--brand-bg);
   color:var(--brand-fg,#fff);
 }
-.passFace.branded.hasAccent{box-shadow:inset 5px 0 0 var(--brand-accent)}
+/* Let the ticket mask clip a single accent at the outer edge, including the notch. */
+.passAccentStripe{
+  position:absolute;
+  inset:0 auto 0 0;
+  width:4px;
+  background:var(--brand-accent);
+  pointer-events:none;
+  z-index:2;
+}
+.passLiveryPattern{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.passDayMark{font-size:10px;font-weight:800;margin-left:3px;opacity:.92;letter-spacing:.02em}
 .passFaceTop{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:16px 16px 10px}
 .passBrandLeft{flex:1 1 8em;min-width:0}
 .passCarrierName{font-size:15px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
@@ -257,9 +272,10 @@ body[data-tab="stats"] #journal{display:block!important}
 .passQrHint{font-size:12px;font-weight:600;opacity:.92;margin-top:2px}
 .passQrSubHint{font-size:11px;opacity:.76;margin-top:-6px}
 .passFaceBadges{display:flex;flex-wrap:wrap;gap:6px}
-.passFaceBadge{background:var(--brand-fg,var(--text));color:var(--brand-badge-fg,var(--surface))!important;font-size:11px;font-weight:700;padding:3px 8px;border-radius:0}
+.passFaceBadge{background:rgba(255,255,255,.16);color:var(--brand-fg,var(--text))!important;border:1px solid rgba(255,255,255,.28);font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;backdrop-filter:blur(6px)}
 .passFaceFields{display:flex;flex-wrap:wrap;gap:10px 14px;padding-top:2px}
-.passFaceField{flex:1 1 56px;min-width:54px}
+.passFaceField{flex:1 1 max-content;min-width:min(100%,4em);max-width:100%}
+.passFaceField :is(small,strong){overflow-wrap:anywhere}
 .passFaceField small{display:block;font-size:10.5px;text-transform:uppercase;opacity:.82;letter-spacing:.04em}
 .passFaceField strong{display:block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:1px}
 .passFaceSec{text-align:center;font-size:11.5px;opacity:.9;font-weight:600}
@@ -419,6 +435,9 @@ body[data-tab="stats"] #journal{display:block!important}
 #statsData .sky,#statsData .records .sky,.equator b,.average b{color:var(--accent)}
 #statsData .gold,#statsData .records .gold{color:var(--warn)}
 .profileTotals,.records{border-top:1px solid var(--line);padding-top:12px}
+.passportFlags{font-size:17px;letter-spacing:.14em;line-height:1.4}
+.passportMrz{font-family:ui-monospace,'SFMono-Regular',Consolas,monospace;font-size:11px!important;letter-spacing:.11em!important;opacity:.82;border-top:1px solid var(--line);padding-top:10px;overflow-wrap:anywhere}
+.passportOrbit{color:var(--text-soft)!important;font-weight:600}
 #journal .statPanel .records div{display:grid;gap:4px}
 #journal .statPanel p{margin:9px 0 4px;font-size:13px;white-space:pre-line;line-height:1.45}
 .seasonScroll,.statsSwitch.places{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
@@ -533,7 +552,8 @@ body[data-tab="stats"] #journal{display:block!important}
 .clientCard h2 .carrierMark{width:30px;height:30px;flex-shrink:0;fill:currentColor}
 .clientCard h2 .carrierCircle{width:34px;height:34px;flex-shrink:0;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.18))}
 .clientCard h2 img.carrierLogo{height:28px;width:auto;max-width:96px;object-fit:contain;flex-shrink:0;display:block}
-.clientCard h2.branded img.carrierLogo{background:rgba(255,255,255,0.96);padding:3px 7px;border-radius:7px;box-shadow:0 1px 3px rgba(0,0,0,0.16)}
+.clientCard h2.branded img.carrierLogo{background:transparent;padding:0;box-shadow:none}
+img.carrierLogo.logoSquare,img.logoSquare{width:28px;height:28px;object-fit:contain;object-position:center;flex:none;background:transparent!important;padding:0!important;box-shadow:none!important}
 .clientCard h2 .titleGroup{display:flex;flex-direction:column;gap:1px;line-height:1.18;min-width:0;flex:1}
 .clientCard h2 .titleGroup strong{font-size:clamp(16px,3vw,20px);font-weight:600;color:inherit}
 .clientCard h2 .titleGroup small{font-size:12px;font-weight:400;color:inherit;opacity:.85;line-height:1.25}
@@ -692,16 +712,19 @@ body[data-tab="stats"] #journal{display:block!important}
 .transferVisa.warn{background:var(--warn-bg);color:var(--warn);border-left:3px solid var(--warn-line)}
 .transferVisa.error{background:var(--err-bg);color:var(--err);border-left:3px solid var(--err-line)}
 .passBrandLeft{display:flex;align-items:center;gap:10px}
-.passPkLogo{height:28px;width:auto;max-width:72px;object-fit:contain;border-radius:0;flex-shrink:0}
-.cardCarrierLogo{height:28px;width:auto;max-width:60px;object-fit:contain;flex-shrink:0}
+.passPkLogo{height:28px;width:auto;max-width:116px;object-fit:contain;border-radius:0;flex-shrink:0}
+.cardCarrierLogo{height:26px;width:auto;max-width:88px;object-fit:contain;flex-shrink:0}
 .cardCarrierLogo.carrierMark,.passPkLogo.carrierMark,.walletSpineLogo.carrierMark{width:28px;height:28px;fill:currentColor}
 .walletSpineLogo.carrierMark,.walletSpineLogo.carrierCircle{width:20px;height:20px}
 .cardCarrierLogo.carrierCircle,.passPkLogo.carrierCircle{width:28px;height:28px}
 img.logoTintLight{filter:brightness(0) invert(1)!important;background:transparent!important;padding:0!important;box-shadow:none!important}
 img.logoTintDark{filter:brightness(0)!important;background:transparent!important;padding:0!important;box-shadow:none!important}
-img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!important;border:1px solid rgba(255,255,255,.3)!important;filter:none!important}
+img.logoOriginal{filter:none!important;background:transparent!important;padding:0!important;border:none!important;box-shadow:none!important}
+img.logoBadgeLight{filter:none!important;background:rgba(255,255,255,.94)!important;border-radius:7px!important;padding:2px 5px!important;border:none!important;box-shadow:0 1px 4px rgba(0,0,0,.18)!important;box-sizing:border-box}
+img.logoFramed{background:transparent!important;padding:0!important;border:none!important;filter:none!important}
+svg.carrierMark.logoInverted{filter:invert(1)!important}
 .walletSpineLeft{display:inline-flex;align-items:center;gap:8px;min-width:0}
-.walletSpineLogo{height:20px;width:auto;max-width:44px;object-fit:contain;flex-shrink:0}
+.walletSpineLogo{height:22px;width:auto;max-width:84px;object-fit:contain;flex-shrink:0}
 .passSegBar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .segChip{padding:4px 10px;border-radius:var(--form-control);font-size:12px;background:var(--quiet);color:var(--text-soft);border:1px solid var(--line-strong)}
 .segChip.active{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent);font-weight:700}
@@ -755,6 +778,8 @@ img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!import
 .accessQrBlur svg{filter:blur(7px);transition:filter .18s ease}
 .accessQrBlur.revealed svg{filter:none}
 .accessQrBlur small{color:#1e293b;font-size:11px;font-weight:600}
+.portholeIcon{width:14px;height:14px;display:inline-block;vertical-align:-2px;margin-left:3px;opacity:.86;flex-shrink:0}
+.seatWindowSub{display:block;font-size:10px;font-weight:500;opacity:.78;margin-top:1px;letter-spacing:.02em}
 
 /* Прямоугольная форма всех элементов. Здесь только геометрия, цвета берутся из темы. */
 .passCard,.walletSpine,.scannerCard{border-radius:var(--form-panel)!important;box-shadow:var(--card-shadow)}
@@ -773,7 +798,7 @@ img.logoFramed{background:rgba(255,255,255,.94)!important;padding:2px 5px!import
 
 .clientCard .etaBig{background:transparent;border:0;border-left:3px solid var(--blue);padding:4px 0 4px 12px}
 .clientCard .etaBig.touch{background:transparent;border-left-color:var(--warn-line)}
-.clientFacts>div,.airportTiles>div,.passTiles>div{background:transparent;border:0;border-top:1px solid var(--line);padding:8px 0 4px;text-align:left}
+.clientFacts>div,.airportTiles>div,.passTiles>div{background:var(--surface-2);border:1px solid color-mix(in srgb,var(--line) 55%,transparent);border-radius:12px;padding:9px 11px;text-align:left}
 .clientRoute .wx{background:transparent;border:0;padding:0}
 .clientRoute button.codeBtn .infoDot{background:transparent;border:1px solid var(--accent-line)}
 .clientRoute .routeTime{color:var(--warn)}
@@ -807,7 +832,7 @@ article:first-child{border-top-color:var(--blue)}
 .docLine.warn{background:transparent;border-left-color:var(--warn-line);color:var(--warn)}
 .walletStatus.error,.docLine.error,.autoLink.risky,.boardBadge.restricted{background:transparent;border-left-color:var(--err-line);color:var(--err)}
 
-#mainTabs button[aria-pressed=true]{box-shadow:inset 0 2.5px 0 var(--blue)}
+#mainTabs button[aria-pressed=true]{box-shadow:none}
 
 /* Выбор темы */
 .themePick{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid var(--line)}
@@ -843,7 +868,8 @@ article:first-child{border-top-color:var(--blue)}
 /* Stage 1 Android APK visual parity: Source Serif titles, Mulish body, sharp 0dp corners, highlighted Wallet tab. */
 body{font-family:'Mulish','Segoe UI',Arial,sans-serif}
 h1,h2,h3,#buildTitle,#title,#dataHubTitle,#dirTitle,#airportTitle,#shareTitle,#passViewerTitle{font-family:'Source Serif 4',Georgia,serif;font-weight:600;letter-spacing:-.01em}
-article,#intro,dialog,.boardCard,.passCard,.dataHubCard{border:1px solid var(--line);box-shadow:none}
+article,#intro,dialog,.boardCard,.passCard,.dataHubCard{border:1px solid color-mix(in srgb,var(--line) 72%,transparent);box-shadow:0 2px 12px rgba(0,0,0,.06)}
+:root[data-theme=dark] :is(article,#intro,dialog,.boardCard,.passCard,.dataHubCard){box-shadow:0 4px 18px rgba(0,0,0,.28)}
 article:first-child{border-top:2px solid var(--blue)}
 #notice.noticeOk{color:var(--ok);font-weight:600}
 .demoBanner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;background:var(--warn-bg);border:1px solid var(--warn-line);border-left:4px solid var(--warn);color:var(--warn);font-size:13px;font-weight:600}
@@ -1067,9 +1093,20 @@ dialog{max-width:calc(100vw - 12px);max-height:calc(100dvh - 16px);overflow-y:au
 
 /* === Final APK-parity Boarding Pass & Wallet Deck rules (highest cascade priority) === */
 .passFaceShadow{
+  position:relative;
+  z-index:3;
   filter:drop-shadow(0 10px 16px rgba(12,24,41,.22));
 }
+.walletDeckSpines + .passList{
+  margin-top:-18px!important;
+  position:relative;
+  z-index:3;
+}
+.walletDeckSpines .walletSpine{
+  border-bottom:0!important;
+}
 article.passFace{
+  container:boarding-pass / inline-size;
   padding:0!important;
   margin:0!important;
   border-radius:18px!important;
@@ -1082,8 +1119,48 @@ article.passFace{
 article.passFace.branded{
   background:var(--brand-bg);
   color:var(--brand-fg,#fff);
+  overflow:hidden;
 }
-article.passFace.branded.hasAccent{box-shadow:inset 5px 0 0 var(--brand-accent)!important}
+article.passFace.branded::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:radial-gradient(110% 75% at 92% 6%,rgba(255,255,255,.18) 0%,rgba(255,255,255,.04) 42%,transparent 70%);
+  z-index:0;
+}
+article.passFace.branded > :not(.passWatermarkLogo):not(.passLiveryPattern):not(.passAccentStripe){position:relative;z-index:1}
+article.passFace .passWatermarkLogo{
+  position:absolute;
+  width:210px!important;
+  height:130px!important;
+  max-width:none!important;
+  max-height:none!important;
+  object-fit:contain;
+  opacity:.11;
+  transform:none;
+  filter:brightness(0) invert(1)!important;
+  pointer-events:none;
+  z-index:0;
+}
+/* Strictly lower QR-flanking safe zones: never behind IATA route headers or passenger name */
+article.passFace .passWatermarkLogo.wmPos0{bottom:12px;right:-34px}
+article.passFace .passWatermarkLogo.wmPos1{bottom:12px;left:-34px}
+article.passFace .passWatermarkLogo.wmPos2{bottom:76px;right:-40px}
+article.passFace .passWatermarkLogo.wmPos3{bottom:76px;left:-40px}
+article.passFace .passWatermarkLogo.isLightPass{
+  filter:brightness(0)!important;
+  opacity:.08;
+}
+article.passFace .passTearLine::after{
+  content:""!important;
+  position:absolute;
+  left:14px;
+  right:14px;
+  top:50%;
+  border-top:1px dashed var(--brand-accent,rgba(255,255,255,.32));
+  opacity:.42;
+}
 /* True geometric TicketShape side cutouts via CSS mask (shadow on .passFaceShadow hugs the curve, zero fake circles/seams) */
 article.passFace.hasNotch{
   -webkit-mask-image:
@@ -1099,12 +1176,18 @@ article.passFace.hasNotch{
   mask-size:51% 100%,51% 100%;
   mask-repeat:no-repeat,no-repeat;
 }
-article.passFace.branded :not(.passQrFrame):not(.passQrFrame *):not(.passFaceBadge):not(.passFaceChip.active):not(.isAccentPill):not(.passCarrierName):not(.passFlightNum):not(.passPkLogo):not(svg.carrierCircle):not(svg.carrierCircle *){color:var(--brand-fg,#fff)}
+article.passFace.branded :not(.passQrFrame):not(.passQrFrame *):not(.passFaceBadge):not(.passFaceChip.active):not(.isAccentPill):not(.passCarrierName):not(.passFlightNum):not(.passPkLogo):not(.passPkLogo *):not(svg.carrierCircle):not(svg.carrierCircle *){color:var(--brand-fg,#fff)}
 article.passFace.branded .passCarrierName,
 article.passFace.branded .passFlightNum:not(.isAccentPill),
 article.passFace.branded .passPkLogo.carrierMark{color:var(--brand-heading,var(--brand-fg,#fff))!important}
 article.passFace .passFaceTop{padding:16px 16px 10px}
 article.passFace .passFaceRoute{padding:2px 16px 12px}
+@container boarding-pass (max-width: 15em){
+  .passFaceRoute{flex-direction:column;gap:6px}
+  .passFaceRoute .passPortCol{width:100%;align-items:center;text-align:center}
+  .passFaceRoute .passRouteIcon{transform:rotate(90deg)}
+  .passFaceTop .passDate{margin-left:auto}
+}
 article.passFace .passTearLine{
   position:relative;
   height:16px;
@@ -1112,8 +1195,7 @@ article.passFace .passTearLine{
   display:block;
   background:none;
 }
-article.passFace .passTearLine::before,
-article.passFace .passTearLine::after{
+article.passFace .passTearLine::before{
   content:none!important;
 }
 article.passFace .passFaceBody{padding:6px 16px 16px;display:grid;gap:10px}
@@ -1183,9 +1265,40 @@ body[data-tab] h1 {font-size:clamp(28px,5vw,38px);line-height:1.22;letter-spacin
 body[data-tab] :where(button,.fileBtn,select,input,textarea,.quiet):not(.walletSpine):not(.passFaceChip):not(.codeBtn){
   border-radius:var(--form-control);
 }
-body[data-tab] :is(#add,.walletHead button,#inlineSubmit,.passFullBtn,.boardingShortcut button){
+body[data-tab] :is(#add,.walletHead button,#inlineSubmit,.passFullBtn){
   min-height:48px;font-weight:700;padding-inline:18px;background:var(--accent-fill);color:var(--on-accent);border:0
 }
+/* Variant B (approved 2026): Livery-tinted translucent glass boarding-pass pill with blurred mini-QR */
+.boardingShortcut.variantB{margin:8px 0 6px}
+.boardingShortcut.variantB button,.boardingShortcut.variantB>summary{
+  display:flex;align-items:center;gap:9px;width:100%;min-height:42px;padding:8px 13px;
+  border-radius:14px!important;font-weight:600;font-size:13.5px;cursor:pointer;list-style:none;
+  background:color-mix(in srgb,var(--pass-tint,var(--accent)) 14%,transparent)!important;
+  border:1px solid color-mix(in srgb,var(--pass-tint,var(--accent)) 34%,transparent)!important;
+  color:var(--text)!important;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  transition:transform .16s ease,background-color .16s ease
+}
+:root[data-theme=dark] .boardingShortcut.variantB button,:root[data-theme=dark] .boardingShortcut.variantB>summary{
+  background:color-mix(in srgb,var(--pass-tint,var(--accent)) 22%,transparent)!important;
+  border-color:color-mix(in srgb,var(--pass-tint,var(--accent)) 44%,transparent)!important;
+  color:#f6f7f9!important
+}
+.boardingShortcut.variantB>summary::-webkit-details-marker{display:none}
+.boardingShortcut.variantB[open] button{margin-top:6px;font-weight:500}
+.boardingShortcut.variantB button:active,.boardingShortcut.variantB>summary:active{transform:scale(.985)}
+.passMiniQr{flex:none;padding:3px;border-radius:6px;background:color-mix(in srgb,var(--pass-tint,var(--accent)) 18%,transparent);box-sizing:content-box}
+/* Unified compact arrival weather card inside Wallet */
+.passWxCard{margin-top:8px;padding:12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);display:grid;gap:8px}
+.passWxHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.passWxTitle{display:grid;gap:1px}
+.passWxTitle strong{font-size:14px;color:var(--text)}
+.passWxTitle small{font-size:11.5px;color:var(--muted)}
+.passWxHero{display:flex;align-items:center;gap:12px}
+.passWxTemp{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--text)}
+.passWxMeta{flex:1;display:grid;gap:2px;font-size:13px;color:var(--text-soft)}
+.passWxMeta small{font-size:11.5px;color:var(--muted)}
+.passWxGlyph{font-size:26px}
+.passWxDepRow{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;border-radius:10px!important;background:var(--surface);border:1px solid var(--line);color:var(--text-soft);font-size:12.5px;text-align:left;cursor:pointer}
 body[data-tab] :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea){
   border:1px solid var(--line-strong);background:var(--field);border-radius:var(--form-control);min-height:46px
 }
@@ -1251,9 +1364,59 @@ body[data-tab] .boardCardCode {font-size:24px}
 #walletSection[data-panel=cards]>:is(.walletImportCard,.walletDeckSpines,.passList,.walletTextFold:not(.walletBackup),.emptyTab),
 #walletSection[data-panel=passes]>:is(.walletTravelSection,.walletBackup){display:none}
 #walletSection .walletSwitch {display:flex}
+#walletSection .walletTravelSection h2{
+  margin:0 0 6px;
+  font-size:21px;
+  line-height:1.22;
+  text-wrap:balance;
+  hyphens:auto;
+}
+@media (max-width:360px){
+  #walletSection .walletTravelSection h2{font-size:18px}
+}
+#walletSection .walletTravelSection>.walletTextFold{
+  margin:12px 0 0;
+  padding:0;
+  border-color:var(--line-strong);
+  border-radius:var(--form-control);
+}
+#walletSection .walletTravelSection>.walletTextFold>summary{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  min-height:44px;
+  padding:10px 12px;
+  gap:8px;
+  font-size:14px;
+  font-weight:600;
+  line-height:1.3;
+  text-align:center;
+  list-style:none;
+}
+#walletSection .walletTravelSection>.walletTextFold>summary::-webkit-details-marker{display:none}
+#walletSection .walletTravelSection>.walletTextFold>summary::before{
+  content:"";
+  flex:0 0 7px;
+  height:7px;
+  border:solid currentColor;
+  border-width:0 2px 2px 0;
+  transform:rotate(45deg) translate(-1px,-1px);
+}
+#walletSection .walletTravelSection>.walletTextFold[open]>summary::before{
+  transform:rotate(225deg) translate(-1px,-1px);
+}
+#walletSection .walletTravelSection .walletBcbp{min-width:0;padding:0 12px 12px}
+#walletSection .walletTravelSection .walletBcbp :is(input,select,textarea){min-width:0;max-width:100%}
+#walletSection .walletTravelSection .passSegBar{margin-top:12px}
+#walletSection .walletTravelSection .emptyTab{margin:10px 0;padding:12px;background:var(--surface-2);border:0}
+#walletSection .walletTravelSection button.emptyTab{
+  display:grid;gap:4px;width:100%;color:var(--text);text-align:left;
+  justify-content:stretch;white-space:normal;overflow-wrap:anywhere;
+}
+#walletSection .walletTravelSection .emptyTab small{font-weight:400}
 #walletSection .walletDeckSpines {max-height:154px;overflow:auto;padding:4px 3px 14px;margin:10px 0 -10px;scroll-snap-type:y proximity}
 #walletSection .walletSpine {flex:0 0 auto;scroll-snap-align:start;min-height:57px}
-#walletSection .walletSpineLogo {width:auto;max-width:46px;max-height:24px;object-fit:contain}
+#walletSection .walletSpineLogo {width:auto;height:22px;max-width:84px;max-height:24px;object-fit:contain}
 #walletSection .passDetailsTopActs .passFullBtn {width:100%}
 #walletSection .passActions .danger {color:var(--err);margin-left:auto}
 #walletSection .passList {grid-template-columns:minmax(0,1fr)}
@@ -1342,7 +1505,7 @@ body[data-tab] .boardCardCode {font-size:24px}
 
 
 /* Shape choice is independent of colour theme. Keep carrier artwork and codes intact. */
-:root {--form-control:22px;--form-panel:22px;--form-item:14px;--form-dialog:28px;--form-bar:6px}
+:root {--form-control:14px;--form-panel:18px;--form-item:12px;--form-dialog:22px;--form-bar:6px}
 :root[data-shape=clean] {--form-control:3px;--form-panel:5px;--form-item:3px;--form-dialog:6px;--form-bar:2px}
 .formPick>div {grid-template-columns:repeat(2,minmax(0,1fr))}
 .formPick button {white-space:normal;line-height:1.25}
@@ -1414,3 +1577,45 @@ button.expandCode {background:white;padding:8px;cursor:zoom-in}
 #quickProbe {width:100%;min-height:44px}
 #customProbe {margin-top:.75rem}
 #customProbe summary{cursor:pointer;padding:.75rem 0}
+
+/* Wave 2: Multimodal Trip Timeline (Hotels, Trains, Transfers, Car Rental) & Codeshare */
+.codeshareLine{display:block;font-size:.76rem;opacity:.88;margin-top:2px;font-weight:500}
+.tripEventsList{display:grid;gap:12px;margin:14px 0 24px}
+.tripEventsHeading{margin:6px 0 2px;font-size:.95rem;font-weight:700;color:var(--muted)}
+.tripEventCard{background:var(--surface);border:1px solid color-mix(in srgb,var(--line) 74%,transparent);border-radius:var(--form-panel);padding:14px 16px;display:grid;gap:8px;box-shadow:0 2px 12px rgba(0,0,0,.05)}
+:root[data-theme=dark] .tripEventCard{box-shadow:0 4px 18px rgba(0,0,0,.26)}
+.tripEvHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tripEvKind{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;background:var(--tint);color:var(--accent);font-size:.78rem;font-weight:700}
+.tripEvPnr{margin-left:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.75rem;padding:3px 8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.tripEvDel{padding:3px 9px;min-height:28px;font-size:.9rem}
+.tripEvTitle{font-size:1.03rem;line-height:1.25}
+.tripEvDates,.tripEvAddr{font-size:.83rem;line-height:1.35}
+.tripEvRoute{font-size:.92rem;font-weight:600}
+.tripEvChips{display:flex;flex-wrap:wrap;gap:6px}
+.tripEvChip{font-size:.76rem;padding:3px 8px;border-radius:8px;background:color-mix(in srgb,var(--surface-2,var(--bg)) 80%,var(--line));color:var(--ink)}
+.tripEvActions{display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
+.tripMapLink{display:inline-flex;align-items:center;text-decoration:none}
+.taxiDlg{width:min(94vw,460px);display:grid;gap:14px;padding:22px}
+.taxiHeadline{font-size:1.55rem;line-height:1.24;font-weight:800;margin:0}
+.taxiAddress{font-size:1.22rem;line-height:1.34;font-weight:600;color:var(--accent);margin:0}
+.offlineDocDlg{width:min(96vw,760px);height:min(88dvh,780px);padding:12px;display:grid;grid-template-rows:auto 1fr;gap:10px}
+.offlineDocFrame{width:100%;height:100%;border:1px solid var(--line);border-radius:10px;background:#fff}
+.tripAddDlg form{display:grid;gap:10px}
+.tripDlgRow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+
+.clientCard .liveDataNote{display:block;font-weight:650;padding:.45rem .75rem;background:color-mix(in srgb,currentColor 7%,transparent);overflow-wrap:anywhere}
+.clientCard .route .wx,.clientCard .wx{white-space:normal;overflow-wrap:anywhere;max-height:none;line-height:1.35}
+.feedTools{margin-block:.75rem}
+.feedTools details{margin-block:.4rem}
+.feedTools strong,.sourceChips>strong,.sourceChips>small{display:block;flex:1 0 100%;overflow-wrap:anywhere;margin-block:.55rem .15rem}
+.feedTools .feedToggle{display:flex;gap:.7rem;align-items:center;min-height:44px;cursor:pointer}
+.feedTools .feedToggle input{width:1.15rem;height:1.15rem;flex:none;min-height:0;margin:0;accent-color:var(--accent)}
+.feedTools .feedToggle span{overflow-wrap:anywhere}
+.feedTools p{overflow-wrap:anywhere;line-height:1.45}
+
+/* All API modules can be disabled. Keep navigation, usage and backups available. */
+#keys.noProviders > #sourceChips ~ :not(#keyBackup):not(.keysIssuesRow):not(#keyState){display:none}
+
+.vfInsight{display:grid;gap:.5rem;min-width:0;padding:1rem 0;overflow-wrap:anywhere}
+.vfInsight button{height:auto;white-space:normal;text-align:start;min-height:44px}
+.vfInsight [role=status]:empty{display:none}

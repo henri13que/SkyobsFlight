@@ -1,6 +1,7 @@
 package com.skyguard.flight.ui
 
 import com.skyguard.flight.localizedAirportCity
+import com.skyguard.flight.hasDeparted
 import com.skyguard.flight.routeObservation
 import com.skyguard.flight.mapAircraft
 import com.skyguard.flight.observedSections
@@ -43,6 +44,27 @@ import java.io.File
 /** true, если у рейса есть хоть одна координата для карты. */
 fun TrackedFlight.hasMapData(): Boolean =
     live != null || (departure?.effectiveLat != null && departure?.effectiveLon != null) || (arrival?.effectiveLat != null && arrival?.effectiveLon != null)
+
+/** Честная подпись маркера самолёта: до вылета не называет прилетающий борт номером будущего рейса. */
+internal fun mapAircraftTitle(
+    flight: TrackedFlight,
+    observation: com.skyguard.flight.LiveTelemetry?,
+    now: Long,
+    inboundLabel: String,
+): String {
+    if (flight.hasDeparted(now)) return flight.flightNumber
+    val cs = observation?.openSky?.callsign?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+    val ownNorm = com.skyguard.flight.FlightIdentity.normalize(flight.flightNumber)
+    val csNorm = cs?.let(com.skyguard.flight.FlightIdentity::normalize)
+    val reg = flight.aircraftReg?.trim()?.takeIf { it.isNotBlank() }
+    val detail = when {
+        cs != null && csNorm != ownNorm -> cs
+        reg != null -> reg
+        else -> null
+    }
+    return listOfNotNull(inboundLabel.takeIf { it.isNotBlank() }, detail).joinToString(" · ")
+        .ifBlank { flight.flightNumber }
+}
 
 /**
  * Карта OpenStreetMap (osmdroid): аэропорты вылета/прилёта (с фолбэком на локальный реестр),
@@ -254,7 +276,7 @@ private fun render(map: MapView, flight: TrackedFlight, viewport: MapViewport, n
         }
         map.overlays += Marker(map).apply {
             position = p
-            title = flight.flightNumber
+            title = mapAircraftTitle(flight, observation, now, com.skyguard.flight.tr("Прилетающий борт", "Inbound aircraft"))
             icon = ContextCompat.getDrawable(ctx, R.drawable.ic_map_plane)
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             // osmdroid вращает маркер против часовой стрелки, курс — по часовой

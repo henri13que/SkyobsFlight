@@ -99,31 +99,54 @@ internal fun RowScope.StatValue(value: String, caption: String, color: Color = M
     StatMetric(value, caption, Modifier.weight(1f), color, large)
 }
 
+internal fun isoCountryFlag(code: String?): String {
+    val clean = code?.trim()?.uppercase().orEmpty()
+    if (clean.length != 2 || !clean.all { it in 'A'..'Z' }) return ""
+    val first = Character.toChars(0x1F1E6 + (clean[0] - 'A'))
+    val second = Character.toChars(0x1F1E6 + (clean[1] - 'A'))
+    return String(first) + String(second)
+}
+
 @Composable
-internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countries: Int, airports: Int, future: Boolean) {
+internal fun ProfileHeader(
+    rows: List<JournalLeg>,
+    distances: List<Int>,
+    countries: Int,
+    airports: Int,
+    future: Boolean,
+    countryCodes: List<String> = emptyList(),
+    airlinesCount: Int = 0,
+) {
     val timed = remember(rows) { rows.mapNotNull { it.minutes?.takeIf { n -> n > 0 }?.toLong() } }
     val years = rows.map { it.day.take(4) }
     val range = listOf(years.min(),years.max()).distinct().joinToString(" – ")
+    val totalKm = remember(distances) { distances.sumOf { it.toLong() } }
+    val flags = remember(countryCodes) { countryCodes.map(::isoCountryFlag).filter(String::isNotEmpty) }
+    val carriers = remember(rows, airlinesCount) {
+        if (airlinesCount > 0) airlinesCount else rows.mapNotNull { journalCarrier(it, false) }.distinct().size
+    }
     Surface(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = SkyTheme.colors.card,
-        border = BorderStroke(1.dp, SkyTheme.colors.line),
+        border = BorderStroke(0.8.dp, SkyTheme.colors.line),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text((if (future) tr("ПЛАНЫ", "PLANS") else tr("МОИ ПОЛЁТЫ", "MY FLIGHTS")) + "   /   " + range,
-                    color = SkyTheme.colors.accent,style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.width(18.dp))
+                Text((if (future) tr("ПЛАНЫ", "PLANS") else tr("ПАСПОРТ ПОЛЁТОВ", "FLIGHT PASSPORT")) + "   /   " + range,
+                    color = if (SkyTheme.colors.dark) SkyTheme.colors.warn else SkyTheme.colors.accent,
+                    style = MaterialTheme.typography.labelMedium,
+                    letterSpacing = 0.8.sp)
+                Spacer(Modifier.width(14.dp))
                 val sky = SkyTheme.colors
-                Canvas(Modifier.weight(1f).height(22.dp)) {
+                Canvas(Modifier.weight(1f).height(20.dp)) {
                     val route = Path().apply {
                         moveTo(3.dp.toPx(),size.height * .8f)
                         quadraticTo(size.width * .45f,-size.height * .45f,size.width - 3.dp.toPx(),size.height * .42f)
                     }
-                    drawPath(route,sky.accent.copy(alpha = .65f),style = Stroke(1.dp.toPx()))
-                    drawCircle(sky.accent,2.5.dp.toPx(),Offset(3.dp.toPx(),size.height * .8f))
-                    drawCircle(sky.warn,3.dp.toPx(),Offset(size.width - 3.dp.toPx(),size.height * .42f))
+                    drawPath(route,sky.accent.copy(alpha = .55f),style = Stroke(1.dp.toPx()))
+                    drawCircle(sky.routeFrom,2.5.dp.toPx(),Offset(3.dp.toPx(),size.height * .8f))
+                    drawCircle(sky.routeTo,2.8.dp.toPx(),Offset(size.width - 3.dp.toPx(),size.height * .42f))
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -131,21 +154,50 @@ internal fun ProfileHeader(rows: List<JournalLeg>, distances: List<Int>, countri
                 StatValue(airports.toString(),tr("Аэропорты", "Airports"),SkyTheme.colors.accent,true)
                 StatValue(countries.toString(),tr("Страны¹", "Countries¹"),SkyTheme.colors.warn,true)
             }
-            HorizontalDivider(color = SkyTheme.colors.muted.copy(alpha = .2f))
-            val distText = if (distances.isEmpty()) "—" else tr("≈ %,d км", "≈ %,d km").format(uiTextLocale(), distances.sumOf { it.toLong() })
+            HorizontalDivider(thickness = 0.7.dp, color = SkyTheme.colors.line)
+            val distText = if (distances.isEmpty()) "—" else tr("≈ %,d км", "≈ %,d km").format(uiTextLocale(), totalKm)
             val distCap = tr("По дуге · ", "Great circle · ") + distances.size + "/" + rows.size
             val timeText = if (timed.isEmpty()) "—" else profileTime(timed.sum())
             val timeCap = tr("В пути · ", "Travel time · ") + timed.size + "/" + rows.size
+            val carrierText = if (carriers > 0) carriers.toString() else "—"
+            val carrierCap = tr("Авиакомпании", "Airlines")
             if (LocalDensity.current.fontScale >= 1.3f) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatMetric(distText, distCap, color = SkyTheme.colors.accent)
                     StatMetric(timeText, timeCap)
+                    StatMetric(carrierText, carrierCap)
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatValue(distText, distCap, SkyTheme.colors.accent)
                     StatValue(timeText, timeCap)
+                    StatValue(carrierText, carrierCap)
                 }
+            }
+            if (flags.isNotEmpty()) {
+                Text(
+                    flags.joinToString("  "),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                )
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = SkyTheme.colors.line)
+            val mrzRange = range.replace(" ", "").replace("–", "-")
+            Text(
+                "SKYOBS<<PASSPORT<<${mrzRange}<<${rows.size}FL<<${totalKm}KM",
+                color = SkyTheme.colors.muted.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.labelSmall,
+                letterSpacing = 1.1.sp,
+                maxLines = 1,
+            )
+            if (totalKm > 0L) {
+                val earth = "%.2f".format(uiTextLocale(), totalKm / 40075.0)
+                val moon = "%.1f".format(uiTextLocale(), (totalKm / 384400.0) * 100.0)
+                Text(
+                    "≈ $earth × " + tr("вокруг Земли", "around Earth") + " · $moon% " + tr("до Луны", "to the Moon"),
+                    color = SkyTheme.colors.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             Text(tr("¹ Включая пересадки", "¹ Including transfers"),color = SkyTheme.colors.muted,style = MaterialTheme.typography.bodySmall)
         }
