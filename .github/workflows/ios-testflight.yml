@@ -13,6 +13,16 @@ on:
         required: false
         default: true
         type: boolean
+      runner:
+        description: 'GitHub-hosted macOS runner image (Apple requires Xcode 26 / iOS 26 SDK)'
+        required: false
+        default: 'macos-26'
+        type: choice
+        options:
+          - macos-26
+          - macos-26-intel
+          - macos-latest
+          - macos-15-intel
 
 permissions:
   contents: read
@@ -24,7 +34,7 @@ concurrency:
 jobs:
   build-and-upload:
     name: Build & Upload iOS TestFlight
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 35
     env:
       MARKETING_VERSION: ${{ inputs.marketing_version || '1.0.0' }}
@@ -32,6 +42,13 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Inspect macOS & Xcode SDK
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcodebuild -version
+          echo "iOS SDK: $(xcrun --show-sdk-version --sdk iphoneos)"
 
       - name: Verify Apple signing secrets are configured
         env:
@@ -138,6 +155,7 @@ jobs:
         run: |
           {
             echo "### SkyObs iOS Build Summary"
+            echo "- **Runner:** \`${{ inputs.runner || 'macos-26' }}\`"
             echo "- **Bundle ID:** \`com.skyobs.flight\`"
             echo "- **Version:** \`$MARKETING_VERSION (${{ github.run_number }})\`"
             echo "- **Uploaded to TestFlight:** \`$UPLOAD_TO_TESTFLIGHT\`"
