@@ -17,6 +17,7 @@ function validateResult(provider,payload,args){
     [data.position?.lat,data.position?.lon,data.position?.at].every(Number.isFinite)
   if(provider==='skylink'&&args.reg)return data.hex===null||/^[0-9a-f]{6}$/.test(data.hex)
   if(provider==='yandex')return Array.isArray(data.list)&&data.list.every(x=>typeof x?.number==='string'&&typeof x.time==='string')
+  if(provider==='variflight_mcp'&&args.insight)return typeof (args.insight==='catalog'?data.plans:data.facts)==='object'
   if(!Array.isArray(data.rows))return false
   try{
     const expectedSources=provider==='skylink'?['SkyLink']:provider==='rapid'?['AeroDataBox']:provider==='variflight'||provider==='variflight_mcp'?['VariFlight','VariFlight MCP','VariFlight API']:['OAG']
@@ -140,7 +141,7 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     if(valid.error)return valid
     const t=clock()
     for(const [k,v] of s.items)if(v.until<=t)s.items.delete(k)
-    const id=valid.url
+    const id=valid.q&&provider.startsWith('variflight')?JSON.stringify(valid.q):valid.url
     const prior=s.items.get(id)
     if(prior){
       const value=await prior.task
@@ -148,6 +149,8 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
       if(!value.error)s.last=value
       return {...value,cached:true}
     }
+    if(args.insight&&s.blocked)return s.blocked
+    if(args.insight&&globalThis.navigator?.onLine===false)return unavailable(503,'offline')
     s.calls=s.calls.filter(time=>time>t-60000)
     if(t<s.retry||s.calls.length>=5)return {status:429,error:'local_limit',retry:Math.max(1,Math.ceil(((s.retry>t?s.retry:s.calls[0]+60000)-t)/1000))}
     s.calls.push(t)
@@ -158,14 +161,25 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     s.items.set(id,entry)
     const value=await task
     if(s!==accounts.get(provider))return unavailable(409,'changed')
+    if(args.insight&&[401,403].includes(value.status))s.blocked=value
     if(value.status===429&&value.error!=='skylink_budget')s.retry=clock()+Math.max(1,value.retry||60)*1000
     if(value.error)s.items.delete(id)
+    else if(args.insight)entry.until=clock()+(args.station?1800000:86400000)
     else entry.until=clock()+(provider==='skylink'&&args.reg?86400000:['sky','adsb'].includes(provider)?15000:provider==='rapid'?120000:60000)
     s.last=value
     return value
   }
   return {
     run,replace,
+    async insight(kind,params){
+      const provider='variflight_mcp',account=accounts.get(provider)
+      if(!account.key||!feedOn(provider))return unavailable(403,'disabled')
+      const catalog=await run(provider,{insight:'catalog'})
+      if(account!==accounts.get(provider))return unavailable(409,'changed')
+      const plan=catalog.data?.plans?.[kind]
+      if(!plan)return catalog.error?catalog:unavailable(422,'unsupported')
+      return run(provider,{...params,insight:kind,plan})
+    },
     has:provider=>!!accounts.get(provider)?.key,
     // Used only for Telegram SecureStorage on explicit user action.
     forDevice:provider=>accounts.get(provider)?.key||'',
@@ -235,4 +249,20 @@ export function positionText(provider,data,now=Date.now()){
   const age=now-x.at
   const point=age< -30000||age>300000?'Время точки вне окна актуальности.':x.lat.toFixed(4)+', '+x.lon.toFixed(4)
   return label+' · '+x.hex.toUpperCase()+' · '+(x.callsign||'без позывного')+'\n'+new Date(x.at).toISOString().replace('T',' ').slice(0,19)+' UTC · '+point+'\nПринадлежность рейсу не проверена.'
+}
+
+export function insightText(lang=getWebLang()){
+  return {service:tr("Услуги на борту", "Onboard services", lang),punctual:tr("Пунктуальность рейса", "Flight punctuality", lang),operations:tr("Работа аэропорта", "Airport operations", lang),brief:tr("Сводка погоды в аэропорту", "Airport weather briefing", lang),wifi:'Wi-Fi',meal:tr("Питание на борту", "Meal on board", lang),rate:tr("Вовремя", "On time", lang),
+    delay:tr("Средняя задержка (мин)", "Average delay (min)", lang),cancel:tr("Отменённые рейсы", "Cancelled flights", lang),visibility:tr("Видимость (м)", "Visibility (m)", lang),wind:tr("Ветер (м/с)", "Wind (m/s)", lang),temp:tr("Температура воздуха (°C)", "Air temperature (°C)", lang),yes:tr("Есть", "Available", lang),no:tr("Нет", "Not available", lang),empty:tr("Подходящих данных нет", "No matching data", lang),failed:tr("Запрос недоступен. Проверьте доступ и лимит.", "Request unavailable. Check access and quota.", lang),cost:tr("По одному запросу на кнопку и одна проверка доступа в начале.", "One request per button, plus an initial access check.", lang)}
+}
+export function skyLinkFeedback(reason,lang=getWebLang()){
+  const prefix='SkyLink · HTTP 200 · '
+  switch(reason){
+    case 'number': return prefix+tr('В ответе другой номер рейса.','The returned flight number does not match.',lang)
+    case 'date': return prefix+tr('Местная дата вылета не совпадает с выбранной.','The local departure date does not match.',lang)
+    case 'route': return prefix+tr('Не удалось сопоставить аэропорты рейса.','The airports could not be matched.',lang)
+    case 'time': return prefix+tr('В расписании не хватает данных или время указано противоречиво.','The schedule is incomplete or inconsistent.',lang)
+    case 'format': return prefix+tr('Не удалось распознать формат ответа о рейсе.','The flight response format was not recognized.',lang)
+    default: return ''
+  }
 }

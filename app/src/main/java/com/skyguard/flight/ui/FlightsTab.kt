@@ -1446,6 +1446,7 @@ private fun TelemetryLine(live: LiveTelemetry) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FlightDetailsDialog(
+    monitoredFlights: List<TrackedFlight> = emptyList(),
     flight: TrackedFlight,
     airspace: Map<String, AirspaceStatus?> = emptyMap(),
     skyKeys: com.skyguard.flight.ApiKeys? = null,
@@ -1590,6 +1591,7 @@ fun FlightDetailsDialog(
                             FlightMap(route, Modifier.fillMaxWidth().height(236.dp), onMapVisibilityChanged, isMapActive)
                         } else MessageList(listOf(stringResource(R.string.ui_no_map_data)))
                     }
+                    item { TelemetryPanel(flight,monitoredFlights,now) }
                     item {
                         FlightCard(
                             flight,
@@ -1684,12 +1686,20 @@ fun FlightDetailsDialog(
                             }
                         }
                     }
+                    if (!archived) item { TravelNotes(flight, now, weatherOn) }
                     if (weatherOn) item {
                         val summary = flight.arrivalOutlook?.firstOrNull { it.startsWith("К прилёту") || it.startsWith("On arrival") }?.takeIf { flight.outlookEta == flight.arrival?.expectedInstant?.toEpochMilli() && flight.arrWeather?.forecastReading?.isExpired(now) == false && !flight.hasLandedAtDestination(now) }
                         MetroFold(stringResource(R.string.weather321), weather, summary?.let { com.skyguard.flight.arrivalLine(it) }.takeUnless { weather }) { weather = !weather }
                     }
                     if (weatherOn && weather) item {
                         FlightWeatherCard(flight = flight, now = now)
+                    }
+                    if (!archived && !flight.isDemo && flight.date != null && flight.departure?.iata != null && flight.arrival?.iata != null &&
+                        com.skyguard.flight.skyLinkNumber(flight.flightNumber) != null) item {
+                        InsightPanel(skyKeys, com.skyguard.flight.InsightTarget(
+                            com.skyguard.flight.skyLinkNumber(flight.flightNumber).orEmpty(), flight.date,
+                            flight.departure.iata, flight.arrival.iata
+                        ))
                     }
                     item { MetroFold(stringResource(R.string.ui_aircraft), aircraft,
                         listOfNotNull(flight.effectiveAircraftModel, flight.aircraftReg).joinToString(" · "),

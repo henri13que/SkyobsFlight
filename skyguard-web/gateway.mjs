@@ -39,7 +39,7 @@ export async function gateway(request,fetcher=fetch){
       if(!r.ok)return deny(502,'metar')
       const arr=await r.json().catch(()=>[])
       const item=Array.isArray(arr)?arr[0]:null
-      return apiReply({status:200,metar:item?{icao,rawOb:String(item.rawOb||'').slice(0,220),temp:item.temp??null,wspd:item.wspd??null,wgst:item.wgst??null,wdir:item.wdir??null,fltCat:item.fltCat||null,wxString:item.wxString||null,wx:decodeMetarWx(item.wxString)}:null})
+      return apiReply({status:200,metar:item?{icao,reportTime:item.reportTime||null,visibilityMeters:/^\d+(\.\d+)?$/.test(String(item.visib))?Math.round(Number(item.visib)*1609.344):null,rawOb:String(item.rawOb||'').slice(0,220),temp:item.temp??null,wspd:item.wspd??null,wgst:item.wgst??null,wdir:item.wdir??null,fltCat:item.fltCat||null,wxString:item.wxString||null,wx:decodeMetarWx(item.wxString)}:null})
     }catch{return deny(502,'metar')}
   }
   if(mode==='adsb-live'){

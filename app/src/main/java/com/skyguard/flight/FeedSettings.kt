@@ -19,6 +19,7 @@ internal enum class Feed(val group: FeedGroup, val label: String) {
     FI(FeedGroup.PUBLIC, "adsb.fi"),
     METAR(FeedGroup.PUBLIC, "METAR · AviationWeather"),
     FORECAST(FeedGroup.PUBLIC, "Open-Meteo"),
+    AURORA(FeedGroup.PUBLIC, "NOAA · OVATION"),
     AIR(FeedGroup.PUBLIC, "Open-Meteo · AQI"),
     SKYLINK(FeedGroup.PERSONAL, "SkyLink"),
     YANDEX(FeedGroup.PERSONAL, "Yandex"),
@@ -34,6 +35,7 @@ internal enum class Feed(val group: FeedGroup, val label: String) {
     fun benefit() = when (this) {
         ADSB, FI -> tr("Живые координаты. Если нет сигнала у одного приёмника, проверяем другую сеть.", "Live positions. If one receiver network has no signal, we check the other.")
         METAR -> tr("Наблюдения на аэродроме, включая видимость и ветер.", "Airport observations, including visibility and wind.")
+        AURORA -> tr("Возможно северное сияние", "Possible aurora")
         FORECAST, AIR -> tr("Прогноз погоды к вылету и прилёту, качество воздуха.", "Departure and arrival forecasts and air quality.")
         SKYLINK -> tr("SkyLink проверяет выход перед вылетом, затем отправление, прибытие и ленту багажа. На каждом этапе возможна одна автоматическая проверка.", "SkyLink checks the gate before departure, then departure, arrival and the baggage belt. Each stage allows one automatic check.")
         YANDEX -> tr("Расписание и табло, даже когда фактический вылет ещё неизвестен.", "Schedules and airport boards, even before departure is confirmed.")
@@ -50,6 +52,7 @@ internal enum class Feed(val group: FeedGroup, val label: String) {
             "api.adsb.lol" -> ADSB
             "opendata.adsb.fi" -> FI
             "aviationweather.gov" -> METAR
+            "services.swpc.noaa.gov" -> AURORA
             "api.open-meteo.com" -> FORECAST
             "air-quality-api.open-meteo.com" -> AIR
             "skylink", "data.skylinkapi.com" -> SKYLINK

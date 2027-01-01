@@ -281,6 +281,8 @@ data class AirportWeatherSummary(
     val phenomenaRu: String? = null,
     val metarReading: WeatherReading? = null,
     val forecastReading: WeatherReading? = null,
+    val reportedAt: String? = null,
+    val precipitation: String? = null,
 )
 
 data class TrackedFlight(

@@ -31,6 +31,7 @@ __pycache__/
 *.pyc
 .encore/
 encore.gen/
+.wrangler/
 dist/
 
 # Secrets, backups and environment files

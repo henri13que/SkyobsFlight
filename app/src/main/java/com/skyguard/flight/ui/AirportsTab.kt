@@ -914,6 +914,7 @@ private fun FidsRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AirportDetailsDialog(
+    insightKeys: com.skyguard.flight.ApiKeys? = null,
     airport: AirportMonitorState,
     personal: AirportPersonal = AirportPersonal(),
     isFavorite: Boolean = false,
@@ -1026,6 +1027,9 @@ fun AirportDetailsDialog(
                         }
                         if (mapsFailed) Text(stringResource(R.string.airport_link_unavailable), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
+                }
+                if (airport.countryCode?.matches(Regex("[A-Z]{2}")) == true && airport.countryCode != "RU") item {
+                    InsightPanel(insightKeys, com.skyguard.flight.InsightTarget(station = airport.iata))
                 }
                 item {
                     Card(

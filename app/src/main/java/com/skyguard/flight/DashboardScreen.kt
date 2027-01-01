@@ -416,6 +416,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
     state.selectedFlight?.let { flight ->
         LaunchedEffect(flight.id, flight.inboundQuery()?.key) { viewModel.loadInboundAircraft(flight) }
         FlightDetailsDialog(
+            monitoredFlights = state.flights,
             flight = flight,
             airspace = state.airspace,
             skyKeys = state.keys,
@@ -497,6 +498,7 @@ fun DashboardScreen(viewModel: FlightDashboardViewModel) {
         LaunchedEffect(ap.iata) { viewModel.loadAirportPersonal(ap.iata) }
         com.skyguard.flight.ui.AirportDetailsDialog(
             airport = ap,
+            insightKeys = state.keys,
             personal = state.airportPersonal[ap.iata] ?: AirportPersonal(),
             isFavorite = ap.iata in state.favoriteAirports,
             onToggleFavorite = { viewModel.toggleFavoriteAirport(ap.iata) },

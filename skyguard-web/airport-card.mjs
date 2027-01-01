@@ -241,7 +241,7 @@ export function renderFavtBrief(parent, { favt, from, to, catalog, en = false, l
   return row
 }
 
-export function openRichAirportDialog({ code, catalog, en = false, lang = null, favtNotice = null, onOpenBoard = null }) {
+export function openRichAirportDialog({ code, catalog, en = false, lang = null, favtNotice = null, onOpenBoard = null, onInsights = null }) {
   const activeLang = resolveLang(lang ?? en)
   const nonRu = activeLang !== 'ru'
   const loc = intlLocale(activeLang)
@@ -345,6 +345,7 @@ export function openRichAirportDialog({ code, catalog, en = false, lang = null, 
     el(cell, 'strong', val)
   }
   const offUrl = OFFICIAL_BOARD_URLS[code]
+  if(/^[A-Z]{2}$/.test(country)&&country!=='RU')onInsights?.(bodyOverview,{station:code})
   const quickActs = el(bodyOverview, 'div', '', 'actions')
   if (Number.isFinite(lat) && Number.isFinite(lon)) {
     const gm = el(quickActs, 'a', 'Google Maps ↗', 'apPillLink')

@@ -250,12 +250,20 @@ export async function locateAircraft(flight, fetcher=fetch, now=Date.now(), depa
   return {position:null,error:success?'empty':quota?'quota':failed?'network':'empty',retryAt,partial:success&&failed}
 }
 
+export function profileSamples(f,p){
+  if(!p.hex||p.approx||!Number.isFinite(p.fetchedAt)||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))return []
+  const old=Array.isArray(f.skyPath)?f.skyPath.filter(s=>s?.hex===p.hex&&s.at<p.fetchedAt&&Number.isFinite(s.lat)&&Number.isFinite(s.lon)):[]
+  const prev=old.at(-1),dt=p.fetchedAt-prev?.at
+  const distance=prev?km([,,,prev.lat,prev.lon],[,,,p.lat,p.lon]):0
+  return [...old.slice(-255),{hex:p.hex,at:p.fetchedAt,lat:p.lat,lon:p.lon,
+    altitudeM:p.altitudeM,speedKmh:p.speedKmh,gap:!prev||dt>720000||distance>5+dt*0.0004}]
+}
 export function applySkyPosition(f,p) {
   if(p.approx && f.signal && !f.approx || f.signal>=p.fetchedAt && !f.approx) return f
   const next={...f,lat:p.lat,lon:p.lon,approx:p.approx,signal:p.fetchedAt,skySource:p.source,
     heading:p.heading,altitudeM:p.altitudeM,speedKmh:p.speedKmh,onGround:p.onGround}
   if(p.approx) return next
-  return {...next,hex:p.hex,trackedHex:p.hex,registration:p.registration||f.registration,
+  return {...next,skyPath:profileSamples(f,p),hex:p.hex,trackedHex:p.hex,registration:p.registration||f.registration,
     airborne:p.onGround===true?false:p.onGround===false && p.speedKmh>=180?true:f.airborne}
 }
 
@@ -570,13 +578,31 @@ export async function fetchAirportAirQuality(lat, lon, fetcher = fetch) {
   }
 }
 
+let ovation
+export function northernNight(at,lat,lon){
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<55||lat>90||Math.abs(lon)>180)return false
+  const r=Math.PI/180,day=Math.floor((at-Date.UTC(new Date(at).getUTCFullYear(),0,1))/86400000)+1
+  const d=23.44*r*Math.sin(2*Math.PI*(day-81)/365.25)
+  const angle=2*Math.PI*(at%86400000/86400000-.5)+lon*r
+  return Math.sin(lat*r)*Math.sin(d)+Math.cos(lat*r)*Math.cos(d)*Math.cos(angle)<Math.sin(-12*r)
+}
 export async function fetchAuroraChance(lat, lon, fetcher = fetch) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) < 55) return null
   try {
-    if(!trackRequest('aurora'))return null
-    const res = await fetcher('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', { signal: AbortSignal.timeout(7000) })
-    if (!res.ok) return null
-    const coords = (await res.json())?.coordinates
+    if(!feedOn('aurora'))return null
+    if(!ovation||ovation.until<=Date.now()||ovation.fetcher!==fetcher){
+      if(!trackRequest('aurora'))return null
+      const entry={fetcher,until:Date.now()+1800000,task:null}
+      entry.task=fetcher('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json',
+        {signal:AbortSignal.timeout(7000)}).then(r=>r.ok?r.json():null).catch(()=>null).then(data=>{
+          if(!data)entry.until=Date.now()+120000
+          return data
+        })
+      ovation=entry
+    }
+    const report=await ovation.task
+    if(!(Math.abs(Date.parse(report?.['Forecast Time'])-Date.now())<=3600000))return null
+    const coords=report?.coordinates
     if (!Array.isArray(coords)) return null
     const targetLon = ((Math.round(lon) % 360) + 360) % 360
     const targetLat = Math.round(lat)
@@ -592,4 +618,39 @@ export async function fetchAuroraChance(lat, lon, fetcher = fetch) {
   } catch {
     return null
   }
+}
+
+export function windowEvent(start,end,a,b){
+  const r=Math.PI/180,{sin,cos,tan,asin,acos,atan2,abs}=Math
+  if(!(end-start>=60000&&end-start<=86400000)||![a?.[3],a?.[4],b?.[3],b?.[4]].every(Number.isFinite))return null
+  const x=a[3]*r,y=b[3]*r,dl=(b[4]-a[4])*r
+  const arc=acos(sin(x)*sin(y)+cos(x)*cos(y)*cos(dl))
+  if(!Number.isFinite(arc)||sin(arc)<0.00001)return null
+  let previous
+  for(let i=0;i<=120;i++){
+    const f=i/120,t=start+Math.floor((end-start)*f),p=sin((1-f)*arc)/sin(arc),q=sin(f*arc)/sin(arc)
+    const lat=asin(Math.min(1,Math.max(-1,p*sin(x)+q*sin(y))))
+    const lon=a[4]*r+atan2(q*cos(y)*sin(dl),p*cos(x)+q*cos(y)*cos(dl))
+    const days=t/86400000-10957.5,g=(357.529+0.98560028*days)*r
+    const e=(280.459+0.98564736*days+1.915*sin(g)+0.020*sin(2*g))*r,tilt=(23.439-0.00000036*days)*r
+    const dec=asin(sin(tilt)*sin(e))
+    const h=(280.46061837+360.98564736629*days)*r+lon-atan2(cos(tilt)*sin(e),cos(e))
+    const up=sin(lat)*sin(dec)+cos(lat)*cos(dec)*cos(h)>sin(-0.833*r)
+    if(i&&up!==previous){
+      const bearing=atan2(sin(b[4]*r-lon)*cos(y),cos(lat)*sin(y)-sin(lat)*cos(y)*cos(b[4]*r-lon))
+      const side=sin(atan2(-sin(h),tan(dec)*cos(lat)-sin(lat)*cos(h))-bearing)
+      return {at:t,rising:up,right:i<120&&abs(side)>0.2?side>0:null}
+    }
+    previous=up
+  }
+  return null
+}
+
+export function underYear(raw,now=Date.now()){
+  if(!/^\d{4}-\d\d-\d\d$/.test(raw))return false
+  const date=new Date(raw)
+  if(!(date<=now)||date.toISOString().slice(0,10)!==raw)return false
+  date.setUTCFullYear(date.getUTCFullYear()+1)
+  if(date.getUTCDate()===1&&raw.endsWith('-02-29'))date.setUTCDate(0)
+  return now<date.getTime()
 }

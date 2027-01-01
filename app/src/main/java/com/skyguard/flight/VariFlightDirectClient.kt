@@ -94,6 +94,27 @@ internal data class VariFlightDirectResult<T>(
 
 internal object VariFlightDirectClient {
     @Volatile internal var onRequest: ((String) -> Unit)? = null
+    @Volatile internal var insightAllowed: () -> Boolean = { false }
+    private val insights = InsightCache()
+    private fun accountId(key: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    internal suspend fun insight(config: VariFlightDirectConfig, kind: Insight, target: InsightTarget): Map<String,Double>? {
+        val stream = config.streams.firstOrNull { it.isUniversal && it.endpoint == VARIFLIGHT_CN_MCP_URL } ?: return null
+        if (!Feed.VARIFLIGHT_MCP.enabled || Edition.play) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                insights.load(accountId(stream.key),kind,target) { method,params ->
+                    gate.withLock {
+                        if (!Feed.VARIFLIGHT_MCP.enabled || !insightAllowed()) VariFlightDirectResult(null,429)
+                        else executeSingle(stream.endpoint,stream.key,true,method,params,allowSessionInit=true)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
+    }
+
     private val gson = Gson()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val gate = Mutex()
@@ -386,7 +407,7 @@ internal object VariFlightDirectClient {
         )
         if (effectiveParams.isNotEmpty()) payload["params"] = effectiveParams
         val body = gson.toJson(payload).toRequestBody(jsonMediaType)
-        val sessionKey = "$endpoint|${apiKey.hashCode()}"
+        val sessionKey = "$endpoint|${accountId(apiKey)}"
         val reqBuilder = Request.Builder()
             .url(endpoint)
             .header("Content-Type", "application/json")
@@ -402,6 +423,7 @@ internal object VariFlightDirectClient {
         return try {
             Feed.requireEnabled(if (isUniversal) "variflight_mcp" else "variflight_api")
             onRequest?.invoke(when {
+                method == "tools/list" && isUniversal -> "variflight_mcp"
                 method != "tools/call" -> "variflight_health"
                 isUniversal -> "variflight_mcp"
                 else -> "variflight_api"
@@ -412,7 +434,7 @@ internal object VariFlightDirectClient {
                 }
                 val raw = resp.body?.string().orEmpty()
                 // Streamable HTTP MCP servers may require an initial handshake before tools/call.
-                if (allowSessionInit && method != "initialize" &&
+                if (allowSessionInit && method != "initialize" && resp.code !in setOf(401, 403, 429) &&
                     (resp.code == 400 || resp.code == 404 || raw.contains("session", ignoreCase = true) || raw.contains("initialize", ignoreCase = true))
                 ) {
                     mcpSessions.remove(sessionKey)

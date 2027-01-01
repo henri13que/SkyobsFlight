@@ -364,12 +364,23 @@ class SkyGuardRepository(context: Context) {
         return try {
             val result = skyLinkApi.status(key.trim(), normalized, date, route?.first, route?.second)
             val now = result.raw().receivedResponseAtMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
-            val row = result.body()?.let { skyLinkFlight(it, normalized, date, route, now) }
+            var reason = "format"
+            val row = result.body()?.let { body ->
+                val fallback by lazy { AirportSnapshot.loadCurated(appContext) }
+                skyLinkFlight(body, normalized, date, route, now, rejected = { code -> reason = code }) { code ->
+                    AviationRegistry.findAirport(code)?.takeIf { !it.timeZoneId.isNullOrBlank() && it.iata.isNotBlank() }
+                        ?: fallback.singleOrNull { it.iata == code || it.icao == code }
+                }
+            }
             when {
                 result.code() == 404 -> Fetch(emptyList(), statusCode = 404, receivedAt = now)
                 result.code() == 429 -> Fetch(null, skyLinkPause(), 429)
                 !result.isSuccessful -> Fetch(null, "SkyLink HTTP ${result.code()}", result.code())
-                else -> Fetch(listOfNotNull(row), statusCode = result.code(), receivedAt = now)
+                else -> Fetch(listOfNotNull(row), statusCode = result.code(), receivedAt = now,
+                    diagnostic = if (row == null && result.code() == 200) {
+                        val hint = if (reason == "route") result.body()?.let(::skyLinkRouteHint) else null
+                        skyLinkFeedback(reason) + (hint?.let { "\n$it" } ?: "")
+                    } else null)
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
@@ -568,10 +579,15 @@ class SkyGuardRepository(context: Context) {
             )
         }
         val flights = result.value ?: return@withContext trialFailure(result.statusCode, result.error)
+        if (source == TrialSource.SKYLINK && flights.isEmpty()) {
+            val stamp = appContext.dateText(date, false) ?: date
+            val header = "SkyLink · HTTP ${result.statusCode} · ${skyLinkNumber(number)} · $stamp"
+            result.diagnostic?.let { return@withContext header + "\n" + it.substringAfter("HTTP 200 · ") }
+            return@withContext header + "\n" + tr("Рейс не найден. Проверьте дату вылета по времени аэропорта отправления.", "No matching flight. Check the local departure date.")
+        }
         if (flights.isNotEmpty() || result.error == null) verified()
         if (flights.isEmpty()) {
             if (result.error != null) trialFailure(result.statusCode, result.error)
-            else if (source == TrialSource.SKYLINK) tr("Рейс не найден. Проверьте дату вылета по времени аэропорта отправления.", "No matching flight. Check the local departure date.")
             else if (source == TrialSource.YANDEX) tr("Рейс не найден в расписании хабов авиакомпании. Яндекс ищет по аэропортам — попробуйте маршрут, например SVO-LED.", "Flight not found in the airline hub schedule. Yandex searches by airports — try a route like SVO-LED.")
             else tr("Источник ответил, но рейса с таким номером на эту дату нет.", "The source responded, but it has no flight with this number on this date.")
         } else tr("Найдено рейсов: %1\$s", "Flights found: %1\$s").format(java.util.Locale.ROOT, flights.size) + "\n" + flights.take(5).joinToString("\n") { flight ->
@@ -1971,6 +1987,8 @@ class SkyGuardRepository(context: Context) {
             severity = status.weatherSeverity,
             windMs = status.windMs,
             gustMs = status.gustMs,
+            reportedAt = status.metarObservedAt,
+            precipitation = Regex("""(?:^|\s)[+-]?(?:SH|FZ|TS)?(SN|RA)(?:\s|$)""").find(status.metarRaw.orEmpty())?.groupValues?.get(1),
             visibilityMeters = status.visibilityMeters,
             phenomenaRu = status.phenomenaRu,
             metarReading = status.metarReading,

@@ -6,6 +6,46 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SkyLinkTest {
+    @Test fun airportVariantsAndConflicts() {
+        val ports = AirportSnapshot.parse(java.io.File("src/main/assets/airport-registry-2026-12.txt").readLines().asSequence())
+        fun port(code: String) = ports.singleOrNull { it.iata == code || it.icao == code }
+        fun resolve(raw: String) = skyLinkAirport(JsonParser.parseString(raw).asJsonObject, ::port)?.iata
+        assertEquals("JFK", resolve("""{"airport":"New York (JFK)"}"""))
+        assertEquals("IST", resolve("""{"airport":"IST / LTFM"}"""))
+        assertEquals("BEG", resolve("""{"airport":{"icao":"LYBE"}}"""))
+        assertEquals("JFK", resolve("""{"airport":"New York","airport_iata":"JFK"}"""))
+        assertNull(resolve("""{"airport":"JFK","icao":"LYBE"}"""))
+        assertEquals("JFK", resolve("""{"airport":"New York (JFK / KJFK)"}"""))
+        assertEquals("IST", resolve("""{"airport":"LTFM — Istanbul"}"""))
+        assertEquals("JFK", resolve("""{"airport":"JFK KJFK"}"""))
+        assertNull(resolve("""{"airport":"New York (JFK / LYBE)"}"""))
+        assertEquals("KJFK → airport=#8,airport_full=∅", skyLinkRouteHint(JsonParser.parseString(
+            """{"departure":{"airport":"KJFK"},"arrival":{"airport":"New York"},"key":"ignored"}"""
+        ).asJsonObject))
+        assertEquals("JFK",resolve("""{"airport":"New York, John F. Kennedy Intl Airport"}"""))
+        assertEquals("IST",resolve("""{"airport":"İstanbul Havalimanı"}"""))
+        assertNull(resolve("""{"airport":"New York"}"""))
+    }
+
+    @Test fun rejectedSuccessHasAnExplicitReason() {
+        fun check(raw: String, expected: String) {
+            var reason = ""
+            val item = skyLinkFlight(JsonParser.parseString(raw).asJsonObject, "BA123", "2026-12-31", null, now,
+                rejected = { reason = it }) { code ->
+                if (code == "XXXX") null else AirportEntry(if (code == "EGLL") "LHR" else "FRA", code,
+                    "", "", "", "", "", 0.0, 0.0, timeZoneId = "UTC")
+            }
+            assertNull(item)
+            assertEquals(expected, reason)
+        }
+        check(sample.replace("31 Dec","30 Dec"), "date")
+        check(sample.replace("23:30","--"), "time")
+        check(sample.replace("BA 123","BA 128"), "number")
+        check(sample.replace("EGLL","XXXX"), "route")
+        check("{}", "format")
+        assertNotNull(parse("""{"data":$sample}""".replace("31 Dec","31 Dec 2026")))
+    }
+
     @Test fun shortIataLookupAndLocalDepartureDate() {
         for (raw in listOf("tk2", "TK 0002", "THY002", "TK-2")) assertEquals("TK2", skyLinkNumber(raw))
         assertEquals("S7123", skyLinkNumber("S70123"))

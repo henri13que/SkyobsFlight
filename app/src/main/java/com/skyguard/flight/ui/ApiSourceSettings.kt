@@ -294,13 +294,18 @@ private fun TrialSearch(
                 })
             },
         )
-        if (advanced && !hex) DateSelector(date, { date = it })
+        if ((advanced || trial == TrialSource.SKYLINK) && !hex) DateSelector(date, { date = it })
         Button(
             onClick = {
                 running = true
                 result = null
                 scope.launch {
-                    try { result = onTrial(trial, draft, input, date) } finally { running = false }
+                    val requestedInput = input
+                    val requestedDate = date
+                    try {
+                        val reply = onTrial(trial, draft, requestedInput, requestedDate)
+                        if (requestedInput == input && requestedDate == date) result = reply
+                    } finally { running = false }
                 }
             },
             enabled = !running && input.isNotBlank() && (hex || source.secret(draft).isNotBlank()),

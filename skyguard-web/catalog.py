@@ -135,7 +135,15 @@ def sky_link_codes(airports):
     return ''.join(a+b for a,b in sorted(ids.items()) if b)
 
 def sky_link_resolver(airports):
-    return ("let skyLinkIds\n"
+    names={}
+    for code,entry in airports.items():
+        name=' '.join(entry[1].lower().split())
+        if len(name)>4:
+            names[name]=code if name not in names else None
+    unique={name:code for name,code in names.items() if code}
+    return ("const skyLinkTitles="+json.dumps(unique,ensure_ascii=False,separators=(',',':'))+"\n"
+            "export function skyLinkTitle(label){return Object.hasOwn(skyLinkTitles,label.toLowerCase())?skyLinkTitles[label.toLowerCase()]:null}\n"
+            "let skyLinkIds\n"
             "export function skyLinkPort(raw){\n"
             "  const code=String(raw??'').trim().toUpperCase()\n"
             "  if(/^[A-Z]{3}$/.test(code))return airportZone(code)?code:null\n"

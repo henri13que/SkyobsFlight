@@ -1,6 +1,6 @@
 package com.skyguard.flight
 
-data class SkySample(val address: String, val time: Long, val lat: Double, val lon: Double)
+data class SkySample(val address: String, val time: Long, val lat: Double, val lon: Double, val altitudeM: Int? = null, val speedKmh: Int? = null)
 
 /** Without a confirmed OpenSky licence its data is not shown. Positions from adsb.lol and adsb.fi stay. */
 internal fun TrackedFlight.withoutOpenSky(): TrackedFlight = copy(
@@ -22,7 +22,7 @@ internal fun TrackedFlight.appendSample(point: LiveTelemetry): List<SkySample>? 
     val info = point.openSky ?: return skyPath
     if (info.icao24.openSkyHex() != hex) return skyPath
     if (!hasManualTracker && (info.callsign.isNullOrBlank() && !continuousFix(point) || !acceptsSkyCallsign(info.callsign))) return skyPath
-    return combineSamples(skyPath,listOf(SkySample(hex,point.fetchedAt,point.lat,point.lon)),hex)
+    return combineSamples(skyPath,listOf(SkySample(hex,point.fetchedAt,point.lat,point.lon,point.altitudeM,point.speedKmh)),hex)
 }
 
 internal fun TrackedFlight.observedSections(): List<List<SkySample>> {

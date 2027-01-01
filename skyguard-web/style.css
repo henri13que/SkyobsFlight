@@ -1612,3 +1612,10 @@ button.expandCode {background:white;padding:8px;cursor:zoom-in}
 .feedTools .feedToggle input{width:1.15rem;height:1.15rem;flex:none;min-height:0;margin:0;accent-color:var(--accent)}
 .feedTools .feedToggle span{overflow-wrap:anywhere}
 .feedTools p{overflow-wrap:anywhere;line-height:1.45}
+
+/* All API modules can be disabled. Keep navigation, usage and backups available. */
+#keys.noProviders > #sourceChips ~ :not(#keyBackup):not(.keysIssuesRow):not(#keyState){display:none}
+
+.vfInsight{display:grid;gap:.5rem;min-width:0;padding:1rem 0;overflow-wrap:anywhere}
+.vfInsight button{height:auto;white-space:normal;text-align:start;min-height:44px}
+.vfInsight [role=status]:empty{display:none}

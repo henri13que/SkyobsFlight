@@ -353,3 +353,61 @@ object OpenMeteoAirQualityClient {
             .create(OpenMeteoAirQualityService::class.java)
     }
 }
+
+private val auroraLock = kotlinx.coroutines.sync.Mutex()
+private var auroraUntil = 0L
+private var auroraGrid: ByteArray? = null
+
+// One shared grid per half-hour. Never transmit a flight number or coordinates.
+internal suspend fun auroraAt(latitude: Double, longitude: Double): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    if (!Feed.AURORA.enabled || latitude !in 55.0..90.0 || longitude !in -180.0..180.0) return@withContext null
+    auroraLock.lock()
+    try {
+        val now = System.currentTimeMillis()
+        if (now >= auroraUntil) {
+            auroraGrid = null
+            auroraUntil = now + 120000L
+            val req = okhttp3.Request.Builder().url("https://services.swpc.noaa.gov/json/ovation_aurora_latest.json").build()
+            meteoHttp.newCall(req).execute().use { response ->
+                if (!response.isSuccessful) return@use
+                val grid = ByteArray(360 * 181)
+                var valid = false
+                com.google.gson.stream.JsonReader(response.body!!.charStream()).use { reader ->
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "Forecast Time" -> valid = kotlin.math.abs(java.time.Instant.parse(reader.nextString()).toEpochMilli()-now) <= 3600000L
+                            "coordinates" -> {
+                                reader.beginArray()
+                                while (reader.hasNext()) {
+                                    reader.beginArray()
+                                    val x=reader.nextInt()
+                                    val y=reader.nextInt()
+                                    val chance=reader.nextDouble().toInt()
+                                    if(x in 0..359 && y in -90..90 && chance in 0..100) grid[(y+90)*360+x]=chance.toByte()
+                                    reader.endArray()
+                                }
+                                reader.endArray()
+                            }
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                }
+                if(valid) {
+                    auroraGrid=grid
+                    auroraUntil=now+1800000L
+                }
+            }
+        }
+        val x=kotlin.math.round(longitude).toInt()
+        val y=kotlin.math.round(latitude).toInt()
+        val grid=auroraGrid ?: return@withContext null
+        var highest=0
+        for(i in -2..2) for(j in -1..1) if(y+j<=90)
+            highest=maxOf(highest,grid[(90+y+j)*360+(x+360+i)%360].toInt())
+        highest.takeIf { it>=15 }
+    } catch(e:kotlinx.coroutines.CancellationException){ throw e }
+    catch(_:Exception){ null }
+    finally { auroraLock.unlock() }
+}

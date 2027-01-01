@@ -216,3 +216,39 @@ test('SkyLink no-match feedback uses the departure date in all supported languag
   const expected={"en": "No matching flight. Check the local departure date.", "ru": "Рейс не найден. Проверьте дату вылета по времени аэропорта отправления.", "de": "Kein passender Flug. Prüfen Sie das Ortsdatum am Abflughafen.", "es": "No se ha encontrado el vuelo. Comprueba la fecha local de salida.", "hr": "Let nije pronađen. Provjerite lokalni datum polaska.", "bs": "Let nije pronađen. Provjerite lokalni datum polaska.", "sr-Latn": "Let nije pronađen. Proverite lokalni datum polaska.", "sr": "Лет није пронађен. Проверите локални датум поласка.", "cnr-Latn": "Let nije pronađen. Provjerite lokalni datum polaska.", "cnr-Cyrl": "Лет није пронађен. Провјерите локални датум поласка."}
   for(const lang of SUPPORTED_LANGS)assert.equal(tr(expected.ru,expected.en,lang),expected[lang])
 })
+
+test('SkyLink distinguishes rejected HTTP 200 responses in all locales',async()=>{
+ const {skyLinkFeedback}=await import('./api-client.mjs')
+ const expected={"number": {"en": "The returned flight number does not match.", "ru": "В ответе другой номер рейса.", "de": "Die Flugnummer in der Antwort stimmt nicht überein.", "es": "El número de vuelo recibido no coincide.", "hr": "Broj leta u odgovoru ne odgovara upitu.", "bs": "Broj leta u odgovoru ne odgovara upitu.", "sr-Latn": "Broj leta u odgovoru ne odgovara upitu.", "sr": "Број лета у одговору не одговара упиту.", "cnr-Latn": "Broj leta u odgovoru ne odgovara upitu.", "cnr-Cyrl": "Број лета у одговору не одговара упиту."}, "date": {"en": "The local departure date does not match.", "ru": "Местная дата вылета не совпадает с выбранной.", "de": "Das lokale Abflugdatum stimmt nicht überein.", "es": "La fecha local de salida no coincide.", "hr": "Lokalni datum polaska ne odgovara upitu.", "bs": "Lokalni datum polaska ne odgovara upitu.", "sr-Latn": "Lokalni datum polaska ne odgovara upitu.", "sr": "Локални датум поласка не одговара упиту.", "cnr-Latn": "Lokalni datum polaska ne odgovara upitu.", "cnr-Cyrl": "Локални датум поласка не одговара упиту."}, "route": {"en": "The airports could not be matched.", "ru": "Не удалось сопоставить аэропорты рейса.", "de": "Die Flughäfen konnten nicht zugeordnet werden.", "es": "No se han podido identificar los aeropuertos del vuelo.", "hr": "Nije moguće povezati zračne luke leta.", "bs": "Nije moguće povezati aerodrome leta.", "sr-Latn": "Nije moguće povezati aerodrome leta.", "sr": "Није могуће повезати аеродроме лета.", "cnr-Latn": "Nije moguće povezati aerodrome leta.", "cnr-Cyrl": "Није могуће повезати аеродроме лета."}, "time": {"en": "The schedule is incomplete or inconsistent.", "ru": "В расписании не хватает данных или время указано противоречиво.", "de": "Der Flugplan ist unvollständig oder widersprüchlich.", "es": "El horario está incompleto o es incoherente.", "hr": "Red letenja je nepotpun ili nedosljedan.", "bs": "Red letenja je nepotpun ili nedosljedan.", "sr-Latn": "Red letenja je nepotpun ili nedosledan.", "sr": "Ред летења је непотпун или недоследан.", "cnr-Latn": "Red letenja je nepotpun ili nedosljedan.", "cnr-Cyrl": "Ред летења је непотпун или недосљедан."}, "format": {"en": "The flight response format was not recognized.", "ru": "Не удалось распознать формат ответа о рейсе.", "de": "Das Format der Flugdaten wurde nicht erkannt.", "es": "No se reconoce el formato de los datos del vuelo.", "hr": "Format podataka o letu nije prepoznat.", "bs": "Format podataka o letu nije prepoznat.", "sr-Latn": "Format podataka o letu nije prepoznat.", "sr": "Формат података о лету није препознат.", "cnr-Latn": "Format podataka o letu nije prepoznat.", "cnr-Cyrl": "Формат података о лету није препознат."}}
+ for(const [reason,raw] of Object.entries({format:{},number:{...sample,flight_number:'BA124'},date:{...sample,departure:{...sample.departure,scheduled_date:'30 Dec'}},route:{...sample,arrival:{...sample.arrival,airport:'XXXX'}},time:{...sample,arrival:{...sample.arrival,scheduled_time:'--'}}})){
+  const res=await personalRequest('skylink',args,key,async()=>Response.json(raw))
+  assert.equal(res.data.skyLinkIssue,reason)
+  assert.deepEqual(res.data.rows,[])
+  for(const lang of SUPPORTED_LANGS)assert.equal(skyLinkFeedback(reason,lang),'SkyLink · HTTP 200 · '+expected[reason][lang])
+ }
+ const res=await personalRequest('skylink',args,key,async()=>Response.json({data:{...sample,departure:{...sample.departure,scheduled_date:'31 Dec 2026'}}}))
+ assert.equal(res.data.rows.length,1)
+})
+
+test('SkyLink uses consistent airport aliases and rejects ambiguous routes',async()=>{
+  for(const [dep,arr,from,to] of [
+    [{airport:'New York (JFK / KJFK)'},{airport:'LTFM — Istanbul'},'JFK','IST'],
+    [{airport:'New York, John F. Kennedy Intl Airport'},{airport:'İstanbul Havalimanı'},'JFK','IST'],
+    [{airport:'JFK KJFK'},{airport:'IST'},'JFK','IST'],
+    [{airport:'New York (JFK / LYBE)'},{airport:'IST'}],
+    [{airport:'New York (JFK)'},{airport:'IST / LTFM'},'JFK','IST'],
+    [{airport:'New York',airport_iata:'JFK'},{airport:{icao:'LYBE'}},'JFK','BEG'],
+    [{airport_full:'John F Kennedy International Airport'},{airport:'Istanbul Airport'},'JFK','IST'],
+    [{airport:'JFK',icao:'LYBE'},{airport:'IST'}],
+    [{airport:'New York'},{airport:'IST'}]
+  ]){
+    const body={flight_number:'TK 2',departure:{...dep,scheduled_date:'31 Dec',scheduled_time:'19:30'},
+      arrival:{...arr,scheduled_date:'1 Jan',scheduled_time:'13:00'}}
+    const result=await personalRequest('skylink',{number:'TK2',date:'2026-12-31'},key,async()=>Response.json(body))
+    if(from)assert.deepEqual(result.data.rows.map(x=>[x.from,x.to]),[[from,to]])
+    else {
+      assert.equal(result.data.skyLinkIssue,'route')
+      assert.equal(result.data.skyLinkRoute,dep.airport==='New York'?'airport=#8,airport_full=∅ → IST':dep.icao?'LYBE/JFK → IST':'JFK/LYBE → IST')
+    }
+  }
+})

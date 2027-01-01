@@ -60,7 +60,7 @@ export function deviceStore(tg){
 }
 import {validKey} from './personal-api.mjs'
 import {tr} from './i18n.mjs'
-import {positionText,explain,providerLabels,skyLinkBudget,setSkyLinkBudget} from './api-client.mjs'
+import {skyLinkFeedback,positionText,explain,providerLabels,skyLinkBudget,setSkyLinkBudget} from './api-client.mjs'
 export function transportHelp(k,direct,hostname){
   const local=hostname==='127.0.0.1'||hostname==='localhost'
   const blocked=['skyobs.fly','skyobs.pages.dev'].includes(hostname)&&['oag','yandex','sky'].includes(k)
@@ -305,11 +305,18 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     if(!position||!['sky','adsb'].includes(previousSource))$('#probeCode').value=''
     previousSource=k
     $('#customProbe').open=false
-    $('#quickProbe').textContent=tr('Проверить подключение','Test connection')+' · '+probeExample(k)
     $('#probeCode').maxLength=position?6:isFlight(k)?9:9
     $('#probeCode').placeholder=position?'ICAO24 · 406531':k==='variflight_mcp'?tr('Аэропорт IATA или рейс · TGD / TK2','Airport IATA or flight · TGD / TK2'):isFlight(k)?'Номер рейса · TK2':'IATA или маршрут · LED / SVO-LED'
     $('#probeDate').hidden=position
     $('#probeDate').value=today()
+    const probeNumber=()=>k==='skylink'?$('#probeCode').value.trim().toUpperCase()||probeExample(k):probeExample(k)
+    const updateProbe=()=>{
+      const day=k==='skylink'&&$('#probeDate').value?' · '+$('#probeDate').value:''
+      $('#quickProbe').textContent=tr('Проверить подключение','Test connection')+' · '+probeNumber()+day
+    }
+    $('#probeCode').oninput=updateProbe
+    $('#probeDate').oninput=updateProbe
+    updateProbe()
     $('#checkSource').textContent=k==='variflight_mcp'?tr('Проверить табло или рейс','Check board or flight'):isFlight(k)?'Проверить и найти рейс':position?'Проверить HEX':'Проверить вылеты'
     $('#cost').textContent=k==='variflight_mcp'?tr('Один запрос расходует лимит VariFlight MCP. Введите IATA аэропорта (TGD) для живого табло или номер рейса (TK2).','One request uses VariFlight MCP quota. Enter an airport IATA (TGD) for the live board or a flight number (TK2).'):isFlight(k)?'Один поиск расходует квоту вашего тарифа.':k==='yandex'?'Яндекс ищет по расписанию аэропортов (например, LED или SVO-LED). При наличии рейсов запрашивается баннер Яндекса.':'Поиск по бортовому адресу, а не по номеру рейса.'
     renderSourceChips()
@@ -341,9 +348,18 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     for(const option of picker.options)option.disabled=!active(option.value)
     if(source&&active(source))picker.value=source
     if(!active(picker.value))picker.value=Array.from(picker.options).find(o=>!o.disabled)?.value||''
-    if(!picker.value)return
     tools(keyTools,true)
-    display();dialog.showModal();dialog.scrollTop=0
+    dialog.classList.toggle('noProviders',!picker.value)
+    if(picker.value)display()
+    else {
+      field.value=''
+      $('#sourceChips').replaceChildren()
+      const modules=make('button',$('#builder .settingsHubTabs button')?.textContent||$('#buildTitle').textContent)
+      modules.type='button'
+      modules.onclick=()=>{dialog.close();$('#custom').click()}
+      $('#sourceChips').append(modules)
+    }
+    dialog.showModal();dialog.scrollTop=0
   }
   $('#settings').onclick=()=>open()
   dialog.onclose=()=>{field.value='';state.textContent='';previousSource='';generation++}
@@ -539,7 +555,9 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   const probe=async(k,report,valid,quick)=>{
     if(k==='sky'&&!$('#skyRights').checked)return report('Проверьте условия использования OpenSky. Для публичного наблюдения выберите ADSB.lol.')
     if(field.value&&!accept(k,report))return
-    const id=quick?probeExample(k):$('#probeCode').value.trim().toUpperCase(),date=quick?today():$('#probeDate').value
+    const typed=$('#probeCode').value.trim().toUpperCase()
+    const id=quick&&(k!=='skylink'||!typed)?probeExample(k):typed
+    const date=quick&&k!=='skylink'?today():$('#probeDate').value
     if(!id)return report(isFlight(k)?'Укажите номер рейса.':k==='yandex'?'Введите код аэропорта (LED) или маршрут (SVO-LED).':'Введите шестизначный HEX.')
     report('Проверяю '+providerLabels[k]+'…')
     const isMcpStation=k==='variflight_mcp'&&/^[A-Z]{3}$/.test(id)
@@ -548,8 +566,10 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     const args=isMcpStation?{station:id,date,event:'departure'}:isFlight(k)?{date,number:id}:k==='yandex'?{station:yandexStation,date,event:'departure'}:{hex:id.toLowerCase()}
     const result=await client.run(k,args)
     if(!valid())return
+    const localDay=k==='skylink'&&date?new Date(date+'T12:00Z').toLocaleDateString(intlLocale(getWebLang()),{timeZone:'UTC'}):''
+    if(k==='skylink'&&result.data?.skyLinkIssue)return report([id,localDay,(skyLinkFeedback(result.data.skyLinkIssue)+(result.data.skyLinkRoute?' · '+result.data.skyLinkRoute:''))].join(' · '))
     if(k==='skylink'&&(result.status===404||result.data?.rows?.length===0))
-      return report(tr('Рейс не найден. Проверьте дату вылета по времени аэропорта отправления.','No matching flight. Check the local departure date.'))
+      return report(['SkyLink','HTTP '+result.status,id,localDay].join(' · ')+'\n'+tr('Рейс не найден. Проверьте дату вылета по времени аэропорта отправления.','No matching flight. Check the local departure date.'))
     if(result.error)return report(explain(k,result,client.mode(k)))
     const data=result.data
     if(isMcpStation){
