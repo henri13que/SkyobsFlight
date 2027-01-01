@@ -51,4 +51,5 @@ upload-key.properties
 *.skyobs-keys
 credentials.json
 /ios-capacitor/ios/
+/ios-capacitor/lproj/
 /ios-capacitor/ExportOptions.plist

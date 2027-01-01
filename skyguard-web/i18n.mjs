@@ -930,12 +930,31 @@ function normalizeLang(v) {
   return SUPPORTED_LANGS.includes(v) ? v : 'ru'
 }
 
+/** Maps a BCP-47 device/browser language tag (e.g. "en-US", "ru-RU", "sr-Latn-RS") to one of the 10 app locales, defaulting to English. */
+export function detectSystemLang(navLang) {
+  const s = String(navLang || '').trim()
+  if (!s) return 'en'
+  const low = s.toLowerCase()
+  if (/^(?:ru|be|uk|kk|ky|uz|tg)(?:-|$)/.test(low)) return 'ru'
+  if (/^hr(?:-|$)/.test(low)) return 'hr'
+  if (/^bs(?:-|$)/.test(low)) return 'bs'
+  if (/^cnr(?:-|$)/.test(low)) return /cyrl/.test(low) ? 'cnr-Cyrl' : 'cnr-Latn'
+  if (/^sr(?:-|$)/.test(low)) return /latn/.test(low) ? 'sr-Latn' : 'sr'
+  if (/^de(?:-|$)/.test(low)) return 'de'
+  if (/^es(?:-|$)/.test(low)) return 'es'
+  return 'en'
+}
+
 export function getWebLang() {
   try {
-    return normalizeLang(localStorage.getItem(LANG_STORAGE_KEY))
-  } catch {
-    return 'ru'
+    const saved = localStorage.getItem(LANG_STORAGE_KEY)
+    if (saved) return normalizeLang(saved)
+  } catch {}
+  if (typeof document !== 'undefined' && document.documentElement?.dataset?.platform === 'ios') {
+    const nav = typeof navigator !== 'undefined' ? (navigator.languages?.[0] || navigator.language) : 'en'
+    return detectSystemLang(nav)
   }
+  return 'ru'
 }
 
 export function setWebLang(lang) {
