@@ -150,12 +150,19 @@ test('configure-ios.py patches mock Xcode project, Info.plist, AppIcon and Expor
     rmSync(tmp, { recursive: true, force: true })
   }
 
-  // Verify GitHub Actions workflow references all 4 secrets and cleans up .p8
+  // Verify GitHub Actions workflow uses macos-26 (Xcode 26 SDK), all 4 secrets, and cleans up .p8
   const wf = readFileSync(join(rootDir, '.github', 'workflows', 'ios-testflight.yml'), 'utf8')
   for (const secret of ['APPLE_TEAM_ID', 'ASC_KEY_ID', 'ASC_ISSUER_ID', 'ASC_KEY_P8']) {
     assert.match(wf, new RegExp(`secrets\\.${secret}`), `workflow missing secret ${secret}`)
   }
-  assert.match(wf, /runs-on:\s*macos-15/)
+  assert.match(wf, /default:\s*'macos-26'/)
+  assert.match(wf, /runs-on:\s*\$\{\{\s*inputs\.runner \|\| 'macos-26'\s*\}\}/)
+  assert.match(wf, /xcodebuild -version/)
   assert.match(wf, /if:\s*always\(\)/)
   assert.match(wf, /rm -rf "\$RUNNER_TEMP\/asc"/)
+
+  // Privacy policy bundled for skyobs.fly/privacy.html must cover iOS as well as Android
+  const privacy = readFileSync(join(rootDir, 'docs', 'play', 'privacy.html'), 'utf8')
+  assert.match(privacy, /Android и iOS \(com\.skyobs\.flight\)/)
+  assert.match(privacy, /Android and iOS app \(com\.skyobs\.flight\)/)
 })
