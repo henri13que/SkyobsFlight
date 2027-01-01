@@ -208,11 +208,20 @@ internal fun FlightsTab(
     val online = rememberOnlineState()
     val groupRev by com.skyguard.flight.ManualTripGroupStore.revision.collectAsState()
     val groupingPrefs = remember(groupRev) { com.skyguard.flight.ManualTripGroupStore.load(context) }
+    val linksRev by com.skyguard.flight.clientLinksRevision().collectAsState()
+    val activeClientStreams = remember(linksRev) { com.skyguard.flight.activeClientStreams(context, now) }
+    val showClientLinksSegment = !Edition.play && com.skyguard.flight.moduleOn(com.skyguard.flight.AppModule.GUEST) &&
+        (flights.isNotEmpty() || activeClientStreams.isNotEmpty())
+    var flightsView by rememberSaveable { mutableStateOf("all") }
+    var showClientLinksManage by rememberSaveable { mutableStateOf(false) }
     val tripEvents by com.skyguard.flight.TripEventStore.observe(context).collectAsState()
     var showGroupDialog by rememberSaveable { mutableStateOf(false) }
     var showAddTripEvent by rememberSaveable { mutableStateOf(false) }
     var taxiEvent by remember { mutableStateOf<com.skyguard.flight.TripEvent?>(null) }
     var offlineDocPair by remember { mutableStateOf<Pair<String, String>?>(null) }
+    if (showClientLinksManage) {
+        com.skyguard.flight.ClientLinksDialog(onDismiss = { showClientLinksManage = false })
+    }
     val focus = flights.focusFlight(now)
     var finishedOpen by rememberSaveable { mutableStateOf(false) }
     val pairs = androidx.compose.runtime.remember(flights, now, archive) {
@@ -246,7 +255,7 @@ internal fun FlightsTab(
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize().padding(contentPadding),
     ) {
-        if (flights.isEmpty() && tripEvents.isEmpty()) {
+        if (flights.isEmpty() && tripEvents.isEmpty() && activeClientStreams.isEmpty()) {
             Column(Modifier.fillMaxSize()) {
                 if (missingBackups.isNotEmpty()) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     BackupReminderCard(missingBackups, onBackup, onBackupLater)
@@ -285,6 +294,134 @@ internal fun FlightsTab(
                         onRefresh = onRefresh,
                     )
                 }
+                if (showClientLinksSegment) {
+                    item(key = "flights_view_switch") {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                val allSelected = flightsView != "links"
+                                val linksSelected = flightsView == "links"
+                                Surface(
+                                    onClick = { flightsView = "all" },
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (allSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        com.skyguard.flight.tr("Все рейсы", "All flights"),
+                                        color = if (allSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                                    )
+                                }
+                                Surface(
+                                    onClick = { flightsView = "links" },
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (linksSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    val countSuffix = if (activeClientStreams.isNotEmpty()) " (${activeClientStreams.size})" else ""
+                                    Text(
+                                        com.skyguard.flight.tr("Ссылки клиентов", "Client links") + countSuffix,
+                                        color = if (linksSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (showClientLinksSegment && flightsView == "links") {
+                    item(key = "client_links_hub_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                com.skyguard.flight.tr("Активные маршруты: %1\$s · ссылок: %2\$s", "Active routes: %1\$s · links: %2\$s")
+                                    .format(java.util.Locale.ROOT, activeClientStreams.size, activeClientStreams.values.sumOf { it.links.size }),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = { showClientLinksManage = true },
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text(com.skyguard.flight.tr("Отозвать / архив", "Revoke / manage"), fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    if (activeClientStreams.isEmpty()) {
+                        item(key = "client_links_empty") {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        com.skyguard.flight.tr("Пока нет активных клиентских ссылок", "No active client links yet"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        com.skyguard.flight.tr("Откройте любой рейс и нажмите «Отслеживание для клиента», чтобы создать ссылку с автоуведомлениями.", "Open any flight and tap “Client tracking” to create a link with automatic alerts."),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilledTonalButton(
+                                            onClick = { flightsView = "all" },
+                                            shape = MaterialTheme.shapes.small,
+                                        ) {
+                                            Text(com.skyguard.flight.tr("Все рейсы", "All flights"))
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showClientLinksManage = true },
+                                            shape = MaterialTheme.shapes.small,
+                                        ) {
+                                            Text(com.skyguard.flight.tr("Отозвать старую ссылку", "Revoke an old link"))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val allTracked = flights + archive
+                        val byId = allTracked.associateBy { it.id }
+                        activeClientStreams.entries
+                            .sortedByDescending { it.value.published }
+                            .forEach { (streamId, stream) ->
+                                val matched = byId[streamId] ?: allTracked.firstOrNull { f ->
+                                    listOf(f.flightNumber, f.departure?.iata, f.arrival?.iata, f.departure?.scheduledInstant).joinToString("/") == stream.identity
+                                }
+                                item(key = "client_link_hub_$streamId") {
+                                    com.skyguard.flight.ClientLinksHubCard(
+                                        streamId = streamId,
+                                        stream = stream,
+                                        matchedFlight = matched,
+                                        allFlights = allTracked,
+                                        onOpenFlight = if (matched != null) ({ onOpen(matched) }) else null,
+                                        onManageAll = { showClientLinksManage = true },
+                                    )
+                                }
+                            }
+                    }
+                } else {
                 if (missingBackups.isNotEmpty()) item(key = "backup_reminder") {
                     BackupReminderCard(missingBackups, onBackup, onBackupLater)
                 }
@@ -489,6 +626,7 @@ internal fun FlightsTab(
                             )
                         }
                     }
+                }
                 }
             }
         }

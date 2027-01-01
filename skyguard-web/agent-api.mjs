@@ -10,6 +10,9 @@ const PRE_DEP_WINDOW_MS=3*3600000
 const VF_BOARDING_MIN_MS=15*60000
 const VF_BOARDING_MAX_MS=75*60000
 const VF_BOARDING_MAX_POLLS=3
+const VF_AUTO_LEG_CAP=12
+const VF_BAGGAGE_WINDOW_MS=35*60000
+const VF_BAGGAGE_INTERVAL_MS=10*60000
 const AUTO_POLL_LANDING_LEAD_MS=35*60000
 const AUTO_POLL_LANDING_TAIL_MS=4*3600000
 const AUTO_POLL_EARLY_MS=15*60000
@@ -143,6 +146,31 @@ export async function agentDigest(value){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
   return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
 }
+const CONCIERGE_TIPS=new Set(['rain','warm_layer','wind','lighter'])
+export function sanitizeConcierge(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return undefined
+  const out={}
+  if(typeof raw.wifi==='boolean')out.wifi=raw.wifi
+  if(typeof raw.meal==='boolean')out.meal=raw.meal
+  if(Number.isFinite(raw.onTimePct)&&raw.onTimePct>=0&&raw.onTimePct<=100)out.onTimePct=Math.round(raw.onTimePct)
+  if(Number.isFinite(raw.avgDelayMin)&&raw.avgDelayMin>=0&&raw.avgDelayMin<=600)out.avgDelayMin=Math.round(raw.avgDelayMin)
+  if(Number.isFinite(raw.airportOnTimePct)&&raw.airportOnTimePct>=0&&raw.airportOnTimePct<=100)out.airportOnTimePct=Math.round(raw.airportOnTimePct)
+  if(Number.isFinite(raw.airportCancelled)&&raw.airportCancelled>=0&&raw.airportCancelled<=9999)out.airportCancelled=Math.round(raw.airportCancelled)
+  if(typeof raw.inboundNumber==='string'){
+    const num=raw.inboundNumber.trim().toUpperCase().replace(/\s+/g,'')
+    if(/^([A-Z0-9]{2,3})\d{1,5}[A-Z]?$/.test(num)){
+      out.inboundNumber=num
+      if(typeof raw.inboundFrom==='string'){
+        const from=raw.inboundFrom.trim().toUpperCase()
+        if(/^[A-Z]{3,4}$/.test(from))out.inboundFrom=from
+      }
+      if(Number.isFinite(raw.inboundDelayMin)&&raw.inboundDelayMin>=-120&&raw.inboundDelayMin<=1440)out.inboundDelayMin=Math.round(raw.inboundDelayMin)
+    }
+  }
+  if(typeof raw.arrivalTip==='string'&&CONCIERGE_TIPS.has(raw.arrivalTip))out.arrivalTip=raw.arrivalTip
+  if(Number.isFinite(raw.tzShiftMin)&&Math.abs(raw.tzShiftMin)>=180&&Math.abs(raw.tzShiftMin)<=1440)out.tzShiftMin=Math.round(raw.tzShiftMin)
+  return Object.keys(out).length?out:undefined
+}
 export function publicFlight(raw,now){
   if(!raw||!/^([A-Z0-9]{2,3})\d{1,5}[A-Z]?$/.test(raw.number)||!(/^[A-Z]{3,4}$/.test(raw.from)&&/^[A-Z]{3,4}$/.test(raw.to))||raw.from===raw.to)throw Error()
   const out={}
@@ -167,6 +195,8 @@ export function publicFlight(raw,now){
     out.photo=raw.photo;out.photoPage=raw.photoPage;out.credit=raw.credit.trim().slice(0,90)
     if(typeof raw.license==='string'&&raw.license.trim())out.license=raw.license.trim().slice(0,40)
   }
+  const concierge=sanitizeConcierge(raw.concierge)
+  if(concierge)out.concierge=concierge
   return out
 }
 export async function agentGateway(request,env,now=Date.now()){
@@ -180,8 +210,8 @@ export async function agentGateway(request,env,now=Date.now()){
   let x
   try{x=await request.json()}catch{return reply(400)}
   const valid=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
-  if(!x||!['read','create','publish','add','revoke','inspect','edit','subscribe'].includes(x.op))return reply(400)
-  if(x.op!=='publish'&&!valid(x.token))return reply(400)
+  if(!x||!['read','create','publish','add','revoke','inspect','edit','subscribe','boost'].includes(x.op))return reply(400)
+  if(x.op!=='publish'&&x.op!=='boost'&&!valid(x.token))return reply(400)
   const token=x.token&&await agentDigest(x.token)
   const sql=(query,...args)=>db.prepare(query).bind(...args)
   try{
@@ -231,7 +261,19 @@ export async function agentGateway(request,env,now=Date.now()){
         if(message.length>480||contact&&!/^https:\/\/(?:t\.me\/[a-zA-Z][a-zA-Z0-9_]{4,31}|wa\.me\/[1-9]\d{6,14})$/.test(contact))return reply(400)
         await sql('INSERT INTO notes(viewer,message,contact,edited) VALUES(?,?,?,?) ON CONFLICT(viewer) DO UPDATE SET message=excluded.message,contact=excluded.contact,edited=max(edited+1,excluded.edited)',token,message,contact,now).run()
       }
-      return reply(200,await sql('SELECT message,contact,opens,edited FROM notes WHERE viewer=?',token).first()||{message:'',contact:'',opens:0,edited:0})
+      const row=await sql('SELECT message,contact,opens,edited,chat,wa_phone FROM notes WHERE viewer=?',token).first()
+      const telegramSubscribed=Boolean(row?.chat)
+      const whatsappSubscribed=Boolean(row?.wa_phone)
+      return reply(200,{
+        message:row?.message||'',
+        contact:row?.contact||'',
+        opens:Number(row?.opens||0),
+        edited:Number(row?.edited||0),
+        subscribed:telegramSubscribed||whatsappSubscribed,
+        telegramSubscribed,
+        whatsappSubscribed,
+        autoNotify:Boolean(current.boarding_boost),
+      })
     }
     if(x.op==='revoke'){
       let subscriber=null
@@ -256,6 +298,12 @@ export async function agentGateway(request,env,now=Date.now()){
     if(x.op==='add'){
       await sql('INSERT OR IGNORE INTO viewers VALUES (?,?)',token,owner).run()
       return reply(200,{expires:current.expires,revision:current.revision})
+    }
+    if(x.op==='boost'){
+      if(typeof x.boardingBoost!=='boolean')return reply(400)
+      const nextBoost=x.boardingBoost?1:0
+      await sql('UPDATE streams SET boarding_boost=? WHERE id=?',nextBoost,owner).run()
+      return reply(200,{ok:true,boardingBoost:Boolean(nextBoost)})
     }
     let card
     try{card=publicFlight(x.card,now)}catch{return reply(400)}
@@ -696,6 +744,31 @@ export function formatPre5hBriefText(leg,lang='ru'){
   if(acLine)lines.push('🛩 '+t('Борт: ','Aircraft: ')+acLine)
   if(leg.originWeather)lines.push(t('Погода в ','Weather in ')+leg.from+': '+alertWeather(leg.originWeather,activeLang))
   if(leg.destinationWeather)lines.push(t('Погода в ','Weather in ')+leg.to+': '+alertWeather(leg.destinationWeather,activeLang))
+  const c=leg.concierge
+  if(c&&typeof c==='object'){
+    const cParts=[]
+    if(c.wifi===true)cParts.push('Wi-Fi')
+    if(c.meal===true)cParts.push(t('Питание на борту','Meal on board'))
+    if(Number.isFinite(c.onTimePct))cParts.push(t('Вовремя: ','On time: ')+c.onTimePct+'%'+(Number.isFinite(c.avgDelayMin)&&c.avgDelayMin>=5?' (~+'+c.avgDelayMin+t(' мин',' min')+')':''))
+    if(cParts.length)lines.push('✨ '+cParts.join(' · '))
+    if(c.inboundNumber){
+      const inDelay=Number.isFinite(c.inboundDelayMin)&&c.inboundDelayMin>=15?' · +'+c.inboundDelayMin+t(' мин',' min'):''
+      lines.push('↩️ '+t('Входящий борт: ','Inbound aircraft: ')+displayNo(c.inboundNumber)+(c.inboundFrom?' ('+c.inboundFrom+')':'')+inDelay)
+    }
+    const tipMap={
+      rain:t('Возьмите дождевик','Bring a raincoat'),
+      warm_layer:t('Возьмите тёплую одежду','Pack a warm layer'),
+      wind:t('Возьмите ветровку','Bring a windbreaker'),
+      lighter:t('Выберите одежду полегче','Dress for warmer weather'),
+    }
+    const travelParts=[]
+    if(c.arrivalTip&&tipMap[c.arrivalTip])travelParts.push('🧳 '+tipMap[c.arrivalTip])
+    if(Number.isFinite(c.tzShiftMin)&&Math.abs(c.tzShiftMin)>=180){
+      const sign=c.tzShiftMin<0?'−':'+',abs=Math.abs(c.tzShiftMin)
+      travelParts.push('🕒 '+t('Разница во времени: ','Time difference: ')+sign+Math.floor(abs/60)+':'+String(abs%60).padStart(2,'0'))
+    }
+    if(travelParts.length)lines.push(travelParts.join(' · '))
+  }
   lines.push(t('Слежу за рейсом — закреплённая карточка обновляется сама, напишу при важных изменениях.','Tracking your flight — the pinned card updates automatically, I will message you on important changes.'))
   return lines.join('\n')
 }
@@ -900,6 +973,17 @@ export function shouldPollVariFlightBoarding(leg,vfPolls=0,now=Date.now()){
   const toDep=depRef-now
   return toDep>=VF_BOARDING_MIN_MS&&toDep<=VF_BOARDING_MAX_MS
 }
+export function shouldPollVariFlightBaggage(leg,vfPolls=0,now=Date.now(),cap=VF_AUTO_LEG_CAP){
+  if(!leg||!leg.arrActual||leg.baggage||criticalStatus(leg.status))return false
+  if(Number(vfPolls)>=cap)return false
+  const elapsed=now-Number(leg.arrActual)
+  return elapsed>=0&&elapsed<=VF_BAGGAGE_WINDOW_MS
+}
+export function shouldPollVariFlightAutonomous(leg,vfPolls=0,now=Date.now(),cap=VF_AUTO_LEG_CAP){
+  if(!leg||Number(vfPolls)>=cap)return false
+  if(shouldPollVariFlightBaggage(leg,vfPolls,now,cap))return true
+  return autoPollIntervalForLeg(leg,now)!==null
+}
 export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=telegramSend){
   const key=env?.OAG_KEY?.trim()
   const vfMcpKey=env?.VARIFLIGHT_MCP_KEY?.trim()
@@ -910,6 +994,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
   const day=new Date(now).toISOString().slice(0,10)
   const maxPerTick=Math.max(1,Math.min(20,Number(env?.AUTO_POLL_MAX_PER_TICK)||5))
   const dailyCap=Math.max(1,Math.min(2000,Number(env?.AUTO_POLL_DAILY_CAP)||120))
+  const vfLegCap=Math.max(VF_BOARDING_MAX_POLLS,Math.min(30,Number(env?.AUTO_POLL_VF_LEG_CAP)||VF_AUTO_LEG_CAP))
   const quotaRow=await db.prepare('SELECT count FROM auto_poll_quota WHERE day=?').bind(day).first()
   let usedToday=Number(quotaRow?.count||0)
   if(usedToday>=dailyCap)return {ok:true,reason:'daily_cap',polled:0,notified:0}
@@ -939,7 +1024,10 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
     for(let i=0;i<oldLegs.length;i++){
       if(polled>=maxPerTick||usedToday>=dailyCap)break
       const leg=oldLegs[i]
-      const interval=autoPollIntervalForLeg(leg,now)
+      const baseInterval=autoPollIntervalForLeg(leg,now)
+      const boostOn=Number(s.boarding_boost)===1
+      const baggageMode=!baseInterval&&boostOn&&Boolean(vfKey)&&shouldPollVariFlightBaggage(leg,0,now,vfLegCap)
+      const interval=baseInterval||(baggageMode?VF_BAGGAGE_INTERVAL_MS:null)
       if(!interval)continue
       // Early checks never use up the requests that flights about to depart or land need.
       if(interval===AUTO_POLL_DAY_MS&&usedToday>=dailyCap/2)continue
@@ -951,7 +1039,9 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
       if(lastErr&&now-lastErr<AUTO_POLL_ERR_BACKOFF_MS)continue
       const dateIso=localDateIso(Number(leg.departure)||now,leg.zone)
       let currentLeg=leg
-      if(key){
+      let legDirty=false
+      let oagOk=false
+      if(key&&baseInterval){
         const q=oagQuery({number:leg.number,date:dateIso,from:leg.from,to:leg.to})
         if(q&&await reserve()){
           let res,raw
@@ -962,6 +1052,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
           if(!res?.ok||!Array.isArray(raw?.data)){
             await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,?,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_err=excluded.last_err').bind(s.id,i,lastPoll,now).run()
           }else{
+            oagOk=true
             await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,0,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,last_err=0,polls=polls+1').bind(s.id,i,now).run()
             const rows=parseFlights(raw,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},now)
             const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
@@ -969,37 +1060,50 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
             if(hit){
               try{
                 const merged=mergeOagIntoLeg(currentLeg,hit,now)
-                currentLeg=merged;nextLegs[i]=merged;dirty=true
+                currentLeg=merged;nextLegs[i]=merged;legDirty=true
               }catch{}
             }
           }
         }
       }
-      // Subscriber-only VariFlight boarding boost: only when opted in on the link, inside T-75..T-15m, max 3 polls, stops on Boarding.
-      if(Number(s.boarding_boost)&&vfKey&&shouldPollVariFlightBoarding(currentLeg,vfCount,now)){
+      // Subscriber-only autonomous VariFlight MCP:
+      // - When OAG is absent or failed: full lifecycle (T-24h cancellation, T-3h gate/delay, takeoff, landing, +35m baggage) within per-leg cap.
+      // - When OAG succeeded: targeted boarding boost (T-75..T-15m, max 3 polls) or post-arrival +35m baggage belt fill.
+      const vfAutonomous=boostOn&&Boolean(vfKey)&&(!key||!oagOk)&&shouldPollVariFlightAutonomous(currentLeg,vfCount,now,vfLegCap)
+      const vfSupplement=boostOn&&Boolean(vfKey)&&oagOk&&(shouldPollVariFlightBoarding(currentLeg,vfCount,now)||shouldPollVariFlightBaggage(currentLeg,vfCount,now,vfLegCap))
+      if(vfAutonomous||vfSupplement){
+        const activeCap=vfAutonomous||baggageMode?vfLegCap:VF_BOARDING_MAX_POLLS
         let attempts=vfCount
+        let vfFailed=false
         const countedFetch=async(url,init)=>{
           if(JSON.parse(init.body).method==='tools/call'){
-            if(attempts>=3||!await reserve())return new Response(null,{status:429})
-            const row=await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls,vf_polls) VALUES(?,?,?,0,1,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,vf_polls=coalesce(vf_polls,0)+1 WHERE coalesce(vf_polls,0)<3 RETURNING vf_polls').bind(s.id,i,now).first()
+            if(attempts>=activeCap||!await reserve())return new Response(null,{status:429})
+            const row=await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls,vf_polls) VALUES(?,?,?,0,1,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,last_err=0,vf_polls=coalesce(vf_polls,0)+1 WHERE coalesce(vf_polls,0)<? RETURNING vf_polls').bind(s.id,i,now,activeCap).first()
             if(!row)return new Response(null,{status:429})
             attempts=row.vf_polls
             vfPolled++
           }
-          return fetcher(url,init)
+          const resp=await fetcher(url,init)
+          if(!resp?.ok)vfFailed=true
+          return resp
         }
         try{
           const vfRes=await personalRequest(vfProv,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},vfKey,countedFetch)
+          if(vfRes?.error)vfFailed=true
           const rows=Array.isArray(vfRes?.data?.rows)?vfRes.data.rows:[]
           const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
             .sort((a,b)=>Math.abs(a.departure-leg.departure)-Math.abs(b.departure-leg.departure))[0]
           if(hit){
             const merged=mergeOagIntoLeg(currentLeg,hit,now)
-            currentLeg=merged;nextLegs[i]=merged;dirty=true
+            currentLeg=merged;nextLegs[i]=merged;legDirty=true
           }
-        }catch{}
+        }catch{vfFailed=true}
+        if(vfFailed&&!oagOk){
+          await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,?,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_err=excluded.last_err').bind(s.id,i,lastPoll,now).run()
+        }
       }
-      if(dirty){
+      if(legDirty){
+        dirty=true
         const baseCh=legChanges(i,leg,nextLegs[i],history,now)
         allChanges.push(...baseCh)
         allTgChanges.push(...baseCh,...telegramExtraChanges(i,leg,nextLegs[i],history,now))

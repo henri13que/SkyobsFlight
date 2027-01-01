@@ -298,3 +298,57 @@ Object.assign(DE_ES_PACKS.es, {
   "Check available MCP tools": "Comprobar herramientas MCP disponibles",
   "Could not load MCP tool catalog. Check your key and quota.": "No se pudo cargar el catálogo de herramientas MCP. Comprueba tu clave y cuota."
 })
+
+Object.assign(DE_ES_PACKS.de, {
+  "All flights": "Alle Flüge",
+  "Client links": "Kundenlinks",
+  "Active routes: %1$s · links: %2$s": "Aktive Routen: %1$s · Links: %2$s",
+  "Revoke / manage": "Widerrufen / verwalten",
+  "No active client links yet": "Noch keine aktiven Kundenlinks",
+  "Open any flight and tap “Client tracking” to create a link with automatic alerts.": "Öffne einen Flug und tippe auf „Kundenverfolgung“, um einen Link mit automatischen Benachrichtigungen zu erstellen.",
+  "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)": "Automatische Kundenbenachrichtigungen (VariFlight MCP / OAG · nur bei Abonnement)",
+  "Auto alerts": "Auto-Hinweise",
+  "Automatic alerts enabled": "Automatische Benachrichtigungen aktiviert",
+  "Automatic alerts turned off": "Automatische Benachrichtigungen deaktiviert",
+  "Could not update the alert setting": "Benachrichtigungseinstellung konnte nicht aktualisiert werden",
+  "Subscribed": "Abonniert",
+  "Not subscribed": "Nicht abonniert",
+  "Update client": "Kunden aktualisieren",
+  "Open flight": "Flug öffnen",
+  "Manage": "Verwalten",
+  "cancelled": "annulliert",
+  "on time": "pünktlich",
+  "Time difference": "Zeitunterschied"
+})
+
+Object.assign(DE_ES_PACKS.es, {
+  "All flights": "Todos los vuelos",
+  "Client links": "Enlaces de clientes",
+  "Active routes: %1$s · links: %2$s": "Rutas activas: %1$s · enlaces: %2$s",
+  "Revoke / manage": "Revocar / gestionar",
+  "No active client links yet": "Aún no hay enlaces activos de clientes",
+  "Open any flight and tap “Client tracking” to create a link with automatic alerts.": "Abre cualquier vuelo y pulsa «Seguimiento para cliente» para crear un enlace con avisos automáticos.",
+  "Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)": "Avisos automáticos al cliente (VariFlight MCP / OAG · solo si el cliente se suscribe)",
+  "Auto alerts": "Avisos auto",
+  "Automatic alerts enabled": "Avisos automáticos activados",
+  "Automatic alerts turned off": "Avisos automáticos desactivados",
+  "Could not update the alert setting": "No se pudo actualizar el ajuste de avisos",
+  "Subscribed": "Suscrito",
+  "Not subscribed": "Sin suscripción",
+  "Update client": "Actualizar cliente",
+  "Open flight": "Abrir vuelo",
+  "Manage": "Gestionar",
+  "cancelled": "cancelados",
+  "on time": "a tiempo",
+  "Time difference": "Diferencia horaria"
+})
+
+Object.assign(DE_ES_PACKS.de, {
+  "min": "Min.",
+  "Check that the data is up to date": "Prüfe, ob die Daten aktuell sind"
+})
+
+Object.assign(DE_ES_PACKS.es, {
+  "min": "min",
+  "Check that the data is up to date": "Comprueba que los datos estén al día"
+})

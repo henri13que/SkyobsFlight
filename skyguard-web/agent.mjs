@@ -208,10 +208,11 @@ export function createCarrierLogo(rawCode,brand,catalog,className='carrierLogo',
   return img
 }
 export function forClient(r,catalog){
-  const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated,age,year,firstFlight,signal,lat,lon,approx,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,timeUnknown}=r
+  const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated,age,year,firstFlight,signal,lat,lon,approx,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,timeUnknown,concierge}=r
   const derivedAge=age||formatAircraftAge(firstFlight||year||curatedAircraftInfo(registration)?.firstFlight||curatedAircraftInfo(registration)?.year)||undefined
   return {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,arrivalTerminal:terminal||r.arrivalTerminal,registration,model,baggage,updated,age:derivedAge,signal,lat,lon,approx:approx===true||undefined,timeUnknown:timeUnknown===true||undefined,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,operatingCarrier:r.operatingCarrier||r.operatingCarrierIata||undefined,
     originWeatherAt:r.originWeatherAt,destinationWeatherAt:r.destinationWeatherAt,originWeather:r.originWeather,destinationWeather:r.destinationWeather,
+    concierge:concierge&&typeof concierge==='object'&&Object.keys(concierge).length?concierge:undefined,
     airline:catalog.airlines[flightBrandCode(number)]||catalog.airlines[number.slice(0,2)],zone:catalog.airports[from]?.[2],destinationZone:catalog.airports[to]?.[2],
     [r.dep?.actual?'depActual':'depEstimate']:r.dep?.time??r.depActual??r.depEstimate,[r.arr?.actual?'arrActual':'arrEstimate']:r.arr?.time??r.arrActual??r.arrEstimate}
 }
@@ -561,6 +562,39 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const aircraftAge=r.age||formatAircraftAge(curatedAircraftInfo(r.registration)?.firstFlight||curatedAircraftInfo(r.registration)?.year)
   const info=[r.model,r.registration,ageLabel(aircraftAge,lang)].filter(Boolean).join(' · ')
   if(info)element(card,'p',t('Борт · ','Aircraft · ')+info)
+  const conc=r.concierge
+  if(conc&&typeof conc==='object'&&!isAlert){
+    const chips=[]
+    if(typeof conc.wifi==='boolean')chips.push({text:'Wi-Fi · '+(conc.wifi?t('Есть','Available'):t('Нет','Not available'))})
+    if(typeof conc.meal==='boolean')chips.push({text:t('Питание на борту','Meal on board')+' · '+(conc.meal?t('Есть','Available'):t('Нет','Not available'))})
+    if(Number.isFinite(conc.onTimePct)){
+      const delayTxt=Number.isFinite(conc.avgDelayMin)&&conc.avgDelayMin>=5?' (~+'+conc.avgDelayMin+' '+t('мин','min')+')':''
+      chips.push({text:t('Вовремя','On time')+' · '+conc.onTimePct+'%'+delayTxt})
+    }
+    if(Number.isFinite(conc.airportOnTimePct)){
+      const cancelTxt=Number.isFinite(conc.airportCancelled)&&conc.airportCancelled>0?' · '+t('отмен','cancelled')+': '+conc.airportCancelled:''
+      chips.push({text:r.from+' '+t('вовремя','on time')+' · '+conc.airportOnTimePct+'%'+cancelTxt})
+    }
+    if(conc.inboundNumber&&!departed){
+      const inDelay=Number.isFinite(conc.inboundDelayMin)&&conc.inboundDelayMin>=15?' · +'+conc.inboundDelayMin+' '+t('мин','min'):''
+      chips.push({text:t('Входящий борт','Inbound aircraft')+' · '+displayNumber(conc.inboundNumber)+(conc.inboundFrom?' ('+conc.inboundFrom+')':'')+inDelay,warn:Number(conc.inboundDelayMin)>=15})
+    }
+    const tipTexts={
+      rain:t('Возьмите дождевик','Bring a raincoat'),
+      warm_layer:t('Возьмите тёплую одежду','Pack a warm layer'),
+      wind:t('Возьмите ветровку','Bring a windbreaker'),
+      lighter:t('Выберите одежду полегче','Dress for warmer weather'),
+    }
+    if(conc.arrivalTip&&tipTexts[conc.arrivalTip]&&!landed)chips.push({text:tipTexts[conc.arrivalTip]})
+    if(Number.isFinite(conc.tzShiftMin)&&Math.abs(conc.tzShiftMin)>=180){
+      const sign=conc.tzShiftMin<0?'−':'+',abs=Math.abs(conc.tzShiftMin)
+      chips.push({text:t('Разница во времени','Time difference')+' · '+sign+Math.floor(abs/60)+':'+String(abs%60).padStart(2,'0')})
+    }
+    if(chips.length){
+      const bar=element(card,'div','','clientConcierge')
+      for(const ch of chips)element(bar,'span',ch.text,'conciergeChip'+(ch.warn?' warn':''))
+    }
+  }
   if(r.photo&&r.credit&&!preview){
     const link=element(card,'a','© '+r.credit+(r.license?' · '+r.license:''));link.href=r.photoPage;link.rel='noreferrer';link.target='_blank'
     const img=new Image();img.className='airframe';img.alt=r.registration;img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>link.remove();img.src=r.photo;link.prepend(img)
@@ -641,6 +675,29 @@ export async function syncPublication(row,catalog,rows=[]){
     else if(e.status===409&&e.revision>saved.revision)localStorage.setItem(key,JSON.stringify({...actual,revision:Math.max(actual.revision,e.revision)}))
   }finally{publishing.delete(key)}
 }
+function notifyStreamsChanged(){
+  try{globalThis.window?.dispatchEvent?.(new Event('skyobs-streams-changed'))}catch{}
+}
+export function listActiveStreams(now=Date.now()){
+  const out=[]
+  if(typeof localStorage==='undefined')return out
+  for(let i=0;i<localStorage.length;i++){
+    const key=localStorage.key(i)
+    if(!key?.startsWith('skyobs-stream-1/'))continue
+    try{
+      const saved=JSON.parse(localStorage.getItem(key))
+      if(!saved||!(saved.expires>now)||!Array.isArray(saved.links)||!saved.links.length)continue
+      let card=null
+      try{card=JSON.parse(saved.previous||'null')}catch{}
+      out.push({key,saved,card})
+    }catch{}
+  }
+  out.sort((a,b)=>(b.saved.published||0)-(a.saved.published||0))
+  return out
+}
+export function inspectStreamLink(owner,token){
+  return exchange({op:'inspect',owner,token})
+}
 export function hasActiveStream(row){
   return Boolean(findStream(row))
 }
@@ -676,7 +733,7 @@ export function agentDialog(row,catalog,rows=[]){
     element(modal,'p',tr('Любой получатель ссылки увидит данные рейса. Не отправляйте личный код. Обновления поступают при проверке статуса в этом браузере.','Anyone with the link can see the flight details. Never send your personal code. Updates are sent when the status is checked in this browser.'))
     const box=element(modal,'div','','agentControls')
     const error=element(modal,'p','','agentFeedback')
-    const persist=s=>localStorage.setItem(targetKey,JSON.stringify(s))
+    const persist=s=>{localStorage.setItem(targetKey,JSON.stringify(s));notifyStreamsChanged()}
     const run=async fn=>{
       box.inert=true
       try{await fn();render()}catch(e){error.textContent=e.message;error.className='agentFeedback error';box.inert=false}
@@ -712,8 +769,8 @@ export function agentDialog(row,catalog,rows=[]){
       const code=element(createFold,'input');code.type='password';code.autocomplete='off';code.placeholder=tr('Личный код агента (скрытый ввод)','Personal agent code (hidden input)')
       const labelBox=element(createFold,'label',tr('Могу передавать данные клиентам по условиям моих источников','The terms of my sources allow me to share data with clients'),'agentCheckRow')
       const consent=element(labelBox,'input');consent.type='checkbox';labelBox.prepend(consent)
-      const boostBox=element(createFold,'label',tr('Усиливать посадку через VariFlight (для подписчиков Telegram · до 3 проверок за 75–15 мин до вылета)','Boost boarding via VariFlight (Telegram subscribers · up to 3 checks 75–15 min before departure)'),'agentCheckRow')
-      const boardingBoost=element(boostBox,'input');boardingBoost.type='checkbox';boostBox.prepend(boardingBoost)
+      const boostBox=element(createFold,'label',tr('Автоуведомления клиенту (VariFlight MCP / OAG · только если клиент подписался)','Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)'),'agentCheckRow')
+      const boardingBoost=element(boostBox,'input');boardingBoost.type='checkbox';boardingBoost.checked=true;boostBox.prepend(boardingBoost)
       button(createFold,tr('Создать ссылку','Create link'),()=>run(async()=>{
         if(!consent.checked||!code.value.trim())throw Error(tr('Введите код и подтвердите право на передачу данных.','Enter the code and confirm that you may share the data.'))
         if(following.some((v,i)=>i&&v.departure<following[i-1].arrival))throw Error(tr('Проверьте порядок рейсов','Check the order of the flights'))
@@ -727,9 +784,19 @@ export function agentDialog(row,catalog,rows=[]){
       const dirty=saved.previous!==JSON.stringify(card)
       const metaCard=element(box,'div','','agentMetaBar')
       element(metaCard,'span',tr('Ссылок: ','Links: ')+saved.links.length,'agentPill')
+      if(saved.boardingBoost)element(metaCard,'span',tr('Автоуведомления','Auto alerts'),'agentPill')
       element(metaCard,'span',tr('Опубликовано ','Published ')+label(saved.published),'agentPill muted')
       element(metaCard,'span',tr('до ','until ')+label(saved.expires),'agentPill muted')
       if(dirty)element(metaCard,'span',tr('Есть непереданные правки','Unsent changes'),'agentPill warn')
+      const boostToggleRow=element(box,'label',tr('Автоуведомления клиенту (VariFlight MCP / OAG · только если клиент подписался)','Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)'),'agentCheckRow')
+      const boostToggle=element(boostToggleRow,'input');boostToggle.type='checkbox';boostToggle.checked=Boolean(saved.boardingBoost);boostToggleRow.prepend(boostToggle)
+      boostToggle.onchange=()=>run(async()=>{
+        const nextVal=boostToggle.checked
+        await exchange({op:'boost',owner:saved.owner,boardingBoost:nextVal})
+        persist({...saved,boardingBoost:nextVal})
+        error.textContent=nextVal?tr('Автоуведомления включены','Automatic alerts enabled'):tr('Автоуведомления отключены','Automatic alerts turned off')
+        error.className='agentFeedback ok'
+      })
       const topActs=element(box,'div','','agentActionRow')
       button(topActs,tr('Передать изменения','Send changes'),()=>run(async()=>{
         const state=await pushStreamUpdate(row,catalog,rows)
@@ -761,7 +828,7 @@ export function agentDialog(row,catalog,rows=[]){
           await exchange({op:'revoke',owner:saved.owner,token})
           const links=saved.links.filter(t=>t!==token)
           if(links.length)persist({...saved,links})
-          else localStorage.removeItem(targetKey)
+          else{localStorage.removeItem(targetKey);notifyStreamsChanged()}
         }),'quiet danger miniBtn')
         editLink(linkCard,saved.owner,token,run,linkHead)
       }
@@ -778,6 +845,10 @@ function editLink(box,owner,token,run,badgeHost=null){
       title.textContent=tr('Сообщение и контакт','Message and contact')+(data.message||data.contact?tr(' · заполнено',' · filled in'):'')
       if(badgeHost){
         const old=badgeHost.querySelector('.opensPill');if(old)old.remove()
+        const oldSub=badgeHost.querySelector('.subPill');if(oldSub)oldSub.remove()
+        if(typeof data.subscribed==='boolean'){
+          element(badgeHost,'span',data.subscribed?tr('Подписан','Subscribed'):tr('Не подписан','Not subscribed'),'agentPill subPill '+(data.subscribed?'ok':'muted'))
+        }
         element(badgeHost,'span',tr('Открытий: ','Opens: ')+data.opens,'agentPill opensPill')
       }else{
         title.textContent+=tr(' · открытий ',' · opens ')+data.opens
@@ -847,6 +918,7 @@ export function dashboard(rows,catalog){
           const links=latest.links.filter(t=>t!==token)
           if(links.length)localStorage.setItem(key,JSON.stringify({...latest,links}))
           else localStorage.removeItem(key)
+          notifyStreamsChanged()
         }),'quiet danger miniBtn')
         editLink(group,saved.owner,token,run,lh)
       }
@@ -874,6 +946,7 @@ export function dashboard(rows,catalog){
         for(const {key,saved} of cards.filter(c=>c.saved.links.includes(token))){
           const links=saved.links.filter(t=>t!==token)
           if(links.length)localStorage.setItem(key,JSON.stringify({...saved,links}));else localStorage.removeItem(key)
+          notifyStreamsChanged()
         }
         say(tr('Доступ по ссылке закрыт.','The link no longer works.'),'ok')
       }catch(e){say(e.message,'error')}
