@@ -57,13 +57,14 @@ jobs:
       - name: Stage offline-first iOS web bundle
         run: python3 ios-capacitor/prepare-web.py
 
-      - name: Install Capacitor iOS dependencies & sync (SPM)
+      - name: Install Capacitor iOS dependencies & sync
         working-directory: ios-capacitor
         run: |
           set -euo pipefail
+          pod --version
           npm install --no-audit --no-fund
           rm -rf ios
-          npx cap add ios --packagemanager SPM
+          npx cap add ios
           npx cap sync ios
 
       - name: Configure Xcode project, App Icon & Info.plist

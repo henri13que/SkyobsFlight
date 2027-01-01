@@ -5,7 +5,7 @@
   "description": "Capacitor iOS shell wrapping SkyObs (offline-first flight tracker, boarding pass wallet, multimodal trip hub & flight logbook)",
   "scripts": {
     "prepare:web": "python3 prepare-web.py",
-    "ios:init": "npm run prepare:web && npx cap add ios --packagemanager SPM",
+    "ios:init": "npm run prepare:web && npx cap add ios",
     "ios:sync": "npm run prepare:web && npx cap sync ios",
     "ios:open": "npx cap open ios"
   },
