@@ -77,4 +77,101 @@ class InsightTest {
         val formatted = formatMcpCatalogReport(report)
         assertTrue(formatted, formatted.contains("4") && formatted.contains("(1/2)") && formatted.contains("(0/10)"))
     }
+
+    @Test fun phase3TrackPlanBRotationStrategyAndFallbacks() = runBlocking {
+        var now = 10_000L
+        val cache = InsightCache { now }
+        val calledTools = mutableListOf<String>()
+        val target = InsightTarget("TK2", "2027-03-10", "JFK", "IST", reg = "TC-LGA")
+        val trackPoints = (0 until 200).joinToString(",") { i ->
+            """{"lat":${40.6 + i * 0.01},"lon":${-73.7 + i * 0.5},"altFt":${30000 + i * 20},"speedKt":480,"time":"2027-03-10 12:${"%02d".format(i % 60)}"}"""
+        }
+        val req: suspend (String, Map<String, Any>) -> VariFlightDirectResult<com.google.gson.JsonObject> = { method, params ->
+            if (method == "tools/list") {
+                VariFlightDirectResult(obj("""{"tools":[
+                    {"name":"getFlightTrackLine","inputSchema":{"type":"object","properties":{"fnum":{"type":"string"},"date":{"type":"string"}},"required":["fnum"]}},
+                    {"name":"getFlightList","inputSchema":{"type":"object","properties":{"dep":{"type":"string"},"arr":{"type":"string"},"date":{"type":"string"}},"required":["dep","arr"]}},
+                    {"name":"getFlightByAircraftNumber","inputSchema":{"type":"object","properties":{"aircraftNumber":{"type":"string"},"date":{"type":"string"}},"required":["aircraftNumber"]}},
+                    {"name":"getAirportStrategy","inputSchema":{"type":"object","properties":{"airportCode":{"type":"string"}},"required":["airportCode"]}},
+                    {"name":"flight_order_pay","inputSchema":{"type":"object","properties":{}}}
+                ]}"""), 200)
+            } else {
+                val toolName = params["name"] as String
+                calledTools += toolName
+                val body = when (toolName) {
+                    "getFlightTrackLine" -> """{"structuredContent":{"points":[{"lat":0,"lon":0},{"lat":999,"lon":10},$trackPoints]}}"""
+                    "getFlightList" -> """{"structuredContent":{"list":[
+                        {"FlightNo":"TK2","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-10 18:00","FlightState":"Cancel"},
+                        {"FlightNo":"TK12","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-10 20:15","FlightArrtimePlanDate":"2027-03-11 13:05","FlightState":"Schedule"},
+                        {"FlightNo":"DL72","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-10 19:00","FlightArrtimePlanDate":"2027-03-11 11:45","FlightState":"Delay"},
+                        {"FlightNo":"UA99","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-10 21:00","FlightState":"Cancel"}
+                    ]}}"""
+                    "getFlightByAircraftNumber" -> """{"structuredContent":{"list":[
+                        {"FlightNo":"TK1","FlightDepcode":"IST","FlightArrcode":"JFK","FlightDeptimePlanDate":"2027-03-10 08:30","FlightArrtimePlanDate":"2027-03-10 12:15","FlightState":"Arrival","AircraftNumber":"TC-LGA"},
+                        {"FlightNo":"TK2","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-10 18:00","FlightArrtimePlanDate":"2027-03-11 10:45","FlightState":"Schedule","AircraftNumber":"TC-LGA"}
+                    ]}}"""
+                    "getAirportStrategy" -> """{"structuredContent":{"summary":"<b>Terminal 1</b> metro M11 runs every 20 min.\n<script>alert(1)</script>","url":"javascript:alert(1)","guideUrl":"https://www.istairport.com/en/airport/airport-transportation"}}"""
+                    else -> "{}"
+                }
+                VariFlightDirectResult(obj(body), 200)
+            }
+        }
+        // 1. Track falls back to getFlightTrackLine, filters invalid coords, downsamples 200 -> 120
+        val trackPayload = cache.loadPayload("pro-acct", Insight.TRACK, target, req)!!
+        assertEquals("getFlightTrackLine", calledTools.last())
+        assertEquals(120, trackPayload.track?.points?.size)
+        assertEquals(200, trackPayload.track?.totalPoints)
+        assertTrue((trackPayload.track?.maxAltitudeM ?: 0) > 10_000)
+        assertTrue((trackPayload.track?.maxSpeedKmh ?: 0) in 880..900)
+        // Cached within 5 min
+        assertEquals(trackPayload, cache.loadPayload("pro-acct", Insight.TRACK, target, req))
+        assertEquals(1, calledTools.count { it == "getFlightTrackLine" })
+        // Refreshes after 5 min
+        now += 300_000L
+        cache.loadPayload("pro-acct", Insight.TRACK, target, req)
+        assertEquals(2, calledTools.count { it == "getFlightTrackLine" })
+
+        // 2. Plan B excludes current flight TK2 & cancelled UA99, sorted chronologically (DL72 then TK12)
+        val planB = cache.loadPayload("pro-acct", Insight.PLAN_B, target, req)!!
+        assertEquals(listOf("DL72", "TK12"), planB.flights.map { it.number })
+        assertEquals(listOf("delayed", "scheduled"), planB.flights.map { it.statusKey })
+
+        // 3. Rotation falls back to getFlightByAircraftNumber using registration
+        val rotation = cache.loadPayload("pro-acct", Insight.ROTATION, target, req)!!
+        assertEquals("getFlightByAircraftNumber", calledTools.last())
+        assertEquals(listOf("TK1", "TK2"), rotation.flights.map { it.number })
+        assertEquals("TC-LGA", rotation.flights.first().registration)
+
+        // 4. Strategy strips HTML tags, rejects javascript: URL, keeps https:// guideUrl, caches 24h
+        val strategyTarget = InsightTarget(station = "IST")
+        val strategy = cache.loadPayload("pro-acct", Insight.STRATEGY, strategyTarget, req)!!
+        assertEquals("https://www.istairport.com/en/airport/airport-transportation", strategy.strategy?.guideUrl)
+        assertTrue(strategy.strategy?.highlights?.any { "Terminal 1" in it && "<" !in it } == true)
+        assertNull(sanitizeHttpsGuideUrl("http://example.com/map"))
+        assertNull(sanitizeHttpsGuideUrl("javascript:alert(1)"))
+        now += 3_600_000L
+        cache.loadPayload("pro-acct", Insight.STRATEGY, strategyTarget, req)
+        assertEquals(1, calledTools.count { it == "getAirportStrategy" })
+
+        // 5. GeoJSON LineString track parser
+        val geoTrack = parseInsightTrack(obj("""{"structuredContent":{"type":"LineString","coordinates":[[-73.77,40.64,1000],[-30.0,51.2,11000],[28.75,41.27,500]]}}"""))
+        assertEquals(3, geoTrack?.points?.size)
+        assertEquals(11000, geoTrack?.maxAltitudeM)
+
+        // 6. Plan B client message localized cleanly across all 10 locales
+        val prevLocale = java.util.Locale.getDefault()
+        try {
+            for (tag in listOf("ru", "en", "de", "es", "hr", "bs", "sr-Latn", "sr", "cnr-Latn", "cnr-Cyrl")) {
+                java.util.Locale.setDefault(java.util.Locale.forLanguageTag(tag))
+                val msg = formatPlanBClientMessage(target, planB.flights)
+                assertTrue("$tag missing route", "JFK → IST" in msg)
+                assertTrue("$tag missing flights", "DL72" in msg && "TK12" in msg)
+                if (tag != "ru" && tag != "sr" && tag != "cnr-Cyrl") {
+                    assertFalse("$tag leaked Cyrillic: $msg", Regex("[а-яА-ЯёЁ]").containsMatchIn(msg))
+                }
+            }
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
+        }
+    }
 }

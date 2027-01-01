@@ -4,7 +4,7 @@ import {canonical,parseFlights,oagQuery} from './normalize.mjs'
 import {airportZone,skyLinkPort,skyLinkTitle} from './airport-zones.mjs'
 
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
-export const siteVersion='1.3.0'
+export const siteVersion='1.4.0'
 export const personalVersion='0.7.5'
 export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp','skylink'])
 const iata=/^[A-Z]{3}$/
@@ -448,32 +448,54 @@ export const MCP_CATALOG_GROUPS=Object.freeze([
   Object.freeze({id:'recovery',tools:Object.freeze(['getFlightTicketPrice','flight_price_calendar','getRoutePriceData','getAirportLowPriceRoutes','internationalNearbySuggest','domesticPriceForecast','intermodalTransferSearch','domesticDirectTrainSearch','trainDetail','flight_product_detail'])}),
 ])
 const MCP_SAFE_ALLOWLIST=new Set(MCP_CATALOG_GROUPS.flatMap(g=>g.tools))
-const vfTools={service:'getFlightServiceProfile',punctual:'flightAnalyze',operations:'getAirportOperationOverview',brief:'getAirportWeatherBriefing'}
+const vfTools={
+  service:'getFlightServiceProfile',
+  punctual:'flightAnalyze',
+  track:'getFlightTrackDetail',
+  track_line:'getFlightTrackLine',
+  plan_b:'getFlightList',
+  rotation:'getAircraftRotation',
+  rotation_reg:'getFlightByAircraftNumber',
+  operations:'getAirportOperationOverview',
+  brief:'getAirportWeatherBriefing',
+  strategy:'getAirportStrategy',
+}
+const vfAirportKinds=new Set(['operations','brief','strategy'])
 const vfFields={
   number:['fnum','flightNo','flightNumber','flightNum','flight_no'],
   date:['date','flightDate','depDate','flight_date'],
-  from:['dep','depCode','depAirportCode','origin'],to:['arr','arrCode','arrAirportCode','destination'],
-  station:['local','airportCode','iata','airport','airportIata','code']
+  from:['dep','depCode','depAirportCode','origin','from'],
+  to:['arr','arrCode','arrAirportCode','destination','to'],
+  station:['local','airportCode','iata','airport','airportIata','code'],
+  reg:['aircraftNumber','registration','reg','tailNumber'],
 }
+const vfAllFields=Object.values(vfFields).flat()
 function vfPlan(kind,schema){
   if(!schema?.properties||schema.type!=='object'||schema.oneOf||schema.anyOf||schema.allOf)return null
-  const airport=['operations','brief'].includes(kind)
+  const airport=vfAirportKinds.has(kind)
+  const fieldOrder=airport?['station']:kind==='plan_b'?['from','to','date']:kind==='rotation_reg'?['reg','date']:['number','date','from','to']
   const keys=[]
-  for(const field of airport?['station']:['number','date','from','to']){
+  for(const field of fieldOrder){
     const key=vfFields[field].find(k=>{
       const spec=schema.properties[k]
       return spec?.type==='string'&&!spec.enum&&!spec.pattern&&(!spec.format||spec.format==='date'&&field==='date')
     })
     if(key)keys.push(key)
   }
-  if(!keys.some(k=>vfFields[airport?'station':'number'].includes(k))||
-     !(schema.required||[]).every(k=>keys.includes(k)))return null
-  return keys.map(k=>Object.values(vfFields).flat().indexOf(k).toString(36)).join('')
+  const hasRequiredAnchor=airport
+    ?keys.some(k=>vfFields.station.includes(k))
+    :kind==='plan_b'
+      ?keys.some(k=>vfFields.from.includes(k))&&keys.some(k=>vfFields.to.includes(k))
+      :kind==='rotation_reg'
+        ?keys.some(k=>vfFields.reg.includes(k))
+        :keys.some(k=>vfFields.number.includes(k))
+  if(!hasRequiredAnchor||!(schema.required||[]).every(k=>keys.includes(k)))return null
+  return keys.map(k=>vfAllFields.indexOf(k).toString(36)).join('')
 }
 function vfArguments(q){
   const args={}
   for(const c of q.plan){
-    const key=Object.values(vfFields).flat()[parseInt(c,36)]
+    const key=vfAllFields[parseInt(c,36)]
     const field=Object.keys(vfFields).find(f=>vfFields[f].includes(key))
     if(!field||!q[field])return null
     args[key]=q[field]
@@ -481,16 +503,31 @@ function vfArguments(q){
   return args
 }
 function vfInsightRequest(args,key){
-  const {insight,plan='',station='',from='',to='',date='',number=''}=args
+  const {insight,plan='',station='',from='',to='',date='',number='',reg=''}=args
   const keys=[key.split(',')[0].trim()]
-  const q={insight,plan,station,from,to,date,number:canonical(number)}
+  const cleanReg=String(reg||'').trim().toUpperCase()
+  const q={insight,plan,station,from,to,date,number:canonical(number),reg:cleanReg}
   if(insight!=='catalog'){
-    if(!Object.hasOwn(vfTools,insight)||!(/^[0-9a-z]{1,4}$/).test(plan))return fail(400,'input')
-    const airport=['operations','brief'].includes(insight)
-    if(airport?!iata.test(station)||from||to||number||date:
-        station||!iata.test(from)||!iata.test(to)||from===to||!dayOK(date)||!/^[A-Z0-9]{2}\d{1,4}$/.test(q.number))return fail(400,'input')
+    if(!Object.hasOwn(vfTools,insight)||!(/^[0-9a-z]{1,5}$/).test(plan))return fail(400,'input')
+    const airport=vfAirportKinds.has(insight)
+    if(airport){
+      if(!iata.test(station)||from||to||number||date||cleanReg)return fail(400,'input')
+    }else if(insight==='plan_b'){
+      if(station||!iata.test(from)||!iata.test(to)||from===to||!dayOK(date))return fail(400,'input')
+    }else if(insight==='rotation_reg'){
+      if(station||!/^[A-Z0-9-]{3,12}$/.test(cleanReg)||!dayOK(date))return fail(400,'input')
+    }else{
+      if(station||!iata.test(from)||!iata.test(to)||from===to||!dayOK(date)||!/^[A-Z0-9]{2}\d{1,4}$/.test(q.number))return fail(400,'input')
+    }
     const values=vfArguments(q)
-    if(!values||!Object.keys(values).some(k=>vfFields[airport?'station':'number'].includes(k)))return fail(400,'input')
+    const okAnchor=values&&(airport
+      ?Object.keys(values).some(k=>vfFields.station.includes(k))
+      :insight==='plan_b'
+        ?Object.keys(values).some(k=>vfFields.from.includes(k))&&Object.keys(values).some(k=>vfFields.to.includes(k))
+        :insight==='rotation_reg'
+          ?Object.keys(values).some(k=>vfFields.reg.includes(k))
+          :Object.keys(values).some(k=>vfFields.number.includes(k)))
+    if(!okAnchor)return fail(400,'input')
   }
   return {url:'https://c-gw.variflight.com/chat_message/mcp/api',headers:{},keys,isMcp:true,q}
 }
@@ -501,6 +538,7 @@ const vfStats={
  brief:{visibility:['visibilityMeters','visibilityM'],wind:['windSpeedMps','windMps'],temp:['temperatureC','tempC']}
 }
 function vfRead(result,kind){
+  if(!Object.hasOwn(vfStats,kind))return {}
   const facts={}
   function visit(obj,depth=0){
     if(!obj||typeof obj!=='object'||depth>5)return
@@ -523,6 +561,210 @@ function vfRead(result,kind){
   visit(result.structuredContent)
   if(!Object.keys(facts).length&&Array.isArray(result.content))for(const b of result.content)if(typeof b.text==='string')visit(parseVariFlightText(b.text))
   return facts
+}
+function vfCollectRoots(result){
+  const roots=[]
+  if(result?.structuredContent&&typeof result.structuredContent==='object')roots.push(result.structuredContent)
+  if(Array.isArray(result?.content)){
+    for(const b of result.content){
+      if(typeof b?.text==='string'){
+        const parsed=parseVariFlightText(b.text)
+        if(parsed&&typeof parsed==='object')roots.push(parsed)
+      }
+    }
+  }
+  return roots
+}
+const vfNum=(obj,keys)=>{
+  for(const k of keys){
+    const raw=obj?.[k]
+    if(raw==null||raw==='')continue
+    const n=typeof raw==='number'?raw:Number(String(raw).trim())
+    if(Number.isFinite(n))return n
+  }
+  return null
+}
+const vfStr=(obj,keys)=>{
+  for(const k of keys){
+    if(typeof obj?.[k]==='string'||typeof obj?.[k]==='number'){
+      const s=short(String(obj[k]),220)
+      if(s)return s
+    }
+  }
+  return ''
+}
+const vfClock=raw=>{
+  const m=/(?:^|[T\s])([01]\d|2[0-3]):([0-5]\d)(?::\d{2})?/.exec(String(raw||''))
+  return m?`${m[1]}:${m[2]}`:''
+}
+export function normalizeInsightStatusKey(raw){
+  const s=String(raw||'').trim().toLowerCase()
+  if(!s)return ''
+  if(/cancel|取消|отмен/.test(s))return 'cancelled'
+  if(/divert|备降|返航|запасн/.test(s))return 'diverted'
+  if(/delay|延误|задерж/.test(s))return 'delayed'
+  if(/board|登机|посадк/.test(s))return 'boarding'
+  if(/arr|land|到达|降落|приз|приб/.test(s))return 'landed'
+  if(/dep|air|flight|route|起飞|飞行|полёт/.test(s))return 'departed'
+  if(/sched|plan|计划|распис|on time/.test(s))return 'scheduled'
+  return ''
+}
+function vfReadTrack(result){
+  const rawPoints=[]
+  const addPoint=(lat,lon,altM,spdKmh,time)=>{
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<-90||lat>90||lon<-180||lon>180)return
+    if(Math.abs(lat)<0.0001&&Math.abs(lon)<0.0001)return
+    const altitudeM=Number.isFinite(altM)&&altM>=-500&&altM<=20000?Math.round(altM*10)/10:null
+    const speedKmh=Number.isFinite(spdKmh)&&spdKmh>=0&&spdKmh<=1500?Math.round(spdKmh*10)/10:null
+    rawPoints.push({lat:Math.round(lat*10000)/10000,lon:Math.round(lon*10000)/10000,...(altitudeM!=null?{altitudeM}:{}),...(speedKmh!=null?{speedKmh}:{}),...(time?{time:time.slice(0,24)}:{})})
+  }
+  const visit=(node,depth=0)=>{
+    if(!node||typeof node!=='object'||depth>6||rawPoints.length>=4000)return
+    if(Array.isArray(node)){for(const item of node)visit(item,depth+1);return}
+    if(String(node.type||'').toLowerCase()==='linestring'&&Array.isArray(node.coordinates)){
+      for(const c of node.coordinates){
+        if(Array.isArray(c)&&c.length>=2)addPoint(Number(c[1]),Number(c[0]),c.length>=3?Number(c[2]):null,null,'')
+      }
+      return
+    }
+    const lat=vfNum(node,['lat','latitude','Lat','Latitude'])
+    const lon=vfNum(node,['lon','lng','longitude','Lon','Lng','Longitude'])
+    if(lat!=null&&lon!=null){
+      const altDirect=vfNum(node,['altitudeM','altM','altitudeMeters','height','altitude','alt'])
+      const altFt=altDirect==null?vfNum(node,['altitudeFt','altFt','altitudeFeet']):null
+      const altM=altDirect!=null?altDirect:altFt!=null?altFt*0.3048:null
+      const spdDirect=vfNum(node,['speedKmh','groundSpeedKmh','speed','gs','groundSpeed'])
+      const spdKt=spdDirect==null?vfNum(node,['speedKt','groundSpeedKt','knots']):null
+      const spdKmh=spdDirect!=null?spdDirect:spdKt!=null?spdKt*1.852:null
+      const rawT=vfStr(node,['time','timestamp','updateTime','at','utcTime'])
+      addPoint(lat,lon,altM,spdKmh,vfClock(rawT)||rawT.slice(0,16))
+      return
+    }
+    for(const k of ['points','track','tracks','trackList','trackDetail','path','positions','geometry','features','data','result','results','items','list'])visit(node[k],depth+1)
+  }
+  for(const r of vfCollectRoots(result))visit(r)
+  if(!rawPoints.length)return null
+  const alts=rawPoints.map(p=>p.altitudeM).filter(Number.isFinite)
+  const spds=rawPoints.map(p=>p.speedKmh).filter(Number.isFinite)
+  const lastTime=[...rawPoints].reverse().find(p=>p.time)?.time||''
+  let points=rawPoints
+  if(rawPoints.length>120){
+    const step=(rawPoints.length-1)/119
+    points=Array.from({length:120},(_,i)=>rawPoints[Math.min(rawPoints.length-1,Math.round(i*step))])
+  }
+  return {
+    points,
+    totalPoints:rawPoints.length,
+    ...(alts.length?{maxAltitudeM:Math.round(Math.max(...alts))}:{}),
+    ...(spds.length?{maxSpeedKmh:Math.round(Math.max(...spds))}:{}),
+    ...(lastTime?{lastTime}:{}),
+  }
+}
+function vfReadFlights(result,{excludeNumber='',excludeCancelled=false}={}){
+  const excludeNorm=canonical(excludeNumber)
+  const found=[]
+  const visit=(node,depth=0)=>{
+    if(!node||typeof node!=='object'||depth>6||found.length>=64)return
+    if(Array.isArray(node)){for(const item of node)visit(item,depth+1);return}
+    const num=canonical(vfStr(node,['FlightNo','flightNo','fnum','flightNumber','flight_no','number']))
+    if(num){
+      const from=vfStr(node,['FlightDepcode','depCode','dep','origin','from','depAirportCode']).toUpperCase()
+      const to=vfStr(node,['FlightArrcode','arrCode','arr','destination','to','arrAirportCode']).toUpperCase()
+      const depTime=vfClock(vfStr(node,['FlightDeptimeReadyDate','FlightDeptimeDate','FlightDeptimePlanDate','depTime','departureTime','std','scheduledDeparture']))
+      const arrTime=vfClock(vfStr(node,['FlightArrtimeReadyDate','FlightArrtimeDate','FlightArrtimePlanDate','arrTime','arrivalTime','sta','scheduledArrival']))
+      const statusKey=normalizeInsightStatusKey(vfStr(node,['FlightState','flightState','status','state']))
+      const airline=vfStr(node,['FlightCompany','airline','carrier','airlineName']).slice(0,40)
+      const regRaw=vfStr(node,['AircraftNumber','aircraftNumber','Registration','registration','reg','tailNumber']).toUpperCase()
+      const registration=/^[A-Z0-9-]{3,12}$/.test(regRaw)?regRaw:''
+      found.push({
+        number:num,
+        ...(airline?{airline}:{}),
+        from:iata.test(from)?from:'',
+        to:iata.test(to)?to:'',
+        ...(depTime?{depTime}:{}),
+        ...(arrTime?{arrTime}:{}),
+        ...(statusKey?{statusKey}:{}),
+        ...(registration?{registration}:{}),
+      })
+    }
+    for(const k of ['flights','rotation','rotations','legs','segments','previous','next','data','result','results','items','list'])visit(node[k],depth+1)
+  }
+  for(const r of vfCollectRoots(result))visit(r)
+  const seen=new Set()
+  return found
+    .filter(item=>!excludeNorm||item.number!==excludeNorm)
+    .filter(item=>!excludeCancelled||item.statusKey!=='cancelled')
+    .sort((a,b)=>(a.depTime||'99:99').localeCompare(b.depTime||'99:99'))
+    .filter(item=>{const k=`${item.number}|${item.from}|${item.to}|${item.depTime||''}`;if(seen.has(k))return false;seen.add(k);return true})
+    .slice(0,8)
+}
+export function sanitizeHttpsGuideUrl(raw){
+  const trimmed=String(raw||'').trim()
+  if(trimmed.length<12||trimmed.length>240||!/^https:\/\//i.test(trimmed))return ''
+  if(/[\u0000-\u0020\s]/.test(trimmed))return ''
+  const host=trimmed.slice(8).split(/[/?#]/)[0]
+  if(!host||host.includes('@')||!host.includes('.'))return ''
+  return trimmed
+}
+function vfReadStrategy(result){
+  const lines=[]
+  const seen=new Set()
+  let guideUrl=''
+  const addLine=raw=>{
+    const cleaned=String(raw||'').replace(/<[^>]*>/g,' ').replace(/[\u0000-\u001f]/g,'\n')
+    for(const part of cleaned.split('\n')){
+      const line=part.replace(/^[#*\-•\s]+/,'').replace(/\s+/g,' ').trim()
+      if(line.length<4||line.startsWith('{')||line.startsWith('[')||/^https?:\/\//i.test(line))continue
+      const clipped=line.slice(0,180)
+      if(!seen.has(clipped)){seen.add(clipped);lines.push(clipped)}
+      if(lines.length>=6)return
+    }
+  }
+  const visit=(node,depth=0)=>{
+    if(node==null||depth>5)return
+    if(typeof node==='string'){
+      if(!guideUrl)guideUrl=sanitizeHttpsGuideUrl(node)
+      addLine(node)
+      return
+    }
+    if(typeof node!=='object')return
+    if(Array.isArray(node)){for(const item of node)visit(item,depth+1);return}
+    if(!guideUrl){
+      for(const k of ['url','guideUrl','mapUrl','arrivalMapUrl','link','h5Url','webUrl','strategyUrl']){
+        const u=sanitizeHttpsGuideUrl(node[k])
+        if(u){guideUrl=u;break}
+      }
+    }
+    for(const k of ['summary','strategy','arrivalGuide','transferTip','transfer','transport','terminalInfo','checkInGuide','baggageGuide','tips','notice','content','description','text','highlights','items','sections','data','result','results','list'])visit(node[k],depth+1)
+  }
+  for(const r of vfCollectRoots(result))visit(r)
+  if(!lines.length&&!guideUrl&&Array.isArray(result?.content)){
+    for(const b of result.content){
+      if(typeof b?.text!=='string')continue
+      if(!guideUrl){
+        const m=/https:\/\/[^\s)"<>]{8,220}/.exec(b.text)
+        if(m)guideUrl=sanitizeHttpsGuideUrl(m[0])
+      }
+      addLine(b.text)
+    }
+  }
+  if(!lines.length&&!guideUrl)return null
+  return {highlights:lines.slice(0,6),...(guideUrl?{guideUrl}:{})}
+}
+function vfReadPayload(result,kind,q){
+  if(Object.hasOwn(vfStats,kind))return {facts:vfRead(result,kind)}
+  if(kind==='track'||kind==='track_line'){
+    const track=vfReadTrack(result)
+    const facts=track?{points:track.totalPoints,...(track.maxAltitudeM!=null?{maxAlt:track.maxAltitudeM}:{}),...(track.maxSpeedKmh!=null?{maxSpeed:track.maxSpeedKmh}:{})}:{}
+    return {facts,...(track?{track}:{})}
+  }
+  if(kind==='plan_b')return {facts:{},flights:vfReadFlights(result,{excludeNumber:q.number,excludeCancelled:true})}
+  if(kind==='rotation'||kind==='rotation_reg')return {facts:{},flights:vfReadFlights(result,{excludeCancelled:false})}
+  if(kind==='strategy'){
+    const strategy=vfReadStrategy(result)
+    return {facts:{},...(strategy?{strategy}:{})}
+  }
+  return {facts:{}}
 }
 
 async function runVariFlightRequest(req,fetcher){
@@ -589,7 +831,7 @@ async function runVariFlightRequest(req,fetcher){
           const allowlisted=[...new Set(rawTools.map(t=>typeof t?.name==='string'?t.name:'').filter(name=>MCP_SAFE_ALLOWLIST.has(name)))]
           return success({plans,catalog:{total:rawTools.length,tools:allowlisted}})
         }
-        if(kind)return success({facts:vfRead(out.result,kind)})
+        if(kind)return success(vfReadPayload(out.result,kind,req.q))
         const found=collectVariFlightRows(out.result)
         return success({rows:mapVariFlightRows(found,req.q,target.universal?'VariFlight MCP':'VariFlight'),count:found.length})
       }catch{

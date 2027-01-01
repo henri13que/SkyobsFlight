@@ -1856,10 +1856,21 @@ fun FlightDetailsDialog(
                     }
                     if (!archived && !flight.isDemo && flight.date != null && flight.departure?.iata != null && flight.arrival?.iata != null &&
                         com.skyguard.flight.skyLinkNumber(flight.flightNumber) != null) item {
-                        InsightPanel(skyKeys, com.skyguard.flight.InsightTarget(
-                            com.skyguard.flight.skyLinkNumber(flight.flightNumber).orEmpty(), flight.date,
-                            flight.departure.iata, flight.arrival.iata
-                        ))
+                        val isDisrupted = flight.status == FlightStatus.CANCELED ||
+                            flight.status == FlightStatus.DIVERTED ||
+                            (flight.departure.delayMinutes ?: 0) >= 60 ||
+                            (flight.arrival.delayMinutes ?: 0) >= 60
+                        InsightPanel(
+                            keys = skyKeys,
+                            target = com.skyguard.flight.InsightTarget(
+                                number = com.skyguard.flight.skyLinkNumber(flight.flightNumber).orEmpty(),
+                                date = flight.date,
+                                from = flight.departure.iata,
+                                to = flight.arrival.iata,
+                                reg = flight.aircraftReg.orEmpty(),
+                            ),
+                            disrupted = isDisrupted,
+                        )
                     }
                     item { MetroFold(stringResource(R.string.ui_aircraft), aircraft,
                         listOfNotNull(flight.effectiveAircraftModel, flight.aircraftReg).joinToString(" · "),

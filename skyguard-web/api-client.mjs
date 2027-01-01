@@ -19,7 +19,11 @@ function validateResult(provider,payload,args){
   if(provider==='yandex')return Array.isArray(data.list)&&data.list.every(x=>typeof x?.number==='string'&&typeof x.time==='string')
   if(provider==='variflight_mcp'&&args.insight){
     if(args.insight==='catalog')return typeof data.plans==='object'&&(!data.catalog||(Number.isFinite(data.catalog.total)&&Array.isArray(data.catalog.tools)))
-    return typeof data.facts==='object'
+    if(!data.facts||typeof data.facts!=='object')return false
+    if(data.track!=null&&!Array.isArray(data.track.points))return false
+    if(data.flights!=null&&!Array.isArray(data.flights))return false
+    if(data.strategy!=null&&typeof data.strategy!=='object')return false
+    return true
   }
   if(!Array.isArray(data.rows))return false
   try{
@@ -197,7 +201,11 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
     if(value.status===429&&value.error!=='skylink_budget')s.retry=clock()+Math.max(1,value.retry||60)*1000
     if(value.error)s.items.delete(id)
     else if(args.insight){
-      entry.until=clock()+(args.station?1800000:86400000)
+      const ttl=args.insight==='track'||args.insight==='track_line'?300000
+        :args.insight==='plan_b'||args.insight==='rotation'||args.insight==='rotation_reg'?900000
+        :args.insight==='operations'||args.insight==='brief'?1800000
+        :86400000
+      entry.until=clock()+ttl
       if(args.insight!=='catalog'&&value.data?.facts)insightMemo.set(insightMemoKey(args.insight,args),{facts:value.data.facts,until:entry.until})
     }
     else entry.until=clock()+(provider==='skylink'&&args.reg?86400000:['sky','adsb'].includes(provider)?15000:provider==='rapid'?120000:60000)
@@ -216,9 +224,26 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
       if(!account.key||!feedOn(provider))return unavailable(403,'disabled')
       const catalog=await run(provider,{insight:'catalog'})
       if(account!==accounts.get(provider))return unavailable(409,'changed')
-      const plan=catalog.data?.plans?.[kind]
+      const plans=catalog.data?.plans||{}
+      const clean={}
+      for(const k of ['station','number','date','from','to','reg']){
+        if(typeof params?.[k]==='string'&&params[k].trim())clean[k]=params[k].trim()
+      }
+      let resolvedKind=kind
+      if(kind==='track'&&!plans.track&&plans.track_line)resolvedKind='track_line'
+      if(kind==='rotation'&&!plans.rotation&&clean.reg&&plans.rotation_reg)resolvedKind='rotation_reg'
+      const plan=plans[resolvedKind]
       if(!plan)return catalog.error?catalog:unavailable(422,'unsupported')
-      return run(provider,{...params,insight:kind,plan})
+      if(resolvedKind==='operations'||resolvedKind==='brief'||resolvedKind==='strategy'){
+        return run(provider,{station:clean.station||'',insight:resolvedKind,plan})
+      }
+      if(resolvedKind==='plan_b'){
+        return run(provider,{from:clean.from||'',to:clean.to||'',date:clean.date||'',...(clean.number?{number:clean.number}:{}),insight:resolvedKind,plan})
+      }
+      if(resolvedKind==='rotation_reg'){
+        return run(provider,{reg:clean.reg||'',date:clean.date||'',insight:resolvedKind,plan})
+      }
+      return run(provider,{number:clean.number||'',from:clean.from||'',to:clean.to||'',date:clean.date||'',insight:resolvedKind,plan})
     },
     peekInsight(kind,params){
       const hit=insightMemo.get(insightMemoKey(kind,params))
@@ -295,8 +320,60 @@ export function positionText(provider,data,now=Date.now()){
   return label+' · '+x.hex.toUpperCase()+' · '+(x.callsign||'без позывного')+'\n'+new Date(x.at).toISOString().replace('T',' ').slice(0,19)+' UTC · '+point+'\nПринадлежность рейсу не проверена.'
 }
 
+export function insightStatusLabel(statusKey,lang=getWebLang()){
+  switch(statusKey){
+    case 'scheduled': return tr('По расписанию','On schedule',lang)
+    case 'delayed': return tr('Задержан','Delayed',lang)
+    case 'cancelled': return tr('Отменён','Cancelled',lang)
+    case 'departed': return tr('В полёте','In flight',lang)
+    case 'landed': return tr('Приземлился','Landed',lang)
+    case 'diverted': return tr('Уход на запасной','Diverted',lang)
+    case 'boarding': return tr('Посадка','Boarding',lang)
+    default: return ''
+  }
+}
+
+export function formatPlanBClientMessage(params,flights,lang=getWebLang()){
+  const header=[tr('План Б','Plan B',lang)]
+  if(params?.from&&params?.to)header.push(`${params.from} → ${params.to}`)
+  if(params?.date)header.push(params.date)
+  const lines=[header.join(' · ')]
+  if(Array.isArray(flights)&&flights.length){
+    lines.push(tr('Альтернативные рейсы по маршруту:','Alternative flights on this route:',lang))
+    for(const item of flights){
+      const parts=[item.number]
+      const times=[item.depTime,item.arrTime].filter(Boolean).join(' → ')
+      if(times)parts.push(times)
+      const st=insightStatusLabel(item.statusKey,lang)
+      if(st)parts.push(st)
+      lines.push('• '+parts.join(' · '))
+    }
+  }
+  return lines.join('\n')
+}
+
 export function insightText(lang=getWebLang()){
-  return {service:tr("Услуги на борту", "Onboard services", lang),punctual:tr("Пунктуальность рейса", "Flight punctuality", lang),operations:tr("Работа аэропорта", "Airport operations", lang),brief:tr("Сводка погоды в аэропорту", "Airport weather briefing", lang),wifi:'Wi-Fi',meal:tr("Питание на борту", "Meal on board", lang),rate:tr("Вовремя", "On time", lang),
+  return {
+    service:tr("Услуги на борту", "Onboard services", lang),
+    punctual:tr("Пунктуальность рейса", "Flight punctuality", lang),
+    track:tr("Траектория полёта (MCP)", "Flight trajectory (MCP)", lang),
+    plan_b:tr("План Б · замены по маршруту", "Plan B · route alternatives", lang),
+    rotation:tr("Ротация борта за день", "Aircraft day rotation", lang),
+    operations:tr("Работа аэропорта", "Airport operations", lang),
+    brief:tr("Сводка погоды в аэропорту", "Airport weather briefing", lang),
+    strategy:tr("Памятка прилёта и трансфера", "Arrival & transfer guide", lang),
+    disruptedHint:tr("Рейс задержан или отменён — План Б поможет быстро найти замену.", "Flight delayed or cancelled — Plan B helps find an alternative fast.", lang),
+    trackPoints:tr("Точки траектории", "Trajectory points", lang),
+    maxAlt:tr("Макс. высота", "Max altitude", lang),
+    maxSpeed:tr("Макс. скорость", "Max speed", lang),
+    unitM:tr("м", "m", lang),
+    unitKmh:tr("км/ч", "km/h", lang),
+    copyPlanB:tr("Скопировать План Б для клиента", "Copy Plan B for client", lang),
+    copiedPlanB:tr("План Б скопирован", "Plan B copied", lang),
+    aircraft:tr("Борт", "Aircraft", lang),
+    currentFlight:tr("Текущий рейс", "Current flight", lang),
+    openGuide:tr("Открыть карту прилёта ↗", "Open arrival map ↗", lang),
+    wifi:'Wi-Fi',meal:tr("Питание на борту", "Meal on board", lang),rate:tr("Вовремя", "On time", lang),
     delay:tr("Средняя задержка (мин)", "Average delay (min)", lang),cancel:tr("Отменённые рейсы", "Cancelled flights", lang),visibility:tr("Видимость (м)", "Visibility (m)", lang),wind:tr("Ветер (м/с)", "Wind (m/s)", lang),temp:tr("Температура воздуха (°C)", "Air temperature (°C)", lang),yes:tr("Есть", "Available", lang),no:tr("Нет", "Not available", lang),empty:tr("Подходящих данных нет", "No matching data", lang),failed:tr("Запрос недоступен. Проверьте доступ и лимит.", "Request unavailable. Check access and quota.", lang),cost:tr("По одному запросу на кнопку и одна проверка доступа в начале.", "One request per button, plus an initial access check.", lang)}
 }
 export function classifyMcpCatalog(catalog){
