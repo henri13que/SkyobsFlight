@@ -1,9 +1,24 @@
 // Native iOS Capacitor 7 bridge. Safe no-op in regular browsers and Telegram WebView.
 import {tr,uiFormat,getWebLang} from './i18n.mjs'
+import {canonical} from './normalize.mjs'
+import {isInactiveTripEvent,parseTripCancelDeadline,formatTripCancelDeadline} from './trip-events.mjs'
 
 const MIRROR_KEYS=['skyguard-web-v1','skyobs_trip_events_v1','skyobs_passes_v1','skyobs_keys_v1']
+export const IOS_REMINDERS_PREF_KEY='skyobs.ios.reminders.v1'
 const REMINDER_MIN_ID=10000
 const REMINDER_MAX_ID=19999
+const MAX_IOS_REMINDERS=48
+const INACTIVE_FLIGHT_RE=/отмен|изменён маршрут|уход на запасной|ушёл на запасной|приземлился|прибыл|у гейта|вылетел|в полёте|на подлёте|заход на посадку|посадка|выход закрыт|cancel|divert|landed|arrived|at gate|departed|in flight|en route|approach|boarding|gate closed/i
+
+export function getIosRemindersEnabled(storage=globalThis.localStorage){
+  try{return storage?.getItem?.(IOS_REMINDERS_PREF_KEY)!=='off'}catch{return true}
+}
+
+export function setIosRemindersEnabled(enabled,storage=globalThis.localStorage){
+  const val=enabled?'on':'off'
+  try{storage?.setItem?.(IOS_REMINDERS_PREF_KEY,val)}catch{}
+  return Boolean(enabled)
+}
 
 export function isNativeIos(doc=globalThis.document,win=globalThis.window){
   return Boolean(doc?.documentElement?.dataset?.platform==='ios'||win?.Capacitor?.isNativePlatform?.())
@@ -120,32 +135,35 @@ function reminderId(seed){
 }
 
 export function buildIosReminderPlan(flights=[],tripEvents=[],now=Date.now(),lang=getWebLang()){
-  const items=[]
-  const usedIds=new Set()
-  const pushUnique=(seed,title,body,at)=>{
+  const candidates=[]
+  const seenSeeds=new Set()
+  const addCandidate=(seed,title,body,at)=>{
     if(!Number.isFinite(at)||at<=now+60000||at>now+30*86400000)return
-    let id=reminderId(seed)
-    while(usedIds.has(id))id=id+1>=REMINDER_MAX_ID?REMINDER_MIN_ID:id+1
-    usedIds.add(id)
-    items.push({id,title,body,schedule:{at:new Date(at)}})
+    if(seenSeeds.has(seed))return
+    seenSeeds.add(seed)
+    candidates.push({seed,title,body,at})
   }
   for(const r of Array.isArray(flights)?flights:[]){
     if(!r||r.demo||r.timeUnknown)continue
-    if(/отмен|изменён маршрут|приземлился|прибыл|у гейта|cancel|divert|landed|arrived/i.test(String(r.status||'')))continue
-    if(r.dep?.actual||r.arr?.actual)continue
-    const dep=Number(r.dep?.time||r.departure)
+    if(r.dep?.actual||r.depActual||r.arr?.actual||r.arrActual||r.airborne===true)continue
+    if(INACTIVE_FLIGHT_RE.test(String(r.status||'')))continue
+    const dep=Number(r.dep?.time||r.depEstimate||r.departure)
     if(!Number.isFinite(dep)||dep<=now)continue
-    const num=String(r.number||'').trim(),from=String(r.from||'').trim(),to=String(r.to||'').trim()
+    const rawNum=String(r.number||'').trim()
+    const num=canonical(rawNum)||rawNum.replace(/\s+/g,'').toUpperCase()
+    const from=String(r.from||'').trim().toUpperCase()
+    const to=String(r.to||'').trim().toUpperCase()
     if(!num||!from||!to)continue
-    const key=`${num}/${from}/${to}/${r.departure}`
-    pushUnique(
+    const baseDep=Number(r.departure)||dep
+    const key=`${num}/${from}/${to}/${baseDep}`
+    addCandidate(
       'dep3h:'+key,
       uiFormat(tr('Через 3 ч вылет %1$s (%2$s → %3$s)','Flight %1$s (%2$s → %3$s) departs in 3h',lang),num,from,to),
       tr('Проверьте регистрацию, терминал и выход на посадку.','Check check-in, terminal and gate.',lang),
       dep-3*3600000,
     )
     const gate=String(r.gate||'').trim()
-    pushUnique(
+    addCandidate(
       'board45:'+key,
       uiFormat(tr('Скоро посадка · %1$s (%2$s → %3$s)','Boarding soon · %1$s (%2$s → %3$s)',lang),num,from,to),
       gate
@@ -155,38 +173,89 @@ export function buildIosReminderPlan(flights=[],tripEvents=[],now=Date.now(),lan
     )
   }
   for(const ev of Array.isArray(tripEvents)?tripEvents:[]){
-    if(!ev||ev.status==='cancelled'||ev.status==='refunded'||!ev.cancelUntil)continue
-    const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ev.cancelUntil).trim())
-    if(!m)continue
-    const deadline=Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3]),9,0,0)
+    if(!ev||isInactiveTripEvent(ev)||!ev.freeCancelUntil)continue
+    const dl=parseTripCancelDeadline(ev.freeCancelUntil)
+    if(!dl)continue
     const label=String(ev.title||ev.city||ev.kind||'').trim()
     if(!label)continue
-    pushUnique(
-      'cancel24:'+ev.id+':'+ev.cancelUntil,
+    const evKey=ev.id?String(ev.id):`${ev.kind||''}|${ev.startDate||''}|${label.toLowerCase()}`
+    addCandidate(
+      `cancel24:${evKey}:${dl.deadlineMs}`,
       tr('Завтра истекает бесплатная отмена','Free cancellation ends tomorrow',lang),
-      `${label} · ${ev.cancelUntil}`,
-      deadline-86400000,
+      `${label} · ${formatTripCancelDeadline(ev.freeCancelUntil,lang)}`,
+      dl.reminderAt,
     )
   }
-  return items.slice(0,48)
+  // Prioritize chronologically closest events before applying iOS pending-queue limit (48 <= 64).
+  candidates.sort((a,b)=>a.at-b.at||a.seed.localeCompare(b.seed))
+  const top=candidates.slice(0,MAX_IOS_REMINDERS)
+  const usedIds=new Set()
+  return top.map(item=>{
+    let id=reminderId(item.seed)
+    while(usedIds.has(id))id=id+1>REMINDER_MAX_ID?REMINDER_MIN_ID:id+1
+    usedIds.add(id)
+    return {id,title:item.title,body:item.body,schedule:{at:new Date(item.at)}}
+  })
 }
 
-export async function syncIosReminders(flights=[],tripEvents=[],lang=getWebLang(),now=Date.now(),win=globalThis.window){
-  if(!isNativeIos(globalThis.document,win))return 0
+const reminderSyncQueues=new WeakMap()
+function getSyncState(win){
+  const key=win&&typeof win==='object'?win:globalThis
+  let st=reminderSyncQueues.get(key)
+  if(!st){st={chain:Promise.resolve(),seq:0};reminderSyncQueues.set(key,st)}
+  return st
+}
+
+export async function checkIosRemindersPermission(win=globalThis.window){
+  if(!isNativeIos(globalThis.document,win))return 'unsupported'
   const ln=capPlugins(win)?.LocalNotifications
-  if(!ln?.schedule||!ln?.getPending)return 0
-  const plan=buildIosReminderPlan(flights,tripEvents,now,lang)
-  try{
-    let perm=await ln.checkPermissions?.()
-    if(perm?.display!=='granted'){
-      if(!plan.length)return 0
-      perm=await ln.requestPermissions?.()
-      if(perm?.display!=='granted')return 0
-    }
-    const pending=await ln.getPending()
-    const stale=(pending?.notifications||[]).filter(n=>n.id>=REMINDER_MIN_ID&&n.id<=REMINDER_MAX_ID)
-    if(stale.length)await ln.cancel?.({notifications:stale.map(n=>({id:n.id}))})
-    if(plan.length)await ln.schedule({notifications:plan})
-    return plan.length
-  }catch{return 0}
+  if(!ln?.checkPermissions)return 'unsupported'
+  try{const res=await ln.checkPermissions();return res?.display||'prompt'}catch{return 'unknown'}
+}
+
+export function syncIosReminders(flights=[],tripEvents=[],lang=getWebLang(),now=Date.now(),win=globalThis.window,opts={}){
+  if(!isNativeIos(globalThis.document,win))return Promise.resolve(0)
+  const ln=capPlugins(win)?.LocalNotifications
+  if(!ln?.schedule||!ln?.getPending)return Promise.resolve(0)
+  const st=getSyncState(win)
+  const mySeq=++st.seq
+  const requestPermission=Boolean(opts?.requestPermission)
+  const snapFlights=Array.isArray(flights)?flights.slice():[]
+  const snapEvents=Array.isArray(tripEvents)?tripEvents.slice():[]
+  const run=async()=>{
+    // Coalesce superseded overlapping requests so stale queues never overwrite newer state.
+    if(mySeq!==st.seq)return 0
+    const enabled=getIosRemindersEnabled(win?.localStorage)
+    const plan=enabled?buildIosReminderPlan(snapFlights,snapEvents,now,lang):[]
+    try{
+      const permBefore=await ln.checkPermissions?.()
+      let display=permBefore?.display||'prompt'
+      if(!enabled){
+        if(display==='granted'){
+          const pending=await ln.getPending()
+          if(mySeq!==st.seq)return 0
+          const stale=(pending?.notifications||[]).filter(n=>n.id>=REMINDER_MIN_ID&&n.id<=REMINDER_MAX_ID)
+          if(stale.length)await ln.cancel?.({notifications:stale.map(n=>({id:n.id}))})
+        }
+        return 0
+      }
+      if(display!=='granted'){
+        if(!requestPermission||!plan.length||display==='denied')return 0
+        const req=await ln.requestPermissions?.()
+        display=req?.display||display
+        if(display!=='granted')return 0
+      }
+      if(mySeq!==st.seq)return 0
+      const pending=await ln.getPending()
+      if(mySeq!==st.seq)return 0
+      const stale=(pending?.notifications||[]).filter(n=>n.id>=REMINDER_MIN_ID&&n.id<=REMINDER_MAX_ID)
+      if(stale.length)await ln.cancel?.({notifications:stale.map(n=>({id:n.id}))})
+      if(mySeq!==st.seq)return 0
+      if(plan.length)await ln.schedule({notifications:plan})
+      return plan.length
+    }catch{return 0}
+  }
+  const next=st.chain.then(run,run)
+  st.chain=next.catch(()=>{})
+  return next
 }

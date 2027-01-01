@@ -93,6 +93,58 @@ function isoDayToMs(iso) {
   return new Date(ms).toISOString().slice(0, 10) === s ? ms : null
 }
 
+/**
+ * Parse canonical `freeCancelUntil` value (either date-only `YYYY-MM-DD`, local wall
+ * datetime `YYYY-MM-DD[T ]HH:MM(:SS)?`, or ISO datetime with explicit `Z` / `±HH:MM` offset).
+ * Returns `{ kind, dateIso, timeHm, hasOffset, deadlineMs, reminderAt }` or `null` if invalid.
+ */
+export function parseTripCancelDeadline(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return null
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/.exec(s)
+  if (!m) return null
+  const dateIso = m[1]
+  if (isoDayToMs(dateIso) == null) return null
+  const [y, mo, d] = dateIso.split('-').map(Number)
+  if (m[2] == null) {
+    // Date-only deadline: remind at 09:00 local time on the day BEFORE the deadline date.
+    const reminderAt = new Date(y, mo - 1, d - 1, 9, 0, 0, 0).getTime()
+    const deadlineMs = new Date(y, mo - 1, d, 9, 0, 0, 0).getTime()
+    if (!Number.isFinite(reminderAt) || !Number.isFinite(deadlineMs)) return null
+    return { kind: 'date', dateIso, timeHm: null, hasOffset: false, deadlineMs, reminderAt }
+  }
+  const hh = Number(m[2]), mm = Number(m[3]), ss = Number(m[4] || 0)
+  if (hh > 23 || mm > 59 || ss > 59) return null
+  const timeHm = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+  const offset = m[5] || ''
+  if (offset) {
+    if (offset !== 'Z') {
+      const om = /^([+-])(\d{2}):?(\d{2})$/.exec(offset)
+      if (!om || Number(om[2]) > 23 || Number(om[3]) > 59) return null
+    }
+    const normOffset = offset === 'Z' ? 'Z' : (offset.includes(':') ? offset : `${offset.slice(0, 3)}:${offset.slice(3)}`)
+    const deadlineMs = Date.parse(`${dateIso}T${timeHm}:${String(ss).padStart(2, '0')}${normOffset}`)
+    if (!Number.isFinite(deadlineMs)) return null
+    return { kind: 'datetime', dateIso, timeHm, hasOffset: true, deadlineMs, reminderAt: deadlineMs - 86400000 }
+  }
+  const deadlineMs = new Date(y, mo - 1, d, hh, mm, ss, 0).getTime()
+  if (!Number.isFinite(deadlineMs)) return null
+  return { kind: 'datetime', dateIso, timeHm, hasOffset: false, deadlineMs, reminderAt: deadlineMs - 86400000 }
+}
+
+export function formatTripCancelDeadline(raw, lang = getWebLang()) {
+  const parsed = parseTripCancelDeadline(raw)
+  if (!parsed) return calendarDate(String(raw || '').slice(0, 10), lang)
+  const dayText = calendarDate(parsed.dateIso, lang)
+  if (parsed.kind === 'date') return dayText
+  if (parsed.hasOffset) {
+    const dt = new Date(parsed.deadlineMs)
+    const fmt = new Intl.DateTimeFormat(intlLocale(lang), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    return fmt.format(dt)
+  }
+  return `${dayText} ${parsed.timeHm}`
+}
+
 export function sanitizeTripEvent(ev) {
   if (!ev || typeof ev !== 'object') return null
   const title = String(ev.title || '').trim().slice(0, 120)
@@ -100,8 +152,8 @@ export function sanitizeTripEvent(ev) {
   if (!title || isoDayToMs(startDate) == null) return null
   const endRaw = String(ev.endDate || '').trim().slice(0, 10)
   const endDate = endRaw && isoDayToMs(endRaw) != null ? endRaw : null
-  const cancelRaw = String(ev.freeCancelUntil || '').trim()
-  const freeCancelUntil = cancelRaw && isoDayToMs(cancelRaw.slice(0, 10)) != null ? cancelRaw.slice(0, 32) : null
+  const cancelRaw = String(ev.freeCancelUntil || '').trim().slice(0, 32)
+  const freeCancelUntil = cancelRaw && parseTripCancelDeadline(cancelRaw) ? cancelRaw : null
   const ccyRaw = String(ev.currency || '').trim().toUpperCase()
   const currency = /^[A-Z]{3}$/.test(ccyRaw) ? ccyRaw : null
   const numPos = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null)
@@ -259,6 +311,7 @@ export function saveTripEvents(items) {
     .filter(Boolean)
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
   try { localStorage.setItem(TRIP_EVENTS_STORAGE_KEY, JSON.stringify(clean)) } catch {}
+  try { globalThis.window?.dispatchEvent?.(new CustomEvent('skyobs-trip-events-changed', { detail: { count: clean.length } })) } catch {}
   return clean
 }
 
@@ -1061,6 +1114,9 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
     const ccyClean = ccyIn.value.trim().toUpperCase()
     const currency = /^[A-Z]{3}$/.test(ccyClean) && (priceAmount || mandatoryFee || depositHold) ? ccyClean : null
     const shareTxt = shIn.value.trim()
+    const nextCancel = !cancelIn.value
+      ? null
+      : (initial?.freeCancelUntil && initial.freeCancelUntil.slice(0, 10) === cancelIn.value ? initial.freeCancelUntil : cancelIn.value)
     upsertTripEvent({
       ...(initial || {}),
       id,
@@ -1082,7 +1138,7 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
       personalShare: parseShareFraction(shareTxt),
       shareLabel: shareTxt || null,
       cardLabel: sanitizeTripCardLabel(cardIn.value),
-      freeCancelUntil: cancelIn.value || null,
+      freeCancelUntil: nextCancel,
       docFileName: pendingFile ? (docSaved ? pendingFile.name : (initial?.docFileName || null)) : (initial?.docFileName || null),
       docMime: pendingFile ? (docSaved ? pendingFile.type : (initial?.docMime || null)) : (initial?.docMime || null),
     })

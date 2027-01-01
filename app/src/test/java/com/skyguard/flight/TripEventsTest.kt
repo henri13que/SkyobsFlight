@@ -344,4 +344,16 @@ class TripEventsTest {
         assertTrue(TripEventStore.hasValidDocSignature("%PDF-1.7".toByteArray(), "ticket.pdf", "application/pdf"))
         assertFalse(TripEventStore.hasValidDocSignature("<html>".toByteArray(), "ticket.pdf", "application/pdf"))
     }
+
+    @Test
+    fun `freeCancelUntil validation matches Web and iOS for date-only, datetime, offsets, and malformed values`() {
+        assertEquals("2027-01-05", TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-01-05").sanitized().freeCancelUntil)
+        assertEquals("2027-01-05T18:30", TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-01-05T18:30").sanitized().freeCancelUntil)
+        assertEquals("2027-01-05 18:30", TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-01-05 18:30").sanitized().freeCancelUntil)
+        assertEquals("2027-01-05T18:30:00Z", TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-01-05T18:30:00Z").sanitized().freeCancelUntil)
+        assertEquals("2027-01-05T18:30:00+02:00", TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-01-05T18:30:00+02:00").sanitized().freeCancelUntil)
+        assertNull(TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-02-30").sanitized().freeCancelUntil)
+        assertNull(TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-01-05T25:99").sanitized().freeCancelUntil)
+        assertNull(TripEvent(title = "A", startDate = "2027-01-06", freeCancelUntil = "2027-01-05T12:00+25:00").sanitized().freeCancelUntil)
+    }
 }
