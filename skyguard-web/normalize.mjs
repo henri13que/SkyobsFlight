@@ -22,7 +22,19 @@ function event(e,arr){
     if(time)return {time,actual}
   }
 }
-const states={inair:'В полёте',enroute:'В полёте',departed:'В полёте',outgate:'Отход от гейта',landed:'Приземлился',arrived:'Приземлился',ingate:'У гейта',canceled:'Отменён',cancelled:'Отменён',scheduled:'По расписанию',expected:'Ожидается',delayed:'Задержан',diverted:'Изменён маршрут',boarding:'Посадка'}
+const states={inair:'В полёте',enroute:'В полёте',departed:'В полёте',outgate:'Отход от гейта',approaching:'Заход на посадку',landed:'Приземлился',arrived:'Приземлился',ingate:'У гейта',canceled:'Отменён',cancelled:'Отменён',scheduled:'По расписанию',expected:'Ожидается',delayed:'Задержан',diverted:'Изменён маршрут',checkin:'Регистрация',boarding:'Посадка',gateclosed:'Выход закрыт'}
+const stageRanks={
+  'По расписанию':0,'Ожидается':0,'Задержан':0,
+  'Регистрация':1,
+  'Посадка':2,
+  'Выход закрыт':3,'Посадка окончена':3,
+  'Отход от гейта':4,'Вылетел':4,
+  'В полёте':5,
+  'Заход на посадку':6,'На подлёте':6,'Приближается':6,
+  'Приземлился':7,'Прибыл':7,
+  'У гейта':8,
+}
+export const flightStageRank=s=>Object.prototype.hasOwnProperty.call(stageRanks,s)?stageRanks[s]:-1
 export function parseFlights(raw,filter={},updated=Date.now()){
   const data=Array.isArray(raw)?raw:raw?.data
   if(!Array.isArray(data))return []
@@ -72,8 +84,16 @@ export function mergeFacts(old,row){
     }
   }
   const unknownIncoming=!row.status||row.status==='Статус не получен'||row.status==='Статус не передан'
+  const oldConfirmedRank=Math.max(
+    flightStageRank(old.status),
+    old.arr?.actual?7:-1,
+    old.dep?.actual?4:-1,
+    old.airborne&&!old.onGround&&Number(old.altitudeM||0)>=150?5:-1,
+  )
+  const incomingIsCrit=row.status==='Отменён'||row.status==='Изменён маршрут'
+  const allowDivertClear=row.status==='Изменён маршрут'&&oldConfirmedRank<7
   for(const k of ['arr','dep']){
-    if(k==='arr'&&row.status==='Изменён маршрут'){delete next.arr;continue}
+    if(k==='arr'&&allowDivertClear){delete next.arr;continue}
     const planned=k==='dep'?old.departure:old.arrival
     const oldDelayed=Boolean(old[k]?.time&&planned&&old[k].time>planned)
     const keepOldDelay=oldDelayed&&!row[k]?.actual&&(unknownIncoming||!row[k]?.time||row[k].time<=planned&&unknownIncoming)
@@ -81,30 +101,42 @@ export function mergeFacts(old,row){
     const owner=next[k]===old[k]?old:row
     if(next[k])next[k+'Source']=owner[k+'Source']||owner.source
   }
-  if(!row.terminal&&row.status!=='Изменён маршрут')next.terminal=old.terminal||''
+  if(!row.terminal&&!allowDivertClear)next.terminal=old.terminal||''
   if(!row.model&&(!row.registration||row.registration===old.registration))next.model=old.model||''
   if(row.model&&old.model&&row.model!==old.model&&!row.registration)next.registration=''
   for(const k of ['gate','departureTerminal','checkIn','registration','baggage']){
-    if(!row[k]&&!(k==='registration'&&row.model&&old.model&&row.model!==old.model)&&!(k==='baggage'&&row.status==='Изменён маршрут'))next[k]=old[k]||''
+    if(!row[k]&&!(k==='registration'&&row.model&&old.model&&row.model!==old.model)&&!(k==='baggage'&&allowDivertClear))next[k]=old[k]||''
   }
   if(unknownIncoming&&old.status)next.status=old.status
   // Guard against lifecycle regression from incomplete/lagging secondary providers (Android parity).
-  const isCrit=s=>s==='Отменён'||s==='Изменён маршрут'
-  const isArrivedStatus=s=>s==='Приземлился'||s==='У гейта'||s==='Прибыл'
-  const isAirborneStatus=s=>s==='В полёте'||s==='Отход от гейта'
-  const isPreDepStatus=s=>s==='По расписанию'||s==='Ожидается'||s==='Посадка'||s==='Задержан'
-  if(!isCrit(next.status)){
-    if((old.arr?.actual||isArrivedStatus(old.status))&&!isArrivedStatus(next.status)){
-      next.status=old.status
-    }else if((next.dep?.actual||isAirborneStatus(old.status))&&isPreDepStatus(next.status)){
-      next.status=isAirborneStatus(old.status)?old.status:'В полёте'
-    }else if(old.status==='Посадка'&&(next.status==='По расписанию'||next.status==='Ожидается')){
-      const oldDep=old.dep?.time||old.departure||0
-      const newDep=next.dep?.time||next.departure||0
-      if(!(oldDep&&newDep&&newDep-oldDep>=20*60000))next.status=old.status
+  const confirmedRank=Math.max(oldConfirmedRank,next.arr?.actual?7:-1,next.dep?.actual?4:-1)
+  const incomingRank=flightStageRank(row.status)
+  const oldDep=old.dep?.time||old.departure||0
+  const newDep=row.dep?.time||row.departure||0
+  const pushedLater=Boolean(oldDep&&newDep&&newDep-oldDep>=20*60000)
+  const allowedPreDepReschedule=confirmedRank>=1&&confirmedRank<=3&&(row.status==='По расписанию'||row.status==='Ожидается'||row.status==='Задержан')&&pushedLater
+  const regressionBlocked=!unknownIncoming&&(
+    (confirmedRank>=7&&incomingRank<7)||
+    (!incomingIsCrit&&!allowedPreDepReschedule&&confirmedRank>=1&&incomingRank>=0&&incomingRank<confirmedRank)
+  )
+  if(regressionBlocked){
+    next.status=flightStageRank(old.status)>=confirmedRank?old.status:(confirmedRank>=7?'Прибыл':'В полёте')
+    next.statusSource=old.statusSource||old.source||''
+    next.statusConflict={
+      at:row.updated||Date.now(),
+      kept:next.status,
+      keptSource:next.statusSource,
+      rejected:row.status,
+      rejectedSource:row.source||'',
     }
+  }else if(!unknownIncoming){
+    next.statusSource=row.statusSource||row.source||old.statusSource||old.source||''
+    delete next.statusConflict
+  }else{
+    next.statusSource=old.statusSource||old.source||''
   }
-  if(next.arr?.actual&&!['У гейта','Приземлился','Прибыл'].includes(next.status)&&!isCrit(next.status))next.status='Прибыл'
+  const isCrit=s=>s==='Отменён'||s==='Изменён маршрут'
+  if(next.arr?.actual&&flightStageRank(next.status)<7&&!isCrit(next.status))next.status='Прибыл'
   return next
 }
 export function oagQuery(input){

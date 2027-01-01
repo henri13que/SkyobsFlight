@@ -486,6 +486,7 @@ function insightPanel(host,params){
             const line=document.createElement('div')
             const text=typeof value==='boolean'?(value?labels.yes:labels.no)
               :(field==='cancelRisk'||field==='advisoryRisk')?(value===0?labels.riskLow:value===1?labels.riskMid:labels.riskHigh)
+              :field==='comfort'?format.format(value)+' / 100'
               :format.format(value)+(field==='rate'||field==='remoteStand'?'%':'')
             line.textContent=labels[field]+' · '+text
             result.append(line)
@@ -1996,10 +1997,27 @@ $('#find').onsubmit=async e=>{
     if(finder.open&&selectProvider.value===k)showAccess(k)
   }
 }
-const statusTried=new Map(),statusBlocked=new Map()
+const statusTried=new Map(),statusBlocked=new Map(),conflictCrossChecked=new Map()
 let statusRunning=false
 const aeroLastAttempt=new Map()
 const statusBlock=k=>{const b=statusBlocked.get(k);return b&&b.key===client.forDevice(k)&&b.until>Date.now()}
+async function crossCheckStatusConflict(row,conflictingKey,at){
+  const key=checkKey(row)
+  const prevCheck=conflictCrossChecked.get(key)||0
+  if(at-prevCheck<15*60000)return row
+  conflictCrossChecked.set(key,at)
+  let verified=row
+  const date=wall(row.departure,tz(row.from)).slice(0,10)
+  const alts=['oag','variflight_mcp','skylink','rapid'].filter(p=>p!==conflictingKey&&active(p)&&feedOn(p)&&client.has(p)&&!statusBlock(p)&&(p!=='skylink'||(!hasActiveStream(row)&&skyLinkAvailable())))
+  for(const alt of alts){
+    const res=await client.run(alt,flightArgs(alt,{number:row.number,from:row.from,to:row.to,date}))
+    if(res?.error)continue
+    const m=(res.data?.rows||[]).filter(r=>r.from===row.from&&r.to===row.to&&canonical(r.number)===canonical(row.number)&&r.departure===row.departure)
+    if(m.length===1){verified=mergeFacts(verified,{...m[0],imported:false});break}
+  }
+  checksByFlight.set(key,()=>providerLabels[conflictingKey]+tr(' · проверка ',' · checked ')+format(at)+' · '+tr('Конфликт источников — сохранён подтверждённый этап, выполнена перепроверка.','Source conflict — confirmed stage kept, cross-check completed.'))
+  return verified
+}
 async function autoRefreshStatuses(returned=false){
   const hasAutoSource=(enabled.has('skylink')&&client.has('skylink'))||(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&client.has('variflight_mcp'))
   if(statusRunning||viewKey||document.hidden||navigator.onLine===false||!hasAutoSource)return
@@ -2048,7 +2066,10 @@ async function autoRefreshStatuses(returned=false){
       const row=rows.find(r=>checkKey(r)===key)
       const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&r.departure===departure)
       if(!row||matches.length!==1)continue
-      const merged=mergeFacts(row,{...matches[0],imported:false})
+      let merged=mergeFacts(row,{...matches[0],imported:false})
+      if(merged.statusConflict&&merged.statusConflict.at!==row.statusConflict?.at){
+        merged=await crossCheckStatusConflict(merged,k,at)
+      }
       const changes=[]
       for(const [field,oldVal,newVal] of [
         ['status',row.status,merged.status],
@@ -2090,7 +2111,11 @@ async function update(row){
     return checked(()=>tr('Нет однозначного совпадения. Выберите участок через поиск.','No single match. Choose the leg through search.'))
   }
   const prev=row
-  const merged=mergeFacts(row,{...item,imported:false,timeUnknown:false})
+  let merged=mergeFacts(row,{...item,imported:false,timeUnknown:false})
+  const conflictTriggered=Boolean(merged.statusConflict&&merged.statusConflict.at!==prev.statusConflict?.at)
+  if(conflictTriggered){
+    merged=await crossCheckStatusConflict(merged,used,Date.now())
+  }
   if(used!=='skylink'&&!hasActiveStream(row)&&active('skylink')&&client.has('skylink')&&enabled.has('sky')&&
       !merged.manualModeS&&!merged.hex&&merged.registration&&!/отмен|изменён маршрут|приземлился/i.test(merged.status||'')){
     const registry=await client.run('skylink',{reg:merged.registration})
@@ -2110,7 +2135,12 @@ async function update(row){
     if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})
   }
   if(changes.length)merged.history=[...changes,...(Array.isArray(prev.history)?prev.history:[])].slice(0,20)
-  if(save(rows.map(r=>r===row?merged:r)))checked(()=>(fromCache?tr('Из памяти · ','From cache · '):tr('Обновлено · ','Updated · '))+number+' · '+providerLabels[used])
+  if(save(rows.map(r=>r===row?merged:r))){
+    if(conflictTriggered){
+      render()
+      notice(tr('Подтверждённый этап рейса сохранён — более ранний статус другого источника не откатывает рейс и запускает перепроверку.','Confirmed flight stage kept — an earlier status from another source won’t roll the flight back and triggers a cross-check.'))
+    }else checked(()=>(fromCache?tr('Из памяти · ','From cache · '):tr('Обновлено · ','Updated · '))+number+' · '+providerLabels[used])
+  }
 }
 const relabelJournal=viewKey?null:setupJournal(()=>catalog,()=>rows,save,zone)
 

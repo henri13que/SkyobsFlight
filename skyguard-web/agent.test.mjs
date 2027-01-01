@@ -1535,3 +1535,80 @@ test('4.0.49 Codex audit fixes: raw status sanitization, boost off stops OAG+VF,
   assert.equal(sentAgain,0)
  }
 })
+
+test('4.0.51: strict monotonic flight-flow stage lock across Web mergeFacts, server autoPoll cross-check, and all 10 locales',async()=>{
+ const {mergeFacts,flightStageRank}=await import('./normalize.mjs')
+ const {SUPPORTED_LANGS,tr,translateText}=await import('./i18n.mjs')
+ const dep=Date.UTC(2027,0,1,16,30),arr=Date.UTC(2027,0,1,17,25)
+
+ // 1) Stage rank monotonicity in mergeFacts (intermediate + airborne + arrived + radar)
+ assert.ok(flightStageRank('По расписанию')<flightStageRank('Регистрация'))
+ assert.ok(flightStageRank('Регистрация')<flightStageRank('Посадка'))
+ assert.ok(flightStageRank('Посадка')<flightStageRank('Выход закрыт'))
+ assert.ok(flightStageRank('Выход закрыт')<flightStageRank('Отход от гейта'))
+ assert.ok(flightStageRank('Отход от гейта')<flightStageRank('В полёте'))
+ assert.ok(flightStageRank('В полёте')<flightStageRank('Заход на посадку'))
+ assert.ok(flightStageRank('Заход на посадку')<flightStageRank('Приземлился'))
+ assert.ok(flightStageRank('Приземлился')<flightStageRank('У гейта'))
+
+ const gateClosed={number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Выход закрыт',source:'OAG',updated:dep-10*60000}
+ const regressBoarding=mergeFacts(gateClosed,{number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Посадка',source:'AeroDataBox',updated:dep-5*60000})
+ assert.equal(regressBoarding.status,'Выход закрыт')
+ assert.equal(regressBoarding.statusConflict?.rejectedSource,'AeroDataBox')
+ assert.equal(regressBoarding.statusConflict?.kept,'Выход закрыт')
+
+ // >=20m pre-departure reschedule clears conflict and allows Delayed
+ const rescheduled=mergeFacts(regressBoarding,{number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Задержан',dep:{time:dep+30*60000,actual:false},source:'OAG',updated:dep-4*60000})
+ assert.equal(rescheduled.status,'Задержан')
+ assert.equal(rescheduled.statusConflict,undefined)
+
+ // Confirmed airborne (even without dep.actual, e.g. from ADS-B radar) cannot roll back to Boarding/Scheduled
+ const radarAirborne={number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'В полёте',airborne:true,onGround:false,altitudeM:4500,source:'VariFlight MCP',updated:dep+10*60000}
+ const regressPre=mergeFacts(radarAirborne,{number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Посадка',source:'VariFlight MCP',updated:dep+12*60000})
+ assert.equal(regressPre.status,'В полёте')
+ assert.equal(regressPre.statusConflict?.rejected,'Посадка')
+
+ // Confirmed landed cannot be rolled back even by lagging Cancelled/Diverted
+ const landed={number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Приземлился',arr:{time:arr,actual:true},baggage:'2',source:'OAG',updated:arr+60000}
+ const staleCancel=mergeFacts(landed,{number:'JU664',from:'BEG',to:'TGD',departure:dep,arrival:arr,status:'Отменён',source:'AeroDataBox',updated:arr+120000})
+ assert.equal(staleCancel.status,'Приземлился')
+ assert.equal(staleCancel.baggage,'2')
+
+ // 2) Server autoPoll blocks OAG rollback (even without depActual) and triggers bounded VariFlight MCP cross-check
+ const {call,env,db}=await fixture({OAG_KEY:'oag-key',VARIFLIGHT_MCP_KEY:'vf_usr_1234567890123456',AUTO_POLL_VF_LEG_CAP:'6',BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+ const inFlightCard={number:'JU664',from:'BEG',to:'TGD',zone:'Europe/Belgrade',destinationZone:'Europe/Podgorica',departure:dep,arrival:arr,status:'В полёте',updated:dep+5*60000}
+ await call({op:'create',owner,token,code,card:inFlightCard,boardingBoost:true},dep+5*60000)
+ db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'777')
+ let oagHits=0,vfHits=0
+ const fakeFetch=async(url)=>{
+  if(String(url).includes('api.oag.com')){
+   oagHits++
+   return Response.json({data:[{carrier:{iata:'JU'},flightNumber:'664',departure:{airport:{iata:'BEG'},date:{local:'2027-01-01'},scheduledTime:{utc:'2027-01-01T16:30:00Z'}},arrival:{airport:{iata:'TGD'},scheduledTime:{utc:'2027-01-01T17:25:00Z'}},statusDetails:[{state:'Scheduled'}]}]})
+  }
+  vfHits++
+  return Response.json({result:{structuredContent:{kind:'list',items:[{FlightNo:'JU664',FlightDepcode:'BEG',FlightArrcode:'TGD',FlightDeptimePlanDate:'2027-01-01 17:30:00',FlightArrtimePlanDate:'2027-01-01 18:25:00',FlightState:'Arrival',FlightArrtimeDate:'2027-01-01 18:22:00'}]}}})
+ }
+ // Poll inside pre-dep/fallback window? Wait: leg has no depActual so autoPollIntervalForLeg runs pre-dep poll up to +6h past dep!
+ await runAutoPoll(env.AGENT_DB,env,dep+30*60000,fakeFetch,async()=>true)
+ assert.equal(oagHits,1)
+ assert.equal(vfHits,1,'OAG stage rollback conflict triggers 1 bounded VariFlight MCP cross-check')
+ const stored=JSON.parse(db.prepare('SELECT card FROM streams').get().card)
+ assert.notEqual(stored.status,'По расписанию','OAG cannot roll back confirmed In Flight status')
+ assert.ok(/Приземлился|Прибыл|В полёте/.test(stored.status))
+
+ // 3) All 10 locales translate the 2 new conflict strings cleanly via both tr() and translateText()
+ const samples=[
+  ['Подтверждённый этап рейса сохранён — более ранний статус другого источника не откатывает рейс и запускает перепроверку.','Confirmed flight stage kept — an earlier status from another source won’t roll the flight back and triggers a cross-check.'],
+  ['Конфликт источников — сохранён подтверждённый этап, выполнена перепроверка.','Source conflict — confirmed stage kept, cross-check completed.'],
+ ]
+ for(const lang of SUPPORTED_LANGS){
+  for(const [ru,en] of samples){
+   const out=tr(ru,en,lang)
+   const domOut=translateText(ru,lang)
+   assert.equal(out,domOut,`tr/translateText mismatch in ${lang}`)
+   assert.ok(out&&out.length>10,`missing translation in ${lang}`)
+   if(lang!=='ru')assert.notEqual(out,ru,`untranslated Russian in ${lang}`)
+   if(lang!=='ru'&&lang!=='en')assert.notEqual(out,en,`fell back to English in ${lang}`)
+  }
+ }
+})

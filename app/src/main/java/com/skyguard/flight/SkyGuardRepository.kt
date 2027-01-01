@@ -1367,9 +1367,16 @@ class SkyGuardRepository(context: Context) {
                     (fetched.statusUpdatedAt ?: 0L) >= now
                 // VariFlight Universal MCP participates in the regular status enrichment chain
                 // (never on radar-only ticks; avoids double paid calls when primary already filled active-window fields).
-                val (candidate, pollState) = if (skyLink == null && statusDue && keys.variFlightMcpDirect != null) {
+                val (candidateBeforeCross, pollStateAfterMcp) = if (skyLink == null && statusDue && keys.variFlightMcpDirect != null) {
                     supplementVariFlightMcp(refreshed, now, stateAfterDue, force = force, primaryUpdated = primaryUpdated)
                 } else refreshed to stateAfterDue
+                val newConflictSource = candidateBeforeCross.statusConflictSource?.takeIf {
+                    candidateBeforeCross.statusConflictAt != null &&
+                        candidateBeforeCross.statusConflictAt != flight.statusConflictAt
+                }
+                val (candidate, pollState) = if (newConflictSource != null) {
+                    crossCheckStatusConflict(candidateBeforeCross, newConflictSource, now, pollStateAfterMcp)
+                } else candidateBeforeCross to pollStateAfterMcp
                 if (pollState != stateAfterDue) {
                     queried = true
                     saveFlightPollState(flight, pollState)
@@ -1405,6 +1412,74 @@ class SkyGuardRepository(context: Context) {
             }
             return mergeIntoSaved(snapshot, refreshed, archiveCompleted = true)
         }
+    }
+
+    /**
+     * When an incoming source tries to roll back an already confirmed flight stage, keep the confirmed stage
+     * and trigger at most one bounded cross-check (cooldown 15 min) via free ADS-B radar and/or an independent source.
+     */
+    private suspend fun crossCheckStatusConflict(
+        flight: TrackedFlight,
+        conflictingSource: String,
+        now: Long,
+        pollState: FlightPollState,
+    ): Pair<TrackedFlight, FlightPollState> {
+        if (flight.isDemo) return flight to pollState
+        if (pollState.conflictCrossCheckAt > 0L && now >= pollState.conflictCrossCheckAt &&
+            now - pollState.conflictCrossCheckAt < CONFLICT_CROSS_CHECK_COOLDOWN_MS) {
+            return flight to pollState
+        }
+        val nextState = pollState.copy(conflictCrossCheckAt = now)
+        var verified = flight
+        val settings = keys
+        // 1. Free ADS-B radar confirmation (0 paid credits) when the flight may be airborne.
+        if (!verified.hasLandedAtDestination(now) && skyTrackingEnabled() && verified.canLocate()) {
+            verified = locateAirborne(verified, paidLookup = false)
+        }
+        // 2. At most one independent alternative status source (!= conflictingSource), respecting quotas & Play isolation.
+        val conflictLower = conflictingSource.trim().lowercase()
+        val dep = variFlightIata(verified.departure)
+        val arr = variFlightIata(verified.arrival)
+        val date = verified.date ?: verified.departure?.scheduledDate
+        var altChecked = false
+        if (!conflictLower.startsWith("oag") && (settings.oagKey.isNotBlank() || settings.oagEnabled)) {
+            val oagResp = findOagStatus(verified, settings)
+            val oagData = oagResp?.value
+            val designator = OagDesignator.from(normalizeFlightNumber(verified.flightNumber))
+            val match = if (oagData?.receivedAt != null && designator != null) {
+                selectRefreshLeg(oagData.data.orEmpty().mapNotNull { it.toTrackedFlight(verified, designator, oagData.receivedAt) }, verified)
+            } else null
+            verified = verified.checked(if (settings.oagKey.isBlank()) "OAG · Docker" else "OAG", oagResp, oagData?.data?.size, match != null)
+            if (match != null) verified = mergeFresh(verified, match)
+            altChecked = true
+        }
+        val mcpCfg = settings.variFlightMcpDirect
+        if (!altChecked && !Edition.play && !conflictLower.startsWith("variflight") &&
+            Feed.VARIFLIGHT_MCP.enabled && mcpCfg != null &&
+            dep != null && arr != null && date != null &&
+            requestBudget.monthlyQuotaRows().firstOrNull { it.key == "variflight_mcp" }?.let { it.used < it.limit } != false) {
+            val number = variFlightQueryNumber(verified)?.let(::variFlightProviderNumber)
+            if (number != null) {
+                val res = VariFlightDirectClient.lookupStatus(mcpCfg, number, date, dep, arr)
+                recordVariFlightUsage(manual = false)
+                res.value?.let { verified = it.applyTo(verified, sourceLabel = "VariFlight MCP") }
+                altChecked = true
+            }
+        }
+        if (!altChecked && conflictLower != SKY_LINK.lowercase() && settings.skyLinkKey.isNotBlank() &&
+            requestBudget.skyLinkAvailable(now) && !hasSkyLinkClientStream(appContext, verified)) {
+            skyLinkUpdate(verified)?.let { verified = it; altChecked = true }
+        }
+        if (!altChecked && conflictLower != "aerodatabox" && settings.rapidApi.isNotBlank() &&
+            requestBudget.aeroDataBoxQuota(settings.rapidApi, now) != ProviderQuota.EXHAUSTED && date != null) {
+            val num = normalizeFlightNumber(verified.flightNumber)
+            val aeroRes = statusSources.findAeroFlights(num, date) { it.sameRoute(verified) }
+            val match = selectRefreshLeg(aeroRes.value.orEmpty(), verified)
+            verified = verified.checked("AeroDataBox", aeroRes, aeroRes.value?.size, match != null)
+            if (match != null) verified = mergeFresh(verified, match.preserveUnknownStatusAsMissing())
+        }
+        Log.i(TAG_NET, "Status conflict cross-check ${flight.flightNumber}: blocked=$conflictingSource kept=${flight.status} verified=${verified.statusSource}/${verified.status}")
+        return verified to nextState
     }
 
     private suspend fun supplementVariFlightMcp(
@@ -4102,7 +4177,10 @@ class SkyGuardRepository(context: Context) {
             val replaced = conflict && !delayed
             val previous = old.takeUnless { replaced }
             val latestAttempt = listOfNotNull(aircraft.skyAttempt, previous?.skyAttempt).maxByOrNull { it.time }
-            val (statusObservations, winningStatus, freshStatusWins) = decideStatus(old, fresh)
+            val decision = decideStatus(old, fresh)
+            val statusObservations = decision.observations
+            val winningStatus = decision.winner
+            val freshStatusWins = decision.incomingWins
             val freshStatusCheckSucceeded = fresh.statusUpdatedAt != null &&
                 (old.statusUpdatedAt == null || fresh.statusUpdatedAt >= old.statusUpdatedAt) && fresh.statusIssue == null
 
@@ -4179,6 +4257,8 @@ class SkyGuardRepository(context: Context) {
                 statusAttemptedAt = listOfNotNull(old.statusAttemptedAt, fresh.statusAttemptedAt).maxOrNull(),
                 statusErrorDetail = if (freshStatusWins || freshStatusCheckSucceeded) fresh.statusErrorDetail else fresh.statusErrorDetail ?: old.statusErrorDetail,
                 statusObservations = statusObservations.takeIf { it.isNotEmpty() },
+                statusConflictSource = if (decision.regressionBlocked) decision.conflictingSource else if (freshStatusWins) null else old.statusConflictSource,
+                statusConflictAt = if (decision.regressionBlocked) (fresh.statusUpdatedAt ?: fresh.lastUpdated ?: System.currentTimeMillis()) else if (freshStatusWins) null else old.statusConflictAt,
                 pendingArrivalLookup = fresh.pendingArrivalLookup ?: old.pendingArrivalLookup,
                 preferYandexSchedule = if (preserveScheduledTimes) {
                     old.preferYandexSchedule ?: oldIsYandexSchedule

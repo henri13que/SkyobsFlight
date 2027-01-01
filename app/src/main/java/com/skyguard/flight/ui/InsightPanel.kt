@@ -133,6 +133,7 @@ internal fun InsightPanel(keys: ApiKeys?, target: InsightTarget, disrupted: Bool
                                                 1 -> tr("Средний", "Medium")
                                                 else -> tr("Высокий", "High")
                                             }
+                                            "comfort" -> "${formatter.format(value)} / 100"
                                             else -> formatter.format(value) + if (name == "rate" || name == "remoteStand") "%" else ""
                                         }
                                         Text("$factLabel · $text", style = MaterialTheme.typography.bodySmall)

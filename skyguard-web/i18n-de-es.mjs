@@ -502,3 +502,5 @@ Object.assign(DE_ES_PACKS["es"], {
   "Medium": "Medio",
   "High": "Alto"
 })
+Object.assign(DE_ES_PACKS["de"], {"Confirmed flight stage kept — an earlier status from another source won’t roll the flight back and triggers a cross-check.": "Bestätigte Flugphase beibehalten – ein früherer Status einer anderen Quelle setzt den Flug nicht zurück und startet eine Gegenprüfung.", "Source conflict — confirmed stage kept, cross-check completed.": "Quellenkonflikt – bestätigte Phase beibehalten, Gegenprüfung abgeschlossen."})
+Object.assign(DE_ES_PACKS["es"], {"Confirmed flight stage kept — an earlier status from another source won’t roll the flight back and triggers a cross-check.": "Se mantiene la fase confirmada del vuelo: un estado anterior de otra fuente no revierte el vuelo y activa una verificación cruzada.", "Source conflict — confirmed stage kept, cross-check completed.": "Conflicto de fuentes: se mantuvo la fase confirmada y se completó la verificación cruzada."})

@@ -180,4 +180,38 @@ class VariFlightTest {
         val row = VariFlightDirectClient.extractRows(result).single()
         assertEquals("SVO", row.get("FlightDepcode").asString)
     }
+
+    @Test fun applyToCannotRollBackConfirmedFlightStageEvenFromSameSource() {
+        val depScheduled = "2027-01-01T16:30:00Z"
+        val observed = java.time.Instant.parse("2027-01-01T16:38:00Z").epochSecond
+        val airborne = TrackedFlight(
+            id = "ju664", flightNumber = "JU0664",
+            status = FlightStatus.EN_ROUTE,
+            statusSource = "VariFlight MCP",
+            statusUpdatedAt = (observed - 120) * 1_000L,
+            departure = FlightEndpoint(
+                iata = "BEG",
+                scheduledUtc = depScheduled,
+                actualUtc = "2027-01-01T16:32:00Z",
+                timeZoneId = "Europe/Belgrade",
+            ),
+            arrival = FlightEndpoint(iata = "TGD", timeZoneId = "Europe/Podgorica"),
+        )
+        // Same-source lagging "boarding" or "delayed" must NEVER roll back EN_ROUTE
+        val laggingBoarding = VariFlightObservation(observed, "2027-01-01 17:30:00", "boarding", null, "A4", null, null)
+        val afterBoarding = laggingBoarding.applyTo(airborne, sourceLabel = "VariFlight MCP")
+        assertEquals(FlightStatus.EN_ROUTE, afterBoarding.status)
+        assertEquals("VariFlight MCP", afterBoarding.statusConflictSource)
+
+        val laggingDelay = VariFlightObservation(observed + 60, "2027-01-01 17:30:00", "delayed", null, "A4", null, null)
+        val afterDelay = laggingDelay.applyTo(airborne, sourceLabel = "VariFlight MCP")
+        assertEquals(FlightStatus.EN_ROUTE, afterDelay.status)
+        assertEquals("VariFlight MCP", afterDelay.statusConflictSource)
+
+        // Forward progression to ARRIVED clears conflict and advances cleanly
+        val arrived = VariFlightObservation(observed + 3600, "2027-01-01 17:30:00", "arrived", null, null, null, null, arrivalActual = "2027-01-01 18:25:00")
+        val afterArrived = arrived.applyTo(afterDelay, sourceLabel = "VariFlight MCP")
+        assertEquals(FlightStatus.ARRIVED, afterArrived.status)
+        assertNull(afterArrived.statusConflictSource)
+    }
 }

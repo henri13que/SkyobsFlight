@@ -1655,7 +1655,8 @@ fun FlightDetailsDialog(
     var historyOpen by rememberSaveable(flight.id) { mutableStateOf(false) }
     var sources by rememberSaveable(flight.id) { mutableStateOf(false) }
     val observations = flight.statusObservations.orEmpty().sortedByDescending { it.observedAt }
-    val disagreement = observations.mapNotNull { it.departureForecast }.distinct().size > 1 ||
+    val disagreement = flight.statusConflictSource != null ||
+        observations.mapNotNull { it.departureForecast }.distinct().size > 1 ||
         observations.mapNotNull { it.arrivalForecast }.distinct().size > 1 ||
         observations.mapNotNull { it.reportedGate }.distinct().size > 1 ||
         observations.filter { it.status.name != "UNKNOWN" }.map { it.status }.distinct().size > 1
@@ -2088,6 +2089,16 @@ fun FlightDetailsDialog(
                                 YandexAttribution(yandexCopyright)
                             }
                             KeyValueRow(stringResource(R.string.ui_status), context.statusSourceDetails(flight, now))
+                            if (flight.statusConflictSource != null) {
+                                Text(
+                                    text = com.skyguard.flight.tr(
+                                        "Подтверждённый этап рейса сохранён — более ранний статус другого источника не откатывает рейс и запускает перепроверку.",
+                                        "Confirmed flight stage kept — an earlier status from another source won’t roll the flight back and triggers a cross-check.",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
 
                             KeyValueRow(stringResource(R.string.ui_position), flight.currentPosition(now)?.let { "${sourceName(it.source)} · ${formatClock(it.fetchedAt)}" })
                             KeyValueRow("ICAO24 / ATC", listOfNotNull(

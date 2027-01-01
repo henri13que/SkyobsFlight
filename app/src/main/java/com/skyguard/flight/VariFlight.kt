@@ -210,8 +210,26 @@ internal data class VariFlightObservation(
         if ((flight.statusUpdatedAt ?: 0L) > at) return enriched
         if (state == null) return enriched
         if (flight.hasRecognizedStatus && !ownsTimes &&
+            flightStageRank(flight.status) <= 0 &&
             (state == FlightStatus.EXPECTED || at <= (flight.statusUpdatedAt ?: 0L))) return enriched
-        return enriched.copy(status = state, statusRaw = status, statusSource = sourceLabel, statusUpdatedAt = at)
+        val incoming = enriched.copy(
+            status = state,
+            statusRaw = status,
+            statusSource = sourceLabel,
+            statusUpdatedAt = at,
+            statusObservations = null,
+        )
+        val decision = decideStatus(flight, incoming)
+        val winning = decision.winner
+        return enriched.copy(
+            status = winning?.status ?: flight.status ?: state,
+            statusRaw = winning?.statusRaw ?: if (decision.incomingWins) status else flight.statusRaw,
+            statusSource = winning?.source ?: if (decision.incomingWins) sourceLabel else flight.statusSource,
+            statusUpdatedAt = winning?.observedAt ?: if (decision.incomingWins) at else flight.statusUpdatedAt,
+            statusObservations = decision.observations.takeIf { it.isNotEmpty() },
+            statusConflictSource = if (decision.regressionBlocked) decision.conflictingSource else if (decision.incomingWins) null else flight.statusConflictSource,
+            statusConflictAt = if (decision.regressionBlocked) at else if (decision.incomingWins) null else flight.statusConflictAt,
+        )
     }
 
     fun hasMaterialChanges(flight: TrackedFlight): Boolean {
