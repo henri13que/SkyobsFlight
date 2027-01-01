@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createPersonalClient,insightText} from './api-client.mjs'
+import {createPersonalClient,insightText,formatMcpCatalogReport,vfMcpBudget,setVfMcpBudget} from './api-client.mjs'
 import {readFileSync} from 'node:fs'
 
 const provider='variflight_mcp',sample={number:'TK2',date:'2026-12-31',from:'JFK',to:'IST'}
@@ -78,7 +78,7 @@ test('10 locales match Android and Web labels',()=>{
  assert.equal(en.service,'Onboard services')
 })
 
-import {windowEvent,underYear,profileSamples} from './live-extras.mjs'
+import {windowEvent,underYear,profileSamples,flightDataGaps} from './live-extras.mjs'
 test('estimated sunrise, unknown coordinates and exact first flight',()=>{
   const start=Date.parse('2026-03-21T02:00Z'),end=start+28800000
   assert.equal(windowEvent(start,end,[,,,0,0],[,,,0,10]).rising,true)
@@ -114,8 +114,8 @@ test('NOAA: dark northern segment, bounded refresh and stale report',async()=>{
 
 import {tr} from './i18n.mjs'
 test('travel hints, units and aircraft captions match Android for every locale',()=>{
-  const ru=["Возьмите дождевик","Возьмите тёплую одежду","Выберите одежду полегче","Возьмите ветровку","Прогноз к прилёту","Порывы (м/с)","Восход","Закат","Слева","Справа","Разница во времени к прилёту","Высота (м)","Скорость (км/ч)","Прибывающий борт","Самолёту меньше года","Снег","Дождь","Возможно северное сияние","Профиль полёта","Вид из иллюминатора","Расчётный маршрут"]
-  const en=["Bring a raincoat","Pack a warm layer","Dress for warmer weather","Bring a windbreaker","Arrival forecast","Gusts (m/s)","Sunrise","Sunset","Left side","Right side","Time difference at arrival","Altitude (m)","Speed (km/h)","Inbound aircraft","Aircraft under one year old","Snow","Rain","Possible aurora","Flight profile","From the window","Estimated route"]
+  const ru=["Возьмите дождевик","Возьмите тёплую одежду","Выберите одежду полегче","Возьмите ветровку","Прогноз к прилёту","Порывы (м/с)","Восход","Закат","Слева","Справа","Разница во времени к прилёту","Высота (м)","Скорость (км/ч)","Прибывающий борт","Самолёту меньше года","Снег","Дождь","Возможно северное сияние","Профиль полёта","Вид из иллюминатора","Расчётный маршрут","Статус и поиск рейсов","Сервис и пунктуальность","Ротация борта и спецливреи","Табло, сводки и памятки аэропортов","Траектория и маршруты","План Б: замены, цены и поезда","Проверить доступные инструменты MCP","Не удалось получить каталог инструментов MCP. Проверьте ключ и лимит."]
+  const en=["Bring a raincoat","Pack a warm layer","Dress for warmer weather","Bring a windbreaker","Arrival forecast","Gusts (m/s)","Sunrise","Sunset","Left side","Right side","Time difference at arrival","Altitude (m)","Speed (km/h)","Inbound aircraft","Aircraft under one year old","Snow","Rain","Possible aurora","Flight profile","From the window","Estimated route","Flight status & search","Service & punctuality","Aircraft rotation & special liveries","Airport boards, ops & guides","Flight tracks & routes","Plan B: alternatives, fares & trains","Check available MCP tools","Could not load MCP tool catalog. Check your key and quota."]
   for(const lang of ['ru','en','de','es','hr','bs','sr-Latn','sr','cnr-Latn','cnr-Cyrl']){
     const dict=['ru','en'].includes(lang)?null:JSON.parse(readFileSync(new URL('../app/src/main/resources/i18n/tr-'+lang+'.json',import.meta.url)))
     en.forEach((key,i)=>{
@@ -123,5 +123,45 @@ test('travel hints, units and aircraft captions match Android for every locale',
       assert.ok(expected,lang+' '+key)
       assert.equal(tr(ru[i],key,lang),expected,lang+' '+key)
     })
+  }
+})
+
+test('4.0.45 Phase 0: field time windows, MCP catalog allowlist, shared 24h cache and 5000 budget',async()=>{
+  const now=Date.parse('2026-12-23T10:00:00Z')
+  const distant=flightDataGaps({status:'По расписанию',updated:now-7200000,departure:now+96*3600000,arrival:now+100*3600000},now)
+  assert.equal(distant.any,false)
+  const knownHex=flightDataGaps({status:'По расписанию',updated:now-60000,hex:'4ba9c1',departure:now+6*3600000,arrival:now+10*3600000},now)
+  assert.equal(knownHex.needsGate,false)
+  assert.equal(knownHex.needsAircraft,false)
+  assert.equal(knownHex.needsLive,false)
+  const landed=flightDataGaps({status:'Приземлился',arr:{actual:true,time:now-600000},departure:now-18000000,arrival:now-600000},now)
+  assert.equal(landed.needsBaggage,true)
+  assert.equal(flightDataGaps({status:'Приземлился',arr:{actual:true,time:now-2400000},departure:now-18000000,arrival:now-2400000},now).needsBaggage,false)
+
+  const mem=new Map()
+  const store={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,String(v))}
+  setVfMcpBudget(5000,12,now,store)
+  assert.equal(vfMcpBudget(now,store).limit,5000)
+  let listCalls=0
+  const c=createPersonalClient(async(url,init)=>{
+    const body=JSON.parse(init.body)
+    if(body.method==='tools/list'){
+      listCalls++
+      return Response.json({result:{tools:[...tools,tool('getAircraftRotation','fnum'),tool('flight_order_pay','id'),tool('queryUserFutureTrip','id')]}})
+    }
+    return Response.json({result:{structuredContent:{hasWifi:true}}})
+  },()=>now,store)
+  c.replace(provider,key+'cat','direct')
+  const cat=await c.mcpCatalog()
+  assert.equal(cat.data.catalog.total,7)
+  assert.ok(!cat.data.catalog.tools.includes('flight_order_pay'))
+  assert.ok(cat.data.catalog.tools.includes('getAircraftRotation'))
+  const ins=await c.insight('service',sample)
+  assert.deepEqual(ins.data.facts,{wifi:true})
+  assert.equal(listCalls,1)
+  assert.equal(vfMcpBudget(now,store).used,14)
+  for(const lang of ['ru','en','de','es','hr','bs','sr-Latn','sr','cnr-Latn','cnr-Cyrl']){
+    const txt=formatMcpCatalogReport(cat.data.catalog,lang)
+    assert.ok(txt.includes('5')&&txt.includes('7'),lang)
   }
 })

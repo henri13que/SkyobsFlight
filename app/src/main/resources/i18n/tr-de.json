@@ -1386,5 +1386,14 @@
   "Possible aurora": "Polarlicht möglich",
   "Flight profile": "Flugprofil",
   "From the window": "Blick aus dem Fenster",
-  "Estimated route": "Geschätzte Route"
+  "Estimated route": "Geschätzte Route",
+  "Flight status & search": "Flugstatus & Suche",
+  "Service & punctuality": "Service & Pünktlichkeit",
+  "Aircraft rotation & special liveries": "Flugzeugrotation & Sonderlackierungen",
+  "Airport boards, ops & guides": "Flughafentafeln, Betrieb & Hinweise",
+  "Flight tracks & routes": "Flugspuren & Routen",
+  "Plan B: alternatives, fares & trains": "Plan B: Alternativen, Preise & Züge",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "%1$s von %2$s SkyObs-Tools verfügbar (%3$s gesamt in MCP)",
+  "Check available MCP tools": "Verfügbare MCP-Tools prüfen",
+  "Could not load MCP tool catalog. Check your key and quota.": "MCP-Toolkatalog konnte nicht geladen werden. Prüfe Schlüssel und Kontingent."
 }

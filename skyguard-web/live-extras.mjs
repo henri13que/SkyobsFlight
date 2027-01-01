@@ -344,6 +344,36 @@ const FLIGHT_OVER = /отмен|прибыл|приземлился|у гейт�
  * Every request spends the owner's key, so an open page asks rarely until the flight is close.
  * `returned`: the person has just opened the page or come back to it, so fresher data is worth a request.
  */
+export function flightDataGaps(row, now = Date.now()) {
+  if (!row || row.demo || /отмен|cancel/i.test(row.status || '')) {
+    return { needsStatus: false, needsGate: false, needsAircraft: false, needsLive: false, needsBaggage: false, needsScheduleOrStatus: false, any: false }
+  }
+  const landed = Boolean(row.arr?.actual || row.arrActual || /приземлился|прибыл|у гейта|landed|arrived/i.test(row.status || ''))
+  if (landed) {
+    const arrAnchor = row.arr?.actual ? row.arr.time : (row.arrActual || row.arr?.time || row.arrival)
+    const needsBaggage = !row.baggage && Number.isFinite(arrAnchor) && now >= arrAnchor && now - arrAnchor <= 35 * MIN
+    return { needsStatus: false, needsGate: false, needsAircraft: false, needsLive: false, needsBaggage, needsScheduleOrStatus: needsBaggage, any: needsBaggage }
+  }
+  const dep = row.dep?.time ?? row.departure
+  const hasDep = Number.isFinite(dep)
+  const distant = hasDep && dep - now > 48 * 60 * MIN
+  const statusFreshMs = distant ? 360 * MIN : 5 * MIN
+  const recognized = Boolean(row.status && !/^статус не|unknown|неизвест/i.test(String(row.status)))
+  const statusFresh = recognized && Number.isFinite(row.updated) && now >= row.updated && now - row.updated <= statusFreshMs
+  const departed = Boolean(row.dep?.actual || row.airborne || /в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status || ''))
+  const inGateWindow = !departed && (!hasDep || dep - now <= 240 * MIN)
+  const inAircraftWindow = departed || !hasDep || dep - now <= 1440 * MIN
+  const inLiveWindow = departed || !hasDep || dep - now <= 120 * MIN
+  const needsGate = inGateWindow && !row.gate
+  const hasHex = Boolean(normalizeHex(row.hex || row.aircraftModeS || row.trackedHex))
+  const needsAircraft = inAircraftWindow && !row.registration && !hasHex
+  const liveFresh = !row.approx && Number.isFinite(row.signal) && now >= row.signal && now - row.signal <= 2 * MIN
+  const needsStatus = !statusFresh
+  const needsLive = inLiveWindow && !liveFresh
+  const needsScheduleOrStatus = needsStatus || needsGate || needsAircraft
+  return { needsStatus, needsGate, needsAircraft, needsLive, needsBaggage: false, needsScheduleOrStatus, any: needsScheduleOrStatus || needsLive }
+}
+
 export function statusPauseMs(row, now = Date.now(), returned = false) {
   if (!row || row.demo || FLIGHT_OVER.test(row.status || '') || row.arr?.actual) return null
   const dep = row.dep?.time ?? row.departure

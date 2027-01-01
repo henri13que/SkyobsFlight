@@ -60,7 +60,7 @@ export function deviceStore(tg){
 }
 import {validKey} from './personal-api.mjs'
 import {tr} from './i18n.mjs'
-import {skyLinkFeedback,positionText,explain,providerLabels,skyLinkBudget,setSkyLinkBudget} from './api-client.mjs'
+import {skyLinkFeedback,positionText,explain,providerLabels,skyLinkBudget,setSkyLinkBudget,vfMcpBudget,setVfMcpBudget,formatMcpCatalogReport} from './api-client.mjs'
 export function transportHelp(k,direct,hostname){
   const local=hostname==='127.0.0.1'||hostname==='localhost'
   const blocked=['skyobs.fly','skyobs.pages.dev'].includes(hostname)&&['oag','yandex','sky'].includes(k)
@@ -269,11 +269,13 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   function showLinkBudget(){
     const host=$('#skyLinkBudget')
     if(!host)return
-    host.hidden=picker.value!=='skylink'
+    const k=picker.value
+    host.hidden=k!=='skylink'&&k!=='variflight_mcp'
     host.replaceChildren()
     if(host.hidden)return
+    const isMcp=k==='variflight_mcp'
     let b
-    try{b=skyLinkBudget()}catch{host.textContent=tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused.");return}
+    try{b=isMcp?vfMcpBudget():skyLinkBudget()}catch{host.textContent=tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused.");return}
     const input=(name,value,min)=>{
       const label=document.createElement('label'),el=document.createElement('input')
       label.textContent=name
@@ -281,20 +283,51 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       label.append(el);host.append(label);return el
     }
     const meter=document.createElement('progress')
-    meter.max=b.limit;meter.value=Math.min(b.used,b.limit);meter.setAttribute('aria-label','SkyLink')
+    meter.max=b.limit;meter.value=Math.min(b.used,b.limit);meter.setAttribute('aria-label',isMcp?'VariFlight MCP':'SkyLink')
     host.append(meter)
     const limit=input(tr("Лимит на 30 дней", "30-day limit"),b.limit,1)
     const used=input(tr("Использовано на этом устройстве", "Used on this device"),b.used,0)
+    const actions=document.createElement('div')
+    actions.className='actions'
+    if(isMcp){
+      const preset=document.createElement('button')
+      preset.type='button';preset.className='quiet';preset.textContent='5 000'
+      preset.onclick=()=>{limit.value='5000'}
+      actions.append(preset)
+    }
     const save=document.createElement('button')
     save.type='button';save.textContent=tr('Применить','Apply')
     save.onclick=async()=>{
       if(!limit.reportValidity()||!used.reportValidity())return
-      try{await setSkyLinkBudget(limit.valueAsNumber,used.valueAsNumber);showLinkBudget()}
-      catch{report(tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused."))}
+      try{
+        if(isMcp)setVfMcpBudget(limit.valueAsNumber,used.valueAsNumber)
+        else await setSkyLinkBudget(limit.valueAsNumber,used.valueAsNumber)
+        showLinkBudget()
+      }catch{report(tr("Лимит исчерпан или источник временно на паузе.", "Limit reached or source temporarily paused."))}
     }
-    host.append(save)
+    actions.append(save)
+    host.append(actions)
+    if(isMcp){
+      const inspectBtn=document.createElement('button')
+      inspectBtn.type='button';inspectBtn.className='quiet'
+      inspectBtn.textContent=tr("Проверить доступные инструменты MCP", "Check available MCP tools")
+      const inspectOut=document.createElement('pre')
+      inspectOut.style.cssText='white-space:pre-wrap;font:inherit;margin:.5rem 0 0'
+      inspectOut.setAttribute('role','status')
+      inspectBtn.onclick=async()=>{
+        if(field.value&&!accept('variflight_mcp',report))return
+        if(!client.has('variflight_mcp')){inspectOut.textContent=tr("Не удалось получить каталог инструментов MCP. Проверьте ключ и лимит.", "Could not load MCP tool catalog. Check your key and quota.");return}
+        inspectBtn.disabled=true
+        inspectOut.textContent=tr('Проверяю…','Checking…')
+        try{
+          const res=await client.mcpCatalog()
+          inspectOut.textContent=res.data?.catalog?formatMcpCatalogReport(res.data.catalog):tr("Не удалось получить каталог инструментов MCP. Проверьте ключ и лимит.", "Could not load MCP tool catalog. Check your key and quota.")
+        }finally{inspectBtn.disabled=false}
+      }
+      host.append(inspectBtn,inspectOut)
+    }
   }
-  globalThis.window?.addEventListener('skyobs-budget',()=>{if(picker.value==='skylink')showLinkBudget()})
+  globalThis.window?.addEventListener('skyobs-budget',()=>{if(picker.value==='skylink'||picker.value==='variflight_mcp')showLinkBudget()})
   function display(){
     showLinkBudget()
     generation++

@@ -17,7 +17,7 @@ visa_hashes = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in visa_copie
 assert len(set(visa_hashes.values())) == 1, f'visa-rules.json mismatch: {visa_hashes}'
 
 build = root / 'build'
-with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.0.10-local.zip') as local:
+with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.1.0-local.zip') as local:
     for archive in (pages, local):
         files = set(archive.namelist())
         assert archive.testzip() is None
@@ -34,7 +34,7 @@ with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.0.1
                 for imported in re.findall(r"from ['\"]\./([^'\"]+)['\"]",data):
                     assert imported in files,(name,imported)
         index_html = archive.read('index.html').decode('utf8')
-        assert '1.0.10' in index_html
+        assert '1.1.0' in index_html
         assert re.search(r'/style\.css\?v=[0-9a-f]{8}"', index_html), 'Missing cache-busting ?v= on /style.css'
         assert re.search(r'/theme\.js\?v=[0-9a-f]{8}"', index_html), 'Missing cache-busting ?v= on /theme.js'
         assert re.search(r'/app\.mjs\?v=[0-9a-f]{8}"', index_html), 'Missing cache-busting ?v= on /app.mjs'
@@ -63,7 +63,7 @@ const check=async response=>{
   assert.equal(response.status,200)
   assert.match(response.headers.get('cache-control'),/no-store/)
   const body=await response.json()
-  assert.equal(body.version,'1.0.10')
+  assert.equal(body.version,'1.1.0')
   assert.equal(body.protocol,'0.7.5')
   assert.equal(body.personal,true)
   assert.deepEqual(body.providers,['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp','skylink'])
@@ -82,7 +82,7 @@ try {
  const url='http://127.0.0.1:'+s.address().port
  await check(await fetch(url+'/api/v1/health'))
  const html=await (await fetch(url+'/')).text()
- assert.match(html,/1\.0\.10/)
+ assert.match(html,/1\.1\.0/)
  for(const asset of ['app.mjs','stats.mjs','sources.mjs','personal-api.mjs','normalize.mjs','style.css','catalog.json']){
     assert.equal((await fetch(url+'/'+asset)).status,200)
  }

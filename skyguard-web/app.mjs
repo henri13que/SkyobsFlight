@@ -43,7 +43,7 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)
 const checksByFlight=new Map()
 import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,updatedAgo,tripRouteHeaderLabel} from './routes.mjs'
-import {northernNight,fetchAuroraChance,windowEvent,underYear,fetchMetar,locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectTakeoffTrigger,skyIdentity,skyInterval,applySkyPosition,statusPauseMs,chooseBoardProvider,isUniversalVariFlightKey} from './live-extras.mjs'
+import {northernNight,fetchAuroraChance,windowEvent,underYear,fetchMetar,locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectTakeoffTrigger,skyIdentity,skyInterval,applySkyPosition,flightDataGaps,statusPauseMs,chooseBoardProvider,isUniversalVariFlightKey} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
@@ -1678,9 +1678,11 @@ async function autoRefreshStatuses(returned=false){
   const now=Date.now()
   const due=rows.filter(r=>{
     if(r.demo)return false
+    const gaps=flightDataGaps(r,now)
     const pause=statusPauseMs(r,now,returned)
     const elapsed=now-Math.max(r.updated||0,statusTried.get(checkKey(r))||0)
-    if(pause===null)return active('skylink')&&client.has('skylink')&&skyLinkStage(r,now)==='belt'&&elapsed>=300000
+    if(pause===null)return gaps.needsBaggage&&elapsed>=300000
+    if(!gaps.needsScheduleOrStatus)return false
     return elapsed>=pause
   }).sort((a,b)=>a.departure-b.departure)
   if(!due.length)return
@@ -1697,7 +1699,7 @@ async function autoRefreshStatuses(returned=false){
       const record=attempt&&feedOn('skylink')&&active('skylink')&&!hasActiveStream(candidate)&&client.has('skylink')&&!statusBlock('skylink')&&skyLinkAvailable()&&
         !statusTried.has(attempt)&&await skyLinkAttempt(attempt,now)
       if(record)order.unshift('skylink')
-      else if(statusPauseMs(candidate,now,returned)===null)continue
+      else if(statusPauseMs(candidate,now,returned)===null&&!flightDataGaps(candidate,now).needsBaggage)continue
       const k=order[0]
       if(!k)continue
       const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(departure,tz(from)).slice(0,10)}))

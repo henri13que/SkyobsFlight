@@ -4,7 +4,7 @@ import {canonical,parseFlights,oagQuery} from './normalize.mjs'
 import {airportZone,skyLinkPort,skyLinkTitle} from './airport-zones.mjs'
 
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
-export const siteVersion='1.0.10'
+export const siteVersion='1.1.0'
 export const personalVersion='0.7.5'
 export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp','skylink'])
 const iata=/^[A-Z]{3}$/
@@ -439,6 +439,15 @@ async function initVariFlightSession(target,fetcher,signal){
 }
 
 // The gateway accepts only fixed read operations and known parameter names.
+export const MCP_CATALOG_GROUPS=Object.freeze([
+  Object.freeze({id:'status',tools:Object.freeze(['getFlightStatus','getFlightList'])}),
+  Object.freeze({id:'service',tools:Object.freeze(['getFlightServiceProfile','flightAnalyze'])}),
+  Object.freeze({id:'rotation',tools:Object.freeze(['getAircraftRotation','getFlightByAircraftNumber','getFlightByPaintName'])}),
+  Object.freeze({id:'airports',tools:Object.freeze(['getAirportFlightBoard','getAirportOperationOverview','getAirportWeatherBriefing','getAirportStrategy','getAirportUrl','getAirportInfoByCode','getAirlineInfoByCode'])}),
+  Object.freeze({id:'tracks',tools:Object.freeze(['getFlightTrackLine','getFlightTrackDetail','getRouteOperationSummary','getRouteMapData'])}),
+  Object.freeze({id:'recovery',tools:Object.freeze(['getFlightTicketPrice','flight_price_calendar','getRoutePriceData','getAirportLowPriceRoutes','internationalNearbySuggest','domesticPriceForecast','intermodalTransferSearch','domesticDirectTrainSearch','trainDetail','flight_product_detail'])}),
+])
+const MCP_SAFE_ALLOWLIST=new Set(MCP_CATALOG_GROUPS.flatMap(g=>g.tools))
 const vfTools={service:'getFlightServiceProfile',punctual:'flightAnalyze',operations:'getAirportOperationOverview',brief:'getAirportWeatherBriefing'}
 const vfFields={
   number:['fnum','flightNo','flightNumber','flightNum','flight_no'],
@@ -572,11 +581,13 @@ async function runVariFlightRequest(req,fetcher){
         if(off>0)variFlightActiveKeyIdx=idx
         if(kind==='catalog'){
           const plans={}
+          const rawTools=Array.isArray(out.result.tools)?out.result.tools:[]
           for(const [key,name] of Object.entries(vfTools)){
-            const plan=vfPlan(key,out.result.tools?.find(t=>t.name===name)?.inputSchema)
+            const plan=vfPlan(key,rawTools.find(t=>t?.name===name)?.inputSchema)
             if(plan)plans[key]=plan
           }
-          return success({plans})
+          const allowlisted=[...new Set(rawTools.map(t=>typeof t?.name==='string'?t.name:'').filter(name=>MCP_SAFE_ALLOWLIST.has(name)))]
+          return success({plans,catalog:{total:rawTools.length,tools:allowlisted}})
         }
         if(kind)return success({facts:vfRead(out.result,kind)})
         const found=collectVariFlightRows(out.result)

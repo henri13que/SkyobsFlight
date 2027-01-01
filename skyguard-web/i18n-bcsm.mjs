@@ -985,3 +985,75 @@ Object.assign(BCSM_PACKS["sr"],{
   "Access settings": "Подешавања приступа",
   "Estimated units": "Процењене јединице"
 })
+
+Object.assign(BCSM_PACKS["hr"], {
+  "Flight status & search": "Status i pretraga letova",
+  "Service & punctuality": "Usluge i točnost",
+  "Aircraft rotation & special liveries": "Rotacija zrakoplova i posebne livreje",
+  "Airport boards, ops & guides": "Zračne luke: table, rad i vodiči",
+  "Flight tracks & routes": "Putanje leta i rute",
+  "Plan B: alternatives, fares & trains": "Plan B: zamjene, cijene i vlakovi",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "Dostupno %1$s od %2$s alata SkyObs (ukupno u MCP-u: %3$s)",
+  "Check available MCP tools": "Provjeri dostupne MCP alate",
+  "Could not load MCP tool catalog. Check your key and quota.": "Nije moguće učitati katalog MCP alata. Provjerite ključ i kvotu."
+})
+
+Object.assign(BCSM_PACKS["bs"], {
+  "Flight status & search": "Status i pretraga letova",
+  "Service & punctuality": "Usluge i tačnost",
+  "Aircraft rotation & special liveries": "Rotacija aviona i posebne livreje",
+  "Airport boards, ops & guides": "Aerodromske table, rad i vodiči",
+  "Flight tracks & routes": "Putanje leta i rute",
+  "Plan B: alternatives, fares & trains": "Plan B: zamjene, cijene i vozovi",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "Dostupno %1$s od %2$s alata SkyObs (ukupno u MCP-u: %3$s)",
+  "Check available MCP tools": "Provjeri dostupne MCP alate",
+  "Could not load MCP tool catalog. Check your key and quota.": "Nije moguće učitati katalog MCP alata. Provjerite ključ i kvotu."
+})
+
+Object.assign(BCSM_PACKS["sr-Latn"], {
+  "Flight status & search": "Status i pretraga letova",
+  "Service & punctuality": "Usluge i tačnost",
+  "Aircraft rotation & special liveries": "Rotacija aviona i specijalne livreje",
+  "Airport boards, ops & guides": "Aerodromske table, rad i vodiči",
+  "Flight tracks & routes": "Putanje leta i rute",
+  "Plan B: alternatives, fares & trains": "Plan B: zamene, cene i vozovi",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "Dostupno %1$s od %2$s alata SkyObs (ukupno u MCP-u: %3$s)",
+  "Check available MCP tools": "Proveri dostupne MCP alate",
+  "Could not load MCP tool catalog. Check your key and quota.": "Nije moguće učitati katalog MCP alata. Proverite ključ i kvotu."
+})
+
+Object.assign(BCSM_PACKS["sr"], {
+  "Flight status & search": "Статус и претрага летова",
+  "Service & punctuality": "Услуге и тачност",
+  "Aircraft rotation & special liveries": "Ротација авиона и специјалне ливреје",
+  "Airport boards, ops & guides": "Аеродромске табле, рад и водичи",
+  "Flight tracks & routes": "Путање лета и руте",
+  "Plan B: alternatives, fares & trains": "План Б: замене, цене и возови",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "Доступно %1$s од %2$s алата SkyObs (укупно у MCP-у: %3$s)",
+  "Check available MCP tools": "Провери доступне MCP алате",
+  "Could not load MCP tool catalog. Check your key and quota.": "Није могуће учитати каталог MCP алата. Проверите кључ и квоту."
+})
+
+Object.assign(BCSM_PACKS["cnr-Latn"], {
+  "Flight status & search": "Status i pretraga letova",
+  "Service & punctuality": "Usluge i tačnost",
+  "Aircraft rotation & special liveries": "Rotacija aviona i specijalne livreje",
+  "Airport boards, ops & guides": "Aerodromske table, rad i vodiči",
+  "Flight tracks & routes": "Putanje leta i rute",
+  "Plan B: alternatives, fares & trains": "Plan B: zamjene, cijene i vozovi",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "Dostupno %1$s od %2$s alata SkyObs (ukupno u MCP-u: %3$s)",
+  "Check available MCP tools": "Provjeri dostupne MCP alate",
+  "Could not load MCP tool catalog. Check your key and quota.": "Nije moguće učitati katalog MCP alata. Provjerite ključ i kvotu."
+})
+
+Object.assign(BCSM_PACKS["cnr-Cyrl"], {
+  "Flight status & search": "Статус и претрага летова",
+  "Service & punctuality": "Услуге и тачност",
+  "Aircraft rotation & special liveries": "Ротација авиона и специјалне ливреје",
+  "Airport boards, ops & guides": "Аеродромске табле, рад и водичи",
+  "Flight tracks & routes": "Путање лета и руте",
+  "Plan B: alternatives, fares & trains": "План Б: замјене, цијене и возови",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "Доступно %1$s од %2$s алата SkyObs (укупно у MCP-у: %3$s)",
+  "Check available MCP tools": "Провјери доступне MCP алате",
+  "Could not load MCP tool catalog. Check your key and quota.": "Није могуће учитати каталог MCP алата. Провјерите кључ и квоту."
+})

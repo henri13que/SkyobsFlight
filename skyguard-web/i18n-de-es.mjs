@@ -274,3 +274,27 @@ Object.assign(DE_ES_PACKS["es"],{
   "Access settings": "Ajustes de acceso",
   "Estimated units": "Unidades estimadas"
 })
+
+Object.assign(DE_ES_PACKS.de, {
+  "Flight status & search": "Flugstatus & Suche",
+  "Service & punctuality": "Service & Pünktlichkeit",
+  "Aircraft rotation & special liveries": "Flugzeugrotation & Sonderlackierungen",
+  "Airport boards, ops & guides": "Flughafentafeln, Betrieb & Hinweise",
+  "Flight tracks & routes": "Flugspuren & Routen",
+  "Plan B: alternatives, fares & trains": "Plan B: Alternativen, Preise & Züge",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "%1$s von %2$s SkyObs-Tools verfügbar (%3$s gesamt in MCP)",
+  "Check available MCP tools": "Verfügbare MCP-Tools prüfen",
+  "Could not load MCP tool catalog. Check your key and quota.": "MCP-Toolkatalog konnte nicht geladen werden. Prüfe Schlüssel und Kontingent."
+})
+
+Object.assign(DE_ES_PACKS.es, {
+  "Flight status & search": "Estado de vuelo y búsqueda",
+  "Service & punctuality": "Servicio y puntualidad",
+  "Aircraft rotation & special liveries": "Rotación de aeronaves y libreas especiales",
+  "Airport boards, ops & guides": "Paneles, operación y guías de aeropuerto",
+  "Flight tracks & routes": "Trayectorias y rutas",
+  "Plan B: alternatives, fares & trains": "Plan B: alternativas, tarifas y trenes",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "%1$s de %2$s herramientas de SkyObs disponibles (%3$s en total en MCP)",
+  "Check available MCP tools": "Comprobar herramientas MCP disponibles",
+  "Could not load MCP tool catalog. Check your key and quota.": "No se pudo cargar el catálogo de herramientas MCP. Comprueba tu clave y cuota."
+})

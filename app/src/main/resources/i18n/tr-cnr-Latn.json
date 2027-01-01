@@ -1384,5 +1384,14 @@
   "Possible aurora": "Moguća polarna svjetlost",
   "Flight profile": "Profil leta",
   "From the window": "Pogled kroz prozor",
-  "Estimated route": "Procijenjena ruta"
+  "Estimated route": "Procijenjena ruta",
+  "Flight status & search": "Status i pretraga letova",
+  "Service & punctuality": "Usluge i tačnost",
+  "Aircraft rotation & special liveries": "Rotacija aviona i specijalne livreje",
+  "Airport boards, ops & guides": "Aerodromske table, rad i vodiči",
+  "Flight tracks & routes": "Putanje leta i rute",
+  "Plan B: alternatives, fares & trains": "Plan B: zamjene, cijene i vozovi",
+  "%1$s of %2$s SkyObs tools available (%3$s total in MCP)": "Dostupno %1$s od %2$s alata SkyObs (ukupno u MCP-u: %3$s)",
+  "Check available MCP tools": "Provjeri dostupne MCP alate",
+  "Could not load MCP tool catalog. Check your key and quota.": "Nije moguće učitati katalog MCP alata. Provjerite ključ i kvotu."
 }
