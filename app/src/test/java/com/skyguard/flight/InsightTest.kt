@@ -174,4 +174,50 @@ class InsightTest {
             java.util.Locale.setDefault(prevLocale)
         }
     }
+
+    @Test fun codex4049AuditFixesPlanBTrackDedupScriptStripAndCacheKey() = runBlocking {
+        var now = 50_000L
+        val cache = InsightCache { now }
+        val targetWithReg = InsightTarget("TK2", "2027-03-10", "JFK", "IST", reg = "TC-LGA")
+        val targetNoReg = InsightTarget("TK2", "2027-03-10", "JFK", "IST")
+
+        // P2-02: SERVICE cached with reg is hit by peek without reg, and rejected for different owner
+        val req: suspend (String, Map<String, Any>) -> VariFlightDirectResult<com.google.gson.JsonObject> = { method, _ ->
+            if (method == "tools/list") {
+                VariFlightDirectResult(obj("""{"tools":[{"name":"getFlightServiceProfile","inputSchema":{"type":"object","properties":{"fnum":{"type":"string"}},"required":["fnum"]}}]}"""), 200)
+            } else {
+                VariFlightDirectResult(obj("""{"structuredContent":{"hasWifi":true}}"""), 200)
+            }
+        }
+        cache.loadPayload("acct-1", Insight.SERVICE, targetWithReg, req)
+        assertEquals(1.0, cache.peek(Insight.SERVICE, targetNoReg, account = "acct-1")?.get("wifi"))
+        assertNull(cache.peek(Insight.SERVICE, targetNoReg, account = "acct-2"))
+
+        // P1-08: structuredContent + content[].text does NOT duplicate points
+        val dupTrack = parseInsightTrack(obj("""{
+            "structuredContent":{"type":"LineString","coordinates":[[-73.7,40.6,1000],[28.7,41.2,500]]},
+            "content":[{"text":"{\"type\":\"LineString\",\"coordinates\":[[-73.7,40.6,1000],[28.7,41.2,500]]}"}]
+        }"""))
+        assertEquals(2, dupTrack?.points?.size)
+        assertEquals(2, dupTrack?.totalPoints)
+
+        // P1-07: Plan B filters TK-0002, wrong route, wrong date, Russian cancelled & already departed
+        val planB = insightPayload(
+            Insight.PLAN_B,
+            obj("""{"structuredContent":{"list":[
+                {"FlightNo":"TK-0002","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-10 18:00","FlightState":"Schedule"},
+                {"FlightNo":"TK3","FlightDepcode":"FRA","FlightArrcode":"MAD","FlightDeptimePlanDate":"2027-03-10 19:00","FlightState":"Schedule"},
+                {"FlightNo":"TK4","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-10 19:30","FlightState":"Отменён"},
+                {"FlightNo":"TK5","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-11 19:30","FlightState":"Schedule"},
+                {"FlightNo":"TK6","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-10 10:00","FlightState":"Departed"},
+                {"FlightNo":"TK12","FlightDepcode":"JFK","FlightArrcode":"IST","FlightDeptimePlanDate":"2027-03-10 20:15","FlightState":"Schedule"}
+            ]}}"""),
+            targetNoReg,
+        )
+        assertEquals(listOf("TK12"), planB.flights.map { it.number })
+
+        // P2-04: <script> & <style> inner body removed cleanly
+        val strat = parseInsightStrategy(obj("""{"structuredContent":{"summary":"<script>evil()</script><style>.a{}</style>Terminal 1 metro M11"}}"""))
+        assertEquals(listOf("Terminal 1 metro M11"), strat?.highlights)
+    }
 }

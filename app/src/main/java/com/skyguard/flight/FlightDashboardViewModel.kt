@@ -1508,7 +1508,9 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     fun saveKeys(keys: ApiKeys, close: Boolean = true) {
         viewModelScope.launch(Dispatchers.IO) {
             val disablingOpenSky = _ui.value.keys.openSkyLicenseConfirmed && !keys.openSkyLicenseConfirmed
+            val mcpKeyChanged = _ui.value.keys.variFlightMcpKey != keys.variFlightMcpKey
             repo.storedKeys = keys
+            if (mcpKeyChanged) VariFlightDirectClient.clearInsightCache()
             if (disablingOpenSky) repo.forgetOpenSkyTracks()
             val flights = if (disablingOpenSky) repo.getSavedFlights() else null
             val archived = if (disablingOpenSky) repo.getArchivedFlights() else null

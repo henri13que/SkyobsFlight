@@ -1,5 +1,5 @@
 // Shared contract. No network, credentials or UI dependencies.
-export const canonical=n=>String(n||'').replace(/\s/g,'').toUpperCase().replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
+export const canonical=n=>String(n||'').replace(/[\s\p{Pd}\u2212]/gu,'').toUpperCase().replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
 const utc=v=>{
   if(typeof v!=='string')return
   const s=v.trim().replace(/^(\d{4}-\d\d-\d\d) /,'$1T')

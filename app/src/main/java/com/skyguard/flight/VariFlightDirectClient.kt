@@ -115,8 +115,15 @@ internal object VariFlightDirectClient {
         }
     }
 
-    internal fun peekInsight(kind: Insight, target: InsightTarget): Map<String, Double>? =
-        if (Edition.play) null else insights.peek(kind, target)
+    internal fun peekInsight(kind: Insight, target: InsightTarget, config: VariFlightDirectConfig? = null): Map<String, Double>? {
+        if (Edition.play || !Feed.VARIFLIGHT_MCP.enabled) return null
+        val acct = config?.streams?.firstOrNull { it.isUniversal && it.endpoint == VARIFLIGHT_CN_MCP_URL }?.let { accountId(it.key) }
+        return insights.peek(kind, target, acct)
+    }
+
+    internal fun clearInsightCache() {
+        insights.clear()
+    }
 
     internal suspend fun insightPayload(
         config: VariFlightDirectConfig,

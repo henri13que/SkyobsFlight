@@ -4,7 +4,7 @@ import {canonical,parseFlights,oagQuery} from './normalize.mjs'
 import {airportZone,skyLinkPort,skyLinkTitle} from './airport-zones.mjs'
 
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
-export const siteVersion='1.4.0'
+export const siteVersion='1.4.1'
 export const personalVersion='0.7.5'
 export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp','skylink'])
 const iata=/^[A-Z]{3}$/
@@ -563,17 +563,18 @@ function vfRead(result,kind){
   return facts
 }
 function vfCollectRoots(result){
-  const roots=[]
-  if(result?.structuredContent&&typeof result.structuredContent==='object')roots.push(result.structuredContent)
+  const structured=[]
+  if(result?.structuredContent&&typeof result.structuredContent==='object')structured.push(result.structuredContent)
+  const textRoots=[]
   if(Array.isArray(result?.content)){
     for(const b of result.content){
       if(typeof b?.text==='string'){
         const parsed=parseVariFlightText(b.text)
-        if(parsed&&typeof parsed==='object')roots.push(parsed)
+        if(parsed&&typeof parsed==='object')textRoots.push(parsed)
       }
     }
   }
-  return roots
+  return {structured,textRoots}
 }
 const vfNum=(obj,keys)=>{
   for(const k of keys){
@@ -597,6 +598,15 @@ const vfClock=raw=>{
   const m=/(?:^|[T\s])([01]\d|2[0-3]):([0-5]\d)(?::\d{2})?/.exec(String(raw||''))
   return m?`${m[1]}:${m[2]}`:''
 }
+const vfIsoDate=raw=>{
+  const m=/\b(20\d{2}-\d{2}-\d{2})\b/.exec(String(raw||''))
+  return m?m[1]:''
+}
+const vfStrictCoord=v=>{
+  if(v==null||typeof v==='boolean'||typeof v==='object')return NaN
+  if(typeof v==='string'&&!v.trim())return NaN
+  return Number(v)
+}
 export function normalizeInsightStatusKey(raw){
   const s=String(raw||'').trim().toLowerCase()
   if(!s)return ''
@@ -605,7 +615,7 @@ export function normalizeInsightStatusKey(raw){
   if(/delay|延误|задерж/.test(s))return 'delayed'
   if(/board|登机|посадк/.test(s))return 'boarding'
   if(/arr|land|到达|降落|приз|приб/.test(s))return 'landed'
-  if(/dep|air|flight|route|起飞|飞行|полёт/.test(s))return 'departed'
+  if(/dep|air|flight|route|起飞|飞行|полёт|вылет/.test(s))return 'departed'
   if(/sched|plan|计划|распис|on time/.test(s))return 'scheduled'
   return ''
 }
@@ -623,7 +633,11 @@ function vfReadTrack(result){
     if(Array.isArray(node)){for(const item of node)visit(item,depth+1);return}
     if(String(node.type||'').toLowerCase()==='linestring'&&Array.isArray(node.coordinates)){
       for(const c of node.coordinates){
-        if(Array.isArray(c)&&c.length>=2)addPoint(Number(c[1]),Number(c[0]),c.length>=3?Number(c[2]):null,null,'')
+        if(Array.isArray(c)&&c.length>=2){
+          const lon=vfStrictCoord(c[0]),lat=vfStrictCoord(c[1])
+          const alt=c.length>=3?vfStrictCoord(c[2]):null
+          addPoint(lat,lon,Number.isFinite(alt)?alt:null,null,'')
+        }
       }
       return
     }
@@ -642,7 +656,9 @@ function vfReadTrack(result){
     }
     for(const k of ['points','track','tracks','trackList','trackDetail','path','positions','geometry','features','data','result','results','items','list'])visit(node[k],depth+1)
   }
-  for(const r of vfCollectRoots(result))visit(r)
+  const {structured,textRoots}=vfCollectRoots(result)
+  for(const r of structured)visit(r)
+  if(!rawPoints.length)for(const r of textRoots)visit(r)
   if(!rawPoints.length)return null
   const alts=rawPoints.map(p=>p.altitudeM).filter(Number.isFinite)
   const spds=rawPoints.map(p=>p.speedKmh).filter(Number.isFinite)
@@ -660,8 +676,11 @@ function vfReadTrack(result){
     ...(lastTime?{lastTime}:{}),
   }
 }
-function vfReadFlights(result,{excludeNumber='',excludeCancelled=false}={}){
+function vfReadFlights(result,{excludeNumber='',excludeCancelled=false,expectedFrom='',expectedTo='',expectedDate='',excludeDisruptedOrFlown=false}={}){
   const excludeNorm=canonical(excludeNumber)
+  const expFrom=String(expectedFrom||'').trim().toUpperCase()
+  const expTo=String(expectedTo||'').trim().toUpperCase()
+  const expDate=String(expectedDate||'').trim().slice(0,10)
   const found=[]
   const visit=(node,depth=0)=>{
     if(!node||typeof node!=='object'||depth>6||found.length>=64)return
@@ -670,7 +689,10 @@ function vfReadFlights(result,{excludeNumber='',excludeCancelled=false}={}){
     if(num){
       const from=vfStr(node,['FlightDepcode','depCode','dep','origin','from','depAirportCode']).toUpperCase()
       const to=vfStr(node,['FlightArrcode','arrCode','arr','destination','to','arrAirportCode']).toUpperCase()
-      const depTime=vfClock(vfStr(node,['FlightDeptimeReadyDate','FlightDeptimeDate','FlightDeptimePlanDate','depTime','departureTime','std','scheduledDeparture']))
+      const depRaw=vfStr(node,['FlightDeptimeReadyDate','FlightDeptimeDate','FlightDeptimePlanDate','depTime','departureTime','std','scheduledDeparture'])
+      const depPlanRaw=vfStr(node,['FlightDeptimePlanDate','depDate','flightDate','date','scheduledDeparture'])||depRaw
+      const depTime=vfClock(depRaw)
+      const depDate=vfIsoDate(depPlanRaw)
       const arrTime=vfClock(vfStr(node,['FlightArrtimeReadyDate','FlightArrtimeDate','FlightArrtimePlanDate','arrTime','arrivalTime','sta','scheduledArrival']))
       const statusKey=normalizeInsightStatusKey(vfStr(node,['FlightState','flightState','status','state']))
       const airline=vfStr(node,['FlightCompany','airline','carrier','airlineName']).slice(0,40)
@@ -685,33 +707,45 @@ function vfReadFlights(result,{excludeNumber='',excludeCancelled=false}={}){
         ...(arrTime?{arrTime}:{}),
         ...(statusKey?{statusKey}:{}),
         ...(registration?{registration}:{}),
+        _depDate:depDate,
       })
     }
     for(const k of ['flights','rotation','rotations','legs','segments','previous','next','data','result','results','items','list'])visit(node[k],depth+1)
   }
-  for(const r of vfCollectRoots(result))visit(r)
+  const {structured,textRoots}=vfCollectRoots(result)
+  for(const r of structured)visit(r)
+  if(!found.length)for(const r of textRoots)visit(r)
   const seen=new Set()
   return found
     .filter(item=>!excludeNorm||item.number!==excludeNorm)
+    .filter(item=>!expFrom||!item.from||item.from===expFrom)
+    .filter(item=>!expTo||!item.to||item.to===expTo)
+    .filter(item=>!expDate||!item._depDate||item._depDate===expDate)
     .filter(item=>!excludeCancelled||item.statusKey!=='cancelled')
+    .filter(item=>!excludeDisruptedOrFlown||!['cancelled','diverted','departed','landed'].includes(item.statusKey))
     .sort((a,b)=>(a.depTime||'99:99').localeCompare(b.depTime||'99:99'))
     .filter(item=>{const k=`${item.number}|${item.from}|${item.to}|${item.depTime||''}`;if(seen.has(k))return false;seen.add(k);return true})
     .slice(0,8)
+    .map(({_depDate,...rest})=>rest)
 }
 export function sanitizeHttpsGuideUrl(raw){
   const trimmed=String(raw||'').trim()
-  if(trimmed.length<12||trimmed.length>240||!/^https:\/\//i.test(trimmed))return ''
-  if(/[\u0000-\u0020\s]/.test(trimmed))return ''
-  const host=trimmed.slice(8).split(/[/?#]/)[0]
-  if(!host||host.includes('@')||!host.includes('.'))return ''
-  return trimmed
+  if(trimmed.length<12||trimmed.length>240||/[\u0000-\u0020\s]/.test(trimmed))return ''
+  try{
+    const u=new URL(trimmed)
+    if(u.protocol!=='https:'||u.username||u.password||!u.hostname||!u.hostname.includes('.'))return ''
+    return u.href
+  }catch{return ''}
 }
 function vfReadStrategy(result){
   const lines=[]
   const seen=new Set()
   let guideUrl=''
   const addLine=raw=>{
-    const cleaned=String(raw||'').replace(/<[^>]*>/g,' ').replace(/[\u0000-\u001f]/g,'\n')
+    const cleaned=String(raw||'')
+      .replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi,' ')
+      .replace(/<[^>]*>/g,' ')
+      .replace(/[\u0000-\u001f]/g,'\n')
     for(const part of cleaned.split('\n')){
       const line=part.replace(/^[#*\-•\s]+/,'').replace(/\s+/g,' ').trim()
       if(line.length<4||line.startsWith('{')||line.startsWith('[')||/^https?:\/\//i.test(line))continue
@@ -737,7 +771,9 @@ function vfReadStrategy(result){
     }
     for(const k of ['summary','strategy','arrivalGuide','transferTip','transfer','transport','terminalInfo','checkInGuide','baggageGuide','tips','notice','content','description','text','highlights','items','sections','data','result','results','list'])visit(node[k],depth+1)
   }
-  for(const r of vfCollectRoots(result))visit(r)
+  const {structured,textRoots}=vfCollectRoots(result)
+  for(const r of structured)visit(r)
+  if(!lines.length&&!guideUrl)for(const r of textRoots)visit(r)
   if(!lines.length&&!guideUrl&&Array.isArray(result?.content)){
     for(const b of result.content){
       if(typeof b?.text!=='string')continue
@@ -758,7 +794,7 @@ function vfReadPayload(result,kind,q){
     const facts=track?{points:track.totalPoints,...(track.maxAltitudeM!=null?{maxAlt:track.maxAltitudeM}:{}),...(track.maxSpeedKmh!=null?{maxSpeed:track.maxSpeedKmh}:{})}:{}
     return {facts,...(track?{track}:{})}
   }
-  if(kind==='plan_b')return {facts:{},flights:vfReadFlights(result,{excludeNumber:q.number,excludeCancelled:true})}
+  if(kind==='plan_b')return {facts:{},flights:vfReadFlights(result,{excludeNumber:q.number,excludeCancelled:true,expectedFrom:q.from,expectedTo:q.to,expectedDate:q.date,excludeDisruptedOrFlown:true})}
   if(kind==='rotation'||kind==='rotation_reg')return {facts:{},flights:vfReadFlights(result,{excludeCancelled:false})}
   if(kind==='strategy'){
     const strategy=vfReadStrategy(result)

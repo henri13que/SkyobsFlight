@@ -124,8 +124,11 @@ export default {
     if(p==='/api/v1/client-bot')return clientBot(request,env)
     if(p==='/api/v1/whatsapp')return whatsappBot(request,env)
     if(p==='/api/v1/auto-poll'&&request.method==='POST'){
-      const secret=env?.HOOK_SECRET?.trim()
-      if(!secret||request.headers.get('X-SkyObs-Cron-Secret')!==secret)return apiReply({status:403,error:'forbidden'})
+      const cronSecret=env?.CRON_SECRET?.trim()
+      const hookSecret=env?.HOOK_SECRET?.trim()
+      const provided=request.headers.get('X-SkyObs-Cron-Secret')?.trim()||''
+      const ok=Boolean(provided)&&((cronSecret&&provided===cronSecret)||(hookSecret&&provided===hookSecret))
+      if(!ok)return apiReply({status:403,error:'forbidden'})
       if(!env?.AGENT_DB)return apiReply({status:503,error:'storage'})
       const [favt,poll]=await Promise.all([
         fetchFavtFeed(fetch).then(data=>data.ok?checkAndNotifyFavtDepartures(env.AGENT_DB,env,data):0).catch(()=>0),

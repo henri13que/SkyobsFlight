@@ -1434,3 +1434,104 @@ test('4.0.46: Pro concierge snapshot sanitizes PII and localizes cleanly in /tra
  assert.deepEqual(c.peekInsight('service',{number:'TK414',from:'VKO',to:'IST',date:'2026-12-23'}),{wifi:true,meal:false})
  assert.equal(hits,callsBeforePeek)
 })
+
+test('4.0.49 Codex audit fixes: raw status sanitization, boost off stops OAG+VF, expired WA 0 polls, OAG empty fallback, T-5h retry, leg/monthly caps',async()=>{
+ const {publicFlight,formatPre5hBriefText,formatLiveCardText,sendPre5hBriefIfDue}=await import('./agent-api.mjs')
+ const {showTracking}=await import('./agent.mjs')
+ const {SUPPORTED_LANGS}=await import('./i18n.mjs')
+ const now=Date.UTC(2026,11,23,12,0,0)
+ const dep=Date.UTC(2026,11,23,15,0,0)
+ const arr=dep+4*3600000
+
+ // P0-02: unknown/foreign raw provider status never passes through publicFlight, /track showTracking, or Telegram
+ const pub=publicFlight({number:'TK414',from:'VKO',to:'IST',departure:dep,arrival:arr,status:'示例状态'},now)
+ assert.equal(pub.status,'Статус не получен')
+ const prevDoc=globalThis.document
+ try{
+  for(const lang of SUPPORTED_LANGS){
+   const fields=[]
+   const node=()=>({append(el){fields.push(el)},prepend(el){fields.push(el)},style:{setProperty(){}}})
+   globalThis.document={createElement:node}
+   showTracking(node(),{...pub,status:'示例状态'},{airports:{},airlines:{}},'',false,{lang,logos:false,map:false})
+   const cardText=fields.map(e=>e.textContent||'').join(' ')
+   assert.doesNotMatch(cardText,/示例状态/,lang)
+   assert.doesNotMatch(formatPre5hBriefText({...pub,status:'示例状态'},lang),/示例状态/,lang)
+   assert.doesNotMatch(formatLiveCardText({...pub,status:'示例状态'},lang,now),/示例状态/,lang)
+  }
+ }finally{globalThis.document=prevDoc}
+
+ // P1-03: turning off auto alerts stops BOTH OAG and VariFlight
+ {
+  const {call,env,db}=await fixture({OAG_KEY:'oag-secret',VARIFLIGHT_MCP_KEY:'vf_usr_1234567890123456',BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+  await call({op:'create',owner,token,code,card:{number:'TK414',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:dep,arrival:arr,updated:dep-6*3600000},boardingBoost:true},dep-6*3600000)
+  db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'555')
+  const offRes=await call({op:'boost',owner,boardingBoost:false},dep-5*3600000)
+  assert.equal(offRes.status,200)
+  assert.equal(offRes.boardingBoost,false)
+  let calls=0
+  const r=await runAutoPoll(env.AGENT_DB,env,dep-2*3600000,async()=>{calls++;return Response.json({data:[]})},async()=>true)
+  assert.equal(r.polled,0)
+  assert.equal(calls,0)
+ }
+
+ // P1-04: expired WhatsApp window with no TG subscriber causes 0 polls & inspect reports false
+ {
+  const {call,env,db}=await fixture({VARIFLIGHT_MCP_KEY:'vf_usr_1234567890123456',BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+  await call({op:'create',owner,token,code,card:{number:'TK414',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:dep,arrival:arr,updated:dep-6*3600000},boardingBoost:true},dep-6*3600000)
+  db.prepare('INSERT INTO notes(viewer,wa_phone,wa_window_until) VALUES(?,?,?)').run(await agentDigest(token),'38267111222',dep-3*3600000)
+  const ins=await call({op:'inspect',owner,token,brief:true},dep-2*3600000)
+  assert.equal(ins.whatsappSubscribed,false)
+  assert.equal(ins.subscribed,false)
+  assert.equal(ins.message,undefined)
+  let calls=0
+  const r=await runAutoPoll(env.AGENT_DB,env,dep-2*3600000,async()=>{calls++;return Response.json({result:{structuredContent:[]}})},async()=>true)
+  assert.equal(r.polled,0)
+  assert.equal(calls,0)
+ }
+
+ // P1-05: OAG HTTP 200 with empty data:[] falls back to VariFlight MCP
+ {
+  const {call,env,db}=await fixture({OAG_KEY:'oag-secret',VARIFLIGHT_MCP_KEY:'vf_usr_1234567890123456',BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+  await call({op:'create',owner,token,code,card:{number:'TK414',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:dep,arrival:arr,updated:dep-6*3600000},boardingBoost:true},dep-6*3600000)
+  db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'555')
+  let oagHits=0,vfHits=0
+  const r=await runAutoPoll(env.AGENT_DB,env,dep-2*3600000,async(url,init)=>{
+   if(String(url).includes('api.oag.com')){oagHits++;return Response.json({data:[]})}
+   vfHits++
+   return Response.json({result:{structuredContent:[{FlightNo:'TK414',FlightDepcode:'VKO',FlightArrcode:'IST',FlightDeptimePlanDate:'2026-12-23 18:00:00',FlightArrtimePlanDate:'2026-12-23 22:00:00',FlightState:'Schedule',BoardGate:'B7'}]}})
+  },async()=>true)
+  assert.equal(oagHits,1)
+  assert.ok(vfHits>=1)
+  assert.equal(r.vfPolled,1)
+ }
+
+ // P1-02: AUTO_POLL_VF_LEG_CAP=1 caps at 1 (not 3), 0 disables VF, monthly cap respected
+ {
+  const {call,env,db}=await fixture({VARIFLIGHT_MCP_KEY:'vf_usr_1234567890123456',AUTO_POLL_VF_LEG_CAP:'1',AUTO_POLL_MONTHLY_CAP:'1',BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+  await call({op:'create',owner,token,code,card:{number:'TK414',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:dep,arrival:arr,updated:dep-6*3600000},boardingBoost:true},dep-6*3600000)
+  db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'555')
+  let vfHits=0
+  const fakeVf=async()=>{vfHits++;return Response.json({result:{structuredContent:[{FlightNo:'TK414',FlightDepcode:'VKO',FlightArrcode:'IST',FlightDeptimePlanDate:'2026-12-23 18:00:00',FlightArrtimePlanDate:'2026-12-23 22:00:00',FlightState:'Schedule'}]}})}
+  await runAutoPoll(env.AGENT_DB,env,dep-120*60000,fakeVf,async()=>true)
+  await runAutoPoll(env.AGENT_DB,env,dep-60*60000,fakeVf,async()=>true)
+  await runAutoPoll(env.AGENT_DB,env,dep-30*60000,fakeVf,async()=>true)
+  assert.equal(vfHits,1)
+ }
+
+ // P1-06: failed T-5h brief retries after 60s backoff and succeeds
+ {
+  const {call,env,db}=await fixture({BOT_TOKEN:'123456:fake',HOOK_SECRET:'hook-secret',BOT_USERNAME:'SkyObsTestBot'})
+  const legCard={number:'TK414',from:'VKO',to:'IST',zone:'Europe/Moscow',destinationZone:'Europe/Istanbul',departure:dep,arrival:arr,updated:dep-6*3600000}
+  await call({op:'create',owner,token,code,card:legCard,boardingBoost:true},dep-6*3600000)
+  db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest(token),'555')
+  const ownerHash=await agentDigest(owner)
+  const sentFail=await sendPre5hBriefIfDue(env.AGENT_DB,ownerHash,[legCard],env,dep-4*3600000,async()=>false)
+  assert.equal(sentFail,0)
+  // Retry after 65s succeeds!
+  const sentOk=await sendPre5hBriefIfDue(env.AGENT_DB,ownerHash,[legCard],env,dep-4*3600000+65000,async()=>true)
+  assert.equal(sentOk,1)
+  // Subsequent run does not duplicate
+  const sentAgain=await sendPre5hBriefIfDue(env.AGENT_DB,ownerHash,[legCard],env,dep-4*3600000+130000,async()=>true)
+  assert.equal(sentAgain,0)
+ }
+})

@@ -245,3 +245,56 @@ test('4.0.48 Phase 3: MCP Power Pack (track fallback, Plan B recovery, rotation 
     if(!['ru','sr','cnr-Cyrl'].includes(lang))assert.ok(!/[а-яА-ЯёЁ]/.test(msg),`${lang} leaked Cyrillic in Plan B: ${msg}`)
   }
 })
+
+test('4.0.49 Codex audit fixes: MCP budget pre-check, Plan B canonical/route/date/status filtering, no duplicate track, script body stripped',async()=>{
+  const now=Date.parse('2027-03-10T10:00:00Z')
+  // P1-01: exhausted vfMcpBudget blocks direct & gateway before network call
+  const mem=new Map()
+  const store={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,String(v))}
+  setVfMcpBudget(5000,5000,now,store)
+  for(const mode of ['direct','gateway']){
+    let netCalls=0
+    const c=createPersonalClient(async()=>{netCalls++;return Response.json({})},()=>now,store)
+    c.replace(provider,key+mode,mode)
+    const r=await c.insight('service',sample)
+    assert.equal(r.status,429)
+    assert.equal(r.error,'vfmcp_budget')
+    assert.equal(netCalls,0)
+    assert.equal(vfMcpBudget(now,store).used,5000)
+  }
+
+  // P1-07, P1-08, P2-04: Plan B canonical TK-0002 / wrong route / Russian cancelled / already departed; no double track; GeoJSON null; <script> body stripped
+  const tools49=[
+    {name:'getFlightTrackLine',inputSchema:{type:'object',properties:{fnum:{type:'string'},date:{type:'string'}},required:['fnum']}},
+    {name:'getFlightList',inputSchema:{type:'object',properties:{dep:{type:'string'},arr:{type:'string'},date:{type:'string'}},required:['dep','arr']}},
+    {name:'getAirportStrategy',inputSchema:{type:'object',properties:{airportCode:{type:'string'}},required:['airportCode']}},
+  ]
+  const c2=createPersonalClient(async(_u,init)=>{
+    const body=JSON.parse(init.body)
+    if(body.method==='tools/list')return Response.json({result:{tools:tools49}})
+    const name=body.params.name
+    if(name==='getFlightTrackLine'){
+      const line={type:'LineString',coordinates:[[null,50],[-73.7,40.6,1000],[28.7,41.2,500]]}
+      return Response.json({result:{structuredContent:line,content:[{type:'text',text:JSON.stringify(line)}]}})
+    }
+    if(name==='getFlightList')return Response.json({result:{structuredContent:{list:[
+      {FlightNo:'TK-0002',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-10 18:00',FlightState:'Schedule'},
+      {FlightNo:'TK3',FlightDepcode:'FRA',FlightArrcode:'MAD',FlightDeptimePlanDate:'2027-03-10 19:00',FlightState:'Schedule'},
+      {FlightNo:'TK4',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-10 19:30',FlightState:'Отменён'},
+      {FlightNo:'TK5',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-11 19:30',FlightState:'Schedule'},
+      {FlightNo:'TK6',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-10 10:00',FlightState:'Departed'},
+      {FlightNo:'TK12',FlightDepcode:'JFK',FlightArrcode:'IST',FlightDeptimePlanDate:'2027-03-10 20:15',FlightState:'Schedule'},
+    ]}}})
+    if(name==='getAirportStrategy')return Response.json({result:{structuredContent:{summary:'<script>alert(1)</script><style>.x{color:red}</style>Terminal 1 metro M11'}}})
+    return Response.json({result:{structuredContent:{}}})
+  },()=>now)
+  c2.replace(provider,key+'49','direct')
+  const trk=await c2.insight('track',{number:'TK2',from:'JFK',to:'IST',date:'2027-03-10'})
+  assert.equal(trk.data.track.points.length,2)
+  assert.equal(trk.data.track.totalPoints,2)
+  const pb=await c2.insight('plan_b',{number:'TK2',from:'JFK',to:'IST',date:'2027-03-10'})
+  assert.deepEqual(pb.data.flights.map(f=>f.number),['TK12'])
+  const st=await c2.insight('strategy',{station:'IST'})
+  assert.equal(st.data.strategy.highlights.length,1)
+  assert.equal(st.data.strategy.highlights[0],'Terminal 1 metro M11')
+})

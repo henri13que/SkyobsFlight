@@ -10,6 +10,8 @@ import {
   summarizeTripLedger,
   sanitizeTripCardLabel,
   sanitizeTripExternalUrl,
+  sanitizeTripEvent,
+  hasValidTripDocSignature,
   parseShareFraction,
   TRIP_EVENT_KINDS,
   TRIP_BOOKING_STATUSES,
@@ -262,4 +264,35 @@ test('Phase 2 (4.0.47): round-the-world trip ledger calculates paid, due+3%FX, s
       }
     }
   }
+})
+
+test('4.0.49 Codex audit fixes: Unicode cardLabel, backup sanitization, half-up rounding + unrounded FX, invalid calendar date & magic bytes', async () => {
+  // P0-01: fullwidth Unicode digits blocked & backup decode sanitizes cardLabel + externalUrl
+  assert.equal(sanitizeTripCardLabel('０１２３４５６７'), null)
+  const dirtyBytes = await encodeWalletBackup({
+    tripEvents: [{
+      id: 'bad-1', kind: 'hotel', title: 'Test Hotel', startDate: '2027-03-10',
+      cardLabel: '00000000', externalUrl: 'javascript:alert(1)', freeCancelUntil: '2027-02-30',
+    }],
+  }, 'skyobs-audit-passphrase-2027')
+  const decoded = await decodeWalletBackup(dirtyBytes, 'skyobs-audit-passphrase-2027')
+  assert.equal(decoded.tripEvents.length, 1)
+  assert.equal(decoded.tripEvents[0].cardLabel, null)
+  assert.equal(decoded.tripEvents[0].externalUrl, null)
+  assert.equal(decoded.tripEvents[0].freeCancelUntil, null)
+
+  // P1-09: exact half-up rounding, unrounded FX buffer & trimmed ' paid '
+  const ledger = summarizeTripLedger([
+    { id: 'e1', title: 'A', startDate: '2027-03-10', priceAmount: 0.50, personalShare: 1 / 3, currency: 'EUR', bookingStatus: 'pay_later' },
+    { id: 'e2', title: 'B', startDate: '2027-03-10', priceAmount: 0.25, personalShare: 0.5, currency: 'USD', bookingStatus: ' paid ' },
+  ], '2027-03-01', 3)
+  assert.equal(ledger.dueByCurrency.EUR, 0.17)
+  assert.equal(ledger.dueWithBufferByCurrency.EUR, 0.17)
+  assert.equal(ledger.paidByCurrency.USD, 0.13)
+
+  // P1-10: magic-byte validation for PNG/JPG/WebP/PDF
+  assert.equal(hasValidTripDocSignature(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), 'shot.png', 'image/png'), true)
+  assert.equal(hasValidTripDocSignature(new TextEncoder().encode('not a png'), 'shot.png', 'image/png'), false)
+  assert.equal(hasValidTripDocSignature(new TextEncoder().encode('%PDF-1.7'), 'ticket.pdf', 'application/pdf'), true)
+  assert.equal(hasValidTripDocSignature(new TextEncoder().encode('<html>'), 'ticket.pdf', 'application/pdf'), false)
 })

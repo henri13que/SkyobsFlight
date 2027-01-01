@@ -7,6 +7,24 @@ const STATUS_EN = {
   'На подлёте': 'Approaching', 'Приближается': 'Approaching', 'Заход на посадку': 'Approaching', 'Выход закрыт': 'Gate closed',
   'Ушёл на запасной': 'Diverted', 'Инцидент': 'Incident', 'Статус не передан': 'Status unavailable',
 }
+const STATUS_LOOKUP = new Map()
+for (const [ru, en] of Object.entries(STATUS_EN)) {
+  STATUS_LOOKUP.set(ru.toLowerCase(), ru)
+  if (!STATUS_LOOKUP.has(en.toLowerCase())) STATUS_LOOKUP.set(en.toLowerCase(), ru)
+}
+STATUS_LOOKUP.set('canceled', 'Отменён')
+STATUS_LOOKUP.set('on schedule', 'По расписанию')
+STATUS_LOOKUP.set('on time', 'По расписанию')
+STATUS_LOOKUP.set('en route', 'В полёте')
+STATUS_LOOKUP.set('airborne', 'В полёте')
+STATUS_LOOKUP.set('unknown', 'Статус не получен')
+
+/** Normalizes any flight status string to a canonical Russian key in STATUS_EN, or returns '' for unknown raw provider text. */
+export function normalizePublicStatus(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  return STATUS_LOOKUP.get(s.toLowerCase()) || ''
+}
 
 // Single source of truth for WMO weather codes (matches Android WuWeatherUtils.weatherCodeLabel).
 export function wmoWeatherPair(code) {

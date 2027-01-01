@@ -24,7 +24,7 @@ async function autoPoll(base, secret) {
 
 async function check(env) {
   const base = (env?.TARGET_BASE || 'https://skyobs.pages.dev').trim().replace(/\/+$/, '')
-  const secret = env?.HOOK_SECRET?.trim()
+  const secret = (env?.CRON_SECRET || env?.HOOK_SECRET || '').trim()
   if (!secret) return pingFavt(env, base)
   const status = await autoPoll(base, secret)
   if (status >= 200 && status < 300) return

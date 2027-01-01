@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal enum class Insight(val tools: List<String>, val airport: Boolean = false) {
     SERVICE(listOf("getFlightServiceProfile")),
@@ -166,9 +167,11 @@ internal fun insightFacts(kind: Insight, result: JsonObject): Map<String, Double
     return facts
 }
 
-private fun insightRoots(result: JsonObject): List<com.google.gson.JsonElement> {
+private fun insightStructuredRoots(result: JsonObject): List<com.google.gson.JsonElement> =
+    listOfNotNull(result["structuredContent"]?.takeIf { !it.isJsonNull })
+
+private fun insightTextRoots(result: JsonObject): List<com.google.gson.JsonElement> {
     val roots = mutableListOf<com.google.gson.JsonElement>()
-    result["structuredContent"]?.takeIf { !it.isJsonNull }?.let(roots::add)
     result.getAsJsonArray("content")?.forEach { block ->
         val text = block.takeIf { it.isJsonObject }?.asJsonObject?.get("text")?.takeIf { it.isJsonPrimitive }?.asString ?: return@forEach
         val cleaned = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
@@ -176,6 +179,9 @@ private fun insightRoots(result: JsonObject): List<com.google.gson.JsonElement> 
     }
     return roots
 }
+
+private fun extractIsoDate(raw: String?): String? =
+    raw?.let { Regex("""\b(20\d{2}-\d{2}-\d{2})\b""").find(it)?.groupValues?.get(1) }
 
 private fun insightNum(obj: JsonObject, vararg keys: String): Double? = keys.firstNotNullOfOrNull { key ->
     obj[key]?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
@@ -200,20 +206,8 @@ private fun normalizeCanonicalFlightNumber(raw: String?): String? {
     return match.groupValues[1] + match.groupValues[2]
 }
 
-internal fun normalizeInsightStatusKey(raw: String?): String? {
-    val s = raw?.trim()?.lowercase() ?: return null
-    if (s.isEmpty()) return null
-    return when {
-        "cancel" in s || "取消" in s -> "cancelled"
-        "divert" in s || "备降" in s || "返航" in s -> "diverted"
-        "delay" in s || "延误" in s -> "delayed"
-        "board" in s || "登机" in s -> "boarding"
-        "arr" in s || "land" in s || "到达" in s || "降落" in s -> "landed"
-        "dep" in s || "air" in s || "flight" in s || "route" in s || "起飞" in s || "飞行" in s -> "departed"
-        "sched" in s || "plan" in s || "计划" in s || "on time" in s -> "scheduled"
-        else -> null
-    }
-}
+internal fun normalizeInsightStatusKey(raw: String?): String? =
+    FlightStatus.normalizeInsightToken(raw)
 
 internal fun insightStatusLabel(statusKey: String?): String = when (statusKey) {
     "scheduled" -> tr("По расписанию", "On schedule")
@@ -271,7 +265,8 @@ internal fun parseInsightTrack(result: JsonObject): InsightTrack? {
             visit(obj[k], depth + 1)
         }
     }
-    insightRoots(result).forEach { visit(it) }
+    insightStructuredRoots(result).forEach { visit(it) }
+    if (rawPoints.isEmpty()) insightTextRoots(result).forEach { visit(it) }
     if (rawPoints.isEmpty()) return null
     val maxAlt = rawPoints.mapNotNull { it.altitudeM }.maxOrNull()?.let { kotlin.math.round(it).toInt() }
     val maxSpd = rawPoints.mapNotNull { it.speedKmh }.maxOrNull()?.let { kotlin.math.round(it).toInt() }
@@ -295,9 +290,16 @@ internal fun parseInsightFlights(
     result: JsonObject,
     excludeNumber: String? = null,
     excludeCancelled: Boolean = false,
+    expectedFrom: String = "",
+    expectedTo: String = "",
+    expectedDate: String = "",
+    excludeDisruptedOrFlown: Boolean = false,
 ): List<InsightFlightItem> {
     val excludeNorm = normalizeCanonicalFlightNumber(excludeNumber)
-    val found = mutableListOf<InsightFlightItem>()
+    val expFrom = expectedFrom.trim().uppercase()
+    val expTo = expectedTo.trim().uppercase()
+    val expDate = expectedDate.trim().take(10)
+    val found = mutableListOf<Pair<InsightFlightItem, String?>>()
     fun visit(node: com.google.gson.JsonElement?, depth: Int = 0) {
         if (node == null || depth > 6 || found.size >= 64) return
         if (node.isJsonArray) {
@@ -310,7 +312,10 @@ internal fun parseInsightFlights(
         if (num != null) {
             val from = insightStr(obj, "FlightDepcode", "depCode", "dep", "origin", "from", "depAirportCode")?.uppercase()?.takeIf { Regex("^[A-Z]{3}$").matches(it) }.orEmpty()
             val to = insightStr(obj, "FlightArrcode", "arrCode", "arr", "destination", "to", "arrAirportCode")?.uppercase()?.takeIf { Regex("^[A-Z]{3}$").matches(it) }.orEmpty()
-            val depTime = extractClockHHmm(insightStr(obj, "FlightDeptimeReadyDate", "FlightDeptimeDate", "FlightDeptimePlanDate", "depTime", "departureTime", "std", "scheduledDeparture"))
+            val depRaw = insightStr(obj, "FlightDeptimeReadyDate", "FlightDeptimeDate", "FlightDeptimePlanDate", "depTime", "departureTime", "std", "scheduledDeparture")
+            val depPlanRaw = insightStr(obj, "FlightDeptimePlanDate", "depDate", "flightDate", "date", "scheduledDeparture") ?: depRaw
+            val depTime = extractClockHHmm(depRaw)
+            val depDate = extractIsoDate(depPlanRaw)
             val arrTime = extractClockHHmm(insightStr(obj, "FlightArrtimeReadyDate", "FlightArrtimeDate", "FlightArrtimePlanDate", "arrTime", "arrivalTime", "sta", "scheduledArrival"))
             val statusKey = normalizeInsightStatusKey(insightStr(obj, "FlightState", "flightState", "status", "state"))
             val airline = insightStr(obj, "FlightCompany", "airline", "carrier", "airlineName")?.take(40)
@@ -325,18 +330,25 @@ internal fun parseInsightFlights(
                 arrTime = arrTime,
                 statusKey = statusKey,
                 registration = reg,
-            )
+            ) to depDate
         }
         for (k in listOf("flights", "rotation", "rotations", "legs", "segments", "previous", "next", "data", "result", "results", "items", "list")) {
             visit(obj[k], depth + 1)
         }
     }
-    insightRoots(result).forEach { visit(it) }
+    insightStructuredRoots(result).forEach { visit(it) }
+    if (found.isEmpty()) insightTextRoots(result).forEach { visit(it) }
     val seen = linkedSetOf<String>()
+    val inactivePlanB = setOf("cancelled", "diverted", "departed", "landed")
     return found
         .asSequence()
-        .filter { item -> excludeNorm == null || !item.number.equals(excludeNorm, ignoreCase = true) }
-        .filter { item -> !excludeCancelled || item.statusKey != "cancelled" }
+        .filter { (item, _) -> excludeNorm == null || !item.number.equals(excludeNorm, ignoreCase = true) }
+        .filter { (item, _) -> expFrom.isEmpty() || item.from.isEmpty() || item.from == expFrom }
+        .filter { (item, _) -> expTo.isEmpty() || item.to.isEmpty() || item.to == expTo }
+        .filter { (_, depDate) -> expDate.isEmpty() || depDate.isNullOrEmpty() || depDate == expDate }
+        .filter { (item, _) -> !excludeCancelled || item.statusKey != "cancelled" }
+        .filter { (item, _) -> !excludeDisruptedOrFlown || item.statusKey !in inactivePlanB }
+        .map { it.first }
         .sortedBy { it.depTime ?: "99:99" }
         .filter { item -> seen.add("${item.number}|${item.from}|${item.to}|${item.depTime.orEmpty()}") }
         .take(8)
@@ -346,11 +358,10 @@ internal fun parseInsightFlights(
 internal fun sanitizeHttpsGuideUrl(raw: String?): String? {
     val trimmed = raw?.trim() ?: return null
     if (trimmed.length !in 12..240) return null
-    if (!trimmed.startsWith("https://", ignoreCase = true)) return null
     if (trimmed.any { it.code < 0x20 || it.isWhitespace() }) return null
-    val hostPart = trimmed.substring(8).substringBefore('/').substringBefore('?').substringBefore('#')
-    if (hostPart.isEmpty() || '@' in hostPart || '.' !in hostPart) return null
-    return trimmed
+    val parsed = trimmed.toHttpUrlOrNull() ?: return null
+    if (!parsed.isHttps || parsed.username.isNotEmpty() || parsed.password.isNotEmpty() || '.' !in parsed.host) return null
+    return parsed.toString()
 }
 
 internal fun parseInsightStrategy(result: JsonObject): InsightStrategy? {
@@ -358,6 +369,7 @@ internal fun parseInsightStrategy(result: JsonObject): InsightStrategy? {
     var guideUrl: String? = null
     fun addLine(raw: String?) {
         val cleaned = raw
+            ?.replace(Regex("<(script|style|noscript)\\b[^>]*>[\\s\\S]*?</\\1>", RegexOption.IGNORE_CASE), " ")
             ?.replace(Regex("<[^>]*>"), " ")
             ?.replace(Regex("[\\u0000-\\u001F]"), "\n")
             ?: return
@@ -393,8 +405,8 @@ internal fun parseInsightStrategy(result: JsonObject): InsightStrategy? {
             visit(obj[k], depth + 1)
         }
     }
-    val roots = insightRoots(result)
-    roots.forEach { visit(it) }
+    insightStructuredRoots(result).forEach { visit(it) }
+    if (lines.isEmpty() && guideUrl == null) insightTextRoots(result).forEach { visit(it) }
     if (lines.isEmpty() && guideUrl == null) {
         result.getAsJsonArray("content")?.forEach { block ->
             val text = block.takeIf { it.isJsonObject }?.asJsonObject?.get("text")?.takeIf { it.isJsonPrimitive }?.asString ?: return@forEach
@@ -426,7 +438,17 @@ internal fun insightPayload(
         }
         InsightPayload(facts = facts, track = track)
     }
-    Insight.PLAN_B -> InsightPayload(flights = parseInsightFlights(result, excludeNumber = target.number, excludeCancelled = true))
+    Insight.PLAN_B -> InsightPayload(
+        flights = parseInsightFlights(
+            result = result,
+            excludeNumber = target.number,
+            excludeCancelled = true,
+            expectedFrom = target.from,
+            expectedTo = target.to,
+            expectedDate = target.date,
+            excludeDisruptedOrFlown = true,
+        ),
+    )
     Insight.ROTATION -> InsightPayload(flights = parseInsightFlights(result, excludeNumber = null, excludeCancelled = false))
     Insight.STRATEGY -> InsightPayload(strategy = parseInsightStrategy(result))
 }
@@ -518,15 +540,38 @@ internal class InsightCache(private val now: () -> Long = System::currentTimeMil
     private var expires = 0L
     private val entries = java.util.concurrent.ConcurrentHashMap<Pair<Insight,InsightTarget>,Pair<Long,InsightPayload>>()
 
+    private fun cacheKey(kind: Insight, target: InsightTarget): Pair<Insight, InsightTarget> = when (kind) {
+        Insight.OPERATIONS, Insight.BRIEF, Insight.STRATEGY -> kind to InsightTarget(station = target.station.trim().uppercase())
+        Insight.PLAN_B -> kind to InsightTarget(date = target.date.trim(), from = target.from.trim().uppercase(), to = target.to.trim().uppercase())
+        Insight.ROTATION -> kind to InsightTarget(number = target.number.trim().uppercase(), date = target.date.trim(), reg = target.reg.trim().uppercase())
+        Insight.SERVICE, Insight.PUNCTUAL, Insight.TRACK -> kind to InsightTarget(
+            number = target.number.trim().uppercase(),
+            date = target.date.trim(),
+            from = target.from.trim().uppercase(),
+            to = target.to.trim().uppercase(),
+        )
+    }
+
     /** Zero-cost read-only lookup for cached Pro insights (never performs network calls). */
-    fun peek(kind: Insight, target: InsightTarget): Map<String, Double>? {
-        val hit = entries[kind to target] ?: return null
+    fun peek(kind: Insight, target: InsightTarget, account: String? = null): Map<String, Double>? {
+        if (account != null && account != owner) return null
+        val hit = entries[cacheKey(kind, target)] ?: return null
         return if (hit.first > now()) hit.second.facts else null
     }
 
-    fun peekPayload(kind: Insight, target: InsightTarget): InsightPayload? {
-        val hit = entries[kind to target] ?: return null
+    fun peekPayload(kind: Insight, target: InsightTarget, account: String? = null): InsightPayload? {
+        if (account != null && account != owner) return null
+        val hit = entries[cacheKey(kind, target)] ?: return null
         return if (hit.first > now()) hit.second else null
+    }
+
+    fun clear() {
+        owner = ""
+        entries.clear()
+        schemas = emptyMap()
+        catalogReport = null
+        expires = 0
+        blocked = 0
     }
 
     private fun resetIfOwnerChanged(account: String) {
@@ -588,7 +633,7 @@ internal class InsightCache(private val now: () -> Long = System::currentTimeMil
         request: suspend (String, Map<String, Any>) -> VariFlightDirectResult<JsonObject>,
     ): InsightPayload? = lock.withLock {
         resetIfOwnerChanged(account)
-        val id = kind to target
+        val id = cacheKey(kind, target)
         val instant = now()
         entries.entries.removeAll { it.value.first <= instant }
         entries[id]?.let { return@withLock it.second }

@@ -1,6 +1,7 @@
 // WebCrypto implementation of Android's JournalBackup.kt (.skyobs format):
 // "SkyObs01" (8B header + AAD) + 16B salt + 12B IV + AES-256-GCM ciphertext (128-bit tag),
 // PBKDF2-HMAC-SHA256 with 600,000 iterations.
+import { sanitizeTripEvent } from './trip-events.mjs'
 const HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4f, 0x62, 0x73, 0x30, 0x31]) // "SkyObs01"
 const KEY_HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4b, 0x65, 0x79, 0x30, 0x31]) // "SkyKey01"
 const ALLOWED_KEY_SOURCES = ['oag', 'rapid', 'yandex', 'sky', 'variflight', 'variflight_mcp', 'skylink']
@@ -153,7 +154,7 @@ function validateWalletBundle(bundle) {
     boardingPasses: Array.isArray(bundle.boardingPasses) ? bundle.boardingPasses : [],
     tickets: Array.isArray(bundle.tickets) ? bundle.tickets : [],
     guestPassIds: Array.isArray(bundle.guestPassIds) ? bundle.guestPassIds : [],
-    tripEvents: Array.isArray(bundle.tripEvents) ? bundle.tripEvents : [],
+    tripEvents: Array.isArray(bundle.tripEvents) ? bundle.tripEvents.map(sanitizeTripEvent).filter(Boolean) : [],
   }
 }
 

@@ -41,13 +41,21 @@ export function isInactiveTripEvent(ev) {
 export function sanitizeTripCardLabel(raw) {
   const clean = String(raw || '').trim().slice(0, 24)
   if (!clean) return null
-  const digits = (clean.match(/\d/g) || []).length
+  // Count all Unicode decimal digits (ASCII + fullwidth + non-ASCII numerals) to block card PANs.
+  const digits = (clean.match(/\p{Nd}/gu) || []).length
   return digits >= 8 ? null : clean
 }
 
 export function sanitizeTripExternalUrl(raw) {
   const clean = String(raw || '').trim().slice(0, 500)
-  return /^https:\/\/\S+$/i.test(clean) ? clean : null
+  if (!clean || /[\u0000-\u0020\s]/.test(clean)) return null
+  try {
+    const u = new URL(clean)
+    if (u.protocol !== 'https:' || u.username || u.password || !u.hostname || !u.hostname.includes('.')) return null
+    return u.href
+  } catch {
+    return null
+  }
 }
 
 export function parseShareFraction(raw) {
@@ -66,14 +74,55 @@ export function parseShareFraction(raw) {
   return v >= 0.01 && v <= 1 ? v : null
 }
 
+export function localTodayIso(now = new Date()) {
+  const d = now instanceof Date ? now : new Date(now)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function round2(v) {
-  return Math.round(v * 100) / 100
+  return Math.floor(v * 100 + 0.5 + 1e-9) / 100
 }
 
 function isoDayToMs(iso) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return null
-  const ms = Date.parse(iso + 'T00:00:00Z')
-  return Number.isFinite(ms) ? ms : null
+  const s = String(iso || '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
+  const ms = Date.parse(s + 'T00:00:00Z')
+  if (!Number.isFinite(ms)) return null
+  return new Date(ms).toISOString().slice(0, 10) === s ? ms : null
+}
+
+export function sanitizeTripEvent(ev) {
+  if (!ev || typeof ev !== 'object') return null
+  const title = String(ev.title || '').trim().slice(0, 120)
+  const startDate = String(ev.startDate || '').trim().slice(0, 10)
+  if (!title || isoDayToMs(startDate) == null) return null
+  const endRaw = String(ev.endDate || '').trim().slice(0, 10)
+  const endDate = endRaw && isoDayToMs(endRaw) != null ? endRaw : null
+  const cancelRaw = String(ev.freeCancelUntil || '').trim()
+  const freeCancelUntil = cancelRaw && isoDayToMs(cancelRaw.slice(0, 10)) != null ? cancelRaw.slice(0, 32) : null
+  const ccyRaw = String(ev.currency || '').trim().toUpperCase()
+  const currency = /^[A-Z]{3}$/.test(ccyRaw) ? ccyRaw : null
+  const numPos = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null)
+  const shareVal = Number(ev.personalShare)
+  const personalShare = Number.isFinite(shareVal) && shareVal >= 0.01 && shareVal <= 1 ? shareVal : null
+  const statusNorm = ev.bookingStatus != null && String(ev.bookingStatus).trim()
+    ? tripBookingStatusMeta(String(ev.bookingStatus).trim()).id
+    : null
+  return {
+    ...ev,
+    title,
+    startDate,
+    endDate,
+    currency,
+    priceAmount: numPos(ev.priceAmount),
+    mandatoryFee: numPos(ev.mandatoryFee),
+    depositHold: numPos(ev.depositHold),
+    personalShare,
+    bookingStatus: statusNorm,
+    freeCancelUntil,
+    cardLabel: sanitizeTripCardLabel(ev.cardLabel),
+    externalUrl: sanitizeTripExternalUrl(ev.externalUrl),
+  }
 }
 
 export function tripEventEffectiveCost(ev) {
@@ -84,7 +133,7 @@ export function tripEventEffectiveCost(ev) {
   return (base + fee) * share
 }
 
-export function summarizeTripLedger(events, todayIso = new Date().toISOString().slice(0, 10), fxBufferPct = 3) {
+export function summarizeTripLedger(events, todayIso = localTodayIso(), fxBufferPct = 3) {
   const list = Array.isArray(events) ? events : []
   const active = list.filter(ev => !isInactiveTripEvent(ev))
   const inactiveCount = list.length - active.length
@@ -93,13 +142,13 @@ export function summarizeTripLedger(events, todayIso = new Date().toISOString().
   const depositSumByCurrency = {}
   const depIntervals = {}
   const deadlines = []
-  const todayMs = isoDayToMs(String(todayIso || '').slice(0, 10)) ?? Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z')
+  const todayMs = isoDayToMs(String(todayIso || '').slice(0, 10)) ?? isoDayToMs(localTodayIso())
 
   for (const ev of active) {
     const ccy = /^[A-Z]{3}$/.test(String(ev.currency || '').trim().toUpperCase()) ? String(ev.currency).trim().toUpperCase() : null
     const cost = tripEventEffectiveCost(ev)
     if (ccy && cost > 0) {
-      if (String(ev.bookingStatus || '').toLowerCase() === 'paid') {
+      if (String(ev.bookingStatus || '').trim().toLowerCase() === 'paid') {
         paidByCurrency[ccy] = (paidByCurrency[ccy] || 0) + cost
       } else {
         dueByCurrency[ccy] = (dueByCurrency[ccy] || 0) + cost
@@ -145,8 +194,9 @@ export function summarizeTripLedger(events, todayIso = new Date().toISOString().
   const dueWithBufferByCurrency = {}
   for (const k of Object.keys(paidByCurrency)) paidByCurrency[k] = round2(paidByCurrency[k])
   for (const k of Object.keys(dueByCurrency)) {
-    dueByCurrency[k] = round2(dueByCurrency[k])
-    dueWithBufferByCurrency[k] = round2(dueByCurrency[k] * mult)
+    const rawDue = dueByCurrency[k]
+    dueWithBufferByCurrency[k] = round2(rawDue * mult)
+    dueByCurrency[k] = round2(rawDue)
   }
   for (const k of Object.keys(depositSumByCurrency)) depositSumByCurrency[k] = round2(depositSumByCurrency[k])
   deadlines.sort((a, b) => a.daysLeft - b.daysLeft)
@@ -195,7 +245,7 @@ export function loadTripEvents() {
   try {
     const raw = localStorage.getItem(TRIP_EVENTS_STORAGE_KEY)
     const list = raw ? JSON.parse(raw) : []
-    return Array.isArray(list) ? list.filter(x => x && x.title && x.startDate).sort((a, b) => sortKey(a).localeCompare(sortKey(b))) : []
+    return Array.isArray(list) ? list.map(sanitizeTripEvent).filter(Boolean).sort((a, b) => sortKey(a).localeCompare(sortKey(b))) : []
   } catch {
     return []
   }
@@ -203,16 +253,18 @@ export function loadTripEvents() {
 
 export function saveTripEvents(items) {
   const clean = (Array.isArray(items) ? items : [])
-    .filter(x => x && x.title && x.startDate)
+    .map(sanitizeTripEvent)
+    .filter(Boolean)
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
   try { localStorage.setItem(TRIP_EVENTS_STORAGE_KEY, JSON.stringify(clean)) } catch {}
   return clean
 }
 
 export function upsertTripEvent(ev) {
-  const item = { id: ev.id || makeId(), addedAt: ev.addedAt || Date.now(), ...ev }
-  const next = loadTripEvents().filter(x => x.id !== item.id)
-  next.push(item)
+  const clean = sanitizeTripEvent({ id: ev.id || makeId(), addedAt: ev.addedAt || Date.now(), ...ev })
+  if (!clean) return loadTripEvents()
+  const next = loadTripEvents().filter(x => x.id !== clean.id)
+  next.push(clean)
   return saveTripEvents(next)
 }
 
@@ -227,8 +279,9 @@ export function mergeTripEventsFromBackup(incoming) {
   const keys = new Set(existing.map(x => `${x.kind}|${x.startDate}|${String(x.title).toLowerCase()}|${x.confirmationCode || ''}`))
   let added = 0
   const next = [...existing]
-  for (const ev of incoming) {
-    if (!ev || !ev.title || !ev.startDate) continue
+  for (const rawEv of incoming) {
+    const ev = sanitizeTripEvent(rawEv)
+    if (!ev) continue
     const k = `${ev.kind || 'hotel'}|${ev.startDate}|${String(ev.title).toLowerCase()}|${ev.confirmationCode || ''}`
     if (!existing.some(x => x.id === ev.id) && !keys.has(k)) {
       keys.add(k)
@@ -258,11 +311,28 @@ function openDocsDb() {
   })
 }
 
+export function hasValidTripDocSignature(bytes, name, mime) {
+  if (!(bytes instanceof Uint8Array) || !bytes.length) return false
+  const lowName = String(name || '').toLowerCase()
+  const lowMime = String(mime || '').toLowerCase()
+  const isPng = lowName.endsWith('.png') || lowMime === 'image/png'
+  const isJpg = lowName.endsWith('.jpg') || lowName.endsWith('.jpeg') || lowMime === 'image/jpeg'
+  const isWebp = lowName.endsWith('.webp') || lowMime === 'image/webp'
+  const isPdf = lowName.endsWith('.pdf') || lowMime.includes('pdf')
+  if (isPng) return bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+  if (isJpg) return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+  if (isWebp) return bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  if (isPdf) return bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d
+  return true
+}
+
 export async function saveTripDoc(id, blobOrBytes, name, mime) {
-  const db = await openDocsDb().catch(() => null)
-  if (!db) return false
   const blob = blobOrBytes instanceof Blob ? blobOrBytes : new Blob([blobOrBytes], { type: mime || 'application/octet-stream' })
   if (!blob.size || blob.size > MAX_DOC_BYTES) return false
+  const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer())
+  if (!hasValidTripDocSignature(head, name, mime || blob.type)) return false
+  const db = await openDocsDb().catch(() => null)
+  if (!db) return false
   return new Promise(resolve => {
     const tx = db.transaction(TRIP_DOCS_STORE, 'readwrite')
     tx.objectStore(TRIP_DOCS_STORE).put({ id, blob, name: name || 'document', mime: mime || blob.type || 'application/octet-stream', savedAt: Date.now() })
@@ -772,7 +842,7 @@ export function renderTripEventCard(ev, { onChanged, onNotice, onEdit } = {}) {
   }
   if (ev.freeCancelUntil && !st.inactive) {
     const ms = isoDayToMs(String(ev.freeCancelUntil).slice(0, 10))
-    const todayMs = isoDayToMs(new Date().toISOString().slice(0, 10))
+    const todayMs = isoDayToMs(localTodayIso())
     const daysLeft = ms != null && todayMs != null ? Math.round((ms - todayMs) / 86400000) : null
     const urgent = daysLeft != null && daysLeft >= 0 && daysLeft <= 7
     el(card, 'small', '⏳ ' + tr('Бесплатная отмена до ', 'Free cancellation until ') + calendarDate(String(ev.freeCancelUntil).slice(0, 10)), 'tripEvCancel' + (urgent ? ' urgent' : ' muted'))
@@ -841,7 +911,7 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
 
   const datesRow = el(form, 'div', '', 'tripDlgRow')
   const sLbl = el(datesRow, 'label', tr('Дата заезда', 'Check-in date'))
-  const sDateIn = document.createElement('input'); sDateIn.type = 'date'; sDateIn.required = true; sDateIn.value = initial?.startDate?.slice(0, 10) || new Date().toISOString().slice(0, 10)
+  const sDateIn = document.createElement('input'); sDateIn.type = 'date'; sDateIn.required = true; sDateIn.value = initial?.startDate?.slice(0, 10) || localTodayIso()
   sLbl.append(sDateIn)
   const eLbl = el(datesRow, 'label', tr('Дата выезда', 'Check-out date'))
   const eDateIn = document.createElement('input'); eDateIn.type = 'date'; eDateIn.value = initial?.endDate?.slice(0, 10) || ''
@@ -914,14 +984,25 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
   fileIn.onchange = async () => {
     const file = fileIn.files?.[0]
     if (!file) return
+    if (!file.size || file.size > MAX_DOC_BYTES) {
+      pendingFile = null
+      importStatus.textContent = tr('Файл слишком большой (макс. 12 МБ).', 'File is too large (max 12 MB).')
+      return
+    }
+    const head = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+    if (!hasValidTripDocSignature(head, file.name, file.type)) {
+      pendingFile = null
+      importStatus.textContent = tr('Файл не распознан или повреждён.', 'File is invalid or unsupported.')
+      return
+    }
     pendingFile = file
     const buf = new Uint8Array(await file.arrayBuffer())
     const found = parseTripDocument(buf, file.name, file.type)
     const isImg = /^image\//i.test(file.type || '') || /\.(?:png|jpe?g|webp)$/i.test(file.name)
     if (found.length > 1 && !initial) {
       for (const ev of found) {
-        upsertTripEvent(ev)
-        await saveTripDoc(ev.id, file, file.name, file.type)
+        const docOk = await saveTripDoc(ev.id, file, file.name, file.type)
+        upsertTripEvent(docOk ? ev : { ...ev, docFileName: null, docMime: null })
       }
       onNotice?.(uiFormat(tr('Добавлено броней: %1$d', 'Imported bookings: %1$d'), found.length))
       onSaved?.()
@@ -957,7 +1038,8 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
   form.onsubmit = async e => {
     e.preventDefault()
     const id = initial?.id || makeId()
-    if (pendingFile) await saveTripDoc(id, pendingFile, pendingFile.name, pendingFile.type)
+    let docSaved = true
+    if (pendingFile) docSaved = await saveTripDoc(id, pendingFile, pendingFile.name, pendingFile.type)
     const priceAmount = Number(prIn.value) > 0 ? Number(prIn.value) : null
     const mandatoryFee = Number(feeIn.value) > 0 ? Number(feeIn.value) : null
     const depositHold = Number(depIn.value) > 0 ? Number(depIn.value) : null
@@ -986,10 +1068,10 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
       shareLabel: shareTxt || null,
       cardLabel: sanitizeTripCardLabel(cardIn.value),
       freeCancelUntil: cancelIn.value || null,
-      docFileName: pendingFile?.name || initial?.docFileName || null,
-      docMime: pendingFile?.type || initial?.docMime || null,
+      docFileName: pendingFile ? (docSaved ? pendingFile.name : (initial?.docFileName || null)) : (initial?.docFileName || null),
+      docMime: pendingFile ? (docSaved ? pendingFile.type : (initial?.docMime || null)) : (initial?.docMime || null),
     })
-    onNotice?.(tr('Бронь сохранена', 'Booking saved'))
+    onNotice?.(docSaved ? tr('Бронь сохранена', 'Booking saved') : tr('Бронь сохранена, но файл не удалось прикрепить (макс. 12 МБ).', 'Booking saved, but the file could not be attached (max 12 MB).'))
     onSaved?.()
     dlg.close()
   }

@@ -4,6 +4,7 @@ import {wall,connectionDuration,draw,km,localPort,friendlyTimeZone} from './rout
 import {curatedAircraftInfo,formatAircraftAge,detectLandingTrigger,trackingStatusBadge} from './live-extras.mjs'
 import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
 import {openRichAirportDialog,renderFavtBrief} from './airport-card.mjs'
+import {normalizePublicStatus} from './terms.mjs'
 import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,SUPPORTED_LANGS,tr,uiFormat,weatherLabel} from './i18n.mjs'
 const TRACK_LANG_OPTIONS=[
   ['ru','Русский'],
@@ -398,7 +399,8 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const card=element(parent,'section','','clientCard'+(isAlert?' alert':isWarn?' warn':''))
   const head=element(card,'div','','clientHead')
   element(head,'small',signature||t('ОТСЛЕЖИВАНИЕ РЕЙСА','FLIGHT TRACKING'))
-  element(head,'strong',statusLabel(r.status,lang)||t('По плану','Scheduled'))
+  const safeStatus=r.status?(normalizePublicStatus(r.status)||'Статус не получен'):''
+  element(head,'strong',statusLabel(safeStatus,lang)||t('По плану','Scheduled'))
   const cityFor=(code,port)=>cityLabel(catalog,code,lang)||code
   const airportFor=(code,port)=>en?(port?.[1]||''):(catalog?.ru?.[code]?.[1]||port?.[1]||'')
   const brand=airlineBrand(r.number,r.airline,catalog)
