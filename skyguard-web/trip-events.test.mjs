@@ -7,7 +7,12 @@ import {
   parseHeuristicText,
   parseTripDocument,
   tripEventNights,
+  summarizeTripLedger,
+  sanitizeTripCardLabel,
+  sanitizeTripExternalUrl,
+  parseShareFraction,
   TRIP_EVENT_KINDS,
+  TRIP_BOOKING_STATUSES,
 } from './trip-events.mjs'
 import { encodeWalletBackup, decodeWalletBackup } from './skyobs-backup.mjs'
 import { SUPPORTED_LANGS, tr } from './i18n.mjs'
@@ -165,6 +170,95 @@ test('Wave 2 booking and codeshare phrases localize across all 10 languages', ()
       if (lang !== 'ru' && lang !== 'en') {
         assert.notEqual(out, ru, `${lang} fell back to RU for ${en}`)
         assert.notEqual(out, en, `${lang} fell back to EN for ${en}`)
+      }
+    }
+  }
+})
+
+test('Phase 2 (4.0.47): round-the-world trip ledger calculates paid, due+3%FX, shares, overlapping peak deposit holds, deadlines, and excludes cancelled', async () => {
+  const events = [
+    {
+      id: 'ist', kind: 'hotel', title: 'Hampton Istanbul', startDate: '2027-03-04', endDate: '2027-03-05',
+      bookingStatus: 'pay_later', priceAmount: 41.63, mandatoryFee: 1, currency: 'EUR',
+      freeCancelUntil: '2027-03-03', cardLabel: 'Main', externalUrl: 'https://www.hilton.com/booking/1',
+    },
+    {
+      id: 'mel', kind: 'hotel', title: 'Next Hotel Melbourne', startDate: '2027-03-08', endDate: '2027-03-09',
+      bookingStatus: 'pay_later', priceAmount: 359, currency: 'AUD', personalShare: parseShareFraction('1/4'), shareLabel: '1/4',
+      depositHold: 150,
+    },
+    {
+      id: 'ctu-cancelled', kind: 'hotel', title: 'Hilton Kuanzhai (cancelled)', startDate: '2027-03-05', endDate: '2027-03-06',
+      bookingStatus: 'cancelled', priceAmount: 184.23, currency: 'CNY', depositHold: 500, freeCancelUntil: '2027-03-04',
+    },
+    {
+      id: 'sf', kind: 'hotel', title: 'YOTEL San Francisco', startDate: '2027-03-17', endDate: '2027-03-18',
+      bookingStatus: 'pay_later', priceAmount: 128.01, mandatoryFee: 35, currency: 'USD', depositHold: 100,
+    },
+    {
+      id: 'lax', kind: 'hotel', title: 'Hampton LAX', startDate: '2027-03-18', endDate: '2027-03-19',
+      bookingStatus: 'pay_later', priceAmount: 86, currency: 'USD', depositHold: 100,
+    },
+    {
+      id: 'hollywood', kind: 'hotel', title: 'Hollywood Walk of Fame', startDate: '2027-03-19', endDate: '2027-03-20',
+      bookingStatus: 'paid', priceAmount: 64.19, currency: 'USD', depositHold: 100,
+    },
+  ]
+
+  const ledger = summarizeTripLedger(events, '2027-03-01', 3)
+  assert.equal(ledger.activeCount, 5)
+  assert.equal(ledger.inactiveCount, 1)
+  assert.equal(ledger.paidByCurrency.USD, 64.19)
+  assert.equal(ledger.dueByCurrency.EUR, 42.63)
+  assert.equal(ledger.dueWithBufferByCurrency.EUR, 43.91)
+  assert.equal(ledger.dueByCurrency.AUD, 89.75)
+  assert.equal(ledger.dueByCurrency.USD, 249.01)
+  assert.equal(ledger.dueByCurrency.CNY, undefined)
+  assert.equal(ledger.depositSumByCurrency.USD, 300)
+  // SF (17..18) & LAX (18..19) overlap on Mar 18 -> peak concurrent USD hold = 200
+  assert.equal(ledger.depositPeakByCurrency.USD, 200)
+  assert.equal(ledger.depositSumByCurrency.CNY, undefined)
+  assert.equal(ledger.deadlines.length, 1)
+  assert.equal(ledger.deadlines[0].eventId, 'ist')
+  assert.equal(ledger.deadlines[0].daysLeft, 2)
+  assert.equal(ledger.deadlines[0].urgent, true)
+
+  // Security & hygiene helpers
+  assert.equal(sanitizeTripCardLabel('Депозитная'), 'Депозитная')
+  assert.equal(sanitizeTripCardLabel('4111 1111 1111 1111'), null)
+  assert.equal(sanitizeTripExternalUrl('https://www.hilton.com/x'), 'https://www.hilton.com/x')
+  assert.equal(sanitizeTripExternalUrl('javascript:alert(1)'), null)
+  assert.equal(sanitizeTripExternalUrl('http://insecure.example'), null)
+  assert.equal(parseShareFraction('1/4'), 0.25)
+  assert.equal(parseShareFraction('50%'), 0.5)
+  assert.equal(parseShareFraction('3/2'), null)
+
+  // Encrypted .skyobs-wallet backup preserves all Phase 2 fields
+  const bytes = await encodeWalletBackup({ tripEvents: [events[0], events[1]] }, 'skyobs-rtw-passphrase-2027')
+  const back = await decodeWalletBackup(bytes, 'skyobs-rtw-passphrase-2027')
+  assert.equal(back.tripEvents[0].bookingStatus, 'pay_later')
+  assert.equal(back.tripEvents[0].mandatoryFee, 1)
+  assert.equal(back.tripEvents[0].freeCancelUntil, '2027-03-03')
+  assert.equal(back.tripEvents[0].externalUrl, 'https://www.hilton.com/booking/1')
+  assert.equal(back.tripEvents[1].personalShare, 0.25)
+  assert.equal(back.tripEvents[1].depositHold, 150)
+
+  // Image files do not fail parser (attached directly as screenshots)
+  assert.deepEqual(parseTripDocument(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), 'hilton.png', 'image/png'), [])
+
+  // All 10 languages cover Phase 2 status & ledger phrases
+  assert.equal(TRIP_BOOKING_STATUSES.length, 5)
+  for (const lang of SUPPORTED_LANGS) {
+    for (const [ru, en] of [
+      ['Бюджет, депозиты и отмены', 'Budget, deposits & cancellations'],
+      ['Оплата на месте', 'Pay at property'],
+      ['Скриншот', 'Screenshot'],
+      ['Изменить бронь', 'Edit booking'],
+    ]) {
+      const val = tr(ru, en, lang)
+      assert.ok(val && val.length > 0, `${lang}: ${en}`)
+      if (!['ru', 'sr', 'cnr-Cyrl'].includes(lang)) {
+        assert.doesNotMatch(val, /[А-Яа-яЁё]/, `stray Cyrillic in ${lang}: ${val}`)
       }
     }
   }

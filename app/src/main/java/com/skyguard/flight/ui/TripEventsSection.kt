@@ -4,12 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,14 +21,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,17 +49,150 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+private fun formatMoney(amount: Double, currency: String, locale: java.util.Locale): String {
+    val nf = NumberFormat.getNumberInstance(locale).apply {
+        maximumFractionDigits = if (amount % 1.0 == 0.0) 0 else 2
+        minimumFractionDigits = 0
+    }
+    return "${nf.format(amount)} $currency"
+}
+
+@Composable
+internal fun TripLedgerSummaryCard(
+    events: List<TripEvent>,
+    showInactive: Boolean,
+    onToggleShowInactive: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val locale = remember(context) { context.uiLocale() }
+    val sky = SkyTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+    var useFxBuffer by remember { mutableStateOf(true) }
+    val summary = remember(events) { summarizeTripLedger(events) }
+    if (!summary.hasFinancials) return
+
+    val dueMap = if (useFxBuffer) summary.dueWithBufferByCurrency else summary.dueByCurrency
+    val dueLine = dueMap.entries.joinToString(" · ") { formatMoney(it.value, it.key, locale) }
+    val paidLine = summary.paidByCurrency.entries.joinToString(" · ") { formatMoney(it.value, it.key, locale) }
+    val depPeakLine = summary.depositPeakByCurrency.entries.joinToString(" · ") { formatMoney(it.value, it.key, locale) }
+    val depSumLine = summary.depositSumByCurrency.entries.joinToString(" · ") { formatMoney(it.value, it.key, locale) }
+    val nextDeadline = summary.deadlines.firstOrNull()
+
+    SectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    tr("Бюджет, депозиты и отмены", "Budget, deposits & cancellations"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = sky.heading,
+                )
+                val preview = listOfNotNull(
+                    dueLine.takeIf(String::isNotBlank)?.let { tr("К оплате: ", "Due: ") + it },
+                    depPeakLine.takeIf(String::isNotBlank)?.let { tr("Депозит (пик): ", "Deposit peak: ") + it },
+                    nextDeadline?.let {
+                        tr("Отмена до ", "Cancel by ") + (uiDate(it.untilDate.take(10)) ?: it.untilDate)
+                    },
+                ).joinToString(" · ")
+                if (preview.isNotBlank()) {
+                    Text(preview, style = MaterialTheme.typography.bodySmall, color = sky.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = sky.accent,
+            )
+        }
+        if (expanded) {
+            HorizontalDivider(color = sky.line)
+            if (paidLine.isNotBlank()) {
+                Text(
+                    tr("Оплачено: ", "Paid: ") + paidLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sky.good,
+                )
+            }
+            if (dueLine.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        (if (useFxBuffer) tr("К оплате (+3% FX): ", "Due (+3% FX): ") else tr("К оплате на месте: ", "Due at property: ")) + dueLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = sky.heading,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilterChip(
+                        selected = useFxBuffer,
+                        onClick = { useFxBuffer = !useFxBuffer },
+                        label = { Text("+3% FX", fontSize = 11.sp) },
+                    )
+                }
+            }
+            if (depSumLine.isNotBlank()) {
+                Text(
+                    tr("Депозиты (холд): пик ", "Deposit holds: peak ") + depPeakLine +
+                        if (depSumLine != depPeakLine) tr(" · всего ", " · total ") + depSumLine else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sky.warn,
+                )
+            }
+            if (summary.deadlines.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    summary.deadlines.take(3).forEach { dl ->
+                        Text(
+                            "⏳ ${dl.title} · " + tr("бесплатная отмена до ", "free cancel until ") +
+                                (uiDate(dl.untilDate.take(10)) ?: dl.untilDate),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (dl.urgent) sky.warn else sky.muted,
+                            fontWeight = if (dl.urgent) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+            if (summary.inactiveCount > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = !showInactive,
+                        onClick = { onToggleShowInactive(false) },
+                        label = { Text(tr("Активные", "Active") + " (${summary.activeCount})", fontSize = 12.sp) },
+                    )
+                    FilterChip(
+                        selected = showInactive,
+                        onClick = { onToggleShowInactive(true) },
+                        label = { Text(tr("С отменёнными", "With cancelled") + " (${summary.activeCount + summary.inactiveCount})", fontSize = 12.sp) },
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun TripEventCard(
     event: TripEvent,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onShowTaxi: () -> Unit,
     onOpenDoc: (File, String?) -> Unit,
 ) {
     val context = LocalContext.current
+    val locale = remember(context) { context.uiLocale() }
     val kind = event.eventKind
+    val status = event.statusKind
     val sky = SkyTheme.colors
     val docFile = remember(event.id, event.docFileName) { TripEventStore.findDocFile(context, event.id) }
 
@@ -58,7 +200,7 @@ internal fun TripEventCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
@@ -71,6 +213,23 @@ internal fun TripEventCard(
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
+            }
+            if (!event.bookingStatus.isNullOrBlank()) {
+                val (sBg, sFg) = when (status) {
+                    TripBookingStatus.PAID -> sky.goodBg to sky.good
+                    TripBookingStatus.PAY_LATER -> sky.infoBg to sky.accent
+                    TripBookingStatus.CANCELLED, TripBookingStatus.REFUNDED -> sky.track to sky.muted
+                    TripBookingStatus.CONFIRMED -> sky.track to sky.body
+                }
+                Surface(shape = RoundedCornerShape(999.dp), color = sBg) {
+                    Text(
+                        text = status.label(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = sFg,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             event.confirmationCode?.takeIf(String::isNotBlank)?.let { pnr ->
@@ -91,6 +250,14 @@ internal fun TripEventCard(
                     )
                 }
             }
+            IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Outlined.Edit,
+                    contentDescription = tr("Изменить бронь", "Edit booking"),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                 Icon(
                     Icons.Outlined.DeleteOutline,
@@ -105,7 +272,8 @@ internal fun TripEventCard(
             text = event.title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = sky.heading,
+            color = if (event.isInactive) sky.muted else sky.heading,
+            textDecoration = if (event.isInactive) TextDecoration.LineThrough else TextDecoration.None,
         )
 
         val d1 = uiDate(event.startDate) ?: event.startDate
@@ -137,11 +305,24 @@ internal fun TripEventCard(
             )
         }
 
+        val ccy = event.currency?.trim()?.uppercase()?.takeIf { it.length == 3 }
+        val cost = event.effectiveCost()
         val chips = listOfNotNull(
             event.trainNumber?.takeIf(String::isNotBlank),
             event.coach?.takeIf(String::isNotBlank)?.let { "${tr("Вагон", "Coach")} $it" },
             event.seat?.takeIf(String::isNotBlank)?.let { "${tr("Место", "Seat")} $it" },
             if (event.direct == true) tr("Прямой", "Direct") else null,
+            if (ccy != null && cost > 0.0) {
+                val shareSuffix = event.shareLabel?.takeIf(String::isNotBlank)?.let { " ($it)" }.orEmpty()
+                formatMoney(cost, ccy, locale) + shareSuffix
+            } else null,
+            if (ccy != null && (event.mandatoryFee ?: 0.0) > 0.0) {
+                tr("Сбор ", "Fee ") + formatMoney(event.mandatoryFee!!, ccy, locale)
+            } else null,
+            if (ccy != null && (event.depositHold ?: 0.0) > 0.0) {
+                tr("Депозит ", "Deposit ") + formatMoney(event.depositHold!!, ccy, locale)
+            } else null,
+            event.cardLabel?.takeIf(String::isNotBlank)?.let { tr("Карта: ", "Card: ") + it },
             event.roomOrDetails?.takeIf(String::isNotBlank),
             event.provider?.takeIf(String::isNotBlank),
         )
@@ -165,13 +346,29 @@ internal fun TripEventCard(
             }
         }
 
+        event.freeCancelUntil?.takeIf { it.isNotBlank() && !event.isInactive }?.let { until ->
+            val daysLeft = runCatching { ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(until.take(10))).toInt() }.getOrNull()
+            val urgent = daysLeft != null && daysLeft in 0..7
+            Text(
+                text = "⏳ " + tr("Бесплатная отмена до ", "Free cancellation until ") + (uiDate(until.take(10)) ?: until),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (urgent) sky.warn else sky.muted,
+                fontWeight = if (urgent) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+
         event.address?.takeIf(String::isNotBlank)?.let { addr ->
             Text(addr, style = MaterialTheme.typography.bodySmall, color = sky.muted)
         }
 
+        event.notes?.takeIf(String::isNotBlank)?.let { note ->
+            Text(note, style = MaterialTheme.typography.bodySmall, color = sky.body)
+        }
+
+        val safeExtUrl = remember(event.externalUrl) { sanitizeTripExternalUrl(event.externalUrl) }
         val hasTaxi = kind == TripEventKind.HOTEL && (!event.address.isNullOrBlank() || !event.localAddress.isNullOrBlank() || !event.localTitle.isNullOrBlank())
         val hasMap = (event.lat != null && event.lon != null) || !event.address.isNullOrBlank()
-        if (hasTaxi || hasMap || docFile != null) {
+        if (hasTaxi || hasMap || docFile != null || safeExtUrl != null) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -202,6 +399,18 @@ internal fun TripEventCard(
                         Text("\uD83D\uDCCD " + tr("Карта", "Map"), style = MaterialTheme.typography.labelMedium)
                     }
                 }
+                if (safeExtUrl != null) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeExtUrl))) }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.75.dp, sky.line),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("\uD83D\uDD17 " + tr("Ссылка", "Link"), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
                 if (docFile != null) {
                     OutlinedButton(
                         onClick = { onOpenDoc(docFile, event.docMime) },
@@ -209,7 +418,12 @@ internal fun TripEventCard(
                         border = BorderStroke(0.75.dp, sky.line),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        val docLabel = if (kind == TripEventKind.HOTEL) tr("Ваучер", "Voucher") else tr("Билет", "Ticket")
+                        val isImg = docFile.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp") || event.docMime?.startsWith("image/", true) == true
+                        val docLabel = when {
+                            isImg -> tr("Скриншот", "Screenshot")
+                            kind == TripEventKind.HOTEL -> tr("Ваучер", "Voucher")
+                            else -> tr("Билет", "Ticket")
+                        }
                         Text("\uD83D\uDCC4 $docLabel", style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -325,12 +539,63 @@ internal fun OfflineHtmlDocDialog(title: String, html: String, onDismiss: () -> 
     }
 }
 
+@Composable
+internal fun OfflineImageDocDialog(title: String, file: File, onDismiss: () -> Unit) {
+    val bmp = remember(file.absolutePath) { runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Outlined.Close, tr("Закрыть", "Close"))
+                    }
+                }
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                    )
+                } else {
+                    Text(
+                        tr("Не удалось открыть изображение.", "Could not open image."),
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
 internal fun openLocalTripDocument(
     context: Context,
     file: File,
     mime: String?,
     onShowHtml: (String, String) -> Unit,
+    onShowImage: (String, File) -> Unit = { _, _ -> },
 ) {
+    val isImg = file.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp") || mime?.startsWith("image/", true) == true
+    if (isImg) {
+        onShowImage(file.name, file)
+        return
+    }
     val isPdf = file.extension.equals("pdf", true) || mime?.contains("pdf", true) == true
     if (isPdf) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -359,23 +624,40 @@ internal fun openLocalTripDocument(
 
 @Composable
 internal fun AddTripEventDialog(
+    initial: TripEvent? = null,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var kind by remember { mutableStateOf(TripEventKind.HOTEL) }
-    var title by remember { mutableStateOf("") }
-    var startDate by remember { mutableStateOf(LocalDate.now().toString()) }
-    var endDate by remember { mutableStateOf("") }
-    var confirmation by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var localAddress by remember { mutableStateOf("") }
-    var roomOrDetails by remember { mutableStateOf("") }
-    var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var pendingName by remember { mutableStateOf<String?>(null) }
-    var pendingMime by remember { mutableStateOf<String?>(null) }
-    var importHint by remember { mutableStateOf<String?>(null) }
+    var kind by remember(initial?.id) { mutableStateOf(initial?.eventKind ?: TripEventKind.HOTEL) }
+    var bookingStatus by remember(initial?.id) { mutableStateOf(initial?.statusKind ?: TripBookingStatus.CONFIRMED) }
+    var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
+    var startDate by remember(initial?.id) { mutableStateOf(initial?.startDate ?: LocalDate.now().toString()) }
+    var endDate by remember(initial?.id) { mutableStateOf(initial?.endDate.orEmpty()) }
+    var confirmation by remember(initial?.id) { mutableStateOf(initial?.confirmationCode.orEmpty()) }
+    var address by remember(initial?.id) { mutableStateOf(initial?.address.orEmpty()) }
+    var localAddress by remember(initial?.id) { mutableStateOf(initial?.localAddress.orEmpty()) }
+    var roomOrDetails by remember(initial?.id) { mutableStateOf(initial?.roomOrDetails.orEmpty()) }
+    var notes by remember(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
+    var externalUrl by remember(initial?.id) { mutableStateOf(initial?.externalUrl.orEmpty()) }
+    var priceText by remember(initial?.id) { mutableStateOf(initial?.priceAmount?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }.orEmpty()) }
+    var currency by remember(initial?.id) { mutableStateOf(initial?.currency ?: "USD") }
+    var feeText by remember(initial?.id) { mutableStateOf(initial?.mandatoryFee?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }.orEmpty()) }
+    var depositText by remember(initial?.id) { mutableStateOf(initial?.depositHold?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }.orEmpty()) }
+    var shareText by remember(initial?.id) { mutableStateOf(initial?.shareLabel ?: initial?.personalShare?.takeIf { it < 0.999 }?.toString().orEmpty()) }
+    var freeCancelUntil by remember(initial?.id) { mutableStateOf(initial?.freeCancelUntil.orEmpty()) }
+    var cardLabel by remember(initial?.id) { mutableStateOf(initial?.cardLabel.orEmpty()) }
+    var financeOpen by remember(initial?.id) {
+        mutableStateOf(
+            initial?.priceAmount != null || initial?.depositHold != null ||
+                !initial?.freeCancelUntil.isNullOrBlank() || !initial?.bookingStatus.isNullOrBlank(),
+        )
+    }
+    var pendingBytes by remember(initial?.id) { mutableStateOf<ByteArray?>(null) }
+    var pendingName by remember(initial?.id) { mutableStateOf(initial?.docFileName) }
+    var pendingMime by remember(initial?.id) { mutableStateOf(initial?.docMime) }
+    var importHint by remember(initial?.id) { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -392,7 +674,7 @@ internal fun AddTripEventDialog(
             val parsed = withContext(Dispatchers.Default) {
                 TripDocumentParser.parseDocumentBytes(bytes, name, mime)
             }
-            if (parsed.size > 1) {
+            if (parsed.size > 1 && initial == null) {
                 parsed.forEach { ev ->
                     TripEventStore.upsert(context, ev)
                     TripEventStore.saveDocBytes(context, ev.id, bytes, name, mime)
@@ -410,6 +692,8 @@ internal fun AddTripEventDialog(
             pendingName = name
             pendingMime = mime
             val single = parsed.firstOrNull()
+            val isImg = mime?.startsWith("image/", true) == true ||
+                name.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "webp")
             if (single != null) {
                 kind = single.eventKind
                 title = single.title
@@ -418,7 +702,12 @@ internal fun AddTripEventDialog(
                 confirmation = single.confirmationCode.orEmpty()
                 address = single.address.orEmpty()
                 roomOrDetails = single.roomOrDetails.orEmpty()
+                single.priceAmount?.let { priceText = it.toString(); financeOpen = true }
+                single.currency?.let { currency = it }
+                single.freeCancelUntil?.let { freeCancelUntil = it; financeOpen = true }
                 importHint = tr("Прикреплено локально: %1\$s", "Attached locally: %1\$s").format(java.util.Locale.ROOT, name)
+            } else if (isImg) {
+                importHint = tr("Скриншот прикреплён локально: %1\$s", "Screenshot attached locally: %1\$s").format(java.util.Locale.ROOT, name)
             } else {
                 importHint = tr("Бронирования в файле не распознаны. Поля можно заполнить вручную.", "No bookings recognized in this file. You can fill in the fields manually.")
             }
@@ -427,7 +716,12 @@ internal fun AddTripEventDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr("Отель / Поезд / Бронь", "Hotel / Train / Booking")) },
+        title = {
+            Text(
+                if (initial == null) tr("Отель / Поезд / Бронь", "Hotel / Train / Booking")
+                else tr("Изменить бронь", "Edit booking"),
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -439,13 +733,17 @@ internal fun AddTripEventDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FilledTonalButton(
-                    onClick = { picker.launch(arrayOf("text/html", "message/rfc822", "application/pdf", "text/plain", "*/*")) },
+                    onClick = {
+                        picker.launch(
+                            arrayOf("text/html", "message/rfc822", "application/pdf", "image/png", "image/jpeg", "image/webp", "text/plain", "*/*"),
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Icon(Icons.Outlined.UploadFile, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(tr("Импорт HTML / EML / PDF", "Import HTML / EML / PDF"))
+                    Text(tr("Импорт HTML / EML / PDF / Фото", "Import HTML / EML / PDF / Photo"))
                 }
                 importHint?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -512,13 +810,126 @@ internal fun AddTripEventDialog(
                     label = { Text(tr("Номер / детали", "Room / details")) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    value = externalUrl,
+                    onValueChange = { externalUrl = it },
+                    label = { Text(tr("Ссылка на бронь или карту (https://…)", "Booking or map link (https://…)")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text(tr("Заметки", "Notes")) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { financeOpen = !financeOpen },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                tr("Оплата, депозит и отмена", "Payment, deposit & cancellation"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Icon(
+                                if (financeOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = null,
+                            )
+                        }
+                        if (financeOpen) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                TripBookingStatus.entries.forEach { st ->
+                                    FilterChip(
+                                        selected = bookingStatus == st,
+                                        onClick = { bookingStatus = st },
+                                        label = { Text(st.label(), fontSize = 12.sp) },
+                                    )
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = priceText,
+                                    onValueChange = { priceText = it },
+                                    label = { Text(tr("Сумма", "Price")) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.3f),
+                                )
+                                OutlinedTextField(
+                                    value = currency,
+                                    onValueChange = { currency = it.uppercase().take(3) },
+                                    label = { Text(tr("Валюта", "Currency")) },
+                                    placeholder = { Text("USD") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.9f),
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = feeText,
+                                    onValueChange = { feeText = it },
+                                    label = { Text(tr("Обязат. сбор", "Mandatory fee")) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = depositText,
+                                    onValueChange = { depositText = it },
+                                    label = { Text(tr("Депозит (холд)", "Deposit hold")) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = shareText,
+                                    onValueChange = { shareText = it },
+                                    label = { Text(tr("Доля (напр. 1/4)", "Share (e.g. 1/4)")) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = cardLabel,
+                                    onValueChange = { cardLabel = it.take(24) },
+                                    label = { Text(tr("Ярлык карты", "Card label")) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            OutlinedTextField(
+                                value = freeCancelUntil,
+                                onValueChange = { freeCancelUntil = it },
+                                label = { Text(tr("Бесплатная отмена до", "Free cancellation until")) },
+                                placeholder = { Text("YYYY-MM-DD") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 enabled = title.isNotBlank() && startDate.matches(Regex("""\d{4}-\d{2}-\d{2}""")),
                 onClick = {
-                    val ev = TripEvent(
+                    val priceVal = priceText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
+                    val feeVal = feeText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
+                    val depVal = depositText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
+                    val ccyVal = currency.trim().uppercase().takeIf { it.matches(Regex("[A-Z]{3}")) && (priceVal != null || feeVal != null || depVal != null) }
+                    val shareFrac = parseShareFraction(shareText)
+                    val ev = (initial ?: TripEvent(title = title.trim(), startDate = startDate.trim())).copy(
                         kind = kind.wire,
                         title = title.trim(),
                         startDate = startDate.trim(),
@@ -527,6 +938,17 @@ internal fun AddTripEventDialog(
                         address = address.trim().takeIf(String::isNotBlank),
                         localAddress = localAddress.trim().takeIf(String::isNotBlank),
                         roomOrDetails = roomOrDetails.trim().takeIf(String::isNotBlank),
+                        notes = notes.trim().takeIf(String::isNotBlank),
+                        externalUrl = sanitizeTripExternalUrl(externalUrl),
+                        bookingStatus = bookingStatus.wire,
+                        priceAmount = priceVal,
+                        currency = ccyVal,
+                        mandatoryFee = feeVal,
+                        depositHold = depVal,
+                        personalShare = shareFrac,
+                        shareLabel = shareText.trim().takeIf(String::isNotBlank),
+                        freeCancelUntil = freeCancelUntil.trim().takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}.*""")) },
+                        cardLabel = sanitizeTripCardLabel(cardLabel),
                         docFileName = pendingName,
                         docMime = pendingMime,
                     )
