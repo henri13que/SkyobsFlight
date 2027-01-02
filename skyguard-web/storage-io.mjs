@@ -36,8 +36,69 @@ export const IOS_LEGACY_KEY_MAP = Object.freeze({
   skyobs_trip_events_v1: STORAGE_KEYS.TRIP_EVENTS,
 })
 export const IOS_HYDRATED_SENTINEL = 'skyobs.ios.hydrated.v1'
+export const IOS_HYDRATED_CATEGORIES_KEY = 'skyobs.ios.hydrated.categories.v1'
+export const IOS_RECOVERY_SNAPSHOT_PREFIX = 'skyobs.ios.recovery.'
+export const IOS_UI_SETTING_KEYS = Object.freeze(new Set([
+  STORAGE_KEYS.LANG,
+  STORAGE_KEYS.THEME,
+  STORAGE_KEYS.SHAPE,
+  STORAGE_KEYS.MODULES,
+  STORAGE_KEYS.DISABLED_SOURCES,
+  STORAGE_KEYS.SKYLINK_BUDGET,
+  STORAGE_KEYS.VFMCP_BUDGET,
+  STORAGE_KEYS.IOS_REMINDERS,
+]))
 export const MAX_PREF_MIRROR_BYTES = 512 * 1024
 const IOS_DOCS_DIR = 'skyobs-trip-docs'
+
+function isIosFullyHydrated(ls) {
+  try {
+    return ls?.getItem?.(IOS_HYDRATED_SENTINEL) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function readHydratedIosCategories(ls) {
+  try {
+    const raw = ls?.getItem?.(IOS_HYDRATED_CATEGORIES_KEY)
+    if (!raw) return new Set()
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) return new Set(parsed.filter(k => typeof k === 'string'))
+    if (parsed && typeof parsed === 'object') return new Set(Object.keys(parsed).filter(k => parsed[k]))
+    return new Set()
+  } catch {
+    return new Set()
+  }
+}
+
+function writeHydratedIosCategories(ls, set) {
+  try {
+    const serialized = JSON.stringify([...set])
+    ls?.setItem?.(IOS_HYDRATED_CATEGORIES_KEY, serialized)
+    return ls?.getItem?.(IOS_HYDRATED_CATEGORIES_KEY) === serialized
+  } catch {
+    return false
+  }
+}
+
+function legacyKeyForCanonical(canonicalKey) {
+  for (const [legacyKey, target] of Object.entries(IOS_LEGACY_KEY_MAP)) {
+    if (target === canonicalKey) return legacyKey
+  }
+  return null
+}
+
+async function verifiedPrefSet(prefs, key, value) {
+  if (!prefs?.set || !prefs?.get) return false
+  try {
+    await prefs.set({ key, value })
+    const back = await prefs.get({ key })
+    return back?.value === value
+  } catch {
+    return false
+  }
+}
 
 export function isNativeIos(doc = globalThis.document, win = globalThis.window) {
   return Boolean(doc?.documentElement?.dataset?.platform === 'ios' || win?.Capacitor?.isNativePlatform?.())
@@ -139,9 +200,12 @@ export function writeLocalItem(key, value, storage = globalThis.localStorage, wi
     return { ok: false, reason: classifyStorageError(err), error: err }
   }
   try {
-    if (isNativeIos(globalThis.document, win) && key !== IOS_HYDRATED_SENTINEL) {
-      try { storage.setItem(IOS_HYDRATED_SENTINEL, '1') } catch {}
-      mirrorIosStorage(key, text, win)
+    // F05: Never mark hydration complete from an ordinary or early writeLocalItem call.
+    // Only mirror back to Preferences once the app (or this specific category) is hydrated.
+    if (isNativeIos(globalThis.document, win) && key !== IOS_HYDRATED_SENTINEL && key !== IOS_HYDRATED_CATEGORIES_KEY) {
+      if (isIosFullyHydrated(storage) || readHydratedIosCategories(storage).has(key)) {
+        mirrorIosStorage(key, text, win)
+      }
     }
   } catch {}
   return { ok: true, reason: null, error: null }
@@ -157,9 +221,11 @@ export function removeLocalItem(key, storage = globalThis.localStorage, win = gl
     return { ok: false, reason: classifyStorageError(err), error: err }
   }
   try {
-    if (isNativeIos(globalThis.document, win) && key !== IOS_HYDRATED_SENTINEL) {
-      try { storage.setItem(IOS_HYDRATED_SENTINEL, '1') } catch {}
-      mirrorIosStorage(key, null, win)
+    // F05: Never mark hydration complete and never remove unhydrated native Preferences copies.
+    if (isNativeIos(globalThis.document, win) && key !== IOS_HYDRATED_SENTINEL && key !== IOS_HYDRATED_CATEGORIES_KEY) {
+      if (isIosFullyHydrated(storage) || readHydratedIosCategories(storage).has(key)) {
+        mirrorIosStorage(key, null, win)
+      }
     }
   } catch {}
   return { ok: true, reason: null, error: null }
@@ -190,12 +256,18 @@ export async function syncAllIosStorageToPreferences(win = globalThis.window, do
   const prefs = capPlugins(win)?.Preferences
   const ls = win?.localStorage
   if (!prefs?.set || !ls) return false
+  const fullyHydrated = isIosFullyHydrated(ls)
+  const hydratedCats = readHydratedIosCategories(ls)
   for (const key of IOS_MIRROR_KEYS) {
+    const keyHydrated = fullyHydrated || hydratedCats.has(key)
     try {
       const val = ls.getItem(key)
       if (val == null) {
-        await prefs.remove?.({ key })?.catch?.(() => {})
-      } else if (val.length <= MAX_PREF_MIRROR_BYTES) {
+        // F04/F05: Never delete an unhydrated category from Preferences on background sync.
+        if (keyHydrated) {
+          await prefs.remove?.({ key })?.catch?.(() => {})
+        }
+      } else if (keyHydrated && val.length <= MAX_PREF_MIRROR_BYTES) {
         await prefs.set({ key, value: val })?.catch?.(() => {})
       }
     } catch {}
@@ -204,91 +276,185 @@ export async function syncAllIosStorageToPreferences(win = globalThis.window, do
 }
 
 /**
- * Restore mirrored iOS Preferences back to WebView localStorage ONLY when WebView storage
- * was cleared (evicted) or migrating legacy Build #6 keys.
- * Guarantees:
- * - Intact WebView storage is NEVER overwritten by stale Preferences.
- * - Deleted records/keys are NEVER resurrected.
- * - Legacy `skyobs_trip_events_v1` is migrated seamlessly into `skyobs.tripEvents.v1`.
+ * Restore mirrored iOS Preferences back to WebView localStorage safely per category.
+ * Guarantees (F04, F05, F06, F11):
+ * - A single UI setting (e.g. theme) in WebView NEVER counts as full hydration and NEVER deletes native user data.
+ * - Partial write failures leave IOS_HYDRATED_SENTINEL unset so only failed/pending categories retry on next launch,
+ *   and background sync NEVER deletes unhydrated categories from Preferences.
+ * - Legacy keys (skyobs_trip_events_v1) are deleted ONLY after verified read-back of both canonical Preferences and localStorage.
+ * - Ambiguous pre-sentinel local+native conflicts preserve the native copy under IOS_RECOVERY_SNAPSHOT_PREFIX + key before touching anything.
+ * - Intact hydrated WebView storage is NEVER overwritten and intentional deletions/empty lists are NEVER resurrected.
  */
 export async function restoreIosMirroredStorage(doc = globalThis.document, win = globalThis.window) {
-  if (!isNativeIos(doc, win)) return { restored: false, restoredKeys: [], migratedLegacy: false }
+  const emptyResult = {
+    restored: false,
+    completed: false,
+    restoredKeys: [],
+    failedKeys: [],
+    migratedLegacy: false,
+    preservedBackups: [],
+  }
+  if (!isNativeIos(doc, win)) return emptyResult
   const prefs = capPlugins(win)?.Preferences
   const ls = win?.localStorage
-  if (!prefs?.get || !ls) return { restored: false, restoredKeys: [], migratedLegacy: false }
+  if (!prefs?.get || !ls) return emptyResult
 
   let hydrated = false
-  let hasAnyLocal = false
+  let hydratedCats
   try {
-    hydrated = ls.getItem(IOS_HYDRATED_SENTINEL) === '1'
-    hasAnyLocal = IOS_MIRROR_KEYS.some(k => ls.getItem(k) != null)
+    hydrated = isIosFullyHydrated(ls)
+    hydratedCats = readHydratedIosCategories(ls)
   } catch {
-    return { restored: false, restoredKeys: [], migratedLegacy: false }
+    return emptyResult
   }
 
   const restoredKeys = []
+  const failedKeys = []
+  const preservedBackups = []
   let migratedLegacy = false
 
-  // Case 1: WebView storage is already hydrated and intact — never overwrite or resurrect deleted items.
+  // Case 1 (F11): WebView storage is already completely hydrated and intact — never overwrite or resurrect deleted items.
   if (hydrated) {
-    // Still clean up any stray legacy key in Preferences if present.
-    for (const legacyKey of Object.keys(IOS_LEGACY_KEY_MAP)) {
-      try { await prefs.remove?.({ key: legacyKey })?.catch?.(() => {}) } catch {}
-    }
-    return { restored: false, restoredKeys, migratedLegacy: false }
-  }
-
-  // Case 2: Upgrade from pre-sentinel build where localStorage already has user data.
-  // Never overwrite existing keys; only migrate legacy `skyobs_trip_events_v1` if new key is absent.
-  if (hasAnyLocal) {
     for (const [legacyKey, canonicalKey] of Object.entries(IOS_LEGACY_KEY_MAP)) {
       try {
-        if (ls.getItem(canonicalKey) == null) {
-          const fromCanon = await prefs.get({ key: canonicalKey })
-          const fromLegacy = fromCanon?.value ? null : await prefs.get({ key: legacyKey })
-          const recovered = fromCanon?.value || fromLegacy?.value || null
-          if (recovered) {
-            ls.setItem(canonicalKey, recovered)
-            restoredKeys.push(canonicalKey)
-            if (fromLegacy?.value) {
-              migratedLegacy = true
-              await prefs.set?.({ key: canonicalKey, value: recovered })?.catch?.(() => {})
-            }
-          }
+        const legacyVal = (await prefs.get({ key: legacyKey }))?.value ?? null
+        if (legacyVal == null) continue
+        // Only remove stray legacy key if canonical destination is already confirmed present.
+        const canonLocal = ls.getItem(canonicalKey)
+        const canonNative = (await prefs.get({ key: canonicalKey }))?.value ?? null
+        if (canonLocal != null || canonNative != null) {
+          await prefs.remove?.({ key: legacyKey })?.catch?.(() => {})
         }
-        await prefs.remove?.({ key: legacyKey })?.catch?.(() => {})
       } catch {}
     }
-    await syncAllIosStorageToPreferences(win, doc)
-    try { ls.setItem(IOS_HYDRATED_SENTINEL, '1') } catch {}
-    return { restored: restoredKeys.length > 0, restoredKeys, migratedLegacy }
+    return { restored: false, completed: true, restoredKeys, failedKeys, migratedLegacy: false, preservedBackups }
   }
 
-  // Case 3: WebView localStorage is empty (cold start after iOS storage eviction or fresh install).
+  // Case 2 (F04/F05/F06/F11): Reconcile every category individually without destructive reverse-sync.
   for (const key of IOS_MIRROR_KEYS) {
+    if (hydratedCats.has(key)) continue
+    let localVal
     try {
-      let val = (await prefs.get({ key }))?.value ?? null
-      if (val == null) {
-        for (const [legacyKey, canonicalKey] of Object.entries(IOS_LEGACY_KEY_MAP)) {
-          if (canonicalKey === key) {
-            const legacyRes = await prefs.get({ key: legacyKey })
-            if (legacyRes?.value != null) {
-              val = legacyRes.value
-              migratedLegacy = true
-              await prefs.set?.({ key: canonicalKey, value: val })?.catch?.(() => {})
-              await prefs.remove?.({ key: legacyKey })?.catch?.(() => {})
-            }
-          }
+      localVal = ls.getItem(key)
+    } catch {
+      failedKeys.push(key)
+      continue
+    }
+
+    let nativeVal = null
+    try {
+      nativeVal = (await prefs.get({ key }))?.value ?? null
+    } catch {
+      failedKeys.push(key)
+      continue
+    }
+
+    const legacyKey = legacyKeyForCanonical(key)
+    let legacyVal = null
+    if (legacyKey) {
+      try {
+        legacyVal = (await prefs.get({ key: legacyKey }))?.value ?? null
+      } catch {
+        failedKeys.push(key)
+        continue
+      }
+    }
+
+    // Subcase 2A: Missing locally -> restore from native Preferences (or legacy alias).
+    if (localVal == null) {
+      const fromLegacy = nativeVal == null && legacyVal != null
+      const recovered = nativeVal != null ? nativeVal : legacyVal
+      if (recovered == null) {
+        hydratedCats.add(key)
+        writeHydratedIosCategories(ls, hydratedCats)
+        continue
+      }
+
+      // F06: When migrating a legacy key, write AND verify read-back of canonical Preferences BEFORE local/cleanup.
+      if (fromLegacy) {
+        const nativeVerified = await verifiedPrefSet(prefs, key, recovered)
+        if (!nativeVerified) {
+          failedKeys.push(key)
+          continue
         }
       }
-      if (val != null) {
-        ls.setItem(key, val)
-        restoredKeys.push(key)
+
+      // F05: Write AND verify read-back of localStorage before marking category complete or cleaning legacy.
+      let localVerified = false
+      try {
+        ls.setItem(key, recovered)
+        localVerified = ls.getItem(key) === recovered
+      } catch {
+        localVerified = false
       }
-    } catch {}
+      if (!localVerified) {
+        failedKeys.push(key)
+        continue
+      }
+
+      if (legacyKey && legacyVal != null) {
+        try {
+          await prefs.remove?.({ key: legacyKey })
+        } catch {}
+        migratedLegacy = true
+      }
+
+      restoredKeys.push(key)
+      hydratedCats.add(key)
+      writeHydratedIosCategories(ls, hydratedCats)
+      continue
+    }
+
+    // Subcase 2B: Present locally before hydration completed (e.g., theme-only or pre-sentinel upgrade).
+    // Never overwrite local data and never delete other categories from Preferences!
+    const existingBackup = nativeVal != null ? nativeVal : legacyVal
+    if (existingBackup != null && existingBackup !== localVal && !IOS_UI_SETTING_KEYS.has(key)) {
+      // Preserve last good native backup separately before ever modifying canonical Preferences.
+      const snapKey = IOS_RECOVERY_SNAPSHOT_PREFIX + key
+      const snapOk = await verifiedPrefSet(prefs, snapKey, existingBackup)
+      if (!snapOk) {
+        failedKeys.push(key)
+        continue
+      }
+      preservedBackups.push(key)
+    }
+
+    if (legacyKey && legacyVal != null) {
+      if (nativeVal == null) {
+        const canonOk = await verifiedPrefSet(prefs, key, localVal)
+        if (!canonOk) {
+          failedKeys.push(key)
+          continue
+        }
+      }
+      try {
+        await prefs.remove?.({ key: legacyKey })
+      } catch {}
+      migratedLegacy = true
+    }
+
+    hydratedCats.add(key)
+    writeHydratedIosCategories(ls, hydratedCats)
   }
-  try { ls.setItem(IOS_HYDRATED_SENTINEL, '1') } catch {}
-  return { restored: restoredKeys.length > 0, restoredKeys, migratedLegacy }
+
+  let completed = failedKeys.length === 0
+  if (completed) {
+    try {
+      ls.setItem(IOS_HYDRATED_SENTINEL, '1')
+      if (ls.getItem(IOS_HYDRATED_SENTINEL) !== '1') completed = false
+    } catch {
+      completed = false
+    }
+  }
+
+  return {
+    restored: restoredKeys.length > 0,
+    completed,
+    restoredKeys,
+    failedKeys,
+    migratedLegacy,
+    preservedBackups,
+  }
 }
 
 // --- iOS Filesystem mirror for IndexedDB offline booking attachments (Directory.Data, NEVER Preferences) ---

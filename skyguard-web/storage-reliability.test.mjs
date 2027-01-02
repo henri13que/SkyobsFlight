@@ -4,6 +4,8 @@ import {
   STORAGE_KEYS,
   IOS_MIRROR_KEYS,
   IOS_HYDRATED_SENTINEL,
+  IOS_HYDRATED_CATEGORIES_KEY,
+  IOS_RECOVERY_SNAPSHOT_PREFIX,
   MAX_PREF_MIRROR_BYTES,
   classifyStorageError,
   storageErrorMessage,
@@ -350,5 +352,168 @@ test('storage error messages and retry/backup actions are localized across all 1
       assert.notEqual(r, retryEn, `Untranslated Retry for ${lang}`)
       assert.notEqual(b, backupEn, `Untranslated Create backup for ${lang}`)
     }
+  }
+})
+
+// =========================================================================
+// Wave F — F04 + F05 + F06 + F11: Non-destructive per-category iOS restore,
+// safe early writes, partial-failure retry & verify-before-delete legacy keys
+// =========================================================================
+
+test('Wave F (F04 + F05 + F06 + F11): iOS restore protects native backups across theme-only state, early writes, partial quota failure, background sync, and legacy migration failure', async () => {
+  const { HISTORY: H, PASSES: P, THEME: T, TRIP_EVENTS: E } = STORAGE_KEYS
+  const legacyKey = 'skyobs_trip_events_v1'
+  const sampleHistory = JSON.stringify([{ day: '2026-12-31', from: 'JFK', to: 'IST', number: 'TK2' }])
+  const samplePasses = JSON.stringify([{ id: 'p1', number: 'TK2', from: 'JFK', to: 'IST' }])
+  const sampleEvents = JSON.stringify([{ id: 'ev1', kind: 'hotel', title: 'Grand', startDate: '2027-01-01' }])
+  const doc = { documentElement: { dataset: { platform: 'ios' } } }
+
+  function makeFailingIosFixture(local = {}, native = {}) {
+    const lsMap = new Map(Object.entries(local))
+    const prefsMap = new Map(Object.entries(native))
+    const state = { lsMap, prefsMap, failLocal: null, failNative: null }
+    const ls = {
+      getItem: k => lsMap.has(k) ? lsMap.get(k) : null,
+      setItem: (k, v) => {
+        if (state.failLocal === k) {
+          const err = new Error('Storage quota exceeded')
+          err.name = 'QuotaExceededError'
+          throw err
+        }
+        lsMap.set(String(k), String(v))
+      },
+      removeItem: k => lsMap.delete(String(k)),
+      clear: () => lsMap.clear(),
+    }
+    const Preferences = {
+      get: async ({ key }) => ({ value: prefsMap.has(key) ? prefsMap.get(key) : null }),
+      set: async ({ key, value }) => {
+        if (state.failNative === key) throw new Error('native write error')
+        prefsMap.set(String(key), String(value))
+      },
+      remove: async ({ key }) => {
+        prefsMap.delete(String(key))
+      },
+    }
+    const win = {
+      localStorage: ls,
+      Capacitor: { isNativePlatform: () => true, Plugins: { Preferences } },
+    }
+    return {
+      state,
+      ls,
+      lsMap,
+      prefsMap,
+      win,
+      restore: () => restoreIosMirroredStorage(doc, win),
+      sync: () => syncAllIosStorageToPreferences(win, doc),
+    }
+  }
+
+  const prevDoc = globalThis.document
+  try {
+    globalThis.document = doc
+
+    // 1. F04: Theme-only WebView MUST restore native History & Passes and NEVER delete them from Preferences
+    const f04 = makeFailingIosFixture({ [T]: 'dark' }, { [H]: sampleHistory, [P]: samplePasses })
+    const r04 = await f04.restore()
+    assert.equal(r04.completed, true)
+    assert.equal(r04.restored, true)
+    assert.equal(f04.lsMap.get(T), 'dark')
+    assert.equal(f04.lsMap.get(H), sampleHistory)
+    assert.equal(f04.lsMap.get(P), samplePasses)
+    assert.equal(f04.prefsMap.get(H), sampleHistory)
+    assert.equal(f04.prefsMap.get(P), samplePasses)
+    assert.equal(f04.lsMap.get(IOS_HYDRATED_SENTINEL), '1')
+
+    // 1b. F04 ambiguous upgrade (local history differs from native history before sentinel): preserves native snapshot separately!
+    const localNewer = JSON.stringify([{ day: '2027-01-02', from: 'IST', to: 'BEG', number: 'TK1081' }])
+    const f04Amb = makeFailingIosFixture({ [H]: localNewer }, { [H]: sampleHistory, [P]: samplePasses })
+    const r04Amb = await f04Amb.restore()
+    assert.equal(r04Amb.completed, true)
+    assert.equal(f04Amb.lsMap.get(H), localNewer, 'Must keep local history intact')
+    assert.equal(f04Amb.lsMap.get(P), samplePasses, 'Must still restore missing passes')
+    assert.equal(f04Amb.prefsMap.get(IOS_RECOVERY_SNAPSHOT_PREFIX + H), sampleHistory, 'Must preserve differing native backup separately')
+    assert.deepEqual(r04Amb.preservedBackups, [H])
+
+    // 2. F05a: Early writeLocalItem on unrelated key (or UI setting) BEFORE restore MUST NOT set sentinel or block restore
+    const f05Early = makeFailingIosFixture({}, { [H]: sampleHistory })
+    const wEarly = writeLocalItem('unrelated-temp-key', '1', f05Early.ls, f05Early.win)
+    assert.equal(wEarly.ok, true)
+    assert.equal(f05Early.lsMap.has(IOS_HYDRATED_SENTINEL), false, 'Early write must NEVER set hydration sentinel')
+    const r05Early = await f05Early.restore()
+    assert.equal(r05Early.completed, true)
+    assert.equal(f05Early.lsMap.get(H), sampleHistory, 'History must still restore after early unrelated write')
+    assert.equal(f05Early.lsMap.get(IOS_HYDRATED_SENTINEL), '1')
+
+    // 3. F05b: Partial restore failure (PASSES fails quota) -> sentinel NOT set, background sync preserves PASSES in Preferences, retry completes!
+    const f05Partial = makeFailingIosFixture({}, { [H]: sampleHistory, [P]: samplePasses })
+    f05Partial.state.failLocal = P
+    const r05First = await f05Partial.restore()
+    assert.equal(r05First.completed, false)
+    assert.deepEqual(r05First.failedKeys, [P])
+    assert.equal(f05Partial.lsMap.has(IOS_HYDRATED_SENTINEL), false, 'Incomplete restore must NOT set sentinel')
+    assert.equal(f05Partial.lsMap.get(H), sampleHistory)
+    assert.equal(f05Partial.lsMap.has(P), false)
+
+    // Background sync while incomplete MUST NOT delete unhydrated PASSES from Preferences!
+    await f05Partial.sync()
+    assert.equal(f05Partial.prefsMap.get(P), samplePasses, 'Background sync must NOT delete unhydrated category from Preferences')
+
+    // User intentionally empties already-hydrated HISTORY before retry -> retry must NOT overwrite HISTORY, only recover PASSES!
+    f05Partial.lsMap.set(H, '[]')
+    f05Partial.state.failLocal = null
+    const r05Retry = await f05Partial.restore()
+    assert.equal(r05Retry.completed, true)
+    assert.deepEqual(r05Retry.failedKeys, [])
+    assert.equal(f05Partial.lsMap.get(P), samplePasses, 'Retry must recover previously failed PASSES')
+    assert.equal(f05Partial.lsMap.get(H), '[]', 'Retry must NOT overwrite already-hydrated category')
+    assert.equal(f05Partial.lsMap.get(IOS_HYDRATED_SENTINEL), '1')
+
+    await f05Partial.sync()
+    assert.equal(f05Partial.prefsMap.get(P), samplePasses)
+    assert.equal(f05Partial.prefsMap.get(H), '[]')
+
+    // 4. F06: Legacy skyobs_trip_events_v1 MUST NOT be deleted when canonical native OR local write fails
+    const f06Both = makeFailingIosFixture({}, { [legacyKey]: sampleEvents })
+    f06Both.state.failNative = E
+    f06Both.state.failLocal = E
+    const r06Both = await f06Both.restore()
+    assert.equal(r06Both.migratedLegacy, false, 'Must NOT report migratedLegacy when canonical write fails')
+    assert.equal(r06Both.completed, false)
+    assert.equal(f06Both.prefsMap.get(legacyKey), sampleEvents, 'Legacy key must stay intact after write failure')
+    assert.equal(f06Both.lsMap.has(IOS_HYDRATED_SENTINEL), false)
+
+    // Native succeeds, local fails -> STILL must keep legacyKey until local is also verified!
+    f06Both.state.failNative = null
+    const r06LocalFail = await f06Both.restore()
+    assert.equal(r06LocalFail.migratedLegacy, false)
+    assert.equal(f06Both.prefsMap.get(legacyKey), sampleEvents, 'Legacy key must stay intact when local write fails')
+
+    // Both succeed -> verified read-back completes migration and cleans legacy key
+    f06Both.state.failLocal = null
+    const r06Ok = await f06Both.restore()
+    assert.equal(r06Ok.completed, true)
+    assert.equal(r06Ok.migratedLegacy, true)
+    assert.equal(f06Both.prefsMap.has(legacyKey), false)
+    assert.equal(f06Both.prefsMap.get(E), sampleEvents)
+    assert.equal(f06Both.lsMap.get(E), sampleEvents)
+
+    // 5. F11 positive controls & two restarts: healthy cold start + intentional empty preserved across 2 restarts
+    const f11Healthy = makeFailingIosFixture({}, { [legacyKey]: sampleEvents, [H]: sampleHistory })
+    const r11a = await f11Healthy.restore()
+    assert.equal(r11a.completed, true)
+    assert.equal(f11Healthy.lsMap.get(E), sampleEvents)
+    assert.equal(f11Healthy.lsMap.get(H), sampleHistory)
+    // Two restarts with intentional empty history stay empty
+    f11Healthy.lsMap.set(H, '[]')
+    for (let restart = 1; restart <= 2; restart++) {
+      const rr = await f11Healthy.restore()
+      assert.equal(rr.restored, false)
+      assert.equal(f11Healthy.lsMap.get(H), '[]', `Intentional empty must stay empty on restart #${restart}`)
+    }
+    assert.equal(typeof IOS_HYDRATED_CATEGORIES_KEY, 'string')
+  } finally {
+    globalThis.document = prevDoc
   }
 })
