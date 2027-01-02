@@ -48,7 +48,7 @@ object TravelWalletStore {
         val stored = decodeStored(raw, TravelWalletItem::class.java, gson) { item ->
             item.takeIf { it.id.isNotBlank() && it.title.isNotBlank() }
         }
-        DamagedRecords.keep(prefs, "travel_wallet", stored.damaged)
+        DamagedRecords.keep(prefs, "travel_wallet", stored.damaged, rawOriginal = raw)
         return stored.rows.sortedByDescending { it.addedAt }
     }
 
@@ -85,7 +85,17 @@ object TravelWalletStore {
     }
 
     private fun persist(context: Context, items: List<TravelWalletItem>) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_ITEMS, null)
+        if (raw != null) {
+            val stored = decodeStored(raw, TravelWalletItem::class.java, gson) { item ->
+                item.takeIf { it.id.isNotBlank() && it.title.isNotBlank() }
+            }
+            if (!DamagedRecords.keep(prefs, "travel_wallet", stored.damaged, rawOriginal = raw).kept) {
+                return
+            }
+        }
+        prefs.edit {
             putString(KEY_ITEMS, gson.toJson(items))
         }
     }

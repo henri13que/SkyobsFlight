@@ -62,17 +62,57 @@ export function salvage(text,accept){
   }
   return {rows,damaged}
 }
+export const DAMAGED_PREVIEW_LIMIT = 50
 const damagedKey=key=>key+'-damaged'
+const damagedRawKey=key=>key+'-damaged-raw'
 export function damagedRecords(key,storage=globalThis.localStorage){
   try{const list=JSON.parse(storage.getItem(damagedKey(key))||'[]');return Array.isArray(list)?list:[]}catch{return []}
 }
+export function damagedRawSnapshots(key,storage=globalThis.localStorage){
+  try{const list=JSON.parse(storage.getItem(damagedRawKey(key))||'[]');return Array.isArray(list)?list:[]}catch{return []}
+}
 export function readStored(key,accept,storage=globalThis.localStorage){
   let text
-  try{text=storage.getItem(key)}catch{return {rows:[],damaged:[],kept:false}}
+  try{text=storage.getItem(key)}catch{return {rows:[],damaged:[],kept:false,overflow:false,totalDamaged:0,rawPreserved:false}}
   const result=salvage(text,accept)
-  if(!result.damaged.length)return {...result,kept:true}
+  if(!result.damaged.length)return {...result,kept:true,overflow:false,totalDamaged:0,rawPreserved:false}
   const before=damagedRecords(key,storage)
-  const next=[...before,...result.damaged.filter((x,i,all)=>!before.includes(x)&&all.indexOf(x)===i)].slice(0,50)
-  try{storage.setItem(damagedKey(key),JSON.stringify(next));return {...result,kept:true}}
-  catch{return {...result,kept:false}}
+  const uniqueIncoming=result.damaged.filter((x,i,all)=>!before.includes(x)&&all.indexOf(x)===i)
+  const allUnique=[...before,...uniqueIncoming]
+  const overflow=allUnique.length>DAMAGED_PREVIEW_LIMIT
+  const preview=allUnique.slice(0,DAMAGED_PREVIEW_LIMIT)
+  let previewSaved=false
+  try{
+    storage.setItem(damagedKey(key),JSON.stringify(preview))
+    previewSaved=true
+  }catch{
+    return {...result,kept:false,overflow,totalDamaged:allUnique.length,rawPreserved:false}
+  }
+  if(overflow){
+    // F09: Keep UI list capped at 50, preserve full raw original separately, and refuse automatic overwrite
+    // (kept: false) so items beyond #50 are never silently dropped until exported locally.
+    let rawPreserved=false
+    try{
+      const prevRaw=damagedRawSnapshots(key,storage)
+      const nextRaw=text!=null&&!prevRaw.includes(text)?[...prevRaw,text]:prevRaw
+      storage.setItem(damagedRawKey(key),JSON.stringify(nextRaw))
+      rawPreserved=true
+    }catch{
+      rawPreserved=false
+    }
+    return {...result,kept:false,overflow:true,totalDamaged:allUnique.length,rawPreserved}
+  }
+  return {...result,kept:previewSaved,overflow:false,totalDamaged:allUnique.length,rawPreserved:false}
+}
+
+export function canSafelyOverwriteStored(key,accept,storage=globalThis.localStorage){
+  const res=readStored(key,accept,storage)
+  if(res.kept)return {ok:true,reason:null,overflow:false,damagedCount:res.damaged.length,totalDamaged:res.totalDamaged||0}
+  return {
+    ok:false,
+    reason:res.overflow?'damaged_overflow':'damaged_unprotected',
+    overflow:Boolean(res.overflow),
+    damagedCount:res.damaged.length,
+    totalDamaged:res.totalDamaged||res.damaged.length,
+  }
 }

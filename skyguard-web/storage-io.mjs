@@ -161,6 +161,18 @@ export function storageErrorMessage(reason, lang = getWebLang()) {
         'Could not save the attachment on this device.',
         lang,
       )
+    case 'damaged_unprotected':
+      return tr(
+        'Не удалось сохранить резервную копию повреждённых записей. Сохранение остановлено, чтобы не потерять данные — сделайте локальный экспорт в Настройках.',
+        'Could not save a backup copy of unreadable records. Saving was paused to prevent data loss — export a local backup in Settings.',
+        lang,
+      )
+    case 'damaged_overflow':
+      return tr(
+        'Накопилось больше 50 повреждённых записей. Перезапись остановлена, чтобы не потерять остаток — сохраните локальную копию в Настройках.',
+        'More than 50 unreadable records were found. Overwriting was paused to keep the rest safe — export a local backup in Settings.',
+        lang,
+      )
     default:
       return tr(
         'Не удалось сохранить изменения. Данные не изменены.',

@@ -14,6 +14,7 @@ import {
   deleteIosTripDoc,
   downloadOrShareFile,
 } from './storage-io.mjs'
+import { readStored, canSafelyOverwriteStored } from './model.mjs'
 
 export const TRIP_EVENTS_STORAGE_KEY = STORAGE_KEYS.TRIP_EVENTS
 const TRIP_DOCS_DB = 'skyobs_trip_docs_v1'
@@ -329,26 +330,25 @@ function makeId() {
   return 'te_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9)
 }
 
-export function loadTripEvents() {
-  try {
-    const raw = localStorage.getItem(TRIP_EVENTS_STORAGE_KEY)
-    const list = raw ? JSON.parse(raw) : []
-    return Array.isArray(list) ? list.map(sanitizeTripEvent).filter(Boolean).sort((a, b) => sortKey(a).localeCompare(sortKey(b))) : []
-  } catch {
-    return []
-  }
+export function loadTripEvents(storage = globalThis.localStorage) {
+  return readStored(TRIP_EVENTS_STORAGE_KEY, sanitizeTripEvent, storage).rows
+    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
 }
 
-export function saveTripEventsResult(items) {
+export function saveTripEventsResult(items, storage = globalThis.localStorage, win = globalThis.window) {
+  const guard = canSafelyOverwriteStored(TRIP_EVENTS_STORAGE_KEY, sanitizeTripEvent, storage)
+  if (!guard.ok) {
+    return { ok: false, items: loadTripEvents(storage), reason: guard.reason, error: Error(guard.reason) }
+  }
   const clean = (Array.isArray(items) ? items : [])
     .map(sanitizeTripEvent)
     .filter(Boolean)
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
-  const res = writeLocalItem(TRIP_EVENTS_STORAGE_KEY, JSON.stringify(clean))
+  const res = writeLocalItem(TRIP_EVENTS_STORAGE_KEY, JSON.stringify(clean), storage, win)
   if (!res.ok) {
-    return { ok: false, items: loadTripEvents(), reason: res.reason, error: res.error }
+    return { ok: false, items: loadTripEvents(storage), reason: res.reason, error: res.error }
   }
-  try { globalThis.window?.dispatchEvent?.(new CustomEvent('skyobs-trip-events-changed', { detail: { count: clean.length } })) } catch {}
+  try { win?.dispatchEvent?.(new CustomEvent('skyobs-trip-events-changed', { detail: { count: clean.length } })) } catch {}
   return { ok: true, items: clean, reason: null, error: null }
 }
 

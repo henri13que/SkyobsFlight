@@ -104,7 +104,7 @@ object BaggageStore {
         val stored = decodeStored(raw, BaggageItem::class.java, gson) { item ->
             item.takeIf { it.id.isNotBlank() && it.passId.isNotBlank() }?.normalized()
         }
-        DamagedRecords.keep(prefs, "baggage", stored.damaged)
+        DamagedRecords.keep(prefs, "baggage", stored.damaged, rawOriginal = raw)
         return stored.rows
     }
 
@@ -112,11 +112,21 @@ object BaggageStore {
         loadAll(context).filter { it.passId == passId }
 
     fun saveAll(context: Context, items: List<BaggageItem>): List<BaggageItem> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_ITEMS, null)
+        if (raw != null) {
+            val stored = decodeStored(raw, BaggageItem::class.java, gson) { item ->
+                item.takeIf { it.id.isNotBlank() && it.passId.isNotBlank() }?.normalized()
+            }
+            if (!DamagedRecords.keep(prefs, "baggage", stored.damaged, rawOriginal = raw).kept) {
+                return stored.rows
+            }
+        }
         val clean = items
             .filter { it.id.isNotBlank() && it.passId.isNotBlank() }
             .distinctBy(BaggageItem::id)
             .map(BaggageItem::normalized)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+        prefs.edit {
             putString(KEY_ITEMS, gson.toJson(clean))
         }
         return clean

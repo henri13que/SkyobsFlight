@@ -61,7 +61,7 @@ import {setupJournal} from './journal.mjs'
 import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {insightText,insightStatusLabel,formatPlanBClientMessage,skyLinkFeedback,createPersonalClient,explain,providerLabels,skyLinkStage,skyLinkAvailable,skyLinkAttempt,vfMcpAvailable} from './api-client.mjs'
-import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
+import {calendar,flight,timeline,shareText,readStored,damagedRecords,damagedRawSnapshots} from './model.mjs'
 import {identifyLegs,applyAsyncFlightPatch,buildPassFlightRow,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts,matchFlightCandidate,hasConfirmedDeparture} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
@@ -3230,16 +3230,17 @@ function setupSettingsHub(){
     st.hidden=!display
   }
   const readArr=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[]}catch{return []}}
-  const damagedKeys=[store,'skyobs-history-1',PASS_STORE,BAGGAGE_STORAGE_KEY]
+  const damagedKeys=[store,'skyobs-history-1',PASS_STORE,BAGGAGE_STORAGE_KEY,STORAGE_KEYS.TRIP_EVENTS,STORAGE_KEYS.LOUNGE_CARDS,STORAGE_KEYS.TRAVEL_WALLET,STORAGE_KEYS.TICKETS]
   const refreshDamaged=()=>{
     const lost=Object.fromEntries(damagedKeys.map(k=>[k,damagedRecords(k)]).filter(([,list])=>list.length))
+    const rawLost=Object.fromEntries(damagedKeys.map(k=>[k+'-raw',damagedRawSnapshots(k)]).filter(([,list])=>list.length))
     const count=Object.values(lost).flat().length,card=$('#dhDamaged')
     if(!card)return
-    card.hidden=!count
-    $('#dhDamagedCount').textContent=tr('Не удалось прочитать записей: ','Records that could not be read: ')+count
+    card.hidden=!count&&!Object.keys(rawLost).length
+    $('#dhDamagedCount').textContent=tr('Не удалось прочитать записей: ','Records that could not be read: ')+(Object.keys(rawLost).length?count+'+':count)
     $('#dhDamagedSave').textContent=tr('Скачать файл','Download file')
     $('#dhDamagedSave').onclick=async()=>{
-      await downloadOrShareFile(JSON.stringify(lost,null,2),'skyobs-damaged.json','application/json')
+      await downloadOrShareFile(JSON.stringify({...lost,...rawLost},null,2),'skyobs-damaged.json','application/json')
     }
   }
   const refreshHubCounts=()=>{

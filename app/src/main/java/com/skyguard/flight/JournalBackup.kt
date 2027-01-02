@@ -234,10 +234,11 @@ internal fun loadStoredJournal(context: android.content.Context): List<JournalLe
         ?: context.getSharedPreferences("skyobs.personal", 0)
     val gson = Gson()
     val damaged = mutableListOf<String>()
-    val rows = prefs.getStringSet("journal", emptySet()).orEmpty().mapNotNull { json ->
+    val rawSet = prefs.getStringSet("journal", emptySet()).orEmpty()
+    val rows = rawSet.mapNotNull { json ->
         readJournalLeg(json, gson).also { if (it == null) damaged += json }
     }
-    DamagedRecords.keep(prefs, "journal", damaged)
+    DamagedRecords.keep(prefs, "journal", damaged, rawOriginal = if (damaged.isNotEmpty()) rawSet.joinToString(prefix = "[", postfix = "]") else null)
     return rows.sortedByDescending { it.day }
 }
 
@@ -245,6 +246,11 @@ internal fun saveStoredJournal(context: android.content.Context, rows: List<Jour
     val prefs = context.getSharedPreferences("skyguard_prefs", 0).takeIf { it.contains("journal") }
         ?: context.getSharedPreferences("skyobs.personal", 0)
     val gson = Gson()
+    val rawSet = prefs.getStringSet("journal", emptySet()).orEmpty()
+    val damaged = rawSet.filter { readJournalLeg(it, gson) == null }
+    if (damaged.isNotEmpty() && !DamagedRecords.keep(prefs, "journal", damaged, rawOriginal = rawSet.joinToString(prefix = "[", postfix = "]")).kept) {
+        return
+    }
     prefs.edit {
         putStringSet("journal", rows.map { gson.toJson(it) }.toSet())
     }

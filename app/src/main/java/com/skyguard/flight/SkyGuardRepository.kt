@@ -2977,11 +2977,19 @@ class SkyGuardRepository(context: Context) {
 
     // ---------------- Хранение ----------------
 
+    private val unprotectedDamagedKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    internal fun isWriteBlockedByDamaged(key: String): Boolean = key in unprotectedDamagedKeys
+
     /** A record that cannot be read is skipped and kept as text, so the next save does not erase it. */
     private fun <T : Any> readStored(key: String, type: Class<T>, accept: (T) -> T?): List<T> {
-        val json = prefs.getString(key, null) ?: return emptyList()
+        val json = prefs.getString(key, null) ?: run {
+            unprotectedDamagedKeys.remove(key)
+            return emptyList()
+        }
         val stored = decodeStored(json, type, gson, accept)
-        DamagedRecords.keep(prefs, key, stored.damaged)
+        val keepRes = DamagedRecords.keep(prefs, key, stored.damaged, rawOriginal = json)
+        if (keepRes.kept) unprotectedDamagedKeys.remove(key) else unprotectedDamagedKeys.add(key)
         return stored.rows
     }
 
@@ -3008,8 +3016,8 @@ class SkyGuardRepository(context: Context) {
             val active = getSavedFlights().map { it.copy(skyPath = null, skyAttempt = null) }
             val archived = getArchivedFlights().map { it.copy(skyPath = null, skyAttempt = null) }
             prefs.edit {
-                putString(KEY_FLIGHTS, gson.toJson(active))
-                putString(KEY_ARCHIVED_FLIGHTS, gson.toJson(archived))
+                if (!isWriteBlockedByDamaged(KEY_FLIGHTS)) putString(KEY_FLIGHTS, gson.toJson(active))
+                if (!isWriteBlockedByDamaged(KEY_ARCHIVED_FLIGHTS)) putString(KEY_ARCHIVED_FLIGHTS, gson.toJson(archived))
             }
         }
     }
@@ -3404,6 +3412,7 @@ class SkyGuardRepository(context: Context) {
         val result = withContext(Dispatchers.IO) {
             storeMutex.withLock {
                 val updated = transform(getSavedFlights())
+                if (isWriteBlockedByDamaged(KEY_FLIGHTS)) return@withLock updated
                 if (journalWrite != null) {
                     // One XML transaction for the journal, undo point and tracked plans.
                     val oldFlights = prefs.getString(KEY_FLIGHTS,null)
@@ -3427,7 +3436,7 @@ class SkyGuardRepository(context: Context) {
                 val (completed, active) = updated.partition { it.id in candidates }
                 prefs.edit {
                     putString(KEY_FLIGHTS, gson.toJson(active))
-                    if (completed.isNotEmpty()) {
+                    if (completed.isNotEmpty() && !isWriteBlockedByDamaged(KEY_ARCHIVED_FLIGHTS)) {
                         val additions = completed.map { flight ->
                             flight.copy(live = null, archivedByEstimate = true.takeIf {
                                 candidates[flight.id] == FlightArchiveReason.ESTIMATED
@@ -3535,6 +3544,7 @@ class SkyGuardRepository(context: Context) {
     private suspend fun updateBoardingPasses(transform: (List<BoardingPass>) -> List<BoardingPass>): List<BoardingPass> {
         val result = storeMutex.withLock {
             val updated = transform(getSavedBoardingPasses())
+            if (isWriteBlockedByDamaged(KEY_BOARDING_PASSES)) return@withLock updated
             prefs.edit { putString(KEY_BOARDING_PASSES, gson.toJson(updated)) }
             updated
         }

@@ -118,4 +118,80 @@ class ReliabilityTest {
         assertFalse(BackupReminder.due(BackupKind.entries, now + day, now))
         assertTrue(BackupReminder.due(BackupKind.entries, now, now))
     }
+
+    private fun memoryPrefs(failCommitKeys: Set<String> = emptySet()): android.content.SharedPreferences {
+        val map = linkedMapOf<String, Any?>()
+        return object : android.content.SharedPreferences {
+            override fun getAll(): MutableMap<String, *> = map.toMutableMap()
+            override fun getString(key: String?, defValue: String?): String? = map[key] as? String ?: defValue
+            @Suppress("UNCHECKED_CAST")
+            override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+                (map[key] as? Set<String>)?.toMutableSet() ?: defValues
+            override fun getInt(key: String?, defValue: Int): Int = map[key] as? Int ?: defValue
+            override fun getLong(key: String?, defValue: Long): Long = map[key] as? Long ?: defValue
+            override fun getFloat(key: String?, defValue: Float): Float = map[key] as? Float ?: defValue
+            override fun getBoolean(key: String?, defValue: Boolean): Boolean = map[key] as? Boolean ?: defValue
+            override fun contains(key: String?): Boolean = map.containsKey(key)
+            override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+            override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val pending = linkedMapOf<String, Any?>()
+                val removals = mutableSetOf<String>()
+                return object : android.content.SharedPreferences.Editor {
+                    override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+                    override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) pending[key] = values?.toSet() }
+                    override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+                    override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+                    override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+                    override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+                    override fun remove(key: String?) = apply { if (key != null) removals += key }
+                    override fun clear() = apply { map.clear() }
+                    override fun commit(): Boolean {
+                        if (pending.keys.any { it in failCommitKeys }) return false
+                        removals.forEach { map.remove(it) }
+                        map.putAll(pending)
+                        return true
+                    }
+                    override fun apply() { commit() }
+                }
+            }
+        }
+    }
+
+    @Test fun f08AndF09DamagedRecordsFailClosedOnCommitErrorAndOverflowBeyond50() {
+        // 1. F08: Commit failure on damaged_<key> returns kept = false so caller refuses overwrite
+        val failPrefs = memoryPrefs(failCommitKeys = setOf("damaged_flights"))
+        val failRes = DamagedRecords.keep(failPrefs, "flights", listOf("""{"bad":1}"""), rawOriginal = """[{"bad":1}]""")
+        assertFalse(failRes.kept)
+        assertFalse(failRes.overflow)
+
+        // 2. F09: 51 unique damaged records -> UI StringSet stays capped at 50, raw snapshot preserves full 51, kept = false!
+        val prefs = memoryPrefs()
+        val fiftyOne = (1..51).map { """{"i":$it}""" }
+        val raw51 = fiftyOne.joinToString(prefix = "[", postfix = "]")
+        val ovRes = DamagedRecords.keep(prefs, "flights", fiftyOne, rawOriginal = raw51)
+        assertFalse(ovRes.kept)
+        assertTrue(ovRes.overflow)
+        assertEquals(51, ovRes.totalUnique)
+        assertTrue(ovRes.rawPreserved)
+        assertEquals(50, prefs.getStringSet("damaged_flights", emptySet())!!.size)
+        assertTrue(prefs.getStringSet("damaged_raw_flights", emptySet())!!.contains(raw51))
+
+        // 3. F09: Pre-filled 50 damaged items + repeated already-saved item stays kept = true, while +1 new item overflows!
+        val prePrefs = memoryPrefs()
+        val fifty = (1..50).map { """{"p":$it}""" }
+        val ok50 = DamagedRecords.keep(prePrefs, "baggage", fifty)
+        assertTrue(ok50.kept)
+        assertFalse(ok50.overflow)
+
+        val rep = DamagedRecords.keep(prePrefs, "baggage", listOf("""{"p":1}"""))
+        assertTrue(rep.kept)
+        assertFalse(rep.overflow)
+
+        val plusOne = DamagedRecords.keep(prePrefs, "baggage", listOf("""{"p":51}"""), rawOriginal = """[{"p":51}]""")
+        assertFalse(plusOne.kept)
+        assertTrue(plusOne.overflow)
+        assertEquals(51, plusOne.totalUnique)
+        assertTrue(plusOne.rawPreserved)
+    }
 }
