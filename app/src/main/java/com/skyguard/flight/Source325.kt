@@ -26,6 +26,7 @@ internal fun TrackedFlight.landingAnchor(now: Long) = arrivalAnchor ?: sourceUtc
 
 internal fun TrackedFlight.needsArrivalDetails(now: Long): Boolean =
     hasLandedAtDestination(now) &&
+        (touchdownUtc != null || !statusSource.isNullOrBlank() || statusRaw.equals("landed", true)) &&
         (atGateUtc == null || arrival?.baggageBelt.isNullOrBlank() || arrival?.gate.isNullOrBlank()) &&
         landingAnchor(now)?.let { now - it in 0 until 2_100_000L } == true
 

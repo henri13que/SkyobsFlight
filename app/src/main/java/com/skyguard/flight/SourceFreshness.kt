@@ -47,6 +47,7 @@ internal fun statusErrorDetail(results: List<Pair<String, Fetch<*>?>>): String? 
 internal fun TrackedFlight.isSavedStatus(now: Long): Boolean {
     val received = statusUpdatedAt ?: return false
     if (statusIssue != null) return true
+    if (status?.isFinal == true) return false
     val interval = FlightPolling.intervalMillis(this, now) ?: return false
     return now - received >= interval
 }

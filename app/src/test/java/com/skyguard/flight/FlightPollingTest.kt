@@ -516,13 +516,12 @@ class FlightPollingTest {
         assertEquals(FlightStatus.ARRIVED, mergedAlt.status)
         assertEquals("SOF", mergedAlt.arrival?.iata)
 
-        // Grounded ADS-B completes diversion, stops radar & paid polling, and allows archive after 1h
+        // Grounded ADS-B completes diversion, stops radar tracking, and allows archive after 1h
         val groundedDiverted = diverted.copy(
             live = LiveTelemetry(42.69, 23.41, altitudeM = 0, speedKmh = 15, onGround = true, source = SOURCE_ADSB_LOL, fetchedAt = tNewer),
         )
         assertTrue(groundedDiverted.hasDivertedCompleted(now))
         assertNull(FlightPolling.nextOpenSky(groundedDiverted, FlightPollState(), now))
-        assertNull(FlightPolling.intervalMillis(groundedDiverted, now))
         assertTrue(flightArchiveCandidates(listOf(groundedDiverted), tNewer + 3_600_000L).containsKey("ju663-div"))
     }
 }

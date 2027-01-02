@@ -93,9 +93,7 @@ internal object FlightPolling {
     fun intervalMillis(flight: TrackedFlight, now: Long, manual: Boolean = false, economy: Boolean = Economy.on): Long? {
         if (flight.isDemo) return null
         if (flight.needsArrivalDetails(now)) return if (economy && !manual) 900_000L else 300_000L
-        if (flight.status == FlightStatus.CANCELED || flight.hasLandedAtDestination(now) ||
-            (flight.status == FlightStatus.DIVERTED && flight.hasDivertedCompleted(now))
-        ) return null
+        if (flight.status == FlightStatus.CANCELED || flight.hasLandedAtDestination(now)) return null
         val departure = flight.departure?.expectedInstant?.toEpochMilli()
         val arrival = flight.arrival?.expectedInstant?.toEpochMilli()
         if (manual) return MANUAL_COOLDOWN
