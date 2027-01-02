@@ -328,7 +328,7 @@ class JournalUpdateTest {
         val landed = TrackedFlight(id = "f1", flightNumber = "TK2", date = "2027-01-01", status = FlightStatus.ARRIVED, departure = dep, arrival = arrActual)
         val canceled = TrackedFlight(id = "f2", flightNumber = "TK4", date = "2027-01-01", status = FlightStatus.CANCELED, departure = dep, arrival = arrSched)
         val diverted = TrackedFlight(id = "f3", flightNumber = "TK6", date = "2027-01-01", status = FlightStatus.DIVERTED, departure = dep, arrival = arrSched)
-        val unconfirmed = TrackedFlight(id = "f4", flightNumber = "TK8", date = "2027-01-01", status = FlightStatus.SCHEDULED, departure = dep, arrival = arrSched)
+        val unconfirmed = TrackedFlight(id = "f4", flightNumber = "TK8", date = "2027-01-01", status = FlightStatus.EXPECTED, departure = dep, arrival = arrSched)
         val estimateOnly = landed.copy(id = "f5", flightNumber = "TK10", archivedByEstimate = true)
 
         // E07: regular journalEntry accepts ONLY confirmed landed flight
