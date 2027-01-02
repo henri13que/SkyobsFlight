@@ -6,7 +6,7 @@ import { STORAGE_KEYS, writeLocalItem, removeLocalItem, storageErrorMessage } fr
 import { encodeWalletBackup, decodeWalletBackup } from './skyobs-backup.mjs'
 import { loadBaggageItems, normalizeBaggageItem } from './baggage.mjs'
 import { loadTripEvents, sanitizeTripEvent, getTripDoc } from './trip-events.mjs'
-import { loadPasses, normalizeWirePassForBackup, serializePassForBackup, samePass } from './wallet.mjs'
+import { loadPasses, normalizeWirePassForBackup, serializePassForBackup, samePass, canonicalBarcodeFormat } from './wallet.mjs'
 
 function readJsonArray(key, storage = globalThis.localStorage) {
   try {
@@ -34,7 +34,7 @@ function normalizeLoungeCard(raw) {
     service,
     payload,
     rawValue: payload,
-    format: String(raw.format || 'qr').toLowerCase(),
+    format: canonicalBarcodeFormat(raw.format).toLowerCase(),
     updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : (Number.isFinite(Number(raw.addedAt)) ? Number(raw.addedAt) : 0),
   }
 }
@@ -94,7 +94,7 @@ function canonicalContentEqual(a, b, fields) {
   for (const f of fields) {
     const va = a?.[f] ?? ''
     const vb = b?.[f] ?? ''
-    if (f === 'raw' || f === 'payload' || f === 'qrPayload') {
+    if (f === 'raw' || f === 'payload' || f === 'qrPayload' || f === 'fastTrackCode' || f === 'loungeAccessCode') {
       if (String(va) !== String(vb)) return false
     } else if (String(va).trim() !== String(vb).trim()) {
       return false
@@ -105,6 +105,8 @@ function canonicalContentEqual(a, b, fields) {
 
 function mergeCategory(existingList, incomingList, { keyFn, matchFn, contentFields }) {
   const result = existingList.slice()
+  const idRemap = new Map()
+  const matchedPairs = []
   let newCount = 0
   let matchingCount = 0
   let conflictingCount = 0
@@ -118,18 +120,23 @@ function mergeCategory(existingList, incomingList, { keyFn, matchFn, contentFiel
       continue
     }
     const ex = result[idx]
+    const finalId = ex.id || inc.id
+    if (inc.id && finalId && inc.id !== finalId) {
+      idRemap.set(inc.id, finalId)
+    }
+    matchedPairs.push({ ex, inc, finalId })
     if (canonicalContentEqual(ex, inc, contentFields)) {
       matchingCount++
       continue
     }
     conflictingCount++
-    // Preserve newer user edits: incoming replaces existing ONLY when strictly newer.
+    // Preserve newer user edits: incoming replaces existing ONLY when strictly newer (keeping local ID stable).
     if (itemTimestamp(inc) > itemTimestamp(ex)) {
-      result[idx] = { ...ex, ...inc, id: ex.id || inc.id }
+      result[idx] = { ...ex, ...inc, id: finalId }
       updatedCount++
     }
   }
-  return { merged: result, newCount, matchingCount, conflictingCount, updatedCount }
+  return { merged: result, newCount, matchingCount, conflictingCount, updatedCount, idRemap, matchedPairs }
 }
 
 /**
@@ -187,20 +194,63 @@ export function normalizeIncomingWalletBundle(rawBundle) {
   if (!rawBundle || typeof rawBundle !== 'object' || Array.isArray(rawBundle)) {
     throw Error('format')
   }
-  const baggageItems = (Array.isArray(rawBundle.baggageItems) ? rawBundle.baggageItems : []).map(normalizeBaggageItem).filter(Boolean)
-  const loungeCards = (Array.isArray(rawBundle.loungeCards) ? rawBundle.loungeCards : []).map(normalizeLoungeCard).filter(Boolean)
-  const travelWalletItems = (Array.isArray(rawBundle.travelWalletItems) ? rawBundle.travelWalletItems : []).map(normalizeTravelCard).filter(Boolean)
-  const boardingPasses = (Array.isArray(rawBundle.boardingPasses) ? rawBundle.boardingPasses : []).map(normalizeWirePassForBackup).filter(Boolean)
-  const tickets = (Array.isArray(rawBundle.tickets) ? rawBundle.tickets : []).map(normalizeTicket).filter(Boolean)
-  const guestPassIds = [...new Set((Array.isArray(rawBundle.guestPassIds) ? rawBundle.guestPassIds : []).map(x => String(x || '').trim()).filter(Boolean))]
-  const tripEvents = (Array.isArray(rawBundle.tripEvents) ? rawBundle.tripEvents : []).map(sanitizeTripEvent).filter(Boolean)
-  return { baggageItems, loungeCards, travelWalletItems, boardingPasses, tickets, guestPassIds, tripEvents }
+  const normalizeList = (rawArr, fn) => {
+    const src = Array.isArray(rawArr) ? rawArr : []
+    const items = []
+    let rejected = 0
+    for (const entry of src) {
+      const parsed = fn(entry)
+      if (parsed) items.push(parsed)
+      else rejected++
+    }
+    return { items, rejected }
+  }
+  const bag = normalizeList(rawBundle.baggageItems, normalizeBaggageItem)
+  const lounge = normalizeList(rawBundle.loungeCards, normalizeLoungeCard)
+  const travel = normalizeList(rawBundle.travelWalletItems, normalizeTravelCard)
+  const passes = normalizeList(rawBundle.boardingPasses, normalizeWirePassForBackup)
+  const tickets = normalizeList(rawBundle.tickets, normalizeTicket)
+  const events = normalizeList(rawBundle.tripEvents, sanitizeTripEvent)
+  const rawGuests = Array.isArray(rawBundle.guestPassIds) ? rawBundle.guestPassIds : []
+  const guestPassIds = [...new Set(rawGuests.map(x => String(x || '').trim()).filter(Boolean))]
+  const rejectedCounts = {
+    baggageItems: bag.rejected,
+    loungeCards: lounge.rejected,
+    travelWalletItems: travel.rejected,
+    boardingPasses: passes.rejected,
+    tickets: tickets.rejected,
+    tripEvents: events.rejected,
+  }
+  const rejectedTotal = Object.values(rejectedCounts).reduce((a, b) => a + b, 0)
+  return {
+    baggageItems: bag.items,
+    loungeCards: lounge.items,
+    travelWalletItems: travel.items,
+    boardingPasses: passes.items,
+    tickets: tickets.items,
+    guestPassIds,
+    tripEvents: events.items,
+    rejectedCounts,
+    rejectedTotal,
+  }
 }
 
 export function planWalletBackupRestore(rawIncoming, current = loadCurrentWalletSnapshot()) {
   const incoming = normalizeIncomingWalletBundle(rawIncoming)
 
-  const bagPlan = mergeCategory(current.baggageItems, incoming.baggageItems, {
+  // D08: Merge boardingPasses FIRST so passIdRemap keeps baggageItems and guestPassIds aligned with final pass IDs.
+  const passPlan = mergeCategory(current.boardingPasses, incoming.boardingPasses, {
+    matchFn: (a, b) => samePass(a, b),
+    contentFields: [
+      'raw', 'number', 'from', 'to', 'date', 'passenger', 'pnr', 'seat',
+      'barcodeFormat', 'displayFormat', 'messageEncoding', 'archivedAt',
+      'fastTrackCode', 'fastTrackFormat', 'loungeAccessCode', 'loungeFormat', 'loungeProvider', 'baggageInfo',
+    ],
+  })
+  const remappedIncomingBaggage = incoming.baggageItems.map(b =>
+    b.passId && passPlan.idRemap.has(b.passId) ? { ...b, passId: passPlan.idRemap.get(b.passId) } : b,
+  )
+  const bagPlan = mergeCategory(current.baggageItems, remappedIncomingBaggage, {
     keyFn: x => `${x.passId}|${normStr(x.tagNumber || x.label)}`,
     contentFields: ['passId', 'kind', 'status', 'label', 'tagNumber', 'weightKg', 'notes'],
   })
@@ -211,10 +261,6 @@ export function planWalletBackupRestore(rawIncoming, current = loadCurrentWallet
   const travelPlan = mergeCategory(current.travelWalletItems, incoming.travelWalletItems, {
     keyFn: x => `${normStr(x.kind)}|${normStr(x.title)}|${normStr(x.code)}|${String(x.qrPayload || '').trim()}`,
     contentFields: ['kind', 'title', 'subtitle', 'code', 'validUntil', 'phone', 'notes', 'qrPayload'],
-  })
-  const passPlan = mergeCategory(current.boardingPasses, incoming.boardingPasses, {
-    matchFn: (a, b) => samePass(a, b),
-    contentFields: ['raw', 'number', 'from', 'to', 'date', 'passenger', 'pnr', 'seat', 'barcodeFormat', 'displayFormat', 'archivedAt', 'fastTrackCode', 'loungeAccessCode', 'loungeProvider', 'baggageInfo'],
   })
   const ticketPlan = mergeCategory(current.tickets, incoming.tickets, {
     keyFn: x => {
@@ -229,14 +275,51 @@ export function planWalletBackupRestore(rawIncoming, current = loadCurrentWallet
     contentFields: ['kind', 'title', 'startDate', 'endDate', 'confirmationCode', 'address', 'localAddress', 'roomOrDetails', 'externalUrl', 'notes', 'bookingStatus', 'priceAmount', 'currency', 'mandatoryFee', 'depositHold', 'personalShare', 'shareLabel', 'cardLabel', 'freeCancelUntil', 'docFileName'],
   })
 
+  // D08: Resolve guestPassIds ownership through passIdRemap without leaving dangling IDs or silently flipping ownership.
   const curGuestSet = new Set(current.guestPassIds)
+  const incGuestSet = new Set(incoming.guestPassIds)
+  const mergedGuestSet = new Set(curGuestSet)
+  const handledIncomingGuestIds = new Set()
   let guestNew = 0
   let guestMatching = 0
-  for (const gid of incoming.guestPassIds) {
-    if (curGuestSet.has(gid)) guestMatching++
-    else guestNew++
+  let guestOwnershipConflicts = 0
+
+  for (const { ex, inc, finalId } of passPlan.matchedPairs) {
+    const localGuest = curGuestSet.has(ex.id)
+    const incGuest = incGuestSet.has(inc.id) || incGuestSet.has(finalId)
+    if (inc.id) handledIncomingGuestIds.add(inc.id)
+    if (finalId) handledIncomingGuestIds.add(finalId)
+    if (localGuest && incGuest) {
+      mergedGuestSet.add(finalId)
+      guestMatching++
+    } else if (!localGuest && incGuest) {
+      guestOwnershipConflicts++
+      // Protect personal stats when incoming guest mark is equally fresh or newer; if local is strictly newer, keep personal.
+      if (itemTimestamp(inc) >= itemTimestamp(ex)) {
+        mergedGuestSet.add(finalId)
+      }
+    } else if (localGuest && !incGuest) {
+      guestOwnershipConflicts++
+      // Protect personal stats: keep guest mark unless incoming personal edit is strictly newer.
+      if (itemTimestamp(inc) > itemTimestamp(ex)) {
+        mergedGuestSet.delete(finalId)
+      }
+    }
   }
-  const mergedGuestIds = [...new Set([...current.guestPassIds, ...incoming.guestPassIds])]
+  for (const rawGid of incGuestSet) {
+    if (handledIncomingGuestIds.has(rawGid)) continue
+    const gid = passPlan.idRemap.get(rawGid) || rawGid
+    if (curGuestSet.has(gid)) {
+      guestMatching++
+    } else {
+      mergedGuestSet.add(gid)
+      guestNew++
+    }
+  }
+  for (const [oldId, newId] of passPlan.idRemap.entries()) {
+    if (oldId !== newId) mergedGuestSet.delete(oldId)
+  }
+  const mergedGuestIds = [...mergedGuestSet]
 
   const categories = [
     ['baggageItems', incoming.baggageItems.length, current.baggageItems.length],
@@ -253,7 +336,7 @@ export function planWalletBackupRestore(rawIncoming, current = loadCurrentWallet
   const existingTotal = categories.reduce((s, [, , c]) => s + c, 0)
   const newCount = bagPlan.newCount + loungePlan.newCount + travelPlan.newCount + passPlan.newCount + ticketPlan.newCount + eventPlan.newCount + guestNew
   const matchingCount = bagPlan.matchingCount + loungePlan.matchingCount + travelPlan.matchingCount + passPlan.matchingCount + ticketPlan.matchingCount + eventPlan.matchingCount + guestMatching
-  const conflictingCount = bagPlan.conflictingCount + loungePlan.conflictingCount + travelPlan.conflictingCount + passPlan.conflictingCount + ticketPlan.conflictingCount + eventPlan.conflictingCount
+  const conflictingCount = bagPlan.conflictingCount + loungePlan.conflictingCount + travelPlan.conflictingCount + passPlan.conflictingCount + ticketPlan.conflictingCount + eventPlan.conflictingCount + guestOwnershipConflicts
   const replaceRemovedCount = Math.max(0, existingTotal - matchingCount - conflictingCount)
   const referencedAttachmentsCount = incoming.tripEvents.filter(ev => Boolean(String(ev?.docFileName || '').trim())).length
 
@@ -277,6 +360,10 @@ export function planWalletBackupRestore(rawIncoming, current = loadCurrentWallet
       guestPassIds: incoming.guestPassIds.length,
       tripEvents: incoming.tripEvents.length,
     },
+    rejectedCounts: incoming.rejectedCounts,
+    rejectedTotal: incoming.rejectedTotal,
+    guestOwnershipConflicts,
+    passIdRemap: Object.fromEntries(passPlan.idRemap),
     incomingTotal,
     existingTotal,
     newCount,
@@ -463,6 +550,12 @@ export function openWalletRestorePreviewDialog(plan, missingAttachments = 0, lan
         plan.existingTotal,
         plan.replaceRemovedCount,
       ), 'muted')
+    }
+    if (plan.rejectedTotal > 0) {
+      add('small', uiFormat(
+        tr('Невозможно импортировать повреждённых или пустых записей: %1$d.', 'Records that cannot be imported (invalid or empty): %1$d.', lang),
+        plan.rejectedTotal,
+      ), 'warn')
     }
     if (missingAttachments > 0) {
       add('small', uiFormat(

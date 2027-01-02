@@ -1537,5 +1537,6 @@
   "Hide original payload": "Originaldaten ausblenden",
   "Copy original": "Original kopieren",
   "Try %1$s": "%1$s testen",
-  "Format unavailable for this payload": "Format für diesen Code nicht verfügbar"
+  "Format unavailable for this payload": "Format für diesen Code nicht verfügbar",
+  "Records that cannot be imported (invalid or empty): %1$d.": "Nicht importierbare (ungültige oder leere) Einträge: %1$d."
 }

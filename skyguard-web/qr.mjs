@@ -109,13 +109,43 @@ function pushBits(bits, value, len) {
   for (let i = len - 1; i >= 0; i--) bits.push((value >>> i) & 1)
 }
 
-function encodeCodewords(bytes, spec) {
+const ALNUM_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:'
+const ALNUM_MAP = new Map([...ALNUM_CHARS].map((c, i) => [c, i]))
+
+function isAlphanumeric(str) {
+  for (let i = 0; i < str.length; i++) {
+    if (!ALNUM_MAP.has(str[i])) return false
+  }
+  return str.length > 0
+}
+
+function alnumCountBits(ver) {
+  return ver <= 9 ? 9 : ver <= 26 ? 11 : 13
+}
+
+function alnumPayloadBitLen(strLen) {
+  return Math.floor(strLen / 2) * 11 + (strLen % 2) * 6
+}
+
+function encodeCodewords(bytes, spec, alnumText = null) {
   const [ver, totalData] = spec
-  const countBits = ver <= 9 ? 8 : 16
   const bits = []
-  pushBits(bits, 0b0100, 4) // Byte mode
-  pushBits(bits, bytes.length, countBits)
-  for (const b of bytes) pushBits(bits, b, 8)
+  if (alnumText !== null) {
+    pushBits(bits, 0b0010, 4) // Alphanumeric mode
+    pushBits(bits, alnumText.length, alnumCountBits(ver))
+    for (let i = 0; i < alnumText.length; i += 2) {
+      if (i + 1 < alnumText.length) {
+        pushBits(bits, ALNUM_MAP.get(alnumText[i]) * 45 + ALNUM_MAP.get(alnumText[i + 1]), 11)
+      } else {
+        pushBits(bits, ALNUM_MAP.get(alnumText[i]), 6)
+      }
+    }
+  } else {
+    const countBits = ver <= 9 ? 8 : 16
+    pushBits(bits, 0b0100, 4) // Byte mode
+    pushBits(bits, bytes.length, countBits)
+    for (const b of bytes) pushBits(bits, b, 8)
+  }
   const maxBits = totalData * 8
   const terminator = Math.min(4, maxBits - bits.length)
   for (let i = 0; i < terminator; i++) bits.push(0)
@@ -205,12 +235,14 @@ function drawAlignment(m, func, row, col) {
 function reserveFormatAndVersion(m, func, ver, mask) {
   const size = m.length
   const fmt = formatBitsM(mask)
-  for (let i = 0; i <= 5; i++) setFunc(m, func, 8, i, (fmt >>> i) & 1)
-  setFunc(m, func, 8, 7, (fmt >>> 6) & 1)
+  // ISO/IEC 18004 Figure 25: top-left copy places bit 14 (MSB) at (8,0) .. bit 0 (LSB) at (0,8).
+  for (let i = 0; i <= 5; i++) setFunc(m, func, 8, i, (fmt >>> (14 - i)) & 1)
+  setFunc(m, func, 8, 7, (fmt >>> 8) & 1)
   setFunc(m, func, 8, 8, (fmt >>> 7) & 1)
-  setFunc(m, func, 7, 8, (fmt >>> 8) & 1)
-  for (let i = 9; i < 15; i++) setFunc(m, func, 14 - i, 8, (fmt >>> i) & 1)
+  setFunc(m, func, 7, 8, (fmt >>> 6) & 1)
+  for (let i = 0; i <= 5; i++) setFunc(m, func, 5 - i, 8, (fmt >>> (5 - i)) & 1)
 
+  // Second copy: bits 0..7 at (8, size-1..size-8), bits 8..14 at (size-7..size-1, 8).
   for (let i = 0; i < 8; i++) setFunc(m, func, 8, size - 1 - i, (fmt >>> i) & 1)
   for (let i = 8; i < 15; i++) setFunc(m, func, size - 15 + i, 8, (fmt >>> i) & 1)
   setFunc(m, func, size - 8, 8, 1) // dark module
@@ -268,6 +300,45 @@ function penaltyScore(m) {
       if (v === m[r][c + 1] && v === m[r + 1][c] && v === m[r + 1][c + 1]) score += 3
     }
   }
+  // Rule 3: finder-like patterns (1:1:3:1:1 with 4 light modules on either side, treating quiet zone as light)
+  const isLightH = (r, start, end) => {
+    for (let c = start; c < end; c++) if (c >= 0 && c < n && m[r][c] === 1) return false
+    return true
+  }
+  const isLightV = (c, start, end) => {
+    for (let r = start; r < end; r++) if (r >= 0 && r < n && m[r][c] === 1) return false
+    return true
+  }
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c <= n - 7; c++) {
+      if (m[r][c] === 1 && m[r][c + 1] === 0 && m[r][c + 2] === 1 && m[r][c + 3] === 1 && m[r][c + 4] === 1 && m[r][c + 5] === 0 && m[r][c + 6] === 1) {
+        if (isLightH(r, c - 4, c) || isLightH(r, c + 7, c + 11)) score += 40
+      }
+    }
+  }
+  for (let c = 0; c < n; c++) {
+    for (let r = 0; r <= n - 7; r++) {
+      if (m[r][c] === 1 && m[r + 1][c] === 0 && m[r + 2][c] === 1 && m[r + 3][c] === 1 && m[r + 4][c] === 1 && m[r + 5][c] === 0 && m[r + 6][c] === 1) {
+        if (isLightV(c, r - 4, r) || isLightV(c, r + 7, r + 11)) score += 40
+      }
+    }
+  }
+  // Rule 3b: penalize 5-module alternating (10101) runs in data regions that create false alignment-pattern locks in camera scanners
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c <= n - 5; c++) {
+      if (m[r][c] === 1 && m[r][c + 1] === 0 && m[r][c + 2] === 1 && m[r][c + 3] === 0 && m[r][c + 4] === 1) score += 3
+    }
+  }
+  for (let c = 0; c < n; c++) {
+    for (let r = 0; r <= n - 5; r++) {
+      if (m[r][c] === 1 && m[r + 1][c] === 0 && m[r + 2][c] === 1 && m[r + 3][c] === 0 && m[r + 4][c] === 1) score += 3
+    }
+  }
+  // Rule 4: dark/light balance
+  let dark = 0
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (m[r][c] === 1) dark++
+  const ratio = (dark * 100) / (n * n)
+  score += Math.floor(Math.abs(ratio - 50) / 5) * 10
   return score
 }
 
@@ -290,10 +361,15 @@ export function encodeQrPayloadBytes(text, encoding = '') {
 }
 
 export function encodeQrMatrix(text, opts = {}) {
-  const bytes = encodeQrPayloadBytes(text, opts?.encoding)
+  const str = String(text ?? '')
+  const bytes = encodeQrPayloadBytes(str, opts?.encoding)
   if (!bytes.length) return null
+  const useAlnum = !opts?.encoding && isAlphanumeric(str)
   const spec = VERSION_SPEC_M.find((s, i) => {
     if (!s) return false
+    if (useAlnum) {
+      return 4 + alnumCountBits(i) + alnumPayloadBitLen(str.length) <= s[1] * 8
+    }
     const countBits = i <= 9 ? 8 : 16
     const capBytes = Math.floor((s[1] * 8 - 4 - countBits) / 8)
     return bytes.length <= capBytes
@@ -301,7 +377,7 @@ export function encodeQrMatrix(text, opts = {}) {
   if (!spec) return null
   const [ver, , , , , , , align] = spec
   const size = ver * 4 + 17
-  const data = interleaveWithEcc(encodeCodewords(bytes, spec), spec)
+  const data = interleaveWithEcc(encodeCodewords(bytes, spec, useAlnum ? str : null), spec)
 
   let best = null
   let bestScore = Infinity

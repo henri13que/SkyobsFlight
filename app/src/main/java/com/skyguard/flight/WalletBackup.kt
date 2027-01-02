@@ -53,6 +53,8 @@ internal data class WalletBackupBundle(
     val tickets: List<TicketRecord> = emptyList(),
     val guestPassIds: Set<String> = emptySet(),
     val tripEvents: List<TripEvent> = emptyList(),
+    val rejectedTotal: Int = 0,
+    val rejectedByCategory: Map<String, Int> = emptyMap(),
 )
 
 internal enum class WalletRestoreMode { MERGE, REPLACE }
@@ -68,6 +70,8 @@ internal data class WalletRestorePlan(
     val missingCategories: List<String>,
     val replaceRemovedCount: Int,
     val missingAttachmentsCount: Int,
+    val rejectedTotal: Int = 0,
+    val rejectedByCategory: Map<String, Int> = emptyMap(),
 )
 
 internal object WalletBackup {
@@ -116,6 +120,8 @@ internal object WalletBackup {
         val format: String? = null,
         val barcodeFormat: String? = null,
         val displayFormat: String? = null,
+        val messageEncoding: String? = null,
+        val pkPassEncoding: String? = null,
         val source: String? = null,
         val addedAt: Long? = null,
         val archivedAt: Long? = null,
@@ -132,7 +138,10 @@ internal object WalletBackup {
         val date: String? = null,
         val seat: String? = null,
         val fastTrackCode: String? = null,
+        val fastTrackFormat: String? = null,
         val loungeAccessCode: String? = null,
+        val loungeFormat: String? = null,
+        val loungeAccessFormat: String? = null,
         val loungeProvider: String? = null,
         val baggageInfo: String? = null,
     )
@@ -214,6 +223,28 @@ internal object WalletBackup {
         else -> TravelWalletKind.LOYALTY
     }
 
+    internal fun parseBarcodeFormat(raw: String?): BarcodeDisplayFormat? {
+        val norm = raw?.trim()?.lowercase()?.replace(Regex("[^a-z0-9]"), "").orEmpty()
+        return when {
+            norm.isEmpty() -> null
+            norm.contains("pdf417") -> BarcodeDisplayFormat.PDF417
+            norm.contains("aztec") -> BarcodeDisplayFormat.AZTEC
+            norm == "qr" || norm == "qrcode" || norm == "pkbarcodeformatqr" -> BarcodeDisplayFormat.QR
+            else -> null
+        }
+    }
+
+    private fun normalizeEncoding(raw: String?): String? {
+        val clean = raw?.trim()?.takeIf(String::isNotBlank) ?: return null
+        return when (clean.lowercase().replace('_', '-')) {
+            "utf-8", "utf8" -> "UTF-8"
+            "iso-8859-1", "iso8859-1", "iso88591", "latin1", "latin-1" -> "ISO-8859-1"
+            "windows-1252", "cp1252" -> "windows-1252"
+            "us-ascii", "ascii" -> "US-ASCII"
+            else -> clean.take(32)
+        }
+    }
+
     fun encode(bundle: WalletBackupBundle, password: String): ByteArray {
         require(password.length >= 12)
         val wire = WireBundle(
@@ -253,12 +284,16 @@ internal object WalletBackup {
                 )
             },
             boardingPasses = bundle.boardingPasses.map {
+                val enc = normalizeEncoding(it.pkPassEncoding)
                 WirePass(
                     id = it.id,
                     rawValue = it.rawValue,
                     raw = it.rawValue,
                     format = it.safeOriginalFormat.name,
-                    displayFormat = it.safeDisplayFormat.name,
+                    barcodeFormat = it.safeOriginalFormat.name,
+                    displayFormat = it.displayFormat?.takeIf { d -> d != it.safeOriginalFormat }?.name,
+                    messageEncoding = enc,
+                    pkPassEncoding = enc,
                     source = it.source,
                     addedAt = it.addedAt,
                     archivedAt = it.archivedAt,
@@ -275,7 +310,10 @@ internal object WalletBackup {
                     date = it.flightDateIso,
                     seat = it.seat,
                     fastTrackCode = it.fastTrackCode,
+                    fastTrackFormat = it.fastTrackCode?.takeIf(String::isNotBlank)?.let { _ -> it.safeFastTrackFormat.name },
                     loungeAccessCode = it.loungeAccessCode,
+                    loungeFormat = it.loungeAccessCode?.takeIf(String::isNotBlank)?.let { _ -> it.safeLoungeFormat.name },
+                    loungeAccessFormat = it.loungeAccessCode?.takeIf(String::isNotBlank)?.let { _ -> it.safeLoungeFormat.name },
                     loungeProvider = it.loungeProvider,
                     baggageInfo = it.baggageInfo,
                 )
@@ -313,7 +351,8 @@ internal object WalletBackup {
             .doFinal(bytes, 36, bytes.size - 36)
         val wire = gson.fromJson(plain.toString(Charsets.UTF_8), WireBundle::class.java)
             ?: error("Invalid wallet backup JSON")
-        val baggage = wire.baggageItems.orEmpty().mapNotNull { w ->
+        val rawBaggage = wire.baggageItems.orEmpty()
+        val baggage = rawBaggage.mapNotNull { w ->
             val id = w.id?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             val passId = w.passId?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             BaggageItem(
@@ -328,15 +367,16 @@ internal object WalletBackup {
                 updatedAt = w.updatedAt ?: System.currentTimeMillis(),
             ).normalized()
         }
-        val lounge = wire.loungeCards.orEmpty().mapNotNull { w ->
+        val rawLounge = wire.loungeCards.orEmpty()
+        val lounge = rawLounge.mapNotNull { w ->
             val id = w.id?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             val service = w.service?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             val raw = (w.rawValue ?: w.payload)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val fmt = w.format?.let { runCatching { BarcodeDisplayFormat.valueOf(it.uppercase()) }.getOrNull() }
-                ?: BarcodeDisplayFormat.QR
+            val fmt = parseBarcodeFormat(w.format) ?: BarcodeDisplayFormat.QR
             ProfileLoungeCode(id = id, service = service, rawValue = raw, format = fmt)
         }
-        val travel = wire.travelWalletItems.orEmpty().mapNotNull { w ->
+        val rawTravel = wire.travelWalletItems.orEmpty()
+        val travel = rawTravel.mapNotNull { w ->
             val id = w.id?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             val title = w.title?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             TravelWalletItem(
@@ -352,26 +392,29 @@ internal object WalletBackup {
                 addedAt = w.addedAt ?: System.currentTimeMillis(),
             )
         }
-        val passes = wire.boardingPasses.orEmpty().mapNotNull { w ->
+        val rawPasses = wire.boardingPasses.orEmpty()
+        val passes = rawPasses.mapNotNull { w ->
             val raw = (w.rawValue ?: w.raw).orEmpty()
-            fun parseFmt(s: String?): BarcodeDisplayFormat? =
-                s?.uppercase()?.replace("_", "")?.replace("-", "")?.let {
-                    runCatching { BarcodeDisplayFormat.valueOf(it) }.getOrNull()
-                }
-            val fmt = parseFmt(w.barcodeFormat ?: w.format) ?: BarcodeDisplayFormat.QR
-            val dispFmt = parseFmt(w.displayFormat) ?: fmt
+            val fmt = parseBarcodeFormat(w.barcodeFormat ?: w.format) ?: BarcodeDisplayFormat.QR
+            val dispFmt = parseBarcodeFormat(w.displayFormat) ?: fmt
             val dateIso = (w.flightDateIso ?: w.date)?.takeIf(String::isNotBlank)
             val refDate = dateIso?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
                 ?: java.time.LocalDate.now()
+            val hasFlightMeta = !(w.flightNumber ?: w.number).isNullOrBlank() ||
+                (!(w.fromIata ?: w.from).isNullOrBlank() && !(w.toIata ?: w.to).isNullOrBlank())
+            if (raw.isBlank() && !hasFlightMeta) return@mapNotNull null
             val base = if (raw.isNotBlank()) {
                 IataBcbpParser.parse(raw, fmt, w.source ?: "Backup", refDate)
             } else {
                 val id = w.id?.takeIf(String::isNotBlank) ?: return@mapNotNull null
                 BoardingPass(id = id, rawValue = "", originalFormat = fmt, displayFormat = dispFmt, source = w.source ?: "Backup")
             }
+            val enc = normalizeEncoding(w.pkPassEncoding ?: w.messageEncoding)
             base.copy(
                 id = w.id?.takeIf(String::isNotBlank) ?: base.id,
+                originalFormat = fmt,
                 displayFormat = dispFmt,
+                pkPassEncoding = enc ?: base.pkPassEncoding,
                 addedAt = w.addedAt ?: base.addedAt,
                 archivedAt = w.archivedAt?.takeIf { it > 0L },
                 passengerName = (w.passengerName ?: w.passenger)?.takeIf(String::isNotBlank) ?: base.passengerName,
@@ -382,12 +425,15 @@ internal object WalletBackup {
                 flightDateIso = dateIso ?: base.flightDateIso,
                 seat = w.seat?.takeIf(String::isNotBlank) ?: base.seat,
                 fastTrackCode = w.fastTrackCode?.takeIf(String::isNotBlank),
+                fastTrackFormat = parseBarcodeFormat(w.fastTrackFormat) ?: base.fastTrackFormat,
                 loungeAccessCode = w.loungeAccessCode?.takeIf(String::isNotBlank),
+                loungeFormat = parseBarcodeFormat(w.loungeFormat ?: w.loungeAccessFormat) ?: base.loungeFormat,
                 loungeProvider = w.loungeProvider?.takeIf(String::isNotBlank),
                 baggageInfo = w.baggageInfo?.takeIf(String::isNotBlank) ?: base.baggageInfo,
             )
         }
-        val tickets = wire.tickets.orEmpty().mapNotNull { w ->
+        val rawTickets = wire.tickets.orEmpty()
+        val tickets = rawTickets.mapNotNull { w ->
             val id = w.id?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             TicketRecord(
                 id = id,
@@ -403,9 +449,18 @@ internal object WalletBackup {
             )
         }
         val guestIds = wire.guestPassIds.orEmpty().filter(String::isNotBlank).toSet()
-        val tripEvents = wire.tripEvents.orEmpty()
+        val rawEvents = wire.tripEvents.orEmpty()
+        val tripEvents = rawEvents
             .map(TripEvent::sanitized)
             .filter { it.title.isNotBlank() && isValidIsoCalendarDate(it.startDate) }
+        val rejectedMap = buildMap {
+            if (rawBaggage.size > baggage.size) put("baggageItems", rawBaggage.size - baggage.size)
+            if (rawLounge.size > lounge.size) put("loungeCards", rawLounge.size - lounge.size)
+            if (rawTravel.size > travel.size) put("travelWalletItems", rawTravel.size - travel.size)
+            if (rawPasses.size > passes.size) put("boardingPasses", rawPasses.size - passes.size)
+            if (rawTickets.size > tickets.size) put("tickets", rawTickets.size - tickets.size)
+            if (rawEvents.size > tripEvents.size) put("tripEvents", rawEvents.size - tripEvents.size)
+        }
         return WalletBackupBundle(
             baggageItems = baggage,
             loungeCards = lounge,
@@ -414,14 +469,24 @@ internal object WalletBackup {
             tickets = tickets,
             guestPassIds = guestIds,
             tripEvents = tripEvents,
+            rejectedTotal = rejectedMap.values.sum(),
+            rejectedByCategory = rejectedMap,
         )
     }
+
+    private data class MatchedPair<T>(
+        val existing: T,
+        val incoming: T,
+        val finalId: String,
+    )
 
     private data class MergeOutcome<T>(
         val merged: List<T>,
         val newCount: Int,
         val matchingCount: Int,
         val conflictingCount: Int,
+        val idRemap: Map<String, String> = emptyMap(),
+        val matchedPairs: List<MatchedPair<T>> = emptyList(),
     )
 
     private fun <T> mergeCategory(
@@ -431,8 +496,11 @@ internal object WalletBackup {
         fingerprintOf: (T) -> String,
         timestampOf: (T) -> Long,
         contentEqual: (T, T) -> Boolean,
+        preserveId: (T, String) -> T = { item, _ -> item },
     ): MergeOutcome<T> {
         val out = existing.toMutableList()
+        val idRemap = linkedMapOf<String, String>()
+        val matchedPairs = mutableListOf<MatchedPair<T>>()
         var newCount = 0
         var matchingCount = 0
         var conflictingCount = 0
@@ -448,17 +516,22 @@ internal object WalletBackup {
                 continue
             }
             val ex = out[idx]
+            val finalId = idOf(ex).ifBlank { incId }
+            if (incId.isNotBlank() && finalId.isNotBlank() && incId != finalId) {
+                idRemap[incId] = finalId
+            }
+            matchedPairs += MatchedPair(ex, inc, finalId)
             if (contentEqual(ex, inc)) {
                 matchingCount++
                 continue
             }
             conflictingCount++
-            // Preserve newer user edits: incoming wins ONLY when strictly newer.
+            // Preserve newer user edits: incoming wins ONLY when strictly newer (keeping existing ID stable).
             if (timestampOf(inc) > timestampOf(ex)) {
-                out[idx] = inc
+                out[idx] = preserveId(inc, finalId)
             }
         }
-        return MergeOutcome(out, newCount, matchingCount, conflictingCount)
+        return MergeOutcome(out, newCount, matchingCount, conflictingCount, idRemap, matchedPairs)
     }
 
     fun collectFromDevice(
@@ -487,9 +560,39 @@ internal object WalletBackup {
         current: WalletBackupBundle,
         existingDocIds: Set<String> = emptySet(),
     ): WalletRestorePlan {
+        // D08: Merge boardingPasses FIRST so passIdRemap keeps baggageItems and guestPassIds aligned with final pass IDs.
+        val passM = mergeCategory(
+            existing = current.boardingPasses,
+            incoming = incoming.boardingPasses,
+            idOf = { it.id },
+            fingerprintOf = {
+                it.rawValue.takeIf(String::isNotBlank)
+                    ?: "${it.flightNumber.orEmpty().trim().uppercase()}|${it.fromIata.orEmpty().uppercase()}|${it.toIata.orEmpty().uppercase()}|${it.flightDateIso.orEmpty()}|${it.passengerName.orEmpty().trim().uppercase()}"
+            },
+            timestampOf = { it.addedAt },
+            contentEqual = { a, b ->
+                a.rawValue == b.rawValue && a.safeOriginalFormat == b.safeOriginalFormat &&
+                    a.safeDisplayFormat == b.safeDisplayFormat &&
+                    normalizeEncoding(a.pkPassEncoding) == normalizeEncoding(b.pkPassEncoding) &&
+                    a.archivedAt == b.archivedAt &&
+                    a.seat.orEmpty().trim() == b.seat.orEmpty().trim() &&
+                    a.pnr.orEmpty().trim() == b.pnr.orEmpty().trim() &&
+                    a.fastTrackCode.orEmpty() == b.fastTrackCode.orEmpty() &&
+                    a.safeFastTrackFormat == b.safeFastTrackFormat &&
+                    a.loungeAccessCode.orEmpty() == b.loungeAccessCode.orEmpty() &&
+                    a.safeLoungeFormat == b.safeLoungeFormat &&
+                    a.loungeProvider.orEmpty().trim() == b.loungeProvider.orEmpty().trim() &&
+                    a.baggageInfo.orEmpty().trim() == b.baggageInfo.orEmpty().trim()
+            },
+            preserveId = { item, finalId -> item.copy(id = finalId) },
+        )
+        val remappedBaggage = incoming.baggageItems.map { b ->
+            val mappedPassId = passM.idRemap[b.passId]
+            if (mappedPassId != null) b.copy(passId = mappedPassId) else b
+        }
         val bagM = mergeCategory(
             existing = current.baggageItems,
-            incoming = incoming.baggageItems,
+            incoming = remappedBaggage,
             idOf = { it.id },
             fingerprintOf = { "${it.passId}|${(it.tagNumber?.takeIf(String::isNotBlank) ?: it.label).trim().lowercase()}" },
             timestampOf = { it.updatedAt },
@@ -498,6 +601,7 @@ internal object WalletBackup {
                     a.label.trim() == b.label.trim() && a.tagNumber.orEmpty().trim() == b.tagNumber.orEmpty().trim() &&
                     a.weightKg == b.weightKg && a.notes.orEmpty().trim() == b.notes.orEmpty().trim()
             },
+            preserveId = { item, finalId -> item.copy(id = finalId) },
         )
         val loungeM = mergeCategory(
             existing = current.loungeCards,
@@ -506,8 +610,9 @@ internal object WalletBackup {
             fingerprintOf = { "${it.service.trim().lowercase()}|${it.rawValue.trim()}" },
             timestampOf = { 0L },
             contentEqual = { a, b ->
-                a.service.trim() == b.service.trim() && a.rawValue.trim() == b.rawValue.trim() && a.format == b.format
+                a.service.trim() == b.service.trim() && a.rawValue.trim() == b.rawValue.trim() && a.safeFormat == b.safeFormat
             },
+            preserveId = { item, finalId -> item.copy(id = finalId) },
         )
         val travelM = mergeCategory(
             existing = current.travelWalletItems,
@@ -524,26 +629,7 @@ internal object WalletBackup {
                     a.notes.orEmpty().trim() == b.notes.orEmpty().trim() &&
                     a.qrPayload.orEmpty().trim() == b.qrPayload.orEmpty().trim()
             },
-        )
-        val passM = mergeCategory(
-            existing = current.boardingPasses,
-            incoming = incoming.boardingPasses,
-            idOf = { it.id },
-            fingerprintOf = {
-                it.rawValue.takeIf(String::isNotBlank)
-                    ?: "${it.flightNumber.orEmpty().trim().uppercase()}|${it.fromIata.orEmpty().uppercase()}|${it.toIata.orEmpty().uppercase()}|${it.flightDateIso.orEmpty()}|${it.passengerName.orEmpty().trim().uppercase()}"
-            },
-            timestampOf = { it.addedAt },
-            contentEqual = { a, b ->
-                a.rawValue == b.rawValue && a.safeOriginalFormat == b.safeOriginalFormat &&
-                    a.safeDisplayFormat == b.safeDisplayFormat && a.archivedAt == b.archivedAt &&
-                    a.seat.orEmpty().trim() == b.seat.orEmpty().trim() &&
-                    a.pnr.orEmpty().trim() == b.pnr.orEmpty().trim() &&
-                    a.fastTrackCode.orEmpty().trim() == b.fastTrackCode.orEmpty().trim() &&
-                    a.loungeAccessCode.orEmpty().trim() == b.loungeAccessCode.orEmpty().trim() &&
-                    a.loungeProvider.orEmpty().trim() == b.loungeProvider.orEmpty().trim() &&
-                    a.baggageInfo.orEmpty().trim() == b.baggageInfo.orEmpty().trim()
-            },
+            preserveId = { item, finalId -> item.copy(id = finalId) },
         )
         val ticketM = mergeCategory(
             existing = current.tickets,
@@ -561,6 +647,7 @@ internal object WalletBackup {
                     a.flightNumber.trim() == b.flightNumber.trim() && a.vendor.trim() == b.vendor.trim() &&
                     a.baggageFare.trim() == b.baggageFare.trim() && a.price.trim() == b.price.trim()
             },
+            preserveId = { item, finalId -> item.copy(id = finalId) },
         )
         val eventM = mergeCategory(
             existing = current.tripEvents,
@@ -578,10 +665,52 @@ internal object WalletBackup {
                     a.cardLabel == b.cardLabel && a.freeCancelUntil == b.freeCancelUntil &&
                     a.docFileName == b.docFileName
             },
+            preserveId = { item, finalId -> item.copy(id = finalId) },
         )
-        val guestNew = incoming.guestPassIds.count { it !in current.guestPassIds }
-        val guestMatching = incoming.guestPassIds.count { it in current.guestPassIds }
-        val mergedGuests = current.guestPassIds + incoming.guestPassIds
+
+        // D08: Resolve guestPassIds ownership through passIdRemap without dangling IDs or silent ownership flips.
+        val mergedGuests = current.guestPassIds.toMutableSet()
+        val handledIncomingGuestIds = mutableSetOf<String>()
+        var guestNew = 0
+        var guestMatching = 0
+        var guestOwnershipConflicts = 0
+        for (pair in passM.matchedPairs) {
+            val localGuest = pair.existing.id in current.guestPassIds
+            val incGuest = pair.incoming.id in incoming.guestPassIds || pair.finalId in incoming.guestPassIds
+            handledIncomingGuestIds += pair.incoming.id
+            handledIncomingGuestIds += pair.finalId
+            when {
+                localGuest && incGuest -> {
+                    mergedGuests += pair.finalId
+                    guestMatching++
+                }
+                !localGuest && incGuest -> {
+                    guestOwnershipConflicts++
+                    if (pair.incoming.addedAt >= pair.existing.addedAt) {
+                        mergedGuests += pair.finalId
+                    }
+                }
+                localGuest && !incGuest -> {
+                    guestOwnershipConflicts++
+                    if (pair.incoming.addedAt > pair.existing.addedAt) {
+                        mergedGuests -= pair.finalId
+                    }
+                }
+            }
+        }
+        for (rawGid in incoming.guestPassIds) {
+            if (rawGid in handledIncomingGuestIds) continue
+            val gid = passM.idRemap[rawGid] ?: rawGid
+            if (gid in current.guestPassIds) {
+                guestMatching++
+            } else {
+                mergedGuests += gid
+                guestNew++
+            }
+        }
+        for ((oldId, newId) in passM.idRemap) {
+            if (oldId != newId) mergedGuests -= oldId
+        }
 
         val merged = WalletBackupBundle(
             baggageItems = bagM.merged,
@@ -589,8 +718,10 @@ internal object WalletBackup {
             travelWalletItems = travelM.merged,
             boardingPasses = passM.merged,
             tickets = ticketM.merged,
-            guestPassIds = mergedGuests,
+            guestPassIds = mergedGuests.toSet(),
             tripEvents = eventM.merged,
+            rejectedTotal = incoming.rejectedTotal,
+            rejectedByCategory = incoming.rejectedByCategory,
         )
         val counts = listOf(
             "baggageItems" to (incoming.baggageItems.size to current.baggageItems.size),
@@ -605,7 +736,7 @@ internal object WalletBackup {
         val existingTotal = counts.sumOf { it.second.second }
         val newCount = bagM.newCount + loungeM.newCount + travelM.newCount + passM.newCount + ticketM.newCount + eventM.newCount + guestNew
         val matchingCount = bagM.matchingCount + loungeM.matchingCount + travelM.matchingCount + passM.matchingCount + ticketM.matchingCount + eventM.matchingCount + guestMatching
-        val conflictingCount = bagM.conflictingCount + loungeM.conflictingCount + travelM.conflictingCount + passM.conflictingCount + ticketM.conflictingCount + eventM.conflictingCount
+        val conflictingCount = bagM.conflictingCount + loungeM.conflictingCount + travelM.conflictingCount + passM.conflictingCount + ticketM.conflictingCount + eventM.conflictingCount + guestOwnershipConflicts
         val missingCategories = counts.filter { it.second.first == 0 }.map { it.first }
         val replaceRemovedCount = (existingTotal - matchingCount - conflictingCount).coerceAtLeast(0)
         val missingAttachments = incoming.tripEvents.count { ev ->
@@ -622,6 +753,8 @@ internal object WalletBackup {
             missingCategories = missingCategories,
             replaceRemovedCount = replaceRemovedCount,
             missingAttachmentsCount = missingAttachments,
+            rejectedTotal = incoming.rejectedTotal,
+            rejectedByCategory = incoming.rejectedByCategory,
         )
     }
 
@@ -860,6 +993,16 @@ internal fun WalletBackupPanel(
                             ).format(java.util.Locale.ROOT, plan.existingTotal, plan.replaceRemovedCount),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (plan.rejectedTotal > 0) {
+                        Text(
+                            tr(
+                                "Невозможно импортировать повреждённых или пустых записей: %1\$d.",
+                                "Records that cannot be imported (invalid or empty): %1\$d.",
+                            ).format(java.util.Locale.ROOT, plan.rejectedTotal),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                     if (plan.missingAttachmentsCount > 0) {
