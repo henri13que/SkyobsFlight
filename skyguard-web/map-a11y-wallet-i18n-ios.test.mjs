@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { draw, localPort, mapText } from './routes.mjs'
-import { tr, uiFormat, SUPPORTED_LANGS } from './i18n.mjs'
+import { tr, uiFormat, translateText, SUPPORTED_LANGS } from './i18n.mjs'
 
 const webDir = fileURLToPath(new URL('.', import.meta.url))
 const rootDir = join(webDir, '..')
@@ -146,6 +146,17 @@ test('J01: route map labels keep non-shrinking IATA visible, expose full aria-la
       assert.equal(fromLbl.getAttribute('aria-expanded'), 'false')
       assert.equal(fromText.textContent, collapsedText)
 
+      // G01: Full wrapping route legend below canvas exposes untruncated departure & arrival names for keyboard & screen readers
+      const legend = host.querySelectorAll('.routeMapLegend')[0]
+      assert.ok(legend, `Expected accessible .routeMapLegend for ${lang}`)
+      assert.equal(legend.getAttribute('role'), 'group')
+      const legendItems = legend.querySelectorAll('.routeMapLegendItem')
+      assert.equal(legendItems.length, 2, `Expected 2 route legend items in ${lang}`)
+      const legendTexts = legend.querySelectorAll('.routeMapLegendText').map(n => n.textContent)
+      assert.ok(legendTexts[0].includes('UUS'), `Legend departure must include UUS in ${lang}: ${legendTexts[0]}`)
+      assert.ok(legendTexts[1].includes('JFK'), `Legend arrival must include JFK in ${lang}: ${legendTexts[1]}`)
+      assert.ok(canvas.getAttribute('aria-label').includes('→'), `Canvas aria-label must describe full route in ${lang}`)
+
       // Positive control: mapText returns localized title, route, departure & arrival in all 10 locales
       const mt = mapText(lang)
       assert.ok(mt.title && mt.route && mt.departure && mt.arrival, `mapText incomplete for ${lang}`)
@@ -170,6 +181,14 @@ test('J01: route map labels keep non-shrinking IATA visible, expose full aria-la
   assert.match(css, /\.routeMapLabel\.is-expanded\{[^}]*max-width:calc\(100% - 8px\)/)
   assert.match(css, /\.routeMapLabel\{[^}]*var\(--map-label\)/)
   assert.match(css, /\.routeMapLabel\{[^}]*border-radius:var\(--r-chip/)
+  assert.match(css, /\.routeMapLegend\{[^}]*flex-wrap:wrap/)
+  assert.match(css, /\.routeMapLegendText\{[^}]*white-space:normal;overflow-wrap:anywhere/)
+
+  // Android FlightRoutePreview.kt parity: RouteCity wraps multi-line with TalkBack semantics instead of maxLines = 1
+  const androidRoutePreview = readFileSync(join(rootDir, 'app', 'src', 'main', 'java', 'com', 'skyguard', 'flight', 'ui', 'FlightRoutePreview.kt'), 'utf8')
+  assert.match(androidRoutePreview, /maxLines\s*=\s*3/)
+  assert.match(androidRoutePreview, /softWrap\s*=\s*true/)
+  assert.match(androidRoutePreview, /semantics\(mergeDescendants\s*=\s*true\)/)
 })
 
 // =========================================================================
@@ -188,6 +207,8 @@ test('J02: wallet.mjs export/import section and gate change notice have zero bar
     ['Ожидаемый файл: skyobs-wallet.skyobs-wallet (или любой *.skyobs-wallet). Шифруется AES-256-GCM прямо в браузере (талоны, багаж, лаунж-карты, билеты, брони и 6 категорий). Пароль от 12 символов.', 'Expected file: skyobs-wallet.skyobs-wallet (or any *.skyobs-wallet). Encrypted locally with AES-256-GCM (passes, baggage, lounge cards, tickets, bookings and 6 categories). Password of 12+ characters.'],
     ['Экспортировать кошелёк', 'Export wallet'],
     ['Импортировать кошелёк', 'Import wallet'],
+    ['Пароль шифрования (от 12 символов)', 'Encryption password (12+ chars)'],
+    ['Шифруется AES-256-GCM локально · минимум 12 символов.', 'Encrypted locally with AES-256-GCM · at least 12 characters.'],
   ]
   for (const [ru, en] of pairs) {
     for (const lang of SUPPORTED_LANGS) {
@@ -205,6 +226,33 @@ test('J02: wallet.mjs export/import section and gate change notice have zero bar
       }
     }
   }
+
+  // G02: Dynamic translateText('Импортировать кошелёк' / 'Экспортировать кошелёк') never leaks 'Wallet' or 'Wаллет' in BCSM
+  for (const lang of ['hr', 'bs', 'sr-Latn', 'cnr-Latn']) {
+    for (const srcRu of ['Импортировать кошелёк', 'Экспортировать кошелёк']) {
+      const out = translateText(srcRu, lang)
+      assert.doesNotMatch(out, /Wallet/i, `Unlocalized Wallet leak in ${lang}: ${out}`)
+      assert.match(out, /novčanik/i, `Expected native wallet word in ${lang}: ${out}`)
+    }
+  }
+  for (const lang of ['sr', 'cnr-Cyrl']) {
+    for (const srcRu of ['Импортировать кошелёк', 'Экспортировать кошелёк']) {
+      const out = translateText(srcRu, lang)
+      assert.doesNotMatch(out, /[A-Za-z]|Wаллет/i, `Transliteration leak in ${lang}: ${out}`)
+      assert.match(out, /новчаник/i, `Expected Cyrillic wallet word in ${lang}: ${out}`)
+    }
+  }
+
+  // G03 + G04: Native focusable <button> file triggers (zero hidden-input label.fileBtn) and permanent <label for="..."> on password inputs
+  const indexHtml = readFileSync(join(webDir, 'index.html'), 'utf8')
+  const tripEventsSrc = readFileSync(join(webDir, 'trip-events.mjs'), 'utf8')
+  assert.doesNotMatch(indexHtml, /<label[^>]*class="[^"]*fileBtn/, 'index.html must use native focusable <button> triggers instead of label.fileBtn')
+  assert.doesNotMatch(walletSrc, /el\([^,]+,\s*'label',[^)]*fileBtn/, 'wallet.mjs must use makeFileTriggerButton instead of label.fileBtn')
+  assert.doesNotMatch(tripEventsSrc, /el\([^,]+,\s*'label',[^)]*fileBtn/, 'trip-events.mjs must use native button instead of label.fileBtn')
+  assert.ok(walletSrc.includes("wbPwdLabel.htmlFor = 'walletBackupPass'"), 'wallet.mjs password field must have permanent associated <label>')
+  assert.ok(walletSrc.includes("wbPwd.setAttribute('aria-describedby', 'walletBackupPassHint')"), 'wallet.mjs password field must reference hint via aria-describedby')
+  assert.match(indexHtml, /<label for="dhWalletPwd"/, 'index.html Data Hub wallet password must have permanent <label>')
+  assert.match(indexHtml, /id="dhWalletPwd"[^>]*aria-describedby="dhWalletPwdHint"/, 'index.html Data Hub wallet password must reference hint via aria-describedby')
 })
 
 // =========================================================================

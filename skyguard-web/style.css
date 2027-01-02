@@ -1006,6 +1006,13 @@ article>.bar:first-child:not(.cardBrandBar){margin:calc(-1 * clamp(14px,4vw,24px
 .routeMapLabel:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .routeMapLabel.is-from{color:var(--map-from)}
 .routeMapLabel.is-to{color:var(--map-to)}
+.routeMapLegend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;margin-top:6px;padding:6px 8px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-chip,0px)}
+.routeMapLegendItem{display:inline-flex;align-items:flex-start;gap:6px;min-width:0;max-width:100%;font-size:12px;font-weight:700;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+.routeMapLegendItem.is-from{color:var(--map-from)}
+.routeMapLegendItem.is-to{color:var(--map-to)}
+.routeMapLegendDot{flex:0 0 8px;width:8px;height:8px;margin-top:4px;border-radius:50%;background:currentColor}
+.routeMapLegendText{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.walletFieldLabel{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:8px 0 2px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
 
 /* Tester QA fixes: floating toast, uniform dialog width, crisp travel cards, stats filter pill */
 #builder,#keys,#dataHub,#directory{width:min(94%,560px)}

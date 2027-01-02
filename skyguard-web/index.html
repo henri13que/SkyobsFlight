@@ -10,7 +10,7 @@
 <div class="bar" id="flightHeading"><h1>Рейсы</h1><button id="add">＋ Добавить</button></div>
 <p id="zone"></p><p role="status" id="notice"></p>
 <section id="tools">
-<div class="actions"><button id="search" class="quiet">Поиск и табло</button><button id="addFromBooking" type="button" class="quiet">Из брони</button><button id="addTripEvent" type="button" class="quiet">Отель / Поезд / Бронь</button><label class="quiet fileBtn">Импорт .ics<input id="icsFile" type="file" accept=".ics,text/calendar" hidden></label></div>
+<div class="actions"><button id="search" class="quiet">Поиск и табло</button><button id="addFromBooking" type="button" class="quiet">Из брони</button><button id="addTripEvent" type="button" class="quiet">Отель / Поезд / Бронь</button><button type="button" class="quiet fileBtn" data-file-trigger="icsFile">Импорт .ics</button><input id="icsFile" type="file" accept=".ics,text/calendar" hidden tabindex="-1" aria-hidden="true"></div>
 </section>
 <section id="boardsSection" hidden aria-labelledby="boardsTitle">
 <div class="bar"><h1 id="boardsTitle">Аэропорты</h1><button id="refreshBoards" type="button" class="quiet">Обновить</button></div>
@@ -57,7 +57,7 @@
 <button type="button" data-date-offset="1">Завтра</button>
 </div>
 <label>Дата по местному времени<input name="date" type="date" required></label>
-<div class="actions"><button id="inlineSubmit" type="submit">Найти</button><button id="inlinePortCardBtn" type="button" class="quiet" hidden>Карточка аэропорта</button><label class="quiet fileBtn" id="inlineJsonWrap">Открыть OAG JSON<input type="file" id="inlineFile" accept=".json,application/json" hidden></label></div>
+<div class="actions"><button id="inlineSubmit" type="submit">Найти</button><button id="inlinePortCardBtn" type="button" class="quiet" hidden>Карточка аэропорта</button><button type="button" class="quiet fileBtn" id="inlineJsonWrap" data-file-trigger="inlineFile">Открыть OAG JSON</button><input type="file" id="inlineFile" accept=".json,application/json" hidden tabindex="-1" aria-hidden="true"></div>
 <div class="searchSource">
 <label>Источник<select id="inlineProvider" autocomplete="off"><option value="oag">OAG Flight Info</option><option value="rapid">AeroDataBox · RapidAPI</option><option value="skylink">SkyLink</option><option value="variflight_mcp">VariFlight MCP</option><option value="variflight">VariFlight API</option><option value="yandex">Яндекс Расписания · табло</option></select></label>
 <div class="providerState"><span id="inlineStatus"></span><button type="button" id="inlineKeysBtn" class="quiet">Мои API</button></div>
@@ -116,7 +116,7 @@
 <div id="resultsPanel"><button class="quiet journalToolsToggle" id="dataToggle" aria-expanded="false">Данные ▾</button><section id="journalTools"><button id="addLeg" class="quiet">Добавить перелёт вручную</button>
 <p><a href="https://my.flightradar24.com/settings/export" target="_blank" rel="noreferrer">Скачать историю myFlightradar24 ↗</a></p><label>Импорт CSV / TXT (myFlightradar24, Flighty, byAir, OpenFlights, App in the Air) · до 4 МБ<input id="csv" type="file" accept=".csv,.txt,text/csv,text/plain"></label>
 <details><summary>Если файл недоступен в Telegram</summary><p>Сохраните CSV в «Файлы» или «Загрузки». Если выбор по-прежнему недоступен, откройте CSV текстовым редактором и вставьте весь текст вместе с заголовком.</p><textarea id="csvText" rows="5" spellcheck="false" aria-label="Текст CSV"></textarea><button id="readText">Проверить CSV</button></details>
-<div class="actions"><button id="exportSkyobs" type="button" class="quiet">Экспорт .skyobs</button><label class="quiet fileBtn">Импорт .skyobs<input id="skyobsFile" type="file" accept=".skyobs,application/octet-stream" hidden></label><button id="restorePart" hidden class="quiet">Восстановить раздел</button><button id="rollback" hidden class="quiet">Отменить весь импорт</button></div>
+<div class="actions"><button id="exportSkyobs" type="button" class="quiet">Экспорт .skyobs</button><button type="button" class="quiet fileBtn" data-file-trigger="skyobsFile">Импорт .skyobs</button><input id="skyobsFile" type="file" accept=".skyobs,application/octet-stream" hidden tabindex="-1" aria-hidden="true"><button id="restorePart" hidden class="quiet">Восстановить раздел</button><button id="rollback" hidden class="quiet">Отменить весь импорт</button></div>
 </section><details id="fixAirports" hidden><summary>Аэропорты без координат</summary><div id="fixFields"></div></details><div id="statsData"></div><div id="personalList"></div></div>
 <p id="journalMessage" role="status"></p></section>
 <dialog id="builder" aria-labelledby="buildTitle">
@@ -153,7 +153,7 @@
 <button id="checkSource">Проверить</button></details><p id="cost"></p><div id="skyLinkBudget" hidden></div><button type="button" id="quickProbe">Проверить</button></section>
 <p id="keyState" role="status"></p><div id="probeCredit" hidden></div>
 <p id="adsbCredit" hidden>Данные <a href="https://www.adsb.lol/docs/open-data/api/" rel="noreferrer" target="_blank">ADSB.lol</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noreferrer" target="_blank">ODbL 1.0</a></p>
-<section id="keyBackup"><p>Зашифрованный перенос личных ключей (.skyobs-keys) — один файл можно загружать между своими устройствами (браузер, Telegram, Android).</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><label class="quiet fileBtn">Загрузить из файла<input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden></label></div></section>
+<section id="keyBackup"><p>Зашифрованный перенос личных ключей (.skyobs-keys) — один файл можно загружать между своими устройствами (браузер, Telegram, Android).</p><div class="actions"><button id="exportKeys" type="button" class="quiet">Выгрузить ключи</button><button type="button" class="quiet fileBtn" data-file-trigger="keysFile">Загрузить из файла</button><input id="keysFile" type="file" accept=".skyobs-keys,application/octet-stream" hidden tabindex="-1" aria-hidden="true"></div></section>
 <button id="closeKeys">Применить и закрыть</button><p class="keysIssuesRow"><a href="https://github.com/henri13que/SkyobsFlight/issues" target="_blank" rel="noopener noreferrer">Сообщить об ошибке (GitHub Issues) ↗</a></p></dialog>
 <dialog id="dataHub" aria-labelledby="dataHubTitle">
 <div class="bar keyTitle"><h2 id="dataHubTitle">Данные и копии</h2><button type="button" id="closeDataHub" class="quiet" aria-label="Закрыть">×</button></div>
@@ -180,10 +180,13 @@
 <div class="dataHubCard">
   <strong>Кошелёк и багаж (<code>.skyobs-wallet</code>)</strong>
   <small id="dhWalletCount" class="muted"></small>
-  <input type="password" id="dhWalletPwd" placeholder="Пароль (от 12 символов)" autocomplete="off">
+  <label for="dhWalletPwd" class="walletFieldLabel">Пароль шифрования (от 12 символов)</label>
+  <small id="dhWalletPwdHint" class="muted">Шифруется AES-256-GCM локально · минимум 12 символов.</small>
+  <input type="password" id="dhWalletPwd" placeholder="Пароль (от 12 символов)" autocomplete="new-password" aria-describedby="dhWalletPwdHint">
   <div class="actions">
     <button type="button" id="dhExportWallet" class="quiet miniBtn">Экспорт кошелька</button>
-    <label class="quiet fileBtn miniBtn">Импорт кошелька<input id="dhImportWallet" type="file" accept=".skyobs-wallet,application/octet-stream" hidden></label>
+    <button type="button" class="quiet fileBtn miniBtn" data-file-trigger="dhImportWallet">Импорт кошелька</button>
+    <input id="dhImportWallet" type="file" accept=".skyobs-wallet,application/octet-stream" hidden tabindex="-1" aria-hidden="true">
     <button type="button" id="dhRetryWalletRollback" class="quiet miniBtn" hidden>Повторить откат кошелька</button>
   </div>
 </div>

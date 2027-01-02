@@ -335,6 +335,7 @@ export function draw(canvas,a,b,lines,point=null,english=false){
       wrapEl.append(canvas)
     }
     wrapEl.querySelectorAll('.routeMapLabel').forEach(el=>el.remove())
+    wrapEl.querySelectorAll('.routeMapLegend').forEach(el=>el.remove())
     const ch=canvas.height||240
     for(const lbl of labelSpecs){
       const tag=document.createElement('button')
@@ -361,6 +362,26 @@ export function draw(canvas,a,b,lines,point=null,english=false){
       tag.style.left=(lbl.left/660*100).toFixed(2)+'%'
       tag.style.top=(lbl.y/ch*100).toFixed(2)+'%'
       wrapEl.append(tag)
+    }
+    if(labelSpecs.length){
+      const legend=document.createElement('div')
+      legend.className='routeMapLegend'
+      legend.setAttribute('role','group')
+      legend.setAttribute('aria-label',tr('Маршрут','Route',lang))
+      for(const lbl of labelSpecs){
+        const item=document.createElement('span')
+        item.className='routeMapLegendItem '+(lbl.first?'is-from':'is-to')
+        const dot=document.createElement('span')
+        dot.className='routeMapLegendDot'
+        dot.setAttribute('aria-hidden','true')
+        const txt=document.createElement('span')
+        txt.className='routeMapLegendText'
+        txt.textContent=lbl.text
+        item.append(dot,txt)
+        legend.append(item)
+      }
+      wrapEl.append(legend)
+      canvas.setAttribute('aria-label',labelSpecs.map(l=>l.text).join(' → '))
     }
     const reduced=typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     if(!point&&!reduced&&typeof requestAnimationFrame==='function'){
