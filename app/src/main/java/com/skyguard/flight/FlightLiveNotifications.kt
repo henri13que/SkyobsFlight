@@ -41,26 +41,41 @@ internal enum class PreDepartureLivePhase { BEFORE_BOARDING, BOARDING, BEFORE_DE
 internal data class PreDepartureLiveState(
     val phase: PreDepartureLivePhase,
     val countdownTargetMs: Long?,
+    val nextPhaseBoundaryMs: Long? = countdownTargetMs,
 )
 
 internal fun TrackedFlight.preDepartureLiveState(now: Long): PreDepartureLiveState {
     val expected = departure?.expectedInstant?.toEpochMilli()
-        ?: return PreDepartureLiveState(PreDepartureLivePhase.AWAITING_DEPARTURE, null)
+        ?: return PreDepartureLiveState(PreDepartureLivePhase.AWAITING_DEPARTURE, null, null)
     val boardingStart = expected - TimeUnit.MINUTES.toMillis(40)
     val boardingEnd = expected - TimeUnit.MINUTES.toMillis(20)
     val freshLiveStatus = statusUpdatedAt == null || (now - statusUpdatedAt) in 0L..TimeUnit.HOURS.toMillis(3)
     return when {
-        now >= expected -> PreDepartureLiveState(PreDepartureLivePhase.AWAITING_DEPARTURE, null)
+        now >= expected -> PreDepartureLiveState(PreDepartureLivePhase.AWAITING_DEPARTURE, null, null)
         // B-09: Confirmed live status takes priority over estimated -20m / -40m schedule cutoffs.
         freshLiveStatus && status == FlightStatus.GATE_CLOSED ->
-            PreDepartureLiveState(PreDepartureLivePhase.BEFORE_DEPARTURE, expected)
+            PreDepartureLiveState(PreDepartureLivePhase.BEFORE_DEPARTURE, expected, expected)
         freshLiveStatus && status == FlightStatus.BOARDING ->
-            PreDepartureLiveState(PreDepartureLivePhase.BOARDING, expected)
-        now >= boardingEnd -> PreDepartureLiveState(PreDepartureLivePhase.BEFORE_DEPARTURE, expected)
-        now >= boardingStart -> PreDepartureLiveState(PreDepartureLivePhase.BOARDING, expected)
-        else -> PreDepartureLiveState(PreDepartureLivePhase.BEFORE_BOARDING, boardingStart)
+            PreDepartureLiveState(PreDepartureLivePhase.BOARDING, expected, expected)
+        now >= boardingEnd -> PreDepartureLiveState(PreDepartureLivePhase.BEFORE_DEPARTURE, expected, expected)
+        // B-08: Countdown targets departure, while the next phase alarm must fire at T-20m (boardingEnd).
+        now >= boardingStart -> PreDepartureLiveState(PreDepartureLivePhase.BOARDING, expected, boardingEnd)
+        else -> PreDepartureLiveState(PreDepartureLivePhase.BEFORE_BOARDING, boardingStart, boardingStart)
     }
 }
+
+internal fun nextPhaseAlarmBoundaryMs(
+    windows: List<Pair<TrackedFlight, FlightLiveWindow>>,
+    now: Long,
+): Long? = windows.flatMap { (flight, window) ->
+    val preState = if (!flight.hasDeparted(now)) flight.preDepartureLiveState(now) else null
+    listOfNotNull(
+        window.expiresAt.takeIf { it > now },
+        flight.arrival?.expectedInstant?.toEpochMilli()?.takeIf { it > now },
+        preState?.nextPhaseBoundaryMs?.takeIf { it > now },
+        preState?.countdownTargetMs?.takeIf { it > now },
+    )
+}.minOrNull()
 
 internal data class LiveTimelineGeometry(
     val preBoardingLen: Int,
@@ -206,9 +221,21 @@ internal fun TrackedFlight.liveWindow(now: Long): FlightLiveWindow? {
     if (isDemo || status == FlightStatus.CANCELED || status == FlightStatus.DIVERTED) return null
     if (status == FlightStatus.ARRIVED || hasLandedAtDestination(now)) {
         val expectedArr = arrival?.expectedInstant?.toEpochMilli()
-        val landedAt = arrival?.actualInstant?.toEpochMilli()
+        // B-07: Prefer confirmed landing anchors (actualUtc, touchdownUtc, atGateUtc, persisted arrivalAnchor)
+        // without clamping them to ETA+30m, so genuine late landings keep their full 35-min post-arrival window.
+        val confirmedAnchor = arrival?.actualInstant?.toEpochMilli()?.takeIf { it > 0L }
+            ?: sourceUtc(touchdownUtc, now)
+            ?: sourceUtc(atGateUtc, now)
+            ?: arrivalAnchor?.takeIf { it > 0L }
+        val landedAt = confirmedAnchor
             ?: statusUpdatedAt?.takeIf { it > 0L }?.let { updated ->
-                if (expectedArr != null) minOf(updated, expectedArr + TimeUnit.MINUTES.toMillis(30)) else updated
+                when {
+                    expectedArr == null -> updated
+                    // Honor genuine late landings up to 2h after ETA even without actualUtc,
+                    // while still preventing stale 3h+ ARRIVED snapshots from resurrecting an expired bar.
+                    updated <= expectedArr + TimeUnit.HOURS.toMillis(2) -> updated
+                    else -> null
+                }
             }
         if (landedAt != null) {
             val postExpiry = landedAt + TimeUnit.MINUTES.toMillis(35)
@@ -482,13 +509,7 @@ internal object FlightLiveNotifications {
                     lastSignatureByTag[tag] = sig
                 }
             }
-            val nextBoundaryMs = windows.flatMap { (flight, window) ->
-                listOfNotNull(
-                    window.expiresAt.takeIf { it > now },
-                    flight.arrival?.expectedInstant?.toEpochMilli()?.takeIf { it > now },
-                    if (!flight.hasDeparted(now)) flight.preDepartureLiveState(now).countdownTargetMs?.takeIf { it > now } else null,
-                )
-            }.minOrNull()
+            val nextBoundaryMs = nextPhaseAlarmBoundaryMs(windows, now)
             schedulePhaseBoundaryAlarm(context, nextBoundaryMs)
         }
     }

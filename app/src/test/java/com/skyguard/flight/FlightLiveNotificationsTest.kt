@@ -325,4 +325,78 @@ class FlightLiveNotificationsTest {
         assertTrue(SkyGuardWorker.shouldRunBackgroundMonitor(emptyList(), notifyAirports = true, subscribedAirports = setOf("SVO"), now = now))
         assertTrue(!SkyGuardWorker.shouldRunBackgroundMonitor(emptyList(), notifyAirports = false, subscribedAirports = setOf("SVO"), now = now))
     }
+
+    @Test
+    fun lateLandingGetsFull35MinPostArrivalWindowAcrossAnchorBeltChangeAndRelaunch_B07() {
+        val depMs = 1_800_000_000_000L
+        val arrMs = depMs + TimeUnit.MINUTES.toMillis(95)
+        val lateLandedAt = arrMs + TimeUnit.MINUTES.toMillis(90)
+
+        // 1. Late landing confirmed 90 min after ETA without actualUtc keeps full 35-min window
+        val lateByStatus = sampleFlight(depMs, FlightStatus.ARRIVED).copy(
+            statusUpdatedAt = lateLandedAt,
+        )
+        val winAt5 = lateByStatus.liveWindow(lateLandedAt + TimeUnit.MINUTES.toMillis(5))
+        assertNotNull("90m late arrival must open 35m post-arrival window", winAt5)
+        assertTrue(winAt5!!.postArrival)
+        assertEquals(lateLandedAt + TimeUnit.MINUTES.toMillis(35), winAt5.expiresAt)
+        assertNotNull(lateByStatus.liveWindow(lateLandedAt + TimeUnit.MINUTES.toMillis(34)))
+        assertNull(lateByStatus.liveWindow(lateLandedAt + TimeUnit.MINUTES.toMillis(36)))
+
+        // 2. Persisted arrivalAnchor preserves exact 35-min window across belt update & app relaunch (even >2h late)
+        val veryLateAnchor = arrMs + TimeUnit.HOURS.toMillis(3)
+        val withAnchor = sampleFlight(depMs, FlightStatus.ARRIVED).copy(
+            arrivalAnchor = veryLateAnchor,
+            statusUpdatedAt = veryLateAnchor + TimeUnit.MINUTES.toMillis(10),
+            arrival = FlightEndpoint(iata = "IST", scheduledUtc = Instant.ofEpochMilli(arrMs).toString(), baggageBelt = "7"),
+        )
+        val anchorWin = withAnchor.liveWindow(veryLateAnchor + TimeUnit.MINUTES.toMillis(20))
+        assertNotNull("Persisted arrivalAnchor must survive belt change and relaunch", anchorWin)
+        assertEquals(veryLateAnchor + TimeUnit.MINUTES.toMillis(35), anchorWin!!.expiresAt)
+        assertNull(withAnchor.liveWindow(veryLateAnchor + TimeUnit.MINUTES.toMillis(36)))
+
+        // 3. Explicit touchdownUtc / atGateUtc also anchors late landing cleanly
+        val withTouchdown = sampleFlight(depMs, FlightStatus.ARRIVED).copy(
+            touchdownUtc = Instant.ofEpochMilli(veryLateAnchor).toString(),
+        )
+        assertNotNull(withTouchdown.liveWindow(veryLateAnchor + TimeUnit.MINUTES.toMillis(15)))
+        assertNull(withTouchdown.liveWindow(veryLateAnchor + TimeUnit.MINUTES.toMillis(36)))
+    }
+
+    @Test
+    fun phaseAlarmIncludesTMinus20BoundaryOfflineAndClosedApp_B08() {
+        val depMs = 1_800_000_000_000L
+        val tMinus40 = depMs - TimeUnit.MINUTES.toMillis(40)
+        val tMinus20 = depMs - TimeUnit.MINUTES.toMillis(20)
+        val flight = sampleFlight(depMs, FlightStatus.EXPECTED)
+
+        // At T-50m (BEFORE_BOARDING): countdown & next phase boundary are both T-40m
+        val at50 = depMs - TimeUnit.MINUTES.toMillis(50)
+        val s50 = flight.preDepartureLiveState(at50)
+        assertEquals(PreDepartureLivePhase.BEFORE_BOARDING, s50.phase)
+        assertEquals(tMinus40, s50.countdownTargetMs)
+        assertEquals(tMinus40, s50.nextPhaseBoundaryMs)
+        assertEquals(tMinus40, nextPhaseAlarmBoundaryMs(listOf(flight to flight.liveWindow(at50)!!), at50))
+
+        // At T-35m (estimated BOARDING): countdown stays on departure (T), while phase alarm MUST fire at T-20m!
+        val at35 = depMs - TimeUnit.MINUTES.toMillis(35)
+        val s35 = flight.preDepartureLiveState(at35)
+        assertEquals(PreDepartureLivePhase.BOARDING, s35.phase)
+        assertEquals(depMs, s35.countdownTargetMs)
+        assertEquals(tMinus20, s35.nextPhaseBoundaryMs)
+        assertEquals(tMinus20, nextPhaseAlarmBoundaryMs(listOf(flight to flight.liveWindow(at35)!!), at35))
+
+        // Once alarm fires at T-20m + 1.5s (even offline), phase transitions to BEFORE_DEPARTURE and next boundary is T
+        val after20 = tMinus20 + 1_500L
+        val sAfter20 = flight.preDepartureLiveState(after20)
+        assertEquals(PreDepartureLivePhase.BEFORE_DEPARTURE, sAfter20.phase)
+        assertEquals(depMs, sAfter20.nextPhaseBoundaryMs)
+        assertEquals(depMs, nextPhaseAlarmBoundaryMs(listOf(flight to flight.liveWindow(after20)!!), after20))
+
+        // Confirmed BOARDING stays BOARDING across T-20m so its next boundary is departure T
+        val confirmedBoarding = flight.copy(status = FlightStatus.BOARDING, statusUpdatedAt = at35)
+        val sb35 = confirmedBoarding.preDepartureLiveState(at35)
+        assertEquals(PreDepartureLivePhase.BOARDING, sb35.phase)
+        assertEquals(depMs, sb35.nextPhaseBoundaryMs)
+    }
 }
