@@ -210,9 +210,9 @@ export function createCarrierLogo(rawCode,brand,catalog,className='carrierLogo',
   return img
 }
 export function forClient(r,catalog){
-  const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated,age,year,firstFlight,signal,lat,lon,approx,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,timeUnknown,concierge}=r
+  const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated,age,year,firstFlight,signal,lat,lon,approx,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,timeUnknown,arrivalUnknown,boardingTime,scheduleConfirmed,concierge}=r
   const derivedAge=age||formatAircraftAge(firstFlight||year||curatedAircraftInfo(registration)?.firstFlight||curatedAircraftInfo(registration)?.year)||undefined
-  return {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,arrivalTerminal:terminal||r.arrivalTerminal,registration,model,baggage,updated,age:derivedAge,signal,lat,lon,approx:approx===true||undefined,timeUnknown:timeUnknown===true||undefined,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,operatingCarrier:r.operatingCarrier||r.operatingCarrierIata||undefined,
+  return {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,arrivalTerminal:terminal||r.arrivalTerminal,registration,model,baggage,updated,age:derivedAge,signal,lat,lon,approx:approx===true||undefined,timeUnknown:timeUnknown===true||undefined,arrivalUnknown:arrivalUnknown===true||undefined,boardingTime:boardingTime||undefined,scheduleConfirmed:scheduleConfirmed===false?false:undefined,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,operatingCarrier:r.operatingCarrier||r.operatingCarrierIata||undefined,
     originWeatherAt:r.originWeatherAt,destinationWeatherAt:r.destinationWeatherAt,originWeather:r.originWeather,destinationWeather:r.destinationWeather,
     concierge:concierge&&typeof concierge==='object'&&Object.keys(concierge).length?concierge:undefined,
     airline:catalog.airlines[flightBrandCode(number)]||catalog.airlines[number.slice(0,2)],zone:catalog.airports[from]?.[2],destinationZone:catalog.airports[to]?.[2],
@@ -415,10 +415,11 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   const titleGroup=element(h,'div','','titleGroup')
   element(titleGroup,'strong',displayNumber(r.number)+' · '+cityFor(r.from,a)+' → '+cityFor(r.to,b))
   const timeUnknown=r.timeUnknown===true
+  const arrivalUnknown=timeUnknown||r.arrivalUnknown===true
   const opCode=r.operatingCarrier?.trim()?.toUpperCase()
   const flightCode=/^[A-Z]{3}(?=\d)/.exec(r.number||'')?.[0]||r.number?.slice(0,2)?.toUpperCase()
   const opName=opCode&&opCode!==flightCode&&!(rossiyaLeg(r.number)&&['FV','SDM','SU','AFL'].includes(opCode))?(catalog?.airlines?.[opCode]||opCode):null
-  const flightDur=!timeUnknown&&arr>dep?connectionDuration(arr-dep,lang):null
+  const flightDur=!arrivalUnknown&&arr>dep?connectionDuration(arr-dep,lang):null
   const routeKm=a&&b?km(a,b)+t(' км',' km'):null
   const subParts=[shortDate(dep,zone),flightDur,routeKm,flightBrandName(r.number,r.airline,lang)].filter(Boolean)
   if(subParts.length)element(titleGroup,'small',subParts.join(' · '))
@@ -467,6 +468,8 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   }
   if(timeUnknown){
     element(card,'small',t('Время не указано','Time not specified'),'mapEta')
+  }else if(arrivalUnknown){
+    if(!isAlert&&now<dep&&!departed)element(card,'small',preFlightCountdown(dep,now,r.status,lang),'mapEta')
   }else if(!isAlert&&arr>dep){
     const dur=ms=>connectionDuration(ms,lang)
     const remKm=point&&b&&!r.arrActual?km(point,b):null
@@ -514,7 +517,8 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     }else element(route,'b',code,'routeCode')
   }
   for(const [port,code,v,plan,actual,side,first,z] of sides){
-    if(timeUnknown){
+    const sideUnknown=first?timeUnknown:arrivalUnknown
+    if(sideUnknown){
       element(route,'strong','—','routeTime unknown')
     }else{
       const shift=Math.round((v-plan)/60000)
@@ -523,11 +527,13 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   }
   for(const [port,code,v,plan,actual,side,first,z] of sides){
     const meta=element(route,'div','','routeMeta')
-    if(timeUnknown){
+    const sideUnknown=first?timeUnknown:arrivalUnknown
+    if(sideUnknown){
       element(meta,'small',t('Время не указано','Time not specified'))
     }else{
       const shift=Math.round((v-plan)/60000),changed=shift!==0
-      element(meta,'small',(actual?t('Факт','Actual'):changed?t('Прогноз','Estimated'):t('План','Scheduled'))+(shift?' · '+(shift>0?'+':'')+shift+t(' мин',' min'):''))
+      const baseLabel=actual?t('Факт','Actual'):changed?t('Прогноз','Estimated'):r.scheduleConfirmed===false?t('Из документа','From document'):t('План','Scheduled')
+      element(meta,'small',baseLabel+(shift?' · '+(shift>0?'+':'')+shift+t(' мин',' min'):''))
       if(changed)element(meta,'small',t('По плану ','Scheduled ')+timeIfSameDay(plan,z))
       if(!first&&z!==dest)element(meta,'small',t('На месте ','Local ')+timeIfSameDay(v,dest))
     }
@@ -555,7 +561,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   if(!/отмен|cancel/i.test(statusStr))renderFavtBrief(card,{favt:opts.favt,from:r.from,to:r.to,catalog,lang,departed,landed})
   const factDefs=departed
     ?[['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]
-    :[['departureTerminal',t('Терминал вылета','Departure terminal')],['checkIn',t('Стойки регистрации','Check-in')],['gate',t('Выход на посадку','Gate')],['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]
+    :[...(r.boardingTime?[['boardingTime',t('Посадка','Boarding')]]:[]),['departureTerminal',t('Терминал вылета','Departure terminal')],['checkIn',t('Стойки регистрации','Check-in')],['gate',t('Выход на посадку','Gate')],['arrivalTerminal',t('Терминал прилёта','Arrival terminal')],['baggage',t('Багаж','Belt')]]
   const change=element(card,'div','','clientFacts')
   for(const [k,title] of factDefs){
     const field=element(change,'div')

@@ -1458,7 +1458,7 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
                 val result = repo.searchFlight(flight.flightNumber, day, enrich = false, knownRoute = from to to)
                 val match = SkyGuardRepository.selectRefreshLeg(result.flights, flight)
                 if (match != null) {
-                    val tracked = repo.enrichDocumentFlight(flight.legKey, match)
+                    val tracked = repo.enrichDocumentFlight(flight.id, match)
                     _ui.update { it.copy(flights = sort(tracked)) }
                 }
             } finally {

@@ -395,8 +395,8 @@ class SkyGuardRepository(context: Context) {
         val dep = variFlightIata(flight.departure) ?: return null
         val arr = variFlightIata(flight.arrival) ?: return null
         val date = flight.departure?.scheduledDate ?: flight.date ?: return null
-        val item = findSkyLink(keys.skyLinkKey, flight.flightNumber, date, dep to arr).value?.singleOrNull() ?: return null
-        if (item.departure?.scheduledInstant != flight.departure?.scheduledInstant) return null
+        val candidates = findSkyLink(keys.skyLinkKey, flight.flightNumber, date, dep to arr).value.orEmpty()
+        val item = selectRefreshLeg(candidates, flight) ?: return null
         return mergeFresh(flight, item).copy(id = flight.id)
     }
 
@@ -3202,10 +3202,10 @@ class SkyGuardRepository(context: Context) {
             } }.also { scheduleAirborne(it) }
         }
 
-    suspend fun enrichDocumentFlight(legKey: String, candidate: TrackedFlight): List<TrackedFlight> =
+    suspend fun enrichDocumentFlight(targetIdOrKey: String, candidate: TrackedFlight): List<TrackedFlight> =
         updateFlights { list ->
             list.map { saved ->
-                if (saved.legKey == legKey && saved.date == candidate.date && saved.sameRoute(candidate)) {
+                if (saved.id == targetIdOrKey || (saved.legKey == targetIdOrKey && saved.sameFlightIdentity(candidate))) {
                     mergeFresh(saved, candidate)
                 } else saved
             }
@@ -3463,11 +3463,21 @@ class SkyGuardRepository(context: Context) {
         val depAp = AviationRegistry.findAirport(pass.fromIata)
         val arrAp = AviationRegistry.findAirport(pass.toIata)
         val airline = AviationRegistry.findAirline(pass.carrierCode)
+        val pk = pass.pkPassFlightFields
+        // Never treat boardingTime as scheduled departure, and never fabricate an arrival time.
+        val clockRegex = Regex("^([01]\\d|2[0-3]):([0-5]\\d)$")
+        val depClock = pk?.departureTime?.trim()?.takeIf(clockRegex::matches)
+        val arrClock = pk?.arrivalTime?.trim()?.takeIf(clockRegex::matches)
+        val depScheduled = depClock?.let { "${date}T$it" }
+        val arrScheduled = if (depClock != null && arrClock != null) {
+            val arrDay = if (arrClock <= depClock) runCatching { LocalDate.parse(date).plusDays(1).toString() }.getOrDefault(date) else date
+            "${arrDay}T$arrClock"
+        } else null
         return TrackedFlight(
             id = flightLegId(num, date, pass.fromIata, pass.toIata),
             flightNumber = num,
             date = date,
-            airlineName = airline?.nameRu,
+            airlineName = airline?.nameRu ?: pk?.carrierName,
             operatingCarrierIata = airline?.iata ?: pass.carrierCode?.takeIf { it.length == 2 },
             departure = pass.fromIata?.let {
                 FlightEndpoint(
@@ -3477,6 +3487,10 @@ class SkyGuardRepository(context: Context) {
                     city = depAp?.cityRu,
                     lat = depAp?.lat,
                     lon = depAp?.lon,
+                    timeZoneId = depAp?.timeZoneId,
+                    scheduled = depScheduled,
+                    terminal = pk?.departureTerminal?.trim()?.takeIf(String::isNotBlank),
+                    gate = pk?.departureGate?.trim()?.takeIf(String::isNotBlank),
                 )
             },
             arrival = pass.toIata?.let {
@@ -3487,6 +3501,10 @@ class SkyGuardRepository(context: Context) {
                     city = arrAp?.cityRu,
                     lat = arrAp?.lat,
                     lon = arrAp?.lon,
+                    timeZoneId = arrAp?.timeZoneId,
+                    scheduled = arrScheduled,
+                    terminal = pk?.arrivalTerminal?.trim()?.takeIf(String::isNotBlank),
+                    gate = pk?.arrivalGate?.trim()?.takeIf(String::isNotBlank),
                 )
             },
             dataSource = "Посадочный талон",
@@ -4362,11 +4380,78 @@ class SkyGuardRepository(context: Context) {
                 flight.departure?.scheduledInstant != null && flight.arrival?.scheduledInstant != null
 
         internal fun selectRefreshLeg(candidates: List<TrackedFlight>, original: TrackedFlight): TrackedFlight? {
-            val matches = candidates.filter {
-                it.sameRoute(original) && it.date == original.date && it.sameFlightIdentity(original)
+            val origDep = original.departure.airportKey() ?: return null
+            val origArr = original.arrival.airportKey() ?: return null
+            val origDate = original.departure?.scheduledDate ?: original.date
+            val origScheduled = original.departure?.scheduledInstant
+
+            val identityPool = candidates.filter { c ->
+                c.sameFlightIdentity(original) &&
+                    c.departure.airportKey() == origDep &&
+                    (c.arrival.airportKey() == origArr || c.status == FlightStatus.DIVERTED)
+            }.distinctBy { it.movementKey() }
+            if (identityPool.isEmpty()) return null
+
+            val sameRoute = identityPool.filter { it.arrival.airportKey() == origArr }
+
+            // 1. Exact scheduled departure match on same route
+            if (origScheduled != null) {
+                val exact = sameRoute.filter { it.departure?.scheduledInstant == origScheduled }
+                if (exact.isNotEmpty()) return exact.singleOrNull()
             }
-                .distinctBy { it.movementKey() }
-            return matches.singleOrNull() ?: selectBoardFlight(matches, original, isDeparture = true)
+
+            // 2. Unknown scheduled departure -> unique match on same local departure date
+            if (origScheduled == null) {
+                val onDay = sameRoute.filter { c ->
+                    val cDate = c.departure?.scheduledDate ?: c.date
+                    origDate == null || cDate == origDate
+                }
+                if (onDay.isNotEmpty()) return onDay.singleOrNull()
+            } else {
+                // 3. Same local departure date, rescheduled shift (<=12h unique, or unique within 3h with >=3h margin)
+                val onDay = sameRoute.filter { c ->
+                    val cDate = c.departure?.scheduledDate ?: c.date
+                    val cDep = c.departure?.scheduledInstant
+                    origDate != null && cDate == origDate && cDep != null &&
+                        java.time.Duration.between(origScheduled, cDep).abs() <= java.time.Duration.ofHours(12)
+                }
+                if (onDay.size == 1) return onDay.single()
+                if (onDay.size > 1) {
+                    val sorted = onDay.sortedBy { java.time.Duration.between(origScheduled, it.departure!!.scheduledInstant!!).abs() }
+                    val d0 = java.time.Duration.between(origScheduled, sorted[0].departure!!.scheduledInstant!!).abs()
+                    val d1 = java.time.Duration.between(origScheduled, sorted[1].departure!!.scheduledInstant!!).abs()
+                    return if (d0 <= java.time.Duration.ofHours(3) && d1.minus(d0) >= java.time.Duration.ofHours(3)) sorted[0] else null
+                }
+
+                // 4. Cross-midnight reschedule (+-1 operating day, <=6h absolute shift -> never mixes yesterday & today 24h apart)
+                val origLocalDate = origDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                if (origLocalDate != null) {
+                    val crossMidnight = sameRoute.filter { c ->
+                        val cDate = (c.departure?.scheduledDate ?: c.date)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                        val cDep = c.departure?.scheduledInstant
+                        cDate != null && cDep != null &&
+                            kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(origLocalDate, cDate)) == 1L &&
+                            java.time.Duration.between(origScheduled, cDep).abs() <= java.time.Duration.ofHours(6)
+                    }
+                    if (crossMidnight.size == 1) return crossMidnight.single()
+                    if (crossMidnight.size > 1) return null
+                }
+            }
+
+            // 5. Confirmed diversion (origin matches, destination changed with DIVERTED status)
+            val diverted = identityPool.filter { c ->
+                c.arrival.airportKey() != origArr && c.status == FlightStatus.DIVERTED &&
+                    if (origScheduled == null) {
+                        val cDate = c.departure?.scheduledDate ?: c.date
+                        origDate == null || cDate == origDate
+                    } else {
+                        c.departure?.scheduledInstant?.let {
+                            java.time.Duration.between(origScheduled, it).abs() <= java.time.Duration.ofHours(6)
+                        } == true
+                    }
+            }
+            if (diverted.size == 1) return diverted.single()
+            return null
         }
 
         internal fun selectBoardFlight(
