@@ -1546,5 +1546,13 @@
   "This file does not look like a SkyObs backup (.skyobs).": "Ova datoteka ne izgleda kao SkyObs rezervna kopija (.skyobs).",
   "No unambiguous new flights found. Disputed matches (different flight numbers or times): %1$d — review them manually.": "Nisu pronađeni jednoznačni novi letovi. Sporna poklapanja (različiti brojevi letova ili vremena): %1$d — proverite ih ručno.",
   "Disputed matches skipped (different flight numbers or times): %1$d.": "Preskočena sporna poklapanja (različiti brojevi letova ili vremena): %1$d.",
-  "Merge": "Objedini"
+  "Merge": "Objedini",
+  "Needs route confirmation": "Zahteva potvrdu rute",
+  "Landing not confirmed": "Sletanje nije potvrđeno",
+  "The selected flights do not have a confirmed landing at the destination (or were diverted). Confirm the route and add them to statistics?": "Izabrani letovi nemaju potvrđeno sletanje na odredištu (ili su preusmereni). Potvrditi rutu i dodati ih u statistiku?",
+  "Confirm adding to statistics?": "Potvrditi dodavanje u statistiku?",
+  "Confirm and add": "Potvrdi i dodaj",
+  "Diverted to %1$s (scheduled: %2$s)": "Preusmeren u %1$s (po planu: %2$s)",
+  "Diverted to %1$s (scheduled destination kept: %2$s)": "Preusmeren u %1$s (zadržano planirano odredište: %2$s)",
+  "Count landing at diversion airport %1$s instead of %2$s": "Računaj sletanje na alternativni aerodrom %1$s umesto %2$s"
 }

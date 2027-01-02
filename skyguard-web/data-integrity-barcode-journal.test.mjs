@@ -41,6 +41,11 @@ import {
 import {
   dedupeJournalImport,
   appendSelectedLegs,
+  archiveJournalCandidates,
+  applyDiversionChoice,
+  formatDiversionNotice,
+  readJournal,
+  exportCsv,
   commitJournalRows,
   migrateStoredJournalRows,
   isPlannedJournalRow,
@@ -1279,6 +1284,116 @@ test('Wave E (E01 + E09): route-indexed dedupe separates exact vs disputed match
       assert.ok(val.includes('4') && !val.includes('%1$d'), `Broken placeholder in ${lang}`)
       if (lang !== 'en') assert.notEqual(val, uiFormat(en, 4))
       if (lang !== 'ru') assert.notEqual(val, uiFormat(ru, 4))
+    }
+  }
+})
+
+// =========================================================================
+// Wave E — E07 + E08: Archive candidate gating (cancelled excluded,
+// diverted/unconfirmed separated) & structured CSV diversion confirmation
+// =========================================================================
+
+test('Wave E (E07 + E08): archiveJournalCandidates excludes cancelled and separates unconfirmed/diverted; CSV Diverted To stays structured with explicit destination choice and 10-locale notices', () => {
+  const ports = {
+    JFK: ['New York', 'JFK', 'America/New_York', 40.64, -73.78, 'KJFK', 'US'],
+    IST: ['Istanbul', 'IST', 'Europe/Istanbul', 41.26, 28.74, 'LTFM', 'TR'],
+    BEG: ['Belgrade', 'BEG', 'Europe/Belgrade', 44.82, 20.30, 'LYBE', 'RS'],
+  }
+  const now = Date.UTC(2027, 0, 2, 12, 0)
+  const pastDep = Date.UTC(2027, 0, 1, 10, 0)
+  const pastArr = Date.UTC(2027, 0, 1, 20, 0)
+  const futureDep = Date.UTC(2027, 0, 5, 10, 0)
+  const futureArr = Date.UTC(2027, 0, 5, 20, 0)
+
+  // 1. E07: archiveJournalCandidates strictly separates confirmed landed, diverted, unconfirmed past-ETA, and excludes cancelled
+  const flights = [
+    { from: 'JFK', to: 'IST', number: 'TK2', departure: pastDep, arrival: pastArr, status: 'Приземлился', arr: { actual: true, time: pastArr } },
+    { from: 'JFK', to: 'IST', number: 'TK4', departure: pastDep + 3600000, arrival: pastArr + 3600000, status: 'Отменён' },
+    { from: 'JFK', to: 'IST', number: 'TK6', departure: pastDep + 7200000, arrival: pastArr + 7200000, status: 'Изменён маршрут', divertedTo: 'BEG' },
+    { from: 'JFK', to: 'IST', number: 'TK8', departure: pastDep + 10800000, arrival: pastArr + 10800000, status: 'По расписанию' }, // schedule-only past ETA
+    { from: 'JFK', to: 'IST', number: 'TK10', departure: pastDep + 14400000, arrival: pastArr + 14400000, status: 'Приземлился', archivedByEstimate: true },
+    { from: 'JFK', to: 'IST', number: 'TK12', departure: futureDep, arrival: futureArr, status: 'Отменён' },
+    { from: 'JFK', to: 'IST', number: 'TK14', departure: futureDep + 3600000, arrival: futureArr + 3600000, status: 'По расписанию' },
+  ]
+  const pastCand = archiveJournalCandidates(flights, [], ports, false, now)
+  assert.deepEqual(pastCand.confirmed.map(r => r.number), ['TK2'], 'Only confirmed landed flight belongs in regular archive candidates')
+  assert.deepEqual(pastCand.disputed.map(r => [r.number, r.confirmationReason]), [
+    ['TK6', 'diverted'],
+    ['TK8', 'unconfirmed'],
+    ['TK10', 'unconfirmed'],
+  ], 'Diverted and unconfirmed/estimate-only flights must be separated for explicit confirmation')
+  assert.equal(pastCand.disputed[0].divertedTo, 'BEG')
+  assert.equal(pastCand.confirmed.some(r => r.number === 'TK4'), false, 'Cancelled flight must NEVER enter confirmed')
+  assert.equal(pastCand.disputed.some(r => r.number === 'TK4'), false, 'Cancelled flight must NEVER enter disputed')
+
+  const futureCand = archiveJournalCandidates(flights, [], ports, true, now)
+  assert.deepEqual(futureCand.confirmed.map(r => r.number), ['TK14'], 'Cancelled future flight must be excluded')
+  assert.equal(futureCand.disputed.length, 0)
+
+  // 2. E08: CSV Diverted To parses into structured divertedTo WITHOUT polluting user note or silently changing destination
+  const csv = [
+    'Date,Airline,Flight,From,To,Canceled,Diverted To,Gate Departure (Actual),Gate Arrival (Actual),Notes,Flight Flighty ID',
+    '2026-12-31,TK,2,JFK,IST,false,BEG,2026-12-31T20:00,2027-01-01T14:00,Window seat,fl-div-1',
+    '2026-12-30,TK,3,JFK,IST,true,,2026-12-30T20:00,,,fl-can-1',
+  ].join('\n')
+  const parsed = readJournal(csv, ports, '2027-01-02', now)
+  assert.equal(parsed.rows.length, 1)
+  assert.equal(parsed.skipped, 1)
+  const divRow = parsed.rows[0]
+  assert.equal(divRow.to, 'IST', 'Must not silently overwrite scheduled destination before explicit user confirmation')
+  assert.equal(divRow.divertedTo, 'BEG')
+  assert.equal(divRow.note, 'Window seat', 'Must NEVER append raw English "Diverted to BEG" into user note')
+  assert.equal(divRow.plannedTo, undefined)
+
+  // Explicit confirmation switches to BEG while preserving plannedTo='IST', and declines cleanly back to 'IST'
+  const confirmedDiv = applyDiversionChoice(divRow, true)
+  assert.equal(confirmedDiv.to, 'BEG')
+  assert.equal(confirmedDiv.plannedTo, 'IST')
+  assert.equal(confirmedDiv.divertedTo, 'BEG')
+  assert.equal(confirmedDiv.note, 'Window seat')
+
+  const keptScheduled = applyDiversionChoice(confirmedDiv, false)
+  assert.equal(keptScheduled.to, 'IST')
+  assert.equal(keptScheduled.plannedTo, undefined)
+  assert.equal(keptScheduled.divertedTo, 'BEG')
+
+  // CSV round-trip preserves divertedTo, plannedTo, and clean user note
+  const roundTripped = readJournal(exportCsv([confirmedDiv]), ports, '2027-01-02', now).rows[0]
+  assert.equal(roundTripped.to, 'BEG')
+  assert.equal(roundTripped.divertedTo, 'BEG')
+  assert.equal(roundTripped.plannedTo, 'IST')
+  assert.equal(roundTripped.note, 'Window seat')
+
+  // 3. Localized diversion notices & all PR #110 strings across all 10 languages
+  for (const lang of ALL_10_LOCALES) {
+    const nConfirmed = formatDiversionNotice(confirmedDiv, lang)
+    const nKept = formatDiversionNotice(divRow, lang)
+    assert.ok(nConfirmed.includes('BEG') && nConfirmed.includes('IST') && !nConfirmed.includes('%1$s'), `Broken confirmed notice in ${lang}`)
+    assert.ok(nKept.includes('BEG') && nKept.includes('IST') && !nKept.includes('%1$s'), `Broken kept notice in ${lang}`)
+    if (lang !== 'en') {
+      assert.notEqual(nConfirmed, formatDiversionNotice(confirmedDiv, 'en'))
+      assert.notEqual(nKept, formatDiversionNotice(divRow, 'en'))
+    }
+    if (lang !== 'ru') {
+      assert.notEqual(nConfirmed, formatDiversionNotice(confirmedDiv, 'ru'))
+      assert.notEqual(nKept, formatDiversionNotice(divRow, 'ru'))
+    }
+  }
+
+  const pr110StaticPairs = [
+    ['Требуют подтверждения маршрута', 'Needs route confirmation'],
+    ['Уход на запасной', 'Diverted'],
+    ['Посадка не подтверждена', 'Landing not confirmed'],
+    ['Выбранные рейсы не имеют подтверждённой посадки в аэропорту назначения (или был уход на запасной). Подтвердить маршрут и добавить в статистику?', 'The selected flights do not have a confirmed landing at the destination (or were diverted). Confirm the route and add them to statistics?'],
+    ['Подтвердить и добавить', 'Confirm and add'],
+    ['Засчитать посадку на запасном %1$s вместо %2$s', 'Count landing at diversion airport %1$s instead of %2$s'],
+  ]
+  for (const [ru, en] of pr110StaticPairs) {
+    for (const lang of ALL_10_LOCALES) {
+      const val = uiFormat(tr(ru, en, lang), 'BEG', 'IST')
+      assert.ok(val && val.length > 3 && !val.includes('%1$s'), `Broken PR #110 translation for "${en}" in ${lang}`)
+      if (lang !== 'en') assert.notEqual(val, uiFormat(en, 'BEG', 'IST'))
+      if (lang !== 'ru') assert.notEqual(val, uiFormat(ru, 'BEG', 'IST'))
     }
   }
 })

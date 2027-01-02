@@ -263,7 +263,8 @@ export function readJournal(raw,ports,today,now){
   const schedDepCol=col('gate departure (scheduled)','scheduled_departure')
   const schedArrCol=col('gate arrival (scheduled)','scheduled_arrival')
   const canceledCol=col('canceled','cancelled')
-  const divertedCol=col('diverted to')
+  const divertedCol=col('diverted to','divertedto')
+  const plannedToCol=col('plannedto','planned to')
   const icao=new Map(Object.entries(ports).filter(([,p])=>p[5]).map(([k,p])=>[p[5],k]))
   function code(s){
     const codes=s.toUpperCase().split('(').at(-1).replace(/\)$/,'').split('/').map(v=>v.trim())
@@ -315,8 +316,26 @@ export function readJournal(raw,ports,today,now){
       if(extra)row[key]=key==='reason'?normalizeReason(extra,source):extra
     }
     if(divertedCol>=0){
-      const div=cleanOpt(fields[divertedCol]).toUpperCase()
-      if(/^[A-Z]{3,4}$/.test(div))row.note=row.note?`${row.note} · Diverted to ${div}`:`Diverted to ${div}`
+      const rawDiv=(fields[divertedCol]||'').trim()
+      if(rawDiv){
+        let div=''
+        try{div=code(rawDiv)}catch{
+          const cleanDiv=cleanOpt(rawDiv).toUpperCase()
+          if(/^[A-Z]{3,4}$/.test(cleanDiv))div=cleanDiv
+        }
+        if(div&&div!==a)row.divertedTo=div
+      }
+    }
+    if(plannedToCol>=0){
+      const rawPlan=(fields[plannedToCol]||'').trim()
+      if(rawPlan){
+        let plan=''
+        try{plan=code(rawPlan)}catch{
+          const cleanPlan=cleanOpt(rawPlan).toUpperCase()
+          if(/^[A-Z]{3,4}$/.test(cleanPlan))plan=cleanPlan
+        }
+        if(plan&&plan!==a)row.plannedTo=plan
+      }
     }
     for(const [key,columns,name] of [['equipmentCode',['aircraft','aircraft type name','plane'],'model'],['airlineCodes',['airline'],'airline']]){
       const m=/^(.+) \(([^()]+)\)$/.exec(value(...columns))
@@ -382,7 +401,7 @@ export function reconcile(old,rows,future,mode,choices=new Map()){
         }
         if(kept.includes(match)){
           const merged={...match}
-          for(const field of ['number','clock','landing','minutes','model','airline','registration','seat','cabin','seatNumber','reason','note','depId','arrId','airlineId','aircraftId','equipmentCode','airlineCodes','sourceFrom','sourceTo','csvMinutes']){
+          for(const field of ['number','clock','landing','minutes','model','airline','registration','seat','cabin','seatNumber','reason','note','depId','arrId','airlineId','aircraftId','equipmentCode','airlineCodes','sourceFrom','sourceTo','csvMinutes','divertedTo','plannedTo']){
             if(['airlineId','airlineCodes'].includes(field)&&merged.airline!==row.airline)continue
             if(['aircraftId','equipmentCode'].includes(field)&&merged.model!==row.model)continue
             if(!merged[field]&&row[field])merged[field]=row[field]
@@ -518,6 +537,7 @@ export function setupJournal(catalog,flights,save,zone){
   const $=s=>document.getElementById(s),key='skyobs-history-1'
   const dialog=$('journal'),ports=()=>catalog().airports,today=()=>wall(Date.now(),zone).slice(0,10)
   let saved=[],undo=null,future=false,preview,step,excluded,choices
+  const diversionConfirmed=new Set()
   const text=(id,s)=>$(id).textContent=s
   const msg=s=>text('journalMessage',s)
   function line(parent,kind,s){
@@ -659,15 +679,10 @@ export function setupJournal(catalog,flights,save,zone){
     $('restorePart').hidden=!undo
     $('restorePart').textContent=future?tr('Вернуть только планы','Restore plans only'):tr('Вернуть только историю','Restore history only')
     const group=saved.filter(r=>isPlannedJournalRow(r)===future)
-    const savedByRoute=indexJournalByRoute(saved)
-    const candidates=flights().filter(f=>!f.demo&&(future?f.departure>Date.now():f.arrival<=Date.now())).map(f=>{
-      const [day,clock]=wall(f.departure,ports()[f.from]?.[2]||'UTC').split('T')
-      return {day,clock,from:f.from,to:f.to,number:f.number,minutes:Math.round((f.arrival-f.departure)/60000),future,imported:false,
-        model:f.model||f.aircraftModel||'',registration:f.registration||'',airline:f.airline||''}
-    }).filter(row=>!(savedByRoute.get(route(row))||[]).some(existing=>same(existing,row)))
+    const {confirmed:candidates,disputed:disputedCandidates}=archiveJournalCandidates(flights(),saved,ports(),future,Date.now())
     const period=$('period'),previous=period.value
     period.replaceChildren(new Option(tr('Все годы','All years'),''))
-    for(const year of [...new Set(group.concat(candidates).map(r=>r.day.slice(0,4)))].sort().reverse())period.append(new Option(year,year))
+    for(const year of [...new Set(group.concat(candidates,disputedCandidates).map(r=>r.day.slice(0,4)))].sort().reverse())period.append(new Option(year,year))
     period.value=previous
     if(!period.value)period.value=''
     const q=$('statsSearch').value.trim().toUpperCase()
@@ -713,10 +728,12 @@ export function setupJournal(catalog,flights,save,zone){
       }
     }
     const available=candidates.filter(r=>r.day.startsWith(period.value))
-    if(selected.length||available.length)line(list,'h3',tr('Записи журнала','Logbook entries'))
+    const disputedAvailable=disputedCandidates.filter(r=>r.day.startsWith(period.value))
+    if(selected.length||available.length||disputedAvailable.length)line(list,'h3',tr('Записи журнала','Logbook entries'))
     const entryRow=(section,r)=>{
       const entry=line(section,'div','');entry.className='entry'
-      check(entry,[label(r),r.registration,r.model].filter(Boolean).join(' · '),true,()=>{
+      const divNotice=formatDiversionNotice(r)
+      check(entry,[label(r),r.registration,r.model,divNotice].filter(Boolean).join(' · '),true,()=>{
         if(!confirm(tr('Убрать из статистики?','Remove from the stats?')+(r.future?tr(' Связанные с импортом планы могут быть сняты с отслеживания.',' Plans linked to the import may be removed from tracking.'):''))||!commit(saved.filter(x=>x!==r),false,r.future))
           entry.querySelector('input').checked=true
       })
@@ -739,6 +756,30 @@ export function setupJournal(catalog,flights,save,zone){
         apply.textContent=tr('Добавить выбранные','Add selected')+' ('+picked.size+')'
       })
     },()=>picked.size)
+    if(!future&&disputedAvailable.length){
+      const pickedDisputed=new Set()
+      let applyDisputed
+      const disputedFold=foldRows(list,tr('Требуют подтверждения маршрута','Needs route confirmation'),disputedAvailable,(parent,r,refreshCount)=>{
+        const reasonTag=r.confirmationReason==='diverted'
+          ?tr('Уход на запасной','Diverted')
+          :tr('Посадка не подтверждена','Landing not confirmed')
+        check(parent,[label(r),reasonTag,formatDiversionNotice(r)].filter(Boolean).join(' · '),pickedDisputed.has(r),on=>{
+          if(on)pickedDisputed.add(r);else pickedDisputed.delete(r)
+          refreshCount()
+          if(!applyDisputed){
+            applyDisputed=line(disputedFold,'button','')
+            applyDisputed.type='button'
+            applyDisputed.onclick=()=>{
+              if(!confirm(tr('Выбранные рейсы не имеют подтверждённой посадки в аэропорту назначения (или был уход на запасной). Подтвердить маршрут и добавить в статистику?','The selected flights do not have a confirmed landing at the destination (or were diverted). Confirm the route and add them to statistics?')))return
+              const clean=[...pickedDisputed].map(({confirmationReason,...rest})=>rest)
+              commit(appendSelectedLegs(saved,clean),true,false)
+            }
+          }
+          applyDisputed.disabled=!pickedDisputed.size
+          applyDisputed.textContent=tr('Подтвердить и добавить','Confirm and add')+' ('+pickedDisputed.size+')'
+        })
+      },()=>pickedDisputed.size)
+    }
   }
   const form=$('editLeg')
   let target=null
@@ -923,6 +964,7 @@ export function setupJournal(catalog,flights,save,zone){
   function calculate(){
     const savedByRoute=indexJournalByRoute(saved)
     const selected=preview.rows.filter(r=>!excluded.has(r)&&!inOtherSection(savedByRoute,r))
+      .map(r=>r.divertedTo?applyDiversionChoice(r,diversionConfirmed.has(r)):r)
     return choices.map((mode,i)=>reconcile(saved,selected,!!i,mode,decisions))
   }
   function summary(change){
@@ -981,14 +1023,27 @@ export function setupJournal(catalog,flights,save,zone){
     $('operation').value='add';$('valid').value=''
     $('choose').replaceChildren()
     const eligible=new Set(rows.filter(r=>!inOtherSection(savedByRoute,r)))
+    const divertedRows=step<2?rows.filter(r=>eligible.has(r)&&r.divertedTo):[]
+    if(divertedRows.length){
+      const box=line($('choose'),'div','')
+      line(box,'p',tr('Требуют подтверждения маршрута','Needs route confirmation'))
+      for(const r of divertedRows){
+        const prompt=uiFormat(tr('Засчитать посадку на запасном %1$s вместо %2$s','Count landing at diversion airport %1$s instead of %2$s'),r.divertedTo,r.plannedTo||r.to)
+        check(box,label(r)+' · '+prompt,diversionConfirmed.has(r),on=>{
+          if(on)diversionConfirmed.add(r);else diversionConfirmed.delete(r)
+          update()
+        })
+      }
+    }
     if(step<2)foldRows($('choose'),tr('Рейсы из файла','Flights from the file'),rows,(parent,r,updateLabel)=>{
       if(!eligible.has(r)){
         line(parent,'p',label(r)+tr(' · уже в другом разделе',' · already in the other section'))
         return
       }
       const plan=scheduled(r,ports())
-      const hint=!r.future?'':!plan?tr(' · не хватает данных для отслеживания',' · not enough data for tracking'):
-        r.minutes&&plan.arrival-plan.departure!==r.minutes*60000?tr(' · проверьте длительность, используются местные часы',' · check the duration, local times are used'):''
+      const divNote=formatDiversionNotice(r)
+      const hint=(divNote?' · '+divNote:'')+(!r.future?'':!plan?tr(' · не хватает данных для отслеживания',' · not enough data for tracking'):
+        r.minutes&&plan.arrival-plan.departure!==r.minutes*60000?tr(' · проверьте длительность, используются местные часы',' · check the duration, local times are used'):'')
       check(parent,label(r)+hint,!excluded.has(r),on=>{if(on)excluded.delete(r);else excluded.add(r);updateLabel();update()})
     },()=>rows.filter(r=>eligible.has(r)&&!excluded.has(r)).length)
     text('next',step===2?tr('Применить','Apply'):tr('Далее','Next'))
@@ -1032,7 +1087,7 @@ export function setupJournal(catalog,flights,save,zone){
       if(!preview.rows.length||!Object.keys(ports()).length)throw Error()
       $('csvText').value=''
       step=preview.rows.some(r=>!r.future)?0:1
-      decisions.clear();excluded=new Set();choices=['skip','skip']
+      decisions.clear();diversionConfirmed.clear();excluded=new Set();choices=['skip','skip']
       $('review').hidden=false;$('resultsPanel').hidden=true;msg('')
       showStep()
     }catch{msg(tr('Проверьте файл CSV/TXT (myFlightradar24, Flighty, byAir, OpenFlights, App in the Air), дату и аэропорты.','Check the CSV/TXT file (myFlightradar24, Flighty, byAir, OpenFlights, App in the Air), date, and airports.'))}
@@ -1073,10 +1128,81 @@ export function exportCsv(rows){
     const s=String(value??'')
     return '"'+(/^[=+@\-\t\r]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'
   }
-  const header='Date,Flight number,From,To,Dep time,Arr time,Duration,Airline,Aircraft,Registration,Seat type,Flight class,Seat number,Flight reason,Note,Dep_id,Arr_id,Airline_id,Aircraft_id,SourceFrom,SourceTo,CsvMinutes'
+  const header='Date,Flight number,From,To,Dep time,Arr time,Duration,Airline,Aircraft,Registration,Seat type,Flight class,Seat number,Flight reason,Note,Dep_id,Arr_id,Airline_id,Aircraft_id,SourceFrom,SourceTo,CsvMinutes,Diverted to,PlannedTo'
   const named=(s,code)=>s&&code?s+' ('+code+')':s
   return '\uFEFF'+[header,...rows.map(r=>{const m=safeFlightMinutes(r.minutes);return [r.day,r.number,r.from,r.to,r.clock,journalArrivalClock(r),
-    m?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):'',named(r.airline,r.airlineCodes),named(r.model,r.equipmentCode),r.registration,r.seat,r.cabin,r.seatNumber,r.reason,r.note,r.depId,r.arrId,r.airlineId,r.aircraftId,r.sourceFrom,r.sourceTo,r.csvMinutes].map(field).join(',')})].join('\r\n')+'\r\n'
+    m?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):'',named(r.airline,r.airlineCodes),named(r.model,r.equipmentCode),r.registration,r.seat,r.cabin,r.seatNumber,r.reason,r.note,r.depId,r.arrId,r.airlineId,r.aircraftId,r.sourceFrom,r.sourceTo,r.csvMinutes,r.divertedTo,r.plannedTo].map(field).join(',')})].join('\r\n')+'\r\n'
+}
+
+export function applyDiversionChoice(row,useDivertedDestination){
+  if(!row||!row.divertedTo)return {...row}
+  const origTo=row.plannedTo||row.to
+  if(useDivertedDestination&&row.divertedTo!==row.from){
+    return {...row,to:row.divertedTo,plannedTo:origTo}
+  }
+  const next={...row,to:origTo}
+  delete next.plannedTo
+  return next
+}
+
+export function formatDiversionNotice(row,lang){
+  if(!row?.divertedTo)return ''
+  if(row.plannedTo&&row.to===row.divertedTo&&row.plannedTo!==row.divertedTo){
+    return uiFormat(tr('Уход на запасной: %1$s (по плану: %2$s)','Diverted to %1$s (scheduled: %2$s)',lang),row.divertedTo,row.plannedTo)
+  }
+  return uiFormat(tr('Уход на запасной: %1$s (оставлен плановый прилёт: %2$s)','Diverted to %1$s (scheduled destination kept: %2$s)',lang),row.divertedTo,row.to)
+}
+
+function isCancelledFlight(f){
+  const st=String(f?.status||'').trim()
+  return st==='Отменён'||st.toUpperCase()==='CANCELED'||st.toUpperCase()==='CANCELLED'||f?.stage==='cancelled'||f?.cancelled===true
+}
+
+function isDivertedFlight(f){
+  const st=String(f?.status||'').trim()
+  return st==='Изменён маршрут'||st.toUpperCase()==='DIVERTED'||f?.stage==='diverted'
+}
+
+function hasConfirmedFlightArrival(f,now){
+  if(!f||isCancelledFlight(f)||isDivertedFlight(f)||f.archivedByEstimate)return false
+  const st=String(f.status||'').trim()
+  if(st==='Приземлился'||st==='У гейта'||st.toUpperCase()==='ARRIVED')return true
+  if(f.arr?.actual&&Number(f.arr.time??f.arrival??0)<=now)return true
+  if(f.touchdownUtc&&Date.parse(f.touchdownUtc)<=now)return true
+  if(f.atGateUtc&&Date.parse(f.atGateUtc)<=now)return true
+  return false
+}
+
+export function archiveJournalCandidates(flights,saved,ports,future,now=Date.now()){
+  const list=Array.isArray(flights)?flights:[]
+  const savedByRoute=indexJournalByRoute(saved)
+  const confirmed=[]
+  const disputed=[]
+  for(const f of list){
+    if(!f||f.demo||isCancelledFlight(f)||!f.from||!f.to||f.from===f.to||!Number.isFinite(f.departure))continue
+    const [day,clock]=wall(f.departure,ports?.[f.from]?.[2]||'UTC').split('T')
+    const mins=Number.isFinite(f.arrival)?safeFlightMinutes(Math.round((f.arrival-f.departure)/60000)):0
+    const row={
+      day,clock,from:f.from,to:f.to,number:f.number||'',minutes:mins,future:!!future,imported:false,
+      model:f.model||f.aircraftModel||'',registration:f.registration||'',airline:f.airline||'',
+    }
+    if((savedByRoute.get(route(row))||[]).some(ex=>same(ex,row)))continue
+    if(future){
+      if(isDivertedFlight(f)||f.archivedByEstimate)continue
+      if(f.departure>now)confirmed.push(row)
+      continue
+    }
+    if(hasConfirmedFlightArrival(f,now)){
+      confirmed.push(row)
+    }else if(isDivertedFlight(f)){
+      const div=typeof f.divertedTo==='string'&&/^[A-Z]{3,4}$/i.test(f.divertedTo.trim())&&f.divertedTo.trim().toUpperCase()!==f.from
+        ?f.divertedTo.trim().toUpperCase():''
+      disputed.push(div?{...row,divertedTo:div,confirmationReason:'diverted'}:{...row,confirmationReason:'diverted'})
+    }else if(f.archivedByEstimate||(Number.isFinite(f.arrival)&&f.arrival<=now)){
+      disputed.push({...row,confirmationReason:'unconfirmed'})
+    }
+  }
+  return {confirmed,disputed}
 }
 
 export function appendSelectedLegs(saved,picked){
