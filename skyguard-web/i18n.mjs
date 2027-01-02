@@ -404,6 +404,8 @@ export const RU_TO_EN_EXACT = {
   'Данные и копии': 'Data & backups',
   'Единый центр резервных копий. Все файлы шифруются AES-256-GCM прямо в браузере и совместимы с Android APK.': 'Unified backup center. All files are encrypted with AES-256-GCM in your browser and compatible with Android APK.',
   'Пароль (от 12 символов)': 'Password (min 12 characters)',
+  'Пароль шифрования (от 12 символов)': 'Encryption password (12+ chars)',
+  'Шифруется AES-256-GCM локально · минимум 12 символов.': 'Encrypted locally with AES-256-GCM · at least 12 characters.',
   'Экспорт кошелька': 'Export wallet',
   'Импорт кошелька': 'Import wallet',
   'Повторить откат кошелька': 'Retry wallet rollback',

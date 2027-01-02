@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FlightLand
@@ -166,7 +167,8 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
             sky.routeTo, Modifier.weight(1f), iconFirst = false)
     }
     val fresh = flight.mapAircraft(now)
-    Canvas(panel.semantics { contentDescription = previewDescription }) {
+    val canvasRouteDescription = "$previewDescription: $fromCity → $toCity"
+    Canvas(panel.semantics { contentDescription = canvasRouteDescription }) {
         val width = (size.width - 36.dp.toPx()).coerceAtLeast(1f)
         val height = (size.height - 38.dp.toPx()).coerceAtLeast(1f)
         val extentX=maxOf(abs(span),position?.let{2f*abs(wrappedLongitude(it.lon.toFloat()-longitude))}?:0f)
@@ -328,14 +330,23 @@ internal fun FlightRoutePreview(flight: TrackedFlight, modifier: Modifier = Modi
 @Composable
 private fun RouteCity(icon: ImageVector, label: String, city: String, color: Color, modifier: Modifier, iconFirst: Boolean) {
     Row(
-        modifier,
+        modifier.semantics(mergeDescendants = true) { contentDescription = "$label: $city" },
         horizontalArrangement = Arrangement.spacedBy(6.dp, if (iconFirst) Alignment.Start else Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
-        val mark = @Composable { Icon(icon, label, Modifier.size(18.dp), tint = SkyTheme.colors.muted) }
+        val mark = @Composable { Icon(icon, null, Modifier.padding(top = 2.dp).size(18.dp), tint = SkyTheme.colors.muted) }
         if (iconFirst) mark()
-        Text(city, Modifier.weight(1f, fill = false), color = color, style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            city,
+            Modifier.weight(1f, fill = false),
+            color = color,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 3,
+            softWrap = true,
+            textAlign = if (iconFirst) TextAlign.Start else TextAlign.End,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (!iconFirst) mark()
     }
 }

@@ -1566,5 +1566,11 @@
   "Restore failed. Previous data was rolled back and verified.": "Vraćanje kopije nije uspjelo. Prethodni podaci su vraćeni i provjereni.",
   "Retry wallet rollback": "Ponovi povraćaj novčanika",
   "Previous wallet data was fully recovered from the rollback snapshot.": "Prethodni podaci novčanika su u potpunosti vraćeni iz snimka povraćaja.",
-  "Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.": "Povraćaj ponovo nije završen u potpunosti. Odjeljci koje treba provjeriti: %1$s. Snimak prije uvoza je sačuvan."
+  "Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.": "Povraćaj ponovo nije završen u potpunosti. Odjeljci koje treba provjeriti: %1$s. Snimak prije uvoza je sačuvan.",
+  "Import Wallet": "Uvezi novčanik",
+  "Export Wallet": "Izvezi novčanik",
+  "Encryption password (12+ chars)": "Lozinka za šifrovanje (12+ znakova)",
+  "Encrypted locally with AES-256-GCM · at least 12 characters.": "Šifrovano lokalno pomoću AES-256-GCM · najmanje 12 znakova.",
+  "Import .pkpass": "Uvezi .pkpass",
+  "Photo / PDF with QR": "Fotografija / PDF sa QR-om"
 }

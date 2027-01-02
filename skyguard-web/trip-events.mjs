@@ -1066,10 +1066,15 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
 
   let pendingFile = null
   const importBar = el(form, 'div', '', 'actions')
-  const fileLbl = el(importBar, 'label', `📥 ${tr('Импорт HTML / EML / PDF / Фото', 'Import HTML / EML / PDF / Photo')}`, 'fileBtn')
+  const fileBtn = el(importBar, 'button', `📥 ${tr('Импорт HTML / EML / PDF / Фото', 'Import HTML / EML / PDF / Photo')}`, 'fileBtn')
+  fileBtn.type = 'button'
   const fileIn = document.createElement('input')
-  fileIn.type = 'file'; fileIn.accept = '.html,.htm,.eml,.pdf,.png,.jpg,.jpeg,.webp,text/html,message/rfc822,application/pdf,image/png,image/jpeg,image/webp'; fileIn.hidden = true
-  fileLbl.append(fileIn)
+  fileIn.type = 'file'; fileIn.accept = '.html,.htm,.eml,.pdf,.png,.jpg,.jpeg,.webp,text/html,message/rfc822,application/pdf,image/png,image/jpeg,image/webp'; fileIn.hidden = true; fileIn.tabIndex = -1; fileIn.setAttribute('aria-hidden', 'true')
+  fileBtn.onclick = () => {
+    fileIn.addEventListener('cancel', () => { if (fileBtn.isConnected) fileBtn.focus() }, { once: true })
+    fileIn.click()
+  }
+  importBar.append(fileIn)
   const importStatus = el(form, 'small', '', 'muted')
 
   const kindLbl = el(form, 'label', tr('Тип', 'Type'))

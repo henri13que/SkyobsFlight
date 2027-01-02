@@ -3,6 +3,7 @@ import {uiFormat} from './i18n.mjs'
 import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
 import {flightBrandCode,flightBrandName,airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate,listActiveStreams,inspectStreamLink,findRowForStream} from './agent.mjs'
 document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
+document.addEventListener('click',e=>{const t=e.target?.closest?.('[data-file-trigger]');if(!t)return;const inp=document.getElementById(t.dataset.fileTrigger);if(inp){inp.addEventListener('cancel',()=>{if(t.isConnected)t.focus()},{once:true});inp.click()}})
 // Native Telegram Mini App integration (safe no-op outside Telegram WebView).
 ;(function initTgMiniApp(){
   const tg=typeof window!=='undefined'?window.Telegram?.WebApp:null

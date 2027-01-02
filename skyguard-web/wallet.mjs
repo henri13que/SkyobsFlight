@@ -765,6 +765,26 @@ function el(parent, tag, text = '', cls = '') {
   return node
 }
 
+function makeFileTriggerButton(parent, labelText, accept, cls, attrs = {}) {
+  const btn = el(parent, 'button', labelText, cls)
+  btn.type = 'button'
+  for (const [k, v] of Object.entries(attrs)) btn.setAttribute(k, v)
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = accept
+  input.hidden = true
+  input.tabIndex = -1
+  input.setAttribute('aria-hidden', 'true')
+  btn.onclick = () => {
+    input.addEventListener('cancel', () => {
+      if (btn.isConnected) btn.focus()
+    }, { once: true })
+    input.click()
+  }
+  parent.append(input)
+  return { btn, input }
+}
+
 // formatBaggageRu re-exported from ./baggage.mjs (supports 2x23KG, NIL, LB, PC, etc.)
 
 // A shortcut must identify a particular leg, even for a multi-segment pass.
@@ -883,19 +903,20 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     el(bcbpRow, 'small', 'Сырые фото и PDF не сохраняются и не открываются: код автоматически преобразуется в карточку талона SkyObs с чистым QR-кодом (как в APK).', 'muted')
 
     const toolsRow = el(bcbpRow, 'div', '', 'actions')
-    const pkLabel = el(toolsRow, 'label', 'Импорт .pkpass', 'fileBtn')
-    const pkInput = document.createElement('input')
-    pkInput.type = 'file'
-    pkInput.accept = '.pkpass,application/vnd.apple.pkpass,application/zip'
-    pkInput.hidden = true
-    pkLabel.append(pkInput)
-
-    const fileLabel = el(toolsRow, 'label', 'Фото / PDF с QR', 'quiet fileBtn')
-    const fileInput = document.createElement('input')
-    fileInput.type = 'file'
-    fileInput.accept = 'image/*,application/pdf,.pdf'
-    fileInput.hidden = true
-    fileLabel.append(fileInput)
+    const { btn: pkBtn, input: pkInput } = makeFileTriggerButton(
+      toolsRow,
+      t('Импорт .pkpass', 'Import .pkpass'),
+      '.pkpass,application/vnd.apple.pkpass,application/zip',
+      'fileBtn',
+      { 'data-pkpass-import-btn': '1' },
+    )
+    const { btn: fileBtn, input: fileInput } = makeFileTriggerButton(
+      toolsRow,
+      t('Фото / PDF с QR', 'Photo / PDF with QR'),
+      'image/*,application/pdf,.pdf',
+      'quiet fileBtn',
+      { 'data-qr-import-btn': '1' },
+    )
 
     const bcbpLabel = el(bcbpRow, 'label', 'Или вставьте строку IATA BCBP (M1… / M2…)')
     const bcbpInput = document.createElement('input')
@@ -2106,10 +2127,12 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     tkRaw.style.cssText='width:100%;min-height:9rem;resize:vertical;box-sizing:border-box;font:inherit;padding:12px'
     tkRaw.placeholder = tr('Вставьте текст подтверждения брони (PNR, билет, маршрут, цена)…', 'Paste booking confirmation text (PNR, e-ticket, route, price)…')
     const tkPdfRow = el(tkForm, 'div', '', 'actions')
-    const tkPdfLbl = el(tkPdfRow, 'label', tr('Фото или PDF брони', 'Booking photo or PDF'), 'quiet fileBtn')
-    const tkPdfIn = document.createElement('input')
-    tkPdfIn.type = 'file'; tkPdfIn.accept = 'application/pdf,.pdf,image/*'; tkPdfIn.hidden = true
-    tkPdfLbl.append(tkPdfIn)
+    const { input: tkPdfIn } = makeFileTriggerButton(
+      tkPdfRow,
+      tr('Фото или PDF брони', 'Booking photo or PDF'),
+      'application/pdf,.pdf,image/*',
+      'quiet fileBtn',
+    )
     const tkParseBtn = el(tkPdfRow, 'button', tr('Распознать текст брони', 'Parse booking text'), 'quiet')
     tkParseBtn.type = 'button'
     const tkPnr = mkInput(tr('PNR / код брони · ABC123', 'PNR / booking code · ABC123'))
@@ -2391,12 +2414,12 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const tValid = inp('Срок действия / даты')
     const tPhone = inp('Телефон ассистанса / контакты')
     const tQr = inp(t('Данные QR-кода (необязательно)', 'QR payload (optional)'))
-    const tQrScanLbl = el(twForm, 'label', t('Сканировать QR из фото / PDF', 'Scan QR from photo / PDF'), 'quiet fileBtn miniBtn')
-    const tQrFile = document.createElement('input')
-    tQrFile.type = 'file'
-    tQrFile.accept = 'image/*,application/pdf,.pdf'
-    tQrFile.hidden = true
-    tQrScanLbl.append(tQrFile)
+    const { btn: tQrScanBtn, input: tQrFile } = makeFileTriggerButton(
+      twForm,
+      t('Сканировать QR из фото / PDF', 'Scan QR from photo / PDF'),
+      'image/*,application/pdf,.pdf',
+      'quiet fileBtn miniBtn',
+    )
     tQrFile.onchange = async () => {
       const file = tQrFile.files?.[0]; tQrFile.value = ''
       if (!file) return
@@ -2427,7 +2450,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         report(t('Не удалось прочитать файл.', 'Could not read the file.'), 'error')
       }
     }
-    twForm.append(kindSel, kindHint, tTitle, tSub, tCode, tValid, tPhone, tQr, tQrScanLbl)
+    twForm.append(kindSel, kindHint, tTitle, tSub, tCode, tValid, tPhone, tQr, tQrScanBtn, tQrFile)
     const twSaveBtn = el(twForm, 'button', '')
     function hasTravelDraft() {
       return twEditingId || [tTitle, tSub, tCode, tValid, tPhone, tQr].some(field => field.value)
@@ -2542,12 +2565,25 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const wbFold = el(container, 'details', '', 'walletTextFold walletBackup')
     wbFold.open = true
     el(wbFold, 'summary', tr('Экспорт и импорт кошелька (skyobs-wallet.skyobs-wallet)', 'Export & import wallet (skyobs-wallet.skyobs-wallet)', lang))
-    el(wbFold, 'small', tr('Ожидаемый файл: skyobs-wallet.skyobs-wallet (или любой *.skyobs-wallet). Шифруется AES-256-GCM прямо в браузере (талоны, багаж, лаунж-карты, билеты, брони и 6 категорий). Пароль от 12 символов.', 'Expected file: skyobs-wallet.skyobs-wallet (or any *.skyobs-wallet). Encrypted locally with AES-256-GCM (passes, baggage, lounge cards, tickets, bookings and 6 categories). Password of 12+ characters.', lang), 'passHintLine')
-    const wbPwd = el(wbFold, 'input'); wbPwd.type = 'password'; wbPwd.placeholder = tr('Пароль (от 12 символов)', 'Password (12+ chars)', lang)
+    const wbHint = el(wbFold, 'small', tr('Ожидаемый файл: skyobs-wallet.skyobs-wallet (или любой *.skyobs-wallet). Шифруется AES-256-GCM прямо в браузере (талоны, багаж, лаунж-карты, билеты, брони и 6 категорий). Пароль от 12 символов.', 'Expected file: skyobs-wallet.skyobs-wallet (or any *.skyobs-wallet). Encrypted locally with AES-256-GCM (passes, baggage, lounge cards, tickets, bookings and 6 categories). Password of 12+ characters.', lang), 'passHintLine')
+    wbHint.id = 'walletBackupPassHint'
+    const wbPwdLabel = el(wbFold, 'label', tr('Пароль шифрования (от 12 символов)', 'Encryption password (12+ chars)', lang), 'walletFieldLabel')
+    wbPwdLabel.htmlFor = 'walletBackupPass'
+    const wbPwd = el(wbFold, 'input')
+    wbPwd.id = 'walletBackupPass'
+    wbPwd.type = 'password'
+    wbPwd.autocomplete = 'new-password'
+    wbPwd.placeholder = tr('Пароль (от 12 символов)', 'Password (12+ chars)', lang)
+    wbPwd.setAttribute('aria-describedby', 'walletBackupPassHint')
     const wbRow = el(wbFold, 'div', '', 'actions')
     const wbExp = el(wbRow, 'button', tr('Экспортировать кошелёк', 'Export wallet', lang), 'quiet miniBtn'); wbExp.type = 'button'
-    const wbImpLbl = el(wbRow, 'label', tr('Импортировать кошелёк', 'Import wallet', lang), 'quiet miniBtn')
-    const wbImp = el(wbImpLbl, 'input'); wbImp.type = 'file'; wbImp.accept = '.skyobs-wallet,application/octet-stream,*/*'; wbImp.hidden = true
+    const { btn: wbImpBtn, input: wbImp } = makeFileTriggerButton(
+      wbRow,
+      tr('Импортировать кошелёк', 'Import wallet', lang),
+      '.skyobs-wallet,application/octet-stream,*/*',
+      'quiet fileBtn miniBtn',
+      { 'data-wallet-import-btn': '1' },
+    )
     const wbRetry = el(wbRow, 'button', tr('Повторить откат кошелька', 'Retry wallet rollback', lang), 'quiet miniBtn'); wbRetry.type = 'button'
     let pendingPreRestoreSnap = loadWalletPreRestoreSnapshot()
     wbRetry.hidden = !pendingPreRestoreSnap

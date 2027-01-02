@@ -1102,7 +1102,7 @@
   "Rosaviatsia": "Rosawiazija",
   "Round-trip %1$s (%2$s days apart). Group into one trip?": "Hin- und Rückflug %1$s (Abstand in Tagen: %2$s). Als eine Reise gruppieren?",
   "route": "Strecke",
-  "Route": "Strecke",
+  "Route": "Route",
   "Route · SVO → FCO": "Strecke · SVO → FCO",
   "Route map": "Routenkarte",
   "Route map · not live track": "Routenskizze · keine Live-Verfolgung",
@@ -1568,5 +1568,9 @@
   "Restore failed. Previous data was rolled back and verified.": "Wiederherstellung fehlgeschlagen. Bisherige Daten wurden zurückgesetzt und geprüft.",
   "Retry wallet rollback": "Wallet-Rollback wiederholen",
   "Previous wallet data was fully recovered from the rollback snapshot.": "Die vorherigen Wallet-Daten wurden vollständig aus dem Rollback-Schnappschuss wiederhergestellt.",
-  "Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.": "Der Rollback war weiterhin unvollständig. Bereiche mit Prüfbedarf: %1$s. Der Schnappschuss vor dem Import blieb erhalten."
+  "Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.": "Der Rollback war weiterhin unvollständig. Bereiche mit Prüfbedarf: %1$s. Der Schnappschuss vor dem Import blieb erhalten.",
+  "Encryption password (12+ chars)": "Verschlüsselungspasswort (mind. 12 Zeichen)",
+  "Encrypted locally with AES-256-GCM · at least 12 characters.": "Lokal mit AES-256-GCM verschlüsselt · mindestens 12 Zeichen.",
+  "Import .pkpass": ".pkpass importieren",
+  "Photo / PDF with QR": "Foto / PDF mit QR"
 }

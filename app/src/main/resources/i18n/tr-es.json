@@ -1566,5 +1566,9 @@
   "Restore failed. Previous data was rolled back and verified.": "No se pudo restaurar la copia. Los datos anteriores se revirtieron y verificaron.",
   "Retry wallet rollback": "Reintentar reversión de la cartera",
   "Previous wallet data was fully recovered from the rollback snapshot.": "Los datos anteriores de la cartera se recuperaron por completo desde la copia de reversión.",
-  "Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.": "La reversión siguió incompleta. Secciones que requieren revisión: %1$s. Se conservó la copia previa a la importación."
+  "Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.": "La reversión siguió incompleta. Secciones que requieren revisión: %1$s. Se conservó la copia previa a la importación.",
+  "Encryption password (12+ chars)": "Contraseña de cifrado (12+ caracteres)",
+  "Encrypted locally with AES-256-GCM · at least 12 characters.": "Cifrado localmente con AES-256-GCM · al menos 12 caracteres.",
+  "Import .pkpass": "Importar .pkpass",
+  "Photo / PDF with QR": "Foto / PDF con QR"
 }
