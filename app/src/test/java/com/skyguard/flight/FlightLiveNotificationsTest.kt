@@ -302,7 +302,7 @@ class FlightLiveNotificationsTest {
     fun backgroundMonitorCancelsWhenIdleOrDisabledOrDenied_B10() {
         val now = 1_800_000_000_000L
         val activeFlight = sampleFlight(now + TimeUnit.HOURS.toMillis(2), FlightStatus.EXPECTED)
-        val demoFlight = activeFlight.copy(id = "demo_1")
+        val demoFlight = activeFlight.copy(id = DEMO_FLIGHT_ID)
         val canceledFlight = activeFlight.copy(status = FlightStatus.CANCELED)
         val landedOld = activeFlight.copy(
             status = FlightStatus.ARRIVED,
