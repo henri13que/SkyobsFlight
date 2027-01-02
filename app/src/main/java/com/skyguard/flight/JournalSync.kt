@@ -59,6 +59,76 @@ internal fun JournalLeg.timeWarning(): Boolean {
 internal data class JournalChange(val next: List<JournalLeg>, val added: Int, val removed: Int, val updated: Int,
     val conflicts: Map<JournalLeg,List<JournalLeg>> = emptyMap(), val models:Int=0, val tails:Int=0)
 
+internal data class DisputedJournalMatch(
+    val row: JournalLeg,
+    val candidates: List<JournalLeg>,
+    val fromBatch: Boolean,
+)
+
+internal data class JournalImportDedupe(
+    val added: List<JournalLeg>,
+    val duplicatesExisting: Int,
+    val duplicatesInBatch: Int,
+    val disputed: List<DisputedJournalMatch>,
+) {
+    val duplicatesTotal: Int get() = duplicatesExisting + duplicatesInBatch
+}
+
+internal fun isDisputedJournalMatch(a: JournalLeg, b: JournalLeg): Boolean {
+    val aNum = a.number.takeIf(String::isNotBlank)?.let { SkyGuardRepository.normalizeFlightNumber(it).ifBlank { it } }
+    val bNum = b.number.takeIf(String::isNotBlank)?.let { SkyGuardRepository.normalizeFlightNumber(it).ifBlank { it } }
+    val numConflict = aNum != null && bNum != null && aNum != bNum
+    val clockConflict = !a.clock.isNullOrBlank() && !b.clock.isNullOrBlank() && a.clock != b.clock
+    return numConflict || clockConflict
+}
+
+/**
+ * O(N) route-indexed deduplication matching Web dedupeJournalImport:
+ * distinguishes exact duplicates from disputed/ambiguous matches on the same route/day
+ * while preserving two real flights with distinct flight numbers and departure clocks.
+ */
+internal fun dedupeJournalImport(
+    saved: List<JournalLeg>,
+    imported: List<JournalLeg>,
+    matcher: (JournalLeg, JournalLeg) -> Boolean = { a, b -> a.alsoMatches(b) },
+): JournalImportDedupe {
+    val existingByRoute = saved.groupBy { it.route }
+    val added = mutableListOf<JournalLeg>()
+    val addedByRoute = HashMap<String, MutableList<JournalLeg>>()
+    val disputed = mutableListOf<DisputedJournalMatch>()
+    var dupsExisting = 0
+    var dupsBatch = 0
+    for (row in imported) {
+        val exBucket = existingByRoute[row.route]
+        if (exBucket != null) {
+            val exMatches = exBucket.filter { matcher(it, row) }
+            if (exMatches.isNotEmpty()) {
+                if (exMatches.size > 1 || exMatches.any { isDisputedJournalMatch(it, row) }) {
+                    disputed += DisputedJournalMatch(row, exMatches, fromBatch = false)
+                } else {
+                    dupsExisting++
+                }
+                continue
+            }
+        }
+        val addBucket = addedByRoute[row.route]
+        if (addBucket != null) {
+            val batchMatches = addBucket.filter { matcher(it, row) }
+            if (batchMatches.isNotEmpty()) {
+                if (batchMatches.size > 1 || batchMatches.any { isDisputedJournalMatch(it, row) }) {
+                    disputed += DisputedJournalMatch(row, batchMatches, fromBatch = true)
+                } else {
+                    dupsBatch++
+                }
+                continue
+            }
+        }
+        added += row
+        addedByRoute.getOrPut(row.route) { mutableListOf() }.add(row)
+    }
+    return JournalImportDedupe(added, dupsExisting, dupsBatch, disputed)
+}
+
 internal fun reconcileJournal(old: List<JournalLeg>, selected: List<JournalLeg>, replace: Boolean): JournalChange {
     if (!replace) return enrichJournal(old,selected)
     val grouped = old.groupBy { it.route }

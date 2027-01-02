@@ -1543,5 +1543,8 @@
   "Duration must be between 1 and 1440 minutes (or leave blank).": "Trajanje mora biti od 1 do 1440 minuta (ili ostavite prazno).",
   "The .skyobs file was decrypted, but its logbook data is corrupted or empty.": "Fajl .skyobs je dešifrovan, ali su podaci dnevnika oštećeni ili prazni.",
   "Wrong password or corrupted encrypted .skyobs file.": "Pogrešna lozinka ili oštećen šifrovani .skyobs fajl.",
-  "This file does not look like a SkyObs backup (.skyobs).": "Ovaj fajl ne izgleda kao SkyObs rezervna kopija (.skyobs)."
+  "This file does not look like a SkyObs backup (.skyobs).": "Ovaj fajl ne izgleda kao SkyObs rezervna kopija (.skyobs).",
+  "No unambiguous new flights found. Disputed matches (different flight numbers or times): %1$d — review them manually.": "Nisu pronađeni jednoznačni novi letovi. Sporna poklapanja (različiti brojevi letova ili vremena): %1$d — provjerite ih ručno.",
+  "Disputed matches skipped (different flight numbers or times): %1$d.": "Preskočena sporna poklapanja (različiti brojevi letova ili vremena): %1$d.",
+  "Merge": "Objedini"
 }

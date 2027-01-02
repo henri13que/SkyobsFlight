@@ -1545,5 +1545,8 @@
   "Duration must be between 1 and 1440 minutes (or leave blank).": "Die Dauer muss zwischen 1 und 1440 Minuten liegen (oder leer lassen).",
   "The .skyobs file was decrypted, but its logbook data is corrupted or empty.": "Die .skyobs-Datei wurde entschlüsselt, aber die Logbuchdaten sind beschädigt oder leer.",
   "Wrong password or corrupted encrypted .skyobs file.": "Falsches Passwort oder beschädigte verschlüsselte .skyobs-Datei.",
-  "This file does not look like a SkyObs backup (.skyobs).": "Diese Datei sieht nicht wie eine SkyObs-Sicherung (.skyobs) aus."
+  "This file does not look like a SkyObs backup (.skyobs).": "Diese Datei sieht nicht wie eine SkyObs-Sicherung (.skyobs) aus.",
+  "No unambiguous new flights found. Disputed matches (different flight numbers or times): %1$d — review them manually.": "Keine eindeutigen neuen Flüge gefunden. Strittige Treffer (andere Flugnummern oder Zeiten): %1$d — bitte manuell prüfen.",
+  "Disputed matches skipped (different flight numbers or times): %1$d.": "Strittige Treffer übersprungen (andere Flugnummern oder Zeiten): %1$d.",
+  "Merge": "Zusammenführen"
 }
