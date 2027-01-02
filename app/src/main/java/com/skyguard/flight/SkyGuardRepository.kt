@@ -4421,7 +4421,20 @@ class SkyGuardRepository(context: Context) {
                 skyPath = combineSamples(previous?.skyPath, aircraft.skyPath,
                     aircraft.aircraftModeS.openSkyHex() ?: previous?.aircraftModeS.openSkyHex()),
                 checks = mergeChannelChecks(old.checks, fresh.checks),
-                arrivalAnchor = old.arrivalAnchor ?: fresh.arrivalAnchor,
+                arrivalAnchor = run {
+                    val nowMs = System.currentTimeMillis()
+                    val resolvedStatus = winningStatus?.status ?: fresh.status ?: old.status
+                    old.arrivalAnchor
+                        ?: fresh.arrivalAnchor
+                        ?: if (resolvedStatus == FlightStatus.ARRIVED) {
+                            fresh.arrival?.actualInstant?.toEpochMilli()?.takeIf { it > 0L }
+                                ?: sourceUtc(fresh.touchdownUtc, nowMs)
+                                ?: sourceUtc(fresh.atGateUtc, nowMs)
+                                ?: if (old.status != FlightStatus.ARRIVED && old.hasDeparted(nowMs)) {
+                                    fresh.statusUpdatedAt?.takeIf { it > 0L } ?: nowMs
+                                } else null
+                        } else null
+                },
                 takeoffUtc = old.takeoffUtc ?: fresh.takeoffUtc,
                 touchdownUtc = old.touchdownUtc ?: fresh.touchdownUtc,
                 atGateUtc = fresh.atGateUtc ?: old.atGateUtc,

@@ -209,12 +209,38 @@ export function createCarrierLogo(rawCode,brand,catalog,className='carrierLogo',
   img.src='https://cdn.jsdelivr.net/gh/spydogenesis/airlines-logo@latest/airlines-logo/200x200/'+code+'.png'
   return img
 }
+const CLIENT_CONCIERGE_TIPS=new Set(['rain','warm_layer','wind','lighter'])
+function sanitizeClientConcierge(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return undefined
+  const out={}
+  if(typeof raw.wifi==='boolean')out.wifi=raw.wifi
+  if(typeof raw.meal==='boolean')out.meal=raw.meal
+  if(Number.isFinite(raw.onTimePct)&&raw.onTimePct>=0&&raw.onTimePct<=100)out.onTimePct=Math.round(raw.onTimePct)
+  if(Number.isFinite(raw.avgDelayMin)&&raw.avgDelayMin>=0&&raw.avgDelayMin<=600)out.avgDelayMin=Math.round(raw.avgDelayMin)
+  if(Number.isFinite(raw.airportOnTimePct)&&raw.airportOnTimePct>=0&&raw.airportOnTimePct<=100)out.airportOnTimePct=Math.round(raw.airportOnTimePct)
+  if(Number.isFinite(raw.airportCancelled)&&raw.airportCancelled>=0&&raw.airportCancelled<=9999)out.airportCancelled=Math.round(raw.airportCancelled)
+  if(typeof raw.inboundNumber==='string'){
+    const num=raw.inboundNumber.trim().toUpperCase().replace(/\s+/g,'')
+    if(/^([A-Z0-9]{2,3})\d{1,5}[A-Z]?$/.test(num)){
+      out.inboundNumber=num
+      if(typeof raw.inboundFrom==='string'){
+        const from=raw.inboundFrom.trim().toUpperCase()
+        if(/^[A-Z]{3,4}$/.test(from))out.inboundFrom=from
+      }
+      if(Number.isFinite(raw.inboundDelayMin)&&raw.inboundDelayMin>=-120&&raw.inboundDelayMin<=1440)out.inboundDelayMin=Math.round(raw.inboundDelayMin)
+    }
+  }
+  if(typeof raw.arrivalTip==='string'&&CLIENT_CONCIERGE_TIPS.has(raw.arrivalTip))out.arrivalTip=raw.arrivalTip
+  if(Number.isFinite(raw.tzShiftMin)&&Math.abs(raw.tzShiftMin)>=180&&Math.abs(raw.tzShiftMin)<=1440)out.tzShiftMin=Math.round(raw.tzShiftMin)
+  return Object.keys(out).length?out:undefined
+}
 export function forClient(r,catalog){
   const {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,terminal,registration,model,baggage,updated,age,year,firstFlight,signal,lat,lon,approx,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,timeUnknown,arrivalUnknown,boardingTime,scheduleConfirmed,concierge}=r
   const derivedAge=age||formatAircraftAge(firstFlight||year||curatedAircraftInfo(registration)?.firstFlight||curatedAircraftInfo(registration)?.year)||undefined
+  const safeConcierge=sanitizeClientConcierge(concierge)
   return {number,from,to,departure,arrival,status,gate,checkIn,departureTerminal,arrivalTerminal:terminal||r.arrivalTerminal,registration,model,baggage,updated,age:derivedAge,signal,lat,lon,approx:approx===true||undefined,timeUnknown:timeUnknown===true||undefined,arrivalUnknown:arrivalUnknown===true||undefined,boardingTime:boardingTime||undefined,scheduleConfirmed:scheduleConfirmed===false?false:undefined,heading,altitudeM,speedKmh,onGround,airborne,photo,credit,photoPage,license,operatingCarrier:r.operatingCarrier||r.operatingCarrierIata||undefined,
     originWeatherAt:r.originWeatherAt,destinationWeatherAt:r.destinationWeatherAt,originWeather:r.originWeather,destinationWeather:r.destinationWeather,
-    concierge:concierge&&typeof concierge==='object'&&Object.keys(concierge).length?concierge:undefined,
+    concierge:safeConcierge,
     airline:catalog.airlines[flightBrandCode(number)]||catalog.airlines[number.slice(0,2)],zone:catalog.airports[from]?.[2],destinationZone:catalog.airports[to]?.[2],
     [r.dep?.actual?'depActual':'depEstimate']:r.dep?.time??r.depActual??r.depEstimate,[r.arr?.actual?'arrActual':'arrEstimate']:r.arr?.time??r.arrActual??r.arrEstimate}
 }
@@ -663,26 +689,146 @@ function buildStreamCard(found,row,catalog,rows){
   return base
 }
 const publishing=new Set()
+const pendingPublish=new Map()
+const deferredOfflinePublish=new Map()
+let onlineFlushBound=false
+
+function clearStreamPublishQueues(key){
+  pendingPublish.delete(key)
+  deferredOfflinePublish.delete(key)
+}
+
+function bindOnlinePublicationFlush(){
+  if(onlineFlushBound||typeof globalThis.window?.addEventListener!=='function')return
+  onlineFlushBound=true
+  globalThis.window.addEventListener('online',()=>{flushPendingPublications()})
+}
+
+async function drainPublication(key,initialOwner,initialCard,initialSerialized){
+  publishing.add(key)
+  let nextOwner=initialOwner
+  let nextCard=initialCard
+  let nextSerialized=initialSerialized
+  try{
+    while(nextCard){
+      const actualBefore=loadStreamByKey(key)
+      if(!actualBefore||actualBefore.owner!==nextOwner){
+        clearStreamPublishQueues(key)
+        break
+      }
+      if(actualBefore.previous===nextSerialized){
+        const queued=pendingPublish.get(key)
+        if(queued){
+          pendingPublish.delete(key)
+          if(queued.owner===actualBefore.owner&&queued.serialized!==actualBefore.previous){
+            nextOwner=queued.owner;nextCard=queued.card;nextSerialized=queued.serialized
+            continue
+          }
+        }
+        break
+      }
+      if(globalThis.navigator?.onLine===false){
+        deferredOfflinePublish.set(key,{owner:nextOwner,card:nextCard,serialized:nextSerialized})
+        bindOnlinePublicationFlush()
+        break
+      }
+      try{
+        const next=await exchange({op:'publish',owner:actualBefore.owner,revision:actualBefore.revision,card:nextCard})
+        const actual=loadStreamByKey(key)
+        if(!actual||actual.owner!==nextOwner){
+          // Link was revoked or replaced while request was in flight — never re-publish.
+          clearStreamPublishQueues(key)
+          break
+        }
+        localStorage.setItem(key,JSON.stringify({...actual,...next,previous:nextSerialized}))
+        deferredOfflinePublish.delete(key)
+        const queued=pendingPublish.get(key)
+        if(queued){
+          pendingPublish.delete(key)
+          if(queued.owner===actual.owner&&queued.serialized!==nextSerialized){
+            nextOwner=queued.owner;nextCard=queued.card;nextSerialized=queued.serialized
+            continue
+          }
+        }
+        break
+      }catch(e){
+        const actual=loadStreamByKey(key)
+        if(!actual||actual.owner!==nextOwner){
+          clearStreamPublishQueues(key)
+          break
+        }
+        if(e.status===410){
+          localStorage.removeItem(key)
+          clearStreamPublishQueues(key)
+          break
+        }
+        if(e.status===409&&e.revision>actualBefore.revision){
+          const bumped={...actual,revision:Math.max(actual.revision,e.revision)}
+          localStorage.setItem(key,JSON.stringify(bumped))
+          const queued=pendingPublish.get(key)
+          if(queued&&queued.owner===bumped.owner){
+            pendingPublish.delete(key)
+            nextOwner=queued.owner;nextCard=queued.card;nextSerialized=queued.serialized
+            continue
+          }
+          break
+        }
+        // Transient network / offline error: preserve latest desired state for reconnect retry.
+        const latest=pendingPublish.get(key)
+        pendingPublish.delete(key)
+        if(latest&&latest.owner===actual.owner){
+          deferredOfflinePublish.set(key,latest)
+        }else{
+          deferredOfflinePublish.set(key,{owner:nextOwner,card:nextCard,serialized:nextSerialized})
+        }
+        bindOnlinePublicationFlush()
+        break
+      }
+    }
+  }finally{
+    publishing.delete(key)
+    const late=pendingPublish.get(key)
+    if(late){
+      pendingPublish.delete(key)
+      const actual=loadStreamByKey(key)
+      if(actual&&actual.owner===late.owner&&actual.previous!==late.serialized){
+        await drainPublication(key,late.owner,late.card,late.serialized)
+      }
+    }
+  }
+}
+
+export async function flushPendingPublications(){
+  if(globalThis.navigator?.onLine===false)return
+  const entries=[...deferredOfflinePublish.entries()]
+  for(const [key,item] of entries){
+    deferredOfflinePublish.delete(key)
+    const actual=loadStreamByKey(key)
+    if(!actual||actual.owner!==item.owner||actual.previous===item.serialized)continue
+    if(publishing.has(key)){
+      pendingPublish.set(key,item)
+      continue
+    }
+    await drainPublication(key,item.owner,item.card,item.serialized)
+  }
+}
+
 export async function syncPublication(row,catalog,rows=[]){
   const found=findStream(row)
   if(!found)return
   const {key,saved}=found
-  if(publishing.has(key))return
   const card=buildStreamCard(found,row,catalog,rows)
   if(!card)return
   const current=JSON.stringify(card)
-  if(saved.previous===current)return
-  publishing.add(key)
-  try{
-    const next=await exchange({op:'publish',owner:saved.owner,revision:saved.revision,card})
-    const actual=loadStreamByKey(key)
-    if(actual?.owner===saved.owner)localStorage.setItem(key,JSON.stringify({...actual,...next,previous:current}))
-  }catch(e){
-    const actual=loadStreamByKey(key)
-    if(actual?.owner!==saved.owner)return
-    if(e.status===410)localStorage.removeItem(key)
-    else if(e.status===409&&e.revision>saved.revision)localStorage.setItem(key,JSON.stringify({...actual,revision:Math.max(actual.revision,e.revision)}))
-  }finally{publishing.delete(key)}
+  if(publishing.has(key)){
+    pendingPublish.set(key,{owner:saved.owner,card,serialized:current})
+    return
+  }
+  if(saved.previous===current){
+    deferredOfflinePublish.delete(key)
+    return
+  }
+  await drainPublication(key,saved.owner,card,current)
 }
 function notifyStreamsChanged(){
   try{globalThis.window?.dispatchEvent?.(new Event('skyobs-streams-changed'))}catch{}
@@ -837,7 +983,7 @@ export function agentDialog(row,catalog,rows=[]){
           await exchange({op:'revoke',owner:saved.owner,token})
           const links=saved.links.filter(t=>t!==token)
           if(links.length)persist({...saved,links})
-          else{localStorage.removeItem(targetKey);notifyStreamsChanged()}
+          else{clearStreamPublishQueues(targetKey);localStorage.removeItem(targetKey);notifyStreamsChanged()}
         }),'quiet danger miniBtn')
         editLink(linkCard,saved.owner,token,run,linkHead)
       }
@@ -992,10 +1138,41 @@ function openClientAirportInfo(code,catalog,lang,favtByAirport={}){
     loadClientFavt().then(map=>show(map?.[code]||null))
   }else show(clientFavtCache?.[code]||null)
 }
+export function viewerFreshnessSignature(card,now=Date.now()){
+  if(!card)return ''
+  const legs=[card,...(card.legs||[])]
+  return legs.map(l=>{
+    const dataStale=Boolean(l.updated>0&&now-l.updated>1800000)
+    const sigAge=l.signal?Math.max(0,Math.floor((now-l.signal)/60000)):-1
+    const sigStale=Boolean(l.signal&&now-l.signal>300000)
+    const origWxBucket=l.originWeatherAt?(now-l.originWeatherAt>10800000?2:now-l.originWeatherAt>=3600000?1:0):-1
+    const destWxBucket=l.destinationWeatherAt?(now-l.destinationWeatherAt>10800000?2:now-l.destinationWeatherAt>=3600000?1:0):-1
+    const activeMinute=l.arrActual?-1:Math.floor(now/60000)
+    return `${dataStale?1:0}:${sigAge}:${sigStale?1:0}:${origWxBucket}:${destWxBucket}:${activeMinute}`
+  }).join('|')
+}
+
+export function nextViewerStalenessDelayMs(card,now=Date.now()){
+  if(!card)return null
+  const legs=[card,...(card.legs||[])]
+  let soonest=null
+  for(const l of legs){
+    if(l.updated>0){
+      const staleAt=l.updated+1800001
+      if(staleAt>now&&(soonest===null||staleAt<soonest))soonest=staleAt
+    }
+    if(l.signal>0){
+      const sigStaleAt=l.signal+300001
+      if(sigStaleAt>now&&(soonest===null||sigStaleAt<soonest))soonest=sigStaleAt
+    }
+  }
+  return soonest===null?null:Math.max(50,Math.min(2147483600,soonest-now))
+}
+
 export function startViewer(target){
   const token=location.hash.slice(1)
   const airportMatch=/^airport=([A-Za-z]{3})$/.exec(token)
-  let last,busy=false,expiration,opened=false,lang=detectInitialTrackLang(),zone='departure',stale=false,favtByAirport={}
+  let last,busy=false,expiration,stalenessTimer,opened=false,lang=detectInitialTrackLang(),zone='departure',stale=false,favtByAirport={},lastFreshSig=''
   try{zone=localStorage.getItem('skyobs-zone')||zone}catch{}
   const t=(ru,eng)=>tr(ru,eng,lang)
   const catalog=fetch('/catalog.json').then(r=>r.json()).catch(()=>({airports:{},lines:[]}))
@@ -1030,10 +1207,24 @@ export function startViewer(target){
   let themeRow=null
   const themeBar=()=>{const next=globalThis.skyobsTheme?.picker(lang!=='ru',t);if(!next)return;themeRow?.remove();target.before(next);themeRow=next}
   themeBar()
-  const clear=()=>{last=null;stale=false;target.textContent=t('Доступ завершён или ссылка недействительна.','Access expired or revoked')}
+  const clear=()=>{clearTimeout(expiration);clearTimeout(stalenessTimer);last=null;stale=false;lastFreshSig='';target.textContent=t('Доступ завершён или ссылка недействительна.','Access expired or revoked')}
+  const scheduleFreshnessTick=()=>{
+    clearTimeout(stalenessTimer)
+    if(!last?.card)return
+    const delay=nextViewerStalenessDelayMs(last.card,Date.now())
+    if(delay!==null){
+      stalenessTimer=setTimeout(()=>{
+        if(!last?.card||document.hidden)return
+        const sig=viewerFreshnessSignature(last.card,Date.now())
+        if(sig!==lastFreshSig)render()
+      },delay)
+    }
+  }
   async function render(){
     const data=await catalog
     if(!last||Date.now()>=last.expires)return clear()
+    lastFreshSig=viewerFreshnessSignature(last.card,Date.now())
+    scheduleFreshnessTick()
     const en=lang!=='ru',loc=trackLocale(lang)
     document.documentElement.lang=lang
     themeBar()
@@ -1114,7 +1305,8 @@ export function startViewer(target){
       if(!last||Date.now()>=last.expires)return clear()
       clearTimeout(expiration)
       expiration=setTimeout(()=>{if(last&&Date.now()>=last.expires)clear()},Math.min(2147483600,last.expires-Date.now()))
-      if(recovered||!reply.same||[last.card,...(last.card.legs||[])].some(l=>l.signal&&Date.now()-l.signal>120000))await render()
+      const freshSig=viewerFreshnessSignature(last.card,Date.now())
+      if(recovered||!reply.same||freshSig!==lastFreshSig)await render()
     }catch(e){
       if(e.status===410||!last||Date.now()>=last.expires){
         clear()
@@ -1125,7 +1317,15 @@ export function startViewer(target){
       }
     }finally{busy=false}
   }
-  document.addEventListener('visibilitychange',refresh)
+  const onVisibility=()=>{
+    if(!document.hidden&&last?.card){
+      const freshSig=viewerFreshnessSignature(last.card,Date.now())
+      if(freshSig!==lastFreshSig)render()
+      else scheduleFreshnessTick()
+    }
+    refresh()
+  }
+  document.addEventListener('visibilitychange',onVisibility)
   window.addEventListener('hashchange',()=>location.reload())
   setInterval(refresh,45000);refresh()
 }
