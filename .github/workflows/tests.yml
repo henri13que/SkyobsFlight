@@ -31,6 +31,12 @@ jobs:
         run: |
           python3 skyguard-web/pages.py
           python3 skyguard-web/verify-packages.py
+      - name: Pre-release i18n, App Store metadata and iOS bundle gates
+        run: |
+          python3 docs/i18n/audit.py
+          python3 ios-capacitor/sync-asc-metadata.py --validate-only
+          python3 ios-capacitor/prepare-web.py
+          python3 ios-capacitor/configure-ios.py --verify-lproj
       - name: Click through the website in a real browser
         working-directory: e2e
         run: |
