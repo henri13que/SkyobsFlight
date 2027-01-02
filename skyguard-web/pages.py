@@ -38,6 +38,8 @@ with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         elif name == "track.html":
             for ref in ('/style.css', '/theme.js', '/track.mjs'):
                 data = data.replace(f'"{ref}"', f'"{ref}?v={asset_ver}"')
+        elif name == "sw.js":
+            data = re.sub(r"const CACHE = 'skyobs-shell-[^']+'", f"const CACHE = 'skyobs-shell-v1.4.5-{asset_ver}'", data, count=1)
         archive.writestr(name, data)
     for name in binary_assets:
         archive.write(web / name, name)
