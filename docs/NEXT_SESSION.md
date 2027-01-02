@@ -4,12 +4,21 @@
 
 | Платформа | Актуальная версия | Статус на 02.01.2027 |
 |---|---|---|
-| **Android Pro** (`com.skyguard.flight`) | **`4.0.53`** | Стабилизационные PR #85–#92 в `main`, все проверки CI (`web`, `android`, `proxy`, `backend`) зелёные; готов к сборке релизного APK и публикации. |
+| **Android Pro** (`com.skyguard.flight`) | **`4.0.53`** | Стабилизационные PR #85–#101 (Волна A–Б + Аудит A–H) в `main`, все проверки CI (`web`, `android`, `proxy`, `backend`) зелёные; готов к сборке релизного APK и публикации. |
 | **Android Google Play** (`com.skyobs.flight`) | **`4.0.53 (453)`** | Готов к сборке подписанного `.aab` и загрузке в Play Console после подтверждения пользователя (Play-компиляция зелёная в CI). |
-| **Web / Telegram Mini App / Бот** | **`1.4.5`** | Код в `main`, пакеты `skyobs-pages.zip` и `SkyObs-Web-1.4.5-local.zip` проверены (`verify-packages.py` + Playwright E2E + 10 языков); готов к выкладке на `https://skyobs.fly` по команде пользователя. |
-| **iOS** (`com.skyobs.flight`, App ID `6855140441`) | **`1.0.1` (подготовка Build #7)** | Завершены все исправления независимых аудитов (Apple Keychain `SkyobsKeychain`, `PrivacyInfo.xcprivacy`, уведомления об отмене, хронологическая очередь, зеркало `Directory.Data`, публичные ссылки `https://skyobs.fly/`, принудительный `direct`-транспорт, нативный Share/QuickLook экспорт, Safe Area); готов к запуску `.github/workflows/ios-testflight.yml` (Build #7) по команде пользователя. |
+| **Web / Telegram Mini App / Бот** | **`1.4.5`** | Код в `main`, пакеты `skyobs-pages.zip` и `SkyObs-Web-1.4.5-local.zip` проверены (`verify-packages.py` + полный SW-граф + Playwright E2E + 10 языков); готов к выкладке на `https://skyobs.fly` по команде пользователя. |
+| **iOS** (`com.skyobs.flight`, App ID `6855140441`) | **`1.0.1` (подготовка Build #7)** | Завершены все исправления независимых аудитов (Apple Keychain `SkyobsKeychain`, `PrivacyInfo.xcprivacy`, уведомления об отмене, хронологическая очередь, зеркало `Directory.Data`, публичные ссылки `https://skyobs.fly/`, принудительный `direct`-транспорт, нативный Share/QuickLook экспорт, Safe Area, `package-lock.json` + `npm ci`); готов к запуску `.github/workflows/ios-testflight.yml` (Build #7) по команде пользователя. |
 
 ---
+
+## Что сделано 02.01.2027 (Эксплуатационный аудит A–H, PR #98–#101)
+
+| Блок | PR | Итог |
+|---|---|---|
+| **Целостность штрихкодов, `.skyobs` и журнала (Г01, Д01, Е01, Е02)** | PR #98 | Побайтовое сохранение 577+ симв. M2 BCBP + пробелов (QR V1–V40/PDF417/Aztec + ZXing round-trip), строгие даты/время `.skyobs` + номера проблемных строк + частичный импорт, внутрипартийная дедупликация журнала, атомарный `commitJournalRows` без ложного «Импортировано». |
+| **Live Updates Android и клиентский трекер `/track` (Б07, Б08, В01–В03)** | PR #99 | Полное 35-мин окно поздней посадки (+90 мин / `arrivalAnchor`), фазовый будильник `T−20` (`nextPhaseAlarmBoundaryMs`), очередь последнего состояния в `syncPublication` (`A1→B12`, revoke, offline), перерисовка `/track` через 30 мин на `{ same: true }`, очистка вложенного PII в `forClient()`. |
+| **Полный граф PWA Service Worker и атомарная установка (Е03)** | PR #100 | Все 39 статических ES-модулей `app.mjs`/`track.mjs` в `CORE_ASSETS`, атомарный `Promise.all` с откатом при сбое 1 модуля, удаление только кэшей SkyObs, автопроверка графа в `verify-packages.py` + `sw-graph.test.mjs`. |
+| **Доступность меток карты, локализация `wallet.mjs` и `ios-capacitor` lockfile (Ж01, Ж02, З01)** | PR #101 | Несжимаемый код IATA + раскрытие по нажатию и `aria-label` на 10 языках, локализация блока бэкапа и смены выхода в `wallet.mjs`, `ios-capacitor/package-lock.json` + `npm ci`, актуализация документации и отчёта A–H. |
 
 ## Что сделано 02.01.2027 (Эксплуатационная стабилизация Волна A + Волна Б, PR #93–#97)
 

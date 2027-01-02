@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           pod --version
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           rm -rf ios
           npx cap add ios
           npx cap sync ios
@@ -140,7 +140,12 @@ jobs:
           cp -R ios-capacitor/lproj/*.lproj "$APP_BUNDLE/"
           cp ios-capacitor/PrivacyInfo.xcprivacy "$APP_BUNDLE/PrivacyInfo.xcprivacy"
           ls -d "$APP_BUNDLE"/*.lproj
-          test -f "$APP_BUNDLE/PrivacyInfo.xcprivacy"
+          for lp in "$APP_BUNDLE"/*.lproj; do
+            test -s "$lp/InfoPlist.strings"
+            grep -q "NSCameraUsageDescription" "$lp/InfoPlist.strings"
+            grep -q "NSPhotoLibraryUsageDescription" "$lp/InfoPlist.strings"
+          done
+          test -s "$APP_BUNDLE/PrivacyInfo.xcprivacy"
 
       - name: Export & Upload to TestFlight
         env:
