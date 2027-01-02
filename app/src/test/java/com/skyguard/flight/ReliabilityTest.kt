@@ -194,4 +194,50 @@ class ReliabilityTest {
         assertEquals(51, plusOne.totalUnique)
         assertTrue(plusOne.rawPreserved)
     }
+
+    @Test fun f10SecretStorageDistinguishesAbsentVsReadErrorAndDefersVariFlightMigration() {
+        val syntheticKey = javax.crypto.spec.SecretKeySpec(ByteArray(32) { (it + 7).toByte() }, "AES")
+        val wrongKey = javax.crypto.spec.SecretKeySpec(ByteArray(32) { (it + 99).toByte() }, "AES")
+        val syntheticMcpToken = "vf_usr_synthetic_test_token_0123456789"
+        val syntheticApiToken = "vf_api_synthetic_direct_9876543210"
+        val combinedRaw = "$syntheticApiToken,$syntheticMcpToken"
+
+        // Seed synthetic encrypted key into SharedPreferences as if saved on an earlier version
+        val prefs = memoryPrefs()
+        prefs.edit()
+            .putBoolean(SkyGuardRepository.KEY_VARIFLIGHT_USE_PROXY, false)
+            .putString(SkyGuardRepository.KEY_VARIFLIGHT_KEY, SecretValueCipher.encrypt(combinedRaw, syntheticKey))
+            .commit()
+        val originalCiphertext = prefs.getString(SkyGuardRepository.KEY_VARIFLIGHT_KEY, null)!!
+
+        // 1. Transient Keystore unavailability (throwing keyProvider) -> ReadError, migration deferred, ciphertext untouched!
+        val unavailableStorage = ApiSecretStorage(prefs) { throw java.security.GeneralSecurityException("keystore locked") }
+        assertEquals(SecretReadResult.ReadError, unavailableStorage.read(SkyGuardRepository.KEY_VARIFLIGHT_KEY))
+        assertEquals(SecretReadResult.Absent, unavailableStorage.read(SkyGuardRepository.KEY_VARIFLIGHT_MCP_KEY))
+        assertFalse(migrateVariFlightSecretsIfNeeded(prefs, unavailableStorage))
+        assertFalse(prefs.getBoolean(SkyGuardRepository.KEY_VARIFLIGHT_MCP_SPLIT, false))
+        assertEquals(originalCiphertext, prefs.getString(SkyGuardRepository.KEY_VARIFLIGHT_KEY, null))
+
+        // 2. Transient decrypt mismatch (wrong key) -> ReadError (NOT Absent!), migration STILL deferred!
+        val wrongKeyStorage = ApiSecretStorage(prefs) { wrongKey }
+        assertEquals(SecretReadResult.ReadError, wrongKeyStorage.read(SkyGuardRepository.KEY_VARIFLIGHT_KEY))
+        assertFalse(migrateVariFlightSecretsIfNeeded(prefs, wrongKeyStorage))
+        assertFalse(prefs.getBoolean(SkyGuardRepository.KEY_VARIFLIGHT_MCP_SPLIT, false))
+        assertEquals(originalCiphertext, prefs.getString(SkyGuardRepository.KEY_VARIFLIGHT_KEY, null))
+
+        // 3. App restart with healthy Keystore -> Present, migration completes and separates MCP vs Aviation API tokens!
+        val healthyStorage = ApiSecretStorage(prefs) { syntheticKey }
+        assertEquals(SecretReadResult.Present(combinedRaw), healthyStorage.read(SkyGuardRepository.KEY_VARIFLIGHT_KEY))
+        assertTrue(migrateVariFlightSecretsIfNeeded(prefs, healthyStorage))
+        assertTrue(prefs.getBoolean(SkyGuardRepository.KEY_VARIFLIGHT_MCP_SPLIT, false))
+        assertEquals(SecretReadResult.Present(syntheticMcpToken), healthyStorage.read(SkyGuardRepository.KEY_VARIFLIGHT_MCP_KEY))
+        assertEquals(SecretReadResult.Present(syntheticApiToken), healthyStorage.read(SkyGuardRepository.KEY_VARIFLIGHT_KEY))
+
+        // 4. Genuine absence on fresh installation -> Absent, migration completes cleanly
+        val freshPrefs = memoryPrefs()
+        val freshStorage = ApiSecretStorage(freshPrefs) { syntheticKey }
+        assertEquals(SecretReadResult.Absent, freshStorage.read(SkyGuardRepository.KEY_VARIFLIGHT_KEY))
+        assertTrue(migrateVariFlightSecretsIfNeeded(freshPrefs, freshStorage))
+        assertTrue(freshPrefs.getBoolean(SkyGuardRepository.KEY_VARIFLIGHT_MCP_SPLIT, false))
+    }
 }

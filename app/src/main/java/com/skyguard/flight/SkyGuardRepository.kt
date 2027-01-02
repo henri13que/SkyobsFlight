@@ -102,6 +102,61 @@ data class ApiKeys(
 }
 
 /** Раньше ключ VariFlight и токен Docker лежали в одном поле. Разделяет их по адресу. */
+internal fun migrateVariFlightSecretsIfNeeded(
+    prefs: android.content.SharedPreferences,
+    secretStorage: ApiSecretStorage,
+): Boolean {
+    if (!prefs.contains(SkyGuardRepository.KEY_VARIFLIGHT_USE_PROXY)) {
+        val url = prefs.getString(SkyGuardRepository.KEY_VARIFLIGHT_URL, null)
+            ?: prefs.getString(SkyGuardRepository.KEY_OPENSKY_URL, null).orEmpty()
+        val tokenKey = if (prefs.contains(SkyGuardRepository.KEY_VARIFLIGHT_TOKEN)) {
+            SkyGuardRepository.KEY_VARIFLIGHT_TOKEN
+        } else {
+            SkyGuardRepository.KEY_OPENSKY_TOKEN
+        }
+        val storedRes = secretStorage.read(tokenKey)
+        if (storedRes is SecretReadResult.ReadError) return false
+        val stored = (storedRes as? SecretReadResult.Present)?.value.orEmpty()
+        val split = splitLegacyVariFlight(url, stored, prefs.getBoolean("variflight_enabled", false))
+        val ed = prefs.edit()
+        ed.putString(SkyGuardRepository.KEY_VARIFLIGHT_URL, split.variFlightProxyUrl)
+        if (!secretStorage.putSafe(ed, SkyGuardRepository.KEY_VARIFLIGHT_TOKEN, split.variFlightProxyToken) ||
+            !secretStorage.putSafe(ed, SkyGuardRepository.KEY_VARIFLIGHT_KEY, split.variFlightKey)
+        ) {
+            return false
+        }
+        ed.putBoolean(SkyGuardRepository.KEY_VARIFLIGHT_USE_PROXY, split.variFlightUseProxy)
+        if (!ed.commit()) return false
+    }
+    // One-time split migration: move vf_usr_ / sk-user- tokens out of Aviation API into VariFlight Universal MCP.
+    // F10: Never mark completed when reading either secret fails due to transient Keystore/decryption error.
+    if (!prefs.getBoolean(SkyGuardRepository.KEY_VARIFLIGHT_MCP_SPLIT, false)) {
+        val apiRes = secretStorage.read(SkyGuardRepository.KEY_VARIFLIGHT_KEY)
+        val mcpRes = secretStorage.read(SkyGuardRepository.KEY_VARIFLIGHT_MCP_KEY)
+        if (apiRes is SecretReadResult.ReadError || mcpRes is SecretReadResult.ReadError) {
+            return false
+        }
+        val existingApi = (apiRes as? SecretReadResult.Present)?.value.orEmpty()
+        val existingMcp = (mcpRes as? SecretReadResult.Present)?.value.orEmpty()
+        if (existingMcp.isBlank() && existingApi.isNotBlank()) {
+            val parts = existingApi.split(',', ';', '\n', '\r').map { it.trim() }.filter(String::isNotEmpty)
+            val mcpParts = parts.filter { isVariFlightBearerKey(it.replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")) }
+            val apiParts = parts.filterNot { isVariFlightBearerKey(it.replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")) }
+            if (mcpParts.isNotEmpty()) {
+                val ed = prefs.edit()
+                if (!secretStorage.putSafe(ed, SkyGuardRepository.KEY_VARIFLIGHT_MCP_KEY, mcpParts.joinToString(",")) ||
+                    !secretStorage.putSafe(ed, SkyGuardRepository.KEY_VARIFLIGHT_KEY, apiParts.joinToString(","))
+                ) {
+                    return false
+                }
+                return ed.putBoolean(SkyGuardRepository.KEY_VARIFLIGHT_MCP_SPLIT, true).commit()
+            }
+        }
+        return prefs.edit().putBoolean(SkyGuardRepository.KEY_VARIFLIGHT_MCP_SPLIT, true).commit()
+    }
+    return true
+}
+
 internal fun splitLegacyVariFlight(url: String, token: String, enabled: Boolean): ApiKeys {
     val direct = VariFlightDirectConfig.from(url, token) != null
     return if (direct) ApiKeys("", "", variFlightKey = token)
@@ -135,38 +190,7 @@ class SkyGuardRepository(context: Context) {
                 putBoolean("opensky_lan_initialized", true)
             }
         }
-        if (!prefs.contains(KEY_VARIFLIGHT_USE_PROXY)) {
-            val url = prefs.getString(KEY_VARIFLIGHT_URL, null) ?: prefs.getString(KEY_OPENSKY_URL, null).orEmpty()
-            val stored = secretStorage.get(if (prefs.contains(KEY_VARIFLIGHT_TOKEN)) KEY_VARIFLIGHT_TOKEN else KEY_OPENSKY_TOKEN)
-            val split = splitLegacyVariFlight(url, stored, prefs.getBoolean("variflight_enabled", false))
-            prefs.edit {
-                putString(KEY_VARIFLIGHT_URL, split.variFlightProxyUrl)
-                secretStorage.put(this, KEY_VARIFLIGHT_TOKEN, split.variFlightProxyToken)
-                secretStorage.put(this, KEY_VARIFLIGHT_KEY, split.variFlightKey)
-                putBoolean(KEY_VARIFLIGHT_USE_PROXY, split.variFlightUseProxy)
-            }
-        }
-        // One-time split migration: move vf_usr_ / sk-user- tokens out of Aviation API into VariFlight Universal MCP.
-        if (!prefs.getBoolean(KEY_VARIFLIGHT_MCP_SPLIT, false)) {
-            val existingApi = secretStorage.get(KEY_VARIFLIGHT_KEY)
-            val existingMcp = secretStorage.get(KEY_VARIFLIGHT_MCP_KEY)
-            if (existingMcp.isBlank() && existingApi.isNotBlank()) {
-                val parts = existingApi.split(',', ';', '\n', '\r').map { it.trim() }.filter(String::isNotEmpty)
-                val mcpParts = parts.filter { isVariFlightBearerKey(it.replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")) }
-                val apiParts = parts.filterNot { isVariFlightBearerKey(it.replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")) }
-                if (mcpParts.isNotEmpty()) {
-                    prefs.edit {
-                        secretStorage.put(this, KEY_VARIFLIGHT_MCP_KEY, mcpParts.joinToString(","))
-                        secretStorage.put(this, KEY_VARIFLIGHT_KEY, apiParts.joinToString(","))
-                        putBoolean(KEY_VARIFLIGHT_MCP_SPLIT, true)
-                    }
-                } else {
-                    prefs.edit { putBoolean(KEY_VARIFLIGHT_MCP_SPLIT, true) }
-                }
-            } else {
-                prefs.edit { putBoolean(KEY_VARIFLIGHT_MCP_SPLIT, true) }
-            }
-        }
+        migrateVariFlightSecretsIfNeeded(prefs, secretStorage)
         Economy.start(appContext)
         AppModules.startAgent(appContext, prefs.getBoolean("opensky_use_proxy", false) || prefs.getBoolean(KEY_VARIFLIGHT_USE_PROXY, false))
     }
@@ -4099,15 +4123,15 @@ class SkyGuardRepository(context: Context) {
         private const val KEY_YANDEX_COPYRIGHT_AT = "yandex_copyright_fetched_at"
         private const val YANDEX_COPYRIGHT_CACHE_MS = 30L * 24 * 60 * 60 * 1000
         private const val YANDEX_COPYRIGHT_RETRY_MS = 6L * 60 * 60 * 1000
-        private const val KEY_OPENSKY_URL = "opensky_proxy_url"
-        private const val KEY_OPENSKY_TOKEN = "opensky_proxy_token"
+        internal const val KEY_OPENSKY_URL = "opensky_proxy_url"
+        internal const val KEY_OPENSKY_TOKEN = "opensky_proxy_token"
         private const val KEY_OPENSKY_LICENSE = "opensky_written_license_confirmed"
-        private const val KEY_VARIFLIGHT_URL = "variflight_proxy_url"
-        private const val KEY_VARIFLIGHT_KEY = "variflight_direct_key"
-        private const val KEY_VARIFLIGHT_MCP_KEY = "variflight_mcp_key"
-        private const val KEY_VARIFLIGHT_MCP_SPLIT = "variflight_mcp_split_v1"
-        private const val KEY_VARIFLIGHT_USE_PROXY = "variflight_use_proxy"
-        private const val KEY_VARIFLIGHT_TOKEN = "variflight_proxy_token"
+        internal const val KEY_VARIFLIGHT_URL = "variflight_proxy_url"
+        internal const val KEY_VARIFLIGHT_KEY = "variflight_direct_key"
+        internal const val KEY_VARIFLIGHT_MCP_KEY = "variflight_mcp_key"
+        internal const val KEY_VARIFLIGHT_MCP_SPLIT = "variflight_mcp_split_v1"
+        internal const val KEY_VARIFLIGHT_USE_PROXY = "variflight_use_proxy"
+        internal const val KEY_VARIFLIGHT_TOKEN = "variflight_proxy_token"
         internal const val OPEN_SKY_STATISTICS = "opensky_proxy"
         private const val MINUTE = 60_000L
         const val SOURCE_ADSB = "airplanes.live (ADS-B)"
