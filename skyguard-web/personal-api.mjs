@@ -4,7 +4,7 @@ import {canonical,parseFlights,oagQuery} from './normalize.mjs'
 import {airportZone,skyLinkPort,skyLinkTitle} from './airport-zones.mjs'
 
 // Keep the personal request protocol compatible with already-open 0.7.5 sessions.
-export const siteVersion='1.4.4'
+export const siteVersion='1.4.5'
 export const personalVersion='0.7.5'
 export const endpointNames=Object.freeze(['oag','rapid','yandex','sky','adsb','variflight','variflight_mcp','skylink'])
 const iata=/^[A-Z]{3}$/

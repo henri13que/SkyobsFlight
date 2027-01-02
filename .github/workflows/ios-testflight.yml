@@ -6,7 +6,7 @@ on:
       marketing_version:
         description: 'iOS Marketing Version (CFBundleShortVersionString)'
         required: false
-        default: '1.0.0'
+        default: '1.0.1'
         type: string
       upload_to_testflight:
         description: 'Upload signed archive directly to App Store Connect / TestFlight'
@@ -37,7 +37,7 @@ jobs:
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 35
     env:
-      MARKETING_VERSION: ${{ inputs.marketing_version || '1.0.0' }}
+      MARKETING_VERSION: ${{ inputs.marketing_version || '1.0.1' }}
       UPLOAD_TO_TESTFLIGHT: ${{ inputs.upload_to_testflight }}
     steps:
       - name: Checkout repository
@@ -83,6 +83,8 @@ jobs:
           rm -rf ios
           npx cap add ios
           npx cap sync ios
+          grep -q "SkyobsKeychain" ios/App/Podfile
+          grep -q "SkyObsKeychainPlugin" ios/App/App/capacitor.config.json
 
       - name: Configure Xcode project, App Icon & Info.plist
         env:
@@ -130,13 +132,15 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Bundle localized .lproj resources into .xcarchive before distribution signing
+      - name: Bundle localized .lproj resources & PrivacyInfo.xcprivacy into .xcarchive before distribution signing
         run: |
           set -euo pipefail
           APP_BUNDLE="$RUNNER_TEMP/SkyObs.xcarchive/Products/Applications/App.app"
           test -d "$APP_BUNDLE"
           cp -R ios-capacitor/lproj/*.lproj "$APP_BUNDLE/"
+          cp ios-capacitor/PrivacyInfo.xcprivacy "$APP_BUNDLE/PrivacyInfo.xcprivacy"
           ls -d "$APP_BUNDLE"/*.lproj
+          test -f "$APP_BUNDLE/PrivacyInfo.xcprivacy"
 
       - name: Export & Upload to TestFlight
         env:

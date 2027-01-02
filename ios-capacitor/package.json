@@ -1,6 +1,6 @@
 {
   "name": "skyobs-ios",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Capacitor iOS shell wrapping SkyObs (offline-first flight tracker, boarding pass wallet, multimodal trip hub & flight logbook)",
   "scripts": {
@@ -18,7 +18,8 @@
     "@capacitor/preferences": "^7.0.0",
     "@capacitor/share": "^7.0.0",
     "@capacitor/splash-screen": "^7.0.0",
-    "@capacitor/status-bar": "^7.0.0"
+    "@capacitor/status-bar": "^7.0.0",
+    "skyobs-keychain": "file:./plugins/skyobs-keychain"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.0.0",

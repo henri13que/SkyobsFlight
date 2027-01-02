@@ -1,12 +1,18 @@
 import {feedGroups,feedNames,feedOn,guideCopy,sessionRequests,setFeed} from './feed-settings.mjs'
 import {uiFormat,statusLabel,intlLocale,getWebLang} from './i18n.mjs'
 import {encodeApiKeys,decodeApiKeys} from './skyobs-backup.mjs'
-import {defaultTransportMode,isNativeIos,mirrorIosStorage,resolveTransportMode} from './ios-bridge.mjs'
+import {defaultTransportMode,isNativeIos,resolveTransportMode,hasIosKeychain,getIosKeychainCache,writeIosKeychainKeys,downloadOrShareFile} from './ios-bridge.mjs'
 const LOCAL_KEYS_STORE='skyobs_keys_v1'
 const PERSIST_SOURCES=['oag','rapid','yandex','sky','variflight','variflight_mcp','skylink']
+function useIosKeychain(storage){
+  return hasIosKeychain()&&(!storage||storage===globalThis.localStorage)
+}
 export function readLocalKeys(storage=globalThis.localStorage){
   try{
-    const raw=JSON.parse(storage?.getItem(LOCAL_KEYS_STORE)||'{}')
+    const kcActive=useIosKeychain(storage)
+    const raw=kcActive
+      ?{...(()=>{try{return JSON.parse(storage?.getItem?.(LOCAL_KEYS_STORE)||'{}')||{}}catch{return {}}})(),...getIosKeychainCache()}
+      :JSON.parse(storage?.getItem?.(LOCAL_KEYS_STORE)||'{}')
     if(!raw||typeof raw!=='object')return {}
     const out={}
     for(const k of PERSIST_SOURCES){
@@ -19,7 +25,8 @@ export function readLocalKeys(storage=globalThis.localStorage){
     if(out.variflight&&!out.variflight_mcp&&/^(?:Bearer\s+)?(?:vf_usr_|sk-user-)/i.test(out.variflight.key)){
       out.variflight_mcp=out.variflight
       delete out.variflight
-      try{storage?.setItem(LOCAL_KEYS_STORE,JSON.stringify(out))}catch{}
+      if(kcActive){writeIosKeychainKeys(out).catch(()=>{})}
+      else{try{storage?.setItem(LOCAL_KEYS_STORE,JSON.stringify(out))}catch{}}
     }
     return out
   }catch{return {}}
@@ -29,9 +36,12 @@ export function saveLocalKey(source,key,mode=defaultTransportMode(),storage=glob
   try{
     const all=readLocalKeys(storage)
     all[source]={key,mode:resolveTransportMode(mode)}
+    if(useIosKeychain(storage)){
+      writeIosKeychainKeys(all).catch(()=>{})
+      return true
+    }
     const json=JSON.stringify(all)
     storage.setItem(LOCAL_KEYS_STORE,json)
-    mirrorIosStorage(LOCAL_KEYS_STORE,json)
     return true
   }catch{return false}
 }
@@ -39,13 +49,15 @@ export function removeLocalKey(source,storage=globalThis.localStorage){
   try{
     const all=readLocalKeys(storage)
     delete all[source]
+    if(useIosKeychain(storage)){
+      writeIosKeychainKeys(all).catch(()=>{})
+      return true
+    }
     if(Object.keys(all).length){
       const json=JSON.stringify(all)
       storage.setItem(LOCAL_KEYS_STORE,json)
-      mirrorIosStorage(LOCAL_KEYS_STORE,json)
     }else{
       storage.removeItem(LOCAL_KEYS_STORE)
-      mirrorIosStorage(LOCAL_KEYS_STORE,'')
     }
     return true
   }catch{return false}
@@ -268,7 +280,10 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     $('#apply').textContent='Применить'
     $('#accessState').textContent=client.info(k)
     const localSaved=readLocalKeys()[k]
-    $('#savedState').textContent=k==='adsb'?'Запрос только по HEX':secure?'Проверяю копию на устройстве…':localSaved&&localSaved.key===client.forDevice(k)?'✓ Сохранён на этом устройстве (localStorage)':has?'До перезагрузки · на устройстве не сохранён':'В браузере ключ сохранится после «Применить»'
+    const savedLocalText=hasIosKeychain()
+      ?tr('✓ Сохранён в Связке ключей iOS (Keychain)','✓ Saved in iOS Keychain')
+      :'✓ Сохранён на этом устройстве (localStorage)'
+    $('#savedState').textContent=k==='adsb'?'Запрос только по HEX':secure?'Проверяю копию на устройстве…':localSaved&&localSaved.key===client.forDevice(k)?savedLocalText:has?'До перезагрузки · на устройстве не сохранён':'В браузере ключ сохранится после «Применить»'
     if(secure)secure('getItem',k).then(v=>{
       if(rev!==generation||!dialog.open)return
       $('#savedState').textContent=!v?(localSaved?'✓ Сохранён локально (в Telegram копии нет)':'Копии в Telegram нет'):!has?'Сохранён в Telegram · автозагрузка…':v===client.forDevice(k)?'✓ Сохранён в Telegram на этом устройстве':'В Telegram сохранён другой ключ'
@@ -520,11 +535,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     try{
       show('Шифрование ключей…')
       const bytes=await encodeApiKeys(payload,pass)
-      const link=document.createElement('a')
-      link.download='SkyObs-keys.skyobs-keys'
-      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
-      link.click()
-      setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+      await downloadOrShareFile(bytes,'SkyObs-keys.skyobs-keys','application/octet-stream')
       show('✓ Файл .skyobs-keys сохранён (ключей: '+count+'). Его можно загружать повторно в браузер и Telegram.')
     }catch{show('Не удалось зашифровать файл ключей.')}
   }
@@ -570,16 +581,12 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     if(dialog.open)display()
     show((markOk?'✓ ':'')+'Загружено ключей: '+loaded.length+' ('+loaded.join(', ')+')'+(shouldPersist?' · сохранено на устройстве.':'.'))
   }
-  if($('#exportKeysPlain'))$('#exportKeysPlain').onclick=()=>{
+  if($('#exportKeysPlain'))$('#exportKeysPlain').onclick=async()=>{
     const payload=collectKeys()
     const count=Object.keys(payload).length
     if(!count)return show('Нет ключей для выгрузки. Сначала примените хотя бы один ключ.')
     if(!confirm(uiFormat(tr('Внимание: ключи будут сохранены в открытом виде (JSON без пароля)!\nНе пересылайте файл в открытых чатах и удалите его после импорта клиентом.\n\nВыгрузить ключей: %1$s?','Warning: the keys will be saved unencrypted (JSON without a password)!\nDo not send the file in open chats, and delete it once the client has imported it.\n\nKeys to export: %1$s. Continue?'),count)))return
-    const link=document.createElement('a')
-    link.download='SkyObs-client-keys.json'
-    link.href=URL.createObjectURL(new Blob([JSON.stringify({format:'skyobs-keys-plain-1',keys:payload},null,2)],{type:'application/json'}))
-    link.click()
-    setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+    await downloadOrShareFile(JSON.stringify({format:'skyobs-keys-plain-1',keys:payload},null,2),'SkyObs-client-keys.json','application/json')
     show('Открытый JSON ключей сохранён ('+count+'). Удалите файл после передачи клиенту.')
   }
   if($('#keysPlainFile'))$('#keysPlainFile').onchange=async()=>{
@@ -646,13 +653,19 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   }
   run('#checkSource',(k,report,valid)=>probe(k,report,valid,false))
   run('#quickProbe',(k,report,valid)=>probe(k,report,valid,true))
-  // Auto-load saved keys once on page startup (localStorage first, then Telegram SecureStorage).
-  const initialLocal=readLocalKeys()
-  for(const [k,entry] of Object.entries(initialLocal)){
-    if(active(k)&&!client.has(k)){
-      try{client.replace(k,entry.key,entry.mode);onChange(k)}catch{}
+  // Auto-load saved keys once on page startup (Keychain / localStorage first, then Telegram SecureStorage).
+  const hydrateFromMap=map=>{
+    for(const [k,entry] of Object.entries(map||{})){
+      if(active(k)&&entry?.key&&validKey(k,entry.key)&&!client.has(k)){
+        try{client.replace(k,entry.key,resolveTransportMode(entry.mode));onChange(k)}catch{}
+      }
     }
+    if(dialog.open){renderSourceChips();badge()}
   }
+  hydrateFromMap(readLocalKeys())
+  globalThis.window?.addEventListener?.('skyobs-ios-keys-ready',ev=>{
+    hydrateFromMap(ev?.detail?.keys||readLocalKeys())
+  })
   const initialSecure=store()
   if(initialSecure){
     for(const k of PERSIST_SOURCES){

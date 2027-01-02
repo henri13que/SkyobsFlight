@@ -98,7 +98,7 @@ summary{cursor:pointer}
 #statsData button.quiet{margin-top:12px;font-size:14px}
 :root{background:var(--bg);color:var(--text);font:16px/1.45 'Mulish',system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0}
-main{max-width:700px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-left)) calc(88px + env(safe-area-inset-bottom))}
+main{max-width:700px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 /* Telegram draws its own controls above the Mini App. Keep the normal web layout unchanged. */
 :root[data-tg=mobile],:root[data-tg=auto]{
   --mini-top:max(104px,calc(max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px) + 12px));
@@ -1473,7 +1473,7 @@ body[data-tab] .boardCardCode {font-size:24px}
   #review .metrics {gap:16px}
 }
 @media(max-width:480px){
-  body[data-tab] main {padding-inline:max(16px,env(safe-area-inset-left));padding-top:12px}
+  body[data-tab] main {padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-top:max(12px,env(safe-area-inset-top))}
   body[data-tab] header {margin-bottom:6px}
   body[data-tab] #flightHeading {margin-top:4px}
   #zone {margin-block:4px 10px}
@@ -1556,12 +1556,16 @@ input.fieldUnparsed{border-color:#d97706!important;box-shadow:0 0 0 2px rgba(217
 @media (display-mode: standalone) {
   html,body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
   body[data-tab] main{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(calc(88px + env(safe-area-inset-bottom)),calc(var(--tabs-height,0px) + 16px))}
-  #mainTabs{padding-bottom:max(10px,env(safe-area-inset-bottom))}
+  #mainTabs{padding-bottom:5px;bottom:max(10px,env(safe-area-inset-bottom))}
 }
 :root[data-platform="ios"],:root[data-platform="ios"] body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
-:root[data-platform="ios"] body[data-tab] main{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(calc(88px + env(safe-area-inset-bottom)),calc(var(--tabs-height,0px) + 16px))}
-:root[data-platform="ios"] #mainTabs{padding-bottom:max(10px,env(safe-area-inset-bottom))}
+:root[data-platform="ios"] body[data-tab] main{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(calc(88px + env(safe-area-inset-bottom)),calc(var(--tabs-height,0px) + 16px));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+:root[data-platform="ios"] #mainTabs{padding-bottom:5px;bottom:max(10px,env(safe-area-inset-bottom))}
+:root[data-platform="ios"] dialog{max-height:calc(100dvh - max(24px,env(safe-area-inset-top)) - max(24px,env(safe-area-inset-bottom)));-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+:root[data-platform="ios"] :is(input,select,textarea){font-size:max(16px,1em)}
 :root[data-platform="ios"] button,:root[data-platform="ios"] #mainTabs{user-select:none;-webkit-user-select:none}
+.fieldErr{display:block;color:var(--err);font-size:12px;margin-top:4px;line-height:1.35}
+.tripSaveErr{display:grid;gap:8px;padding:10px 12px;border-radius:var(--form-item);background:var(--err-bg);border:1px solid var(--err-line);color:var(--err);font-size:13px;line-height:1.4}
 
 .walletCodeDialog {width:min(94vw,640px);text-align:center;padding:1.25rem;max-height:94dvh}
 .walletCodeDialog::backdrop {background:rgba(0,0,0,.78)}

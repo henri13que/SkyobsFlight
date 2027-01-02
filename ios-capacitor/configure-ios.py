@@ -150,6 +150,21 @@ def write_export_options(out_path: Path, team_id: str, upload: bool) -> None:
         plistlib.dump(opts, f, sort_keys=True)
 
 
+def verify_and_stage_privacy_manifest(ios_cap_dir: Path, app_dir: Path) -> bool:
+    src = ios_cap_dir / "PrivacyInfo.xcprivacy"
+    if not src.exists():
+        return False
+    with src.open("rb") as f:
+        manifest = plistlib.load(f)
+    assert manifest.get("NSPrivacyTracking") is False, "PrivacyInfo.xcprivacy must declare NSPrivacyTracking=false"
+    api_types = manifest.get("NSPrivacyAccessedAPITypes") or []
+    declared = {entry.get("NSPrivacyAccessedAPIType") for entry in api_types if isinstance(entry, dict)}
+    assert "NSPrivacyAccessedAPICategoryUserDefaults" in declared, "PrivacyInfo.xcprivacy missing UserDefaults reason"
+    assert "NSPrivacyAccessedAPICategoryFileTimestamp" in declared, "PrivacyInfo.xcprivacy missing FileTimestamp reason"
+    shutil.copy2(src, app_dir / "PrivacyInfo.xcprivacy")
+    return True
+
+
 def configure_ios(ios_cap_dir: Path, team_id: str, version: str, build_number: str, upload: bool) -> None:
     assert re.fullmatch(r"[A-Z0-9]{10}", team_id), "APPLE_TEAM_ID must be a 10-character alphanumeric Team ID"
     assert re.fullmatch(r"\d+\.\d+(\.\d+)?", version), f"Invalid marketing version: {version}"
@@ -167,9 +182,10 @@ def configure_ios(ios_cap_dir: Path, team_id: str, version: str, build_number: s
     patch_icon(icon_src, app_dir)
     patch_info_plist(plist_path, version, build_number)
     write_lproj_strings(ios_cap_dir / "lproj")
+    has_privacy = verify_and_stage_privacy_manifest(ios_cap_dir, app_dir)
     patch_pbxproj(pbx_path, team_id, "com.skyobs.flight", version, build_number)
     write_export_options(ios_cap_dir / "ExportOptions.plist", team_id, upload)
-    print(f"Configured iOS Xcode project: com.skyobs.flight v{version} ({build_number}), upload={upload}, locales={len(IOS_BUNDLE_LOCALIZATIONS)}")
+    print(f"Configured iOS Xcode project: com.skyobs.flight v{version} ({build_number}), upload={upload}, locales={len(IOS_BUNDLE_LOCALIZATIONS)}, privacy_manifest={has_privacy}")
 
 
 def main() -> None:
