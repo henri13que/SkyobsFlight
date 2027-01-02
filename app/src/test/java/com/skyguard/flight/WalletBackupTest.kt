@@ -185,4 +185,40 @@ class WalletBackupTest {
         assertEquals(0, repeat.conflictingCount)
         assertEquals(0, repeat.missingAttachmentsCount)
     }
+
+    @Test
+    fun longMultiSegmentBcbpAndTrailingSpacesSurviveParseAndWalletBackupVerbatim() {
+        val seg1Var = "A".repeat(240)
+        val seg2Var = "B".repeat(237) + "   "
+        val raw577 =
+            "M2IVANOV/IVAN         E" +
+                "ABC123 JFKISTTK 0002 365Y014A0023 1F0" + seg1Var +
+                "ABC123 ISTBEGTK 1081 001Y004C0011 1F0" + seg2Var
+        assertEquals(577, raw577.length)
+        val parsed = IataBcbpParser.parse(
+            rawValue = raw577,
+            originalFormat = BarcodeDisplayFormat.PDF417,
+            source = "PKPass",
+            referenceDate = java.time.LocalDate.of(2026, 12, 31),
+        ).copy(displayFormat = BarcodeDisplayFormat.AZTEC)
+        assertEquals(raw577, parsed.rawValue)
+        assertEquals(2, parsed.segments?.size)
+
+        val encoded = WalletBackup.encode(
+            WalletBackupBundle(
+                baggageItems = emptyList(),
+                loungeCards = emptyList(),
+                travelWalletItems = emptyList(),
+                boardingPasses = listOf(parsed),
+            ),
+            "skyobs-g01-pass-2027",
+        )
+        val decoded = WalletBackup.decode(encoded, "skyobs-g01-pass-2027")
+        val restored = decoded.boardingPasses.single()
+        assertEquals(577, restored.rawValue.length)
+        assertEquals(raw577, restored.rawValue)
+        assertEquals(BarcodeDisplayFormat.PDF417, restored.safeOriginalFormat)
+        assertEquals(BarcodeDisplayFormat.AZTEC, restored.safeDisplayFormat)
+        assertEquals(2, restored.segments?.size)
+    }
 }

@@ -52,7 +52,7 @@ import {isConfirmedWindowSeat} from './pass-enrich.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadTripEvents,mergeTripEventsFromBackup,renderTripEventCard,renderTripLedgerSummary,isInactiveTripEvent,openTripEventDialog} from './trip-events.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
-import {codeFormat,codeSvg} from './pass-code.mjs'
+import {codeFormat,codeRenderNotice,renderCodeWithStatus} from './pass-code.mjs'
 import {ageLabel,applyWebLang,routeMapLabel,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
 import {wmoWeatherPair} from './terms.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
@@ -2375,8 +2375,19 @@ function openPassViewer(pass){
     const paintCode=async()=>{
       for(const [id,chip] of chips)chip.className=id===mode?'segChip active':'segChip'
       const wanted=mode
-      const svg=await codeSvg(pass.raw,wanted,wanted==='pdf417'?280:250)
-      if(wanted===mode)qrBox.replaceChildren(...(svg?[svg]:[]))
+      const res=await renderCodeWithStatus(pass.raw,wanted,wanted==='pdf417'?280:250)
+      if(wanted!==mode)return
+      const nodes=[]
+      if(res.svg)nodes.push(res.svg)
+      const noteText=codeRenderNotice(res,getWebLang())
+      if(noteText){
+        const note=document.createElement('small')
+        note.className='passCodeStatusNote muted'
+        note.setAttribute('role','status')
+        note.textContent=noteText
+        nodes.push(note)
+      }
+      qrBox.replaceChildren(...nodes)
     }
     card.append(qrBox,fmtBar)
     paintCode()

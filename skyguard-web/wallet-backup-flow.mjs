@@ -25,10 +25,12 @@ function normStr(v) {
 function normalizeLoungeCard(raw) {
   if (!raw || typeof raw !== 'object') return null
   const service = String(raw.service || '').trim().slice(0, 80)
-  const payload = String(raw.rawValue || raw.payload || '').trim().slice(0, 512)
-  if (!service || !payload) return null
+  const payload = typeof raw.rawValue === 'string' && raw.rawValue.length
+    ? raw.rawValue
+    : (typeof raw.payload === 'string' ? raw.payload : '')
+  if (!service || !payload.trim()) return null
   return {
-    id: String(raw.id || ('lg-' + service.toLowerCase().replace(/[^a-z0-9]/g, '') + '-' + payload.slice(0, 12))),
+    id: String(raw.id || ('lg-' + service.toLowerCase().replace(/[^a-z0-9]/g, '') + '-' + payload.trim().slice(0, 12))),
     service,
     payload,
     rawValue: payload,
@@ -52,7 +54,7 @@ function normalizeTravelCard(raw) {
     validUntil: String(raw.validUntil || '').trim().slice(0, 48),
     phone: String(raw.phone || '').trim().slice(0, 32),
     notes: String(raw.notes || '').trim().slice(0, 300),
-    qrPayload: String(raw.qrPayload || '').trim().slice(0, 512),
+    qrPayload: typeof raw.qrPayload === 'string' ? raw.qrPayload : '',
     addedAt: Number.isFinite(Number(raw.addedAt)) ? Number(raw.addedAt) : 0,
     updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : (Number.isFinite(Number(raw.addedAt)) ? Number(raw.addedAt) : 0),
   }
@@ -92,7 +94,11 @@ function canonicalContentEqual(a, b, fields) {
   for (const f of fields) {
     const va = a?.[f] ?? ''
     const vb = b?.[f] ?? ''
-    if (String(va).trim() !== String(vb).trim()) return false
+    if (f === 'raw' || f === 'payload' || f === 'qrPayload') {
+      if (String(va) !== String(vb)) return false
+    } else if (String(va).trim() !== String(vb).trim()) {
+      return false
+    }
   }
   return true
 }

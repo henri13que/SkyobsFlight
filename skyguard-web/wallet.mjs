@@ -185,7 +185,10 @@ function resolveJulianDate(julian, refDate = new Date()) {
 }
 
 export function parseBcbp(raw, refDate = new Date()) {
-  const s = String(raw || '').replace(/[\r\n]+/g, ' ').trim()
+  const originalRaw = String(raw ?? '')
+  // Parsing ignores trailing CR/LF separators (matching Android IataBcbpParser.kt),
+  // while the returned `raw` payload always stays verbatim without trimming or slicing.
+  const s = originalRaw.replace(/[\r\n]+$/, '').replace(/[\r\n]+/g, ' ').trimStart()
   if (s.length < 58 || !/^M[1-9]/.test(s)) return null
   const count = Number(s[1])
   const passenger = s.slice(2, 22).trim()
@@ -283,7 +286,7 @@ export function parseBcbp(raw, refDate = new Date()) {
     docType: field(unique, 7, 1),
     segments,
     encodedSegmentCount: count,
-    raw: s.slice(0, 520),
+    raw: originalRaw,
   }
 }
 
@@ -292,7 +295,7 @@ export function parsePkPassObject(json, extras = {}) {
   const barcodes = Array.isArray(json.barcodes) ? [...json.barcodes] : []
   if (json.barcode && typeof json.barcode === 'object') barcodes.push(json.barcode)
   const firstBarcode = barcodes.find(b => b && typeof b.message === 'string' && b.message.trim())
-  const message = firstBarcode ? firstBarcode.message.trim().slice(0, 4096) : ''
+  const message = firstBarcode ? String(firstBarcode.message) : ''
   const format = firstBarcode?.format || ''
   const sem = json.semantics && typeof json.semantics === 'object' ? json.semantics : {}
   const isoDate = s => {
@@ -452,7 +455,7 @@ export function normalizePass(input) {
     source: String(input.source || '').trim().slice(0, 16),
     barcodeFormat: String(input.barcodeFormat || '').trim().slice(0, 24),
     displayFormat: ['qr', 'pdf417', 'aztec'].includes(input.displayFormat) ? input.displayFormat : undefined,
-    raw: String(input.raw || '').trim().slice(0, 520),
+    raw: typeof input.raw === 'string' ? input.raw : (typeof input.rawValue === 'string' ? input.rawValue : ''),
     fastTrackCode: String(input.fastTrackCode || '').trim().slice(0, 240),
     loungeAccessCode: String(input.loungeAccessCode || '').trim().slice(0, 240),
     loungeProvider: String(input.loungeProvider || '').trim().slice(0, 48),
@@ -597,7 +600,7 @@ export function normalizeWirePassForBackup(w) {
     const s = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '')
     return s === 'pdf417' || s === 'aztec' || s === 'qr' ? s : undefined
   }
-  const raw = String(w.raw || w.rawValue || '').trim()
+  const raw = typeof w.raw === 'string' && w.raw.length ? w.raw : (typeof w.rawValue === 'string' ? w.rawValue : '')
   const dateStr = w.date || w.flightDateIso || ''
   const refDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(dateStr + 'T12:00:00Z') : new Date()
   const parsed = raw ? parseBcbp(raw, refDate) : null
@@ -1341,7 +1344,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (pass.raw) {
         const qrWrap = el(body, 'div', '', 'passQrFrame')
         qrWrap.title = t('Нажмите, чтобы открыть талон для сканера на весь экран', 'Tap to open full-screen pass for scanner')
-        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 160)) {
+        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 160, { lang })) {
           qrWrap.onclick = () => onOpenPassViewer?.(view)
           qrWrap.ondblclick = (ev) => {
             ev.stopPropagation()
