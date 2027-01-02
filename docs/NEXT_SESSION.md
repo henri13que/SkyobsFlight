@@ -4,12 +4,18 @@
 
 | Платформа | Актуальная версия | Статус на 02.01.2027 |
 |---|---|---|
-| **Android Pro** (`com.skyguard.flight`) | **`4.0.53`** | Стабилизационные PR #85–#117 (Волны A–H + Аудит A–H) в `main`, все проверки CI (`web`, `android`, `proxy`, `backend` + i18n/ASC/iOS-гейты) зелёные; готов к сборке релизного APK и публикации. |
+| **Android Pro** (`com.skyguard.flight`) | **`4.0.53`** | Стабилизационные PR #85–#118 (Волны A–H + Аудит A–H + приёмочный реестр) в `main`, все проверки CI (`web`, `android`, `proxy`, `backend` + i18n/ASC/iOS-гейты) зелёные; кандидат готов к независимой приёмке Codex. |
 | **Android Google Play** (`com.skyobs.flight`) | **`4.0.53 (453)`** | Готов к сборке подписанного `.aab` и загрузке в Play Console после подтверждения пользователя (Play-компиляция зелёная в CI). |
 | **Web / Telegram Mini App / Бот** | **`1.4.5`** | Код в `main`, пакеты `skyobs-pages.zip` и `SkyObs-Web-1.4.5-local.zip` проверены (`verify-packages.py` + полный SW-граф + Playwright E2E + 10 языков); готов к выкладке на `https://skyobs.fly` по команде пользователя. |
 | **iOS** (`com.skyobs.flight`, App ID `6855140441`) | **`1.0.1` (подготовка Build #7)** | Завершены все исправления независимых аудитов (Apple Keychain `SkyobsKeychain`, `PrivacyInfo.xcprivacy`, 10 локализаций `InfoPlist.strings`, уведомления об отмене, хронологическая очередь, зеркало `Directory.Data`, честный откат кошелька, публичные ссылки `https://skyobs.fly/`, принудительный `direct`-транспорт, нативный Share/QuickLook экспорт, Safe Area, `package-lock.json` + `npm ci`); готов к запуску `.github/workflows/ios-testflight.yml` (Build #7) по команде пользователя. |
 
 ---
+
+## Что сделано 02.01.2027 (Финальная интеграция и подготовка приёмки A–H, PR #118)
+
+| Блок | PR | Итог |
+|---|---|---|
+| **Сквозная приёмка A–H, единый реестр и план отката миграций** | PR #118 | Добавлен сквозной регрессионный набор `skyguard-web/acceptance-a-h.test.mjs` (5 программных сценариев `SkyObs-After-A-H.md`, включая 0 запросов при отключённых источниках и атомарный откат PWA), собран единый реестр всех замечаний A–H и протокол отката после миграций в [`docs/ACCEPTANCE_A_H_REGISTRY.md`](ACCEPTANCE_A_H_REGISTRY.md). |
 
 ## Что сделано 02.01.2027 (Волны G и H · интерфейс, доступность и готовность к выпуску, PR #115–#117)
 
