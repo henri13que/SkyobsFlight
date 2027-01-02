@@ -406,6 +406,7 @@ export const RU_TO_EN_EXACT = {
   'Пароль (от 12 символов)': 'Password (min 12 characters)',
   'Экспорт кошелька': 'Export wallet',
   'Импорт кошелька': 'Import wallet',
+  'Повторить откат кошелька': 'Retry wallet rollback',
   'CSV и статистика': 'CSV & stats',
   'Загрузить ключи': 'Import keys',
   'Открыть Мои API': 'Open My APIs',

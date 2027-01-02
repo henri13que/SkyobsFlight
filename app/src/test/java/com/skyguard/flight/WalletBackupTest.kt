@@ -341,4 +341,111 @@ class WalletBackupTest {
         assertEquals(setOf("local"), planReverse.merged.guestPassIds)
         assertEquals(1, planReverse.conflictingCount)
     }
+
+    @Test
+    fun h02HonestWalletRestoreRollbackAndRecoverySnapshot() {
+        val origBag = """[{"id":"bag-orig","passId":"p1"}]"""
+        val newPayloads = linkedMapOf(
+            "baggageItems" to """[{"id":"bag-new","passId":"p2"}]""",
+            "loungeCards" to """[{"id":"lc-new"}]""",
+            "travelWalletItems" to "[]",
+            "boardingPasses" to "[]",
+            "tickets" to "[]",
+            "guestPassIds" to "[]",
+            "tripEvents" to "[]",
+        )
+
+        class FakeWalletStorage(
+            initial: Map<String, String>,
+            var failWrite: (String, String) -> Boolean = { _, _ -> false },
+            var failRemove: (String) -> Boolean = { false },
+        ) : WalletCategoryStorage {
+            val data = initial.toMutableMap()
+            var snap: String? = null
+            override fun readRaw(category: String): String? = data[category]
+            override fun writeRaw(category: String, value: String): Boolean {
+                if (failWrite(category, value)) return false
+                data[category] = value
+                return true
+            }
+            override fun removeRaw(category: String): Boolean {
+                if (failRemove(category)) return false
+                data.remove(category)
+                return true
+            }
+            override fun readPreRestoreSnapshot(): String? = snap
+            override fun writePreRestoreSnapshot(value: String): Boolean { snap = value; return true }
+            override fun clearPreRestoreSnapshot(): Boolean { snap = null; return true }
+        }
+
+        // 1. Pre-write failure (first category fails) -> NONE, abortedBeforeWrite=true, original untouched, snapshot cleaned
+        val preAbortStorage = FakeWalletStorage(
+            initial = mapOf("baggageItems" to origBag),
+            failWrite = { cat, _ -> cat == "baggageItems" },
+        )
+        val preAbort = WalletBackup.applyWithStorage(preAbortStorage, newPayloads, WalletRestoreMode.REPLACE)
+        org.junit.Assert.assertFalse(preAbort.ok)
+        assertEquals(WalletRollbackState.NONE, preAbort.rollbackState)
+        org.junit.Assert.assertTrue(preAbort.abortedBeforeWrite)
+        assertEquals(origBag, preAbortStorage.data["baggageItems"])
+        org.junit.Assert.assertNull(preAbortStorage.snap)
+
+        // 2. Single mid-batch failure -> COMPLETE rollback verified, original restored, temp snapshot cleaned
+        val singleFailStorage = FakeWalletStorage(
+            initial = mapOf("baggageItems" to origBag),
+            failWrite = { cat, _ -> cat == "loungeCards" },
+        )
+        val singleFail = WalletBackup.applyWithStorage(singleFailStorage, newPayloads, WalletRestoreMode.REPLACE)
+        org.junit.Assert.assertFalse(singleFail.ok)
+        assertEquals(WalletRollbackState.COMPLETE, singleFail.rollbackState)
+        org.junit.Assert.assertTrue(singleFail.failedRollbackCategories.isEmpty())
+        assertEquals(origBag, singleFailStorage.data["baggageItems"])
+        org.junit.Assert.assertNull(singleFailStorage.snap)
+
+        // 3. Double failure (write #2 fails AND rollback write #1 fails) -> PARTIAL, exact category reported, snapshot preserved
+        val doubleFailStorage = FakeWalletStorage(
+            initial = mapOf("baggageItems" to origBag),
+            failWrite = { cat, v -> cat == "loungeCards" || (cat == "baggageItems" && v == origBag) },
+        )
+        val doubleFail = WalletBackup.applyWithStorage(doubleFailStorage, newPayloads, WalletRestoreMode.REPLACE)
+        org.junit.Assert.assertFalse(doubleFail.ok)
+        assertEquals(WalletRollbackState.PARTIAL, doubleFail.rollbackState)
+        assertEquals(listOf("baggageItems"), doubleFail.failedRollbackCategories)
+        org.junit.Assert.assertTrue(doubleFail.recoverySnapshotSaved)
+        org.junit.Assert.assertNotEquals(origBag, doubleFailStorage.data["baggageItems"])
+        val savedSnapBeforeSecond = doubleFailStorage.snap
+        org.junit.Assert.assertNotNull(savedSnapBeforeSecond)
+
+        // Repeated failed restore MUST NOT overwrite the last-good pre-restore snapshot
+        val repeatFail = WalletBackup.applyWithStorage(doubleFailStorage, newPayloads, WalletRestoreMode.MERGE)
+        org.junit.Assert.assertFalse(repeatFail.ok)
+        assertEquals(savedSnapBeforeSecond, doubleFailStorage.snap)
+
+        // Retry rollback once storage recovers -> COMPLETE verified recovery
+        doubleFailStorage.failWrite = { _, _ -> false }
+        val recovered = WalletBackup.recoverFromPreRestoreSnapshot(doubleFailStorage)
+        org.junit.Assert.assertTrue(recovered.ok)
+        assertEquals(WalletRollbackState.COMPLETE, recovered.rollbackState)
+        assertEquals(origBag, doubleFailStorage.data["baggageItems"])
+        org.junit.Assert.assertNull(doubleFailStorage.snap)
+
+        // 4. Originally-empty category removeRaw fails during rollback -> PARTIAL, retry removes it
+        val emptyOrigStorage = FakeWalletStorage(
+            initial = emptyMap(),
+            failWrite = { cat, _ -> cat == "loungeCards" },
+            failRemove = { cat -> cat == "baggageItems" },
+        )
+        val emptyDoubleFail = WalletBackup.applyWithStorage(emptyOrigStorage, newPayloads, WalletRestoreMode.REPLACE)
+        org.junit.Assert.assertFalse(emptyDoubleFail.ok)
+        assertEquals(WalletRollbackState.PARTIAL, emptyDoubleFail.rollbackState)
+        assertEquals(listOf("baggageItems"), emptyDoubleFail.failedRollbackCategories)
+        org.junit.Assert.assertTrue(emptyDoubleFail.recoverySnapshotSaved)
+
+        emptyOrigStorage.failWrite = { _, _ -> false }
+        emptyOrigStorage.failRemove = { false }
+        val emptyRecovered = WalletBackup.recoverFromPreRestoreSnapshot(emptyOrigStorage)
+        org.junit.Assert.assertTrue(emptyRecovered.ok)
+        org.junit.Assert.assertFalse("baggageItems" in emptyOrigStorage.data)
+        org.junit.Assert.assertNull(emptyOrigStorage.snap)
+    }
 }

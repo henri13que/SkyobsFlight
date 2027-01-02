@@ -67,7 +67,7 @@ import {parseFlights as parseOag,canonical,mergeFacts,matchFlightCandidate,hasCo
 import {enabled,setupBuilder} from './builder.mjs'
 import {isNativeIos,initIosNative,iosHaptic,iosShare,canNativeShare,publicAppOrigin,publicAppUrl,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission,downloadOrShareFile} from './ios-bridge.mjs'
 import {STORAGE_KEYS,writeLocalItem,storageErrorMessage,createTabPollCoordinator,getIosMirrorProtectionStatus,formatIosMirrorStatus} from './storage-io.mjs'
-import {exportEncryptedWalletBackup,decodeAndPlanWalletBackup,openWalletRestorePreviewDialog,applyWalletBackupRestore,formatWalletExportSummary,formatWalletRestoreSummary} from './wallet-backup-flow.mjs'
+import {exportEncryptedWalletBackup,decodeAndPlanWalletBackup,openWalletRestorePreviewDialog,applyWalletBackupRestore,loadWalletPreRestoreSnapshot,recoverWalletFromPreRestoreSnapshot,formatWalletExportSummary,formatWalletRestoreSummary,formatWalletRestoreFailureMessage,formatWalletRollbackRetryMessage} from './wallet-backup-flow.mjs'
 const $=s=>document.querySelector(s)
 const fragment=new URLSearchParams(location.hash.slice(1))
 const standalone=document.documentElement.dataset.mode==='local'
@@ -3243,11 +3243,17 @@ function setupSettingsHub(){
       await downloadOrShareFile(JSON.stringify({...lost,...rawLost},null,2),'skyobs-damaged.json','application/json')
     }
   }
+  let pendingHubPreRestoreSnap=null
   const refreshHubCounts=()=>{
     refreshDamaged()
     const jCount=$('#dhJournalCount'),wCount=$('#dhWalletCount')
     if(jCount)jCount.textContent=uiFormat(tr('Перелётов в журнале: %1$s','Flights in the logbook: %1$s'),readArr('skyobs-history-1').length)
     if(wCount)wCount.textContent=uiFormat(tr('Багаж: %1$s · Лаунж-карты: %2$s · Карточки: %3$s','Bags: %1$s · Lounge cards: %2$s · Cards: %3$s'),loadBaggageItems().length,readArr('skyobs.loungeCards.v1').length,readArr('skyobs.travelWallet.v1').length)
+    const retryBtn=$('#dhRetryWalletRollback')
+    if(retryBtn){
+      pendingHubPreRestoreSnap=loadWalletPreRestoreSnapshot()||pendingHubPreRestoreSnap
+      retryBtn.hidden=!pendingHubPreRestoreSnap
+    }
   }
   const openDataHub=()=>{
     if(!dlg)return
@@ -3300,15 +3306,33 @@ function setupSettingsHub(){
       if(!mode)return
       const res=applyWalletBackupRestore(decoded,{mode})
       if(!res.ok){
-        showHubStatus(storageErrorMessage(res.reason,lang)+' '+tr('Не удалось восстановить копию. Предыдущие данные сохранены.','Restore failed. Previous data was preserved.',lang),'error')
+        pendingHubPreRestoreSnap=loadWalletPreRestoreSnapshot()||(res.rollbackState==='partial'?res.preRestoreSnapshot:null)
+        refreshHubCounts()
+        showHubStatus(formatWalletRestoreFailureMessage(res,lang),'error')
         return
       }
+      pendingHubPreRestoreSnap=null
       refreshHubCounts()
       showHubStatus('✓ '+formatWalletRestoreSummary(res.plan,missingAttachments,lang),'ok')
       if(currentTab==='wallet')renderWallet()
       if(currentTab==='flights')render()
     }catch{
       showHubStatus(tr('Неверный пароль или повреждённый файл .skyobs-wallet.','Wrong password or damaged .skyobs-wallet file.'),'error')
+    }
+  }
+  if($('#dhRetryWalletRollback'))$('#dhRetryWalletRollback').onclick=()=>{
+    const lang=getWebLang()
+    const rec=recoverWalletFromPreRestoreSnapshot(globalThis.localStorage,globalThis.window,pendingHubPreRestoreSnap)
+    if(rec.ok){
+      pendingHubPreRestoreSnap=null
+      refreshHubCounts()
+      showHubStatus('✓ '+formatWalletRollbackRetryMessage(rec,lang),'ok')
+      if(currentTab==='wallet')renderWallet()
+      if(currentTab==='flights')render()
+    }else{
+      pendingHubPreRestoreSnap=loadWalletPreRestoreSnapshot()||pendingHubPreRestoreSnap
+      refreshHubCounts()
+      showHubStatus(formatWalletRollbackRetryMessage(rec,lang),'error')
     }
   }
 }
