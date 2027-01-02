@@ -30,6 +30,8 @@ import {
   isValidClockTime,
   validateSkyobsRow,
   partitionSkyobsRows,
+  resolveSkyobsCompatFields,
+  normalizeSkyobsRow,
   encodeSkyobs,
   decodeSkyobs,
   decodeSkyobsDetailed,
@@ -37,8 +39,16 @@ import {
 import {
   dedupeJournalImport,
   commitJournalRows,
+  migrateStoredJournalRows,
+  isPlannedJournalRow,
+  journalArrivalClock,
+  tracking,
+  totals,
+  report,
+  scheduled,
   same,
 } from './journal.mjs'
+import { buildYearReviewStats } from './stats.mjs'
 import {
   buildWalletBackupBundle,
   exportEncryptedWalletBackup,
@@ -302,7 +312,7 @@ test('E01: .skyobs strictly rejects impossible calendar dates (2027-02-31) and i
   const detailed = await decodeSkyobsDetailed(legacyBytes, pwd)
   assert.equal(detailed.total, 3)
   assert.equal(detailed.rows.length, 1)
-  assert.deepEqual(detailed.rows[0], goodRow)
+  assert.deepEqual(detailed.rows[0], { ...goodRow, future: false, planned: false, landing: '10:15' })
   assert.deepEqual(detailed.invalid.map(x => [x.line, x.reason]), [[2, 'day'], [3, 'clock']])
   assert.deepEqual(legacyBytes, snapshotCopy, 'Original archive bytes must never be mutated')
 
@@ -874,4 +884,180 @@ test('Wave D (D08): remaps guestPassIds & baggage passId when merging identical 
   assert.deepEqual(plan4.merged.boardingPasses.map(p => p.id), ['local'])
   assert.deepEqual(plan4.merged.guestPassIds, [])
   assert.equal(plan4.guestOwnershipConflicts, 1)
+})
+
+// =========================================================================
+// Wave E — E03 (P1): Cross-platform .skyobs parity (Android <-> Web <-> iOS),
+// invisible row migration, mixed conflict resolution, 2-cycle restore;
+// E04 (P1): Atomic commit failure isolation (undo/main/conflict/sync/retry);
+// E02 (Control): Arithmetic, 5000-row scaling & timezone-aware New Year plan
+// =========================================================================
+
+test('Wave E (E03 + E02): bidirectional .skyobs parity (Android/Web/mixed/legacy), invisible row migration without duplicates, 2-cycle restore & zero network calls', async () => {
+  const prevFetch = globalThis.fetch
+  let networkCalls = 0
+  globalThis.fetch = async () => { networkCalls++; throw Error('unexpected network') }
+  try {
+    const ports = {
+      JFK: ['NY', '', 'UTC', 40.64, -73.78, '', 'US'],
+      IST: ['Istanbul', '', 'UTC', 41.26, 28.74, '', 'TR'],
+      BEG: ['Belgrade', '', 'UTC', 44.82, 20.3, '', 'RS'],
+    }
+    const catalog = { airports: ports, airlines: {} }
+    const now = Date.UTC(2026, 11, 31, 12)
+    const pwd = 'wave-e-e03-parity-2027'
+    const baseRow = { day: '2026-12-31', clock: '20:00', number: 'TK2', from: 'JFK', to: 'IST', minutes: 600 }
+
+    // 1. Android -> Web: planned/arrivalClock (including legacy planned:null & empty number)
+    const androidRows = [
+      { ...baseRow, planned: false },
+      { ...baseRow, day: '2027-01-01', planned: true, arrivalClock: '06:00' },
+      { day: '2026-10-10', from: 'IST', to: 'BEG', number: '', clock: '' }, // legacy Android: planned omitted, empty number
+    ]
+    const androidBytes = await encodeSkyobs(androidRows, pwd)
+    const decodedAndroid = await decodeSkyobsDetailed(androidBytes, pwd)
+    assert.equal(decodedAndroid.rows.length, 3)
+    assert.equal(decodedAndroid.invalid.length, 0)
+    assert.equal(decodedAndroid.rows.filter(r => r.future === false).length, 2)
+    assert.equal(decodedAndroid.rows.filter(r => r.future === true).length, 1)
+    assert.equal(decodedAndroid.rows[1].landing, '06:00')
+    assert.equal(decodedAndroid.rows[1].arrivalClock, '06:00')
+    assert.equal(decodedAndroid.rows[2].number, '')
+    assert.equal(tracking([], [], decodedAndroid.rows, ports, now).length, 1)
+
+    // 2. Web -> Android (2 consecutive cycles): future/landing also emit planned/arrivalClock
+    const webPast = { ...baseRow, future: false }
+    const webPlan = { ...baseRow, day: '2027-01-01', landing: '06:00', future: true }
+    let cycleRows = [webPast, webPlan]
+    for (let cycle = 1; cycle <= 2; cycle++) {
+      const bytes = await encodeSkyobs(cycleRows, pwd)
+      const dec = await decodeSkyobs(bytes, pwd)
+      assert.equal(dec.length, 2, `Cycle ${cycle} row count mismatch`)
+      assert.equal(dec[0].planned, false)
+      assert.equal(dec[0].future, false)
+      assert.equal(dec[1].planned, true)
+      assert.equal(dec[1].future, true)
+      assert.equal(dec[1].arrivalClock, '06:00')
+      assert.equal(dec[1].landing, '06:00')
+      assert.equal(tracking([], [], dec, ports, now).length, 1)
+      cycleRows = dec
+    }
+
+    // 3. Mixed conflicting fields (planned vs future, arrivalClock vs landing): explicit deterministic resolution & reporting
+    const mixedRow = { ...baseRow, day: '2027-01-02', planned: true, future: false, arrivalClock: '06:00', landing: '07:30' }
+    const compat = resolveSkyobsCompatFields(mixedRow)
+    assert.equal(compat.conflicts.length, 2)
+    assert.equal(compat.resolvedFuture, true)
+    assert.equal(compat.resolvedArrival, '06:00')
+    const mixedDet = await decodeSkyobsDetailed(await encodeSkyobs([mixedRow], pwd), pwd)
+    assert.equal(mixedDet.rows[0].planned, true)
+    assert.equal(mixedDet.rows[0].future, true)
+    assert.equal(mixedDet.rows[0].arrivalClock, '06:00')
+    assert.equal(mixedDet.rows[0].landing, '06:00')
+
+    // 4. Migration of already-saved invisible rows in skyobs-history-1 (no duplicates!)
+    const storedWithInvisible = [
+      { ...baseRow, future: false }, // already visible
+      { ...baseRow, planned: false }, // invisible duplicate of above!
+      { ...baseRow, day: '2027-01-01', planned: true, arrivalClock: '06:00' }, // invisible plan -> must recover!
+      { day: '2026-08-15', from: 'IST', to: 'BEG', number: 'TK1081', clock: '10:00', minutes: 90, planned: false }, // invisible past -> must recover!
+    ]
+    const migrated = migrateStoredJournalRows(storedWithInvisible)
+    assert.equal(migrated.changed, true)
+    assert.equal(migrated.recoveredInvisible, 2)
+    assert.equal(migrated.duplicatesRemoved, 1)
+    assert.equal(migrated.rows.length, 3)
+    assert.equal(migrated.rows.filter(r => r.future === false).length, 2)
+    assert.equal(migrated.rows.filter(r => r.future === true).length, 1)
+    assert.equal(isPlannedJournalRow(migrated.rows[1]), true)
+    assert.equal(journalArrivalClock(migrated.rows[1]), '06:00')
+
+    // 5. E02 positive control: 1 vs 5,000 rows arithmetic, New Year split, and local-timezone crossing
+    const t1 = totals([webPast], ports)
+    const r1 = buildYearReviewStats([webPast], catalog)
+    assert.equal(t1.km, r1.totalKm)
+    assert.equal(t1.minutes, 600)
+    assert.equal(r1.totalMinutes, 600)
+
+    const many = Array.from({ length: 5000 }, () => webPast)
+    const t5k = totals(many, ports)
+    const r5k = buildYearReviewStats(many, catalog)
+    assert.equal(t5k.km, r5k.totalKm)
+    assert.equal(t5k.km, t1.km * 5000)
+    assert.equal(t5k.minutes, 3000000)
+    assert.equal(r5k.totalMinutes, 3000000)
+    assert.equal(r5k.airportsCount, 2)
+    assert.equal(r5k.countriesCount, 2)
+
+    const chain = [webPast, { ...webPlan, from: 'IST', to: 'BEG', number: 'TK1081', clock: '10:00', landing: '11:30', minutes: 90, future: false }]
+    assert.deepEqual(report(chain, ports).years.map(y => [y.year, y.count, y.minutes]), [['2027', 1, 90], ['2026', 1, 600]])
+    assert.equal(buildYearReviewStats(chain, catalog).totalMinutes, 690)
+
+    const localPorts = { JFK: ['NY', '', 'America/New_York', 40.64, -73.78, '', 'US'], IST: ['Istanbul', '', 'Europe/Istanbul', 41.26, 28.74, '', 'TR'] }
+    const cross = scheduled({ ...webPlan, day: '2026-12-31', landing: '14:00' }, localPorts)
+    assert.equal(new Date(cross.departure).toISOString(), '2027-01-01T01:00:00.000Z')
+    assert.equal(new Date(cross.arrival).toISOString(), '2027-01-01T11:00:00.000Z')
+    assert.equal(networkCalls, 0, 'Must never perform external or paid API requests')
+
+    // 6. All new PR #107 strings localize cleanly across all 10 languages
+    const pr107Pairs = [
+      ['Восстановлено ранее невидимых записей из копии: %1$d.', 'Recovered previously invisible entries from backup: %1$d.'],
+      ['Смешанных записей со спором полей: %1$d (приоритет у planned/arrivalClock).', 'Mixed records with conflicting fields: %1$d (planned/arrivalClock kept).'],
+      ['Добавить будущие планы (%1$d) в локальный список отслеживания? Внешние и платные запросы при импорте не выполняются.', 'Add upcoming plans (%1$d) to local tracking? No external or paid API requests are made during import.'],
+    ]
+    for (const [ru, en] of pr107Pairs) {
+      for (const lang of ALL_10_LOCALES) {
+        const val = uiFormat(tr(ru, en, lang), 3)
+        assert.ok(val.includes('3'), `Missing placeholder value in ${lang}`)
+        assert.ok(!val.includes('%1$d'), `Unexpanded placeholder in ${lang}`)
+        if (lang !== 'en') assert.notEqual(val, uiFormat(en, 3))
+        if (lang !== 'ru') assert.notEqual(val, uiFormat(ru, 3))
+      }
+    }
+  } finally {
+    globalThis.fetch = prevFetch
+  }
+})
+
+test('Wave E (E04): commitJournalRows isolates undo failure, main failure, throwing saveCards, concurrent conflict, and succeeds cleanly on retry', () => {
+  const key = 'skyobs-history-1'
+  const undoKey = key + '-undo'
+  const rowA = { day: '2026-12-31', from: 'JFK', to: 'IST', number: 'TK2', clock: '20:00', minutes: 600, future: false }
+  const rowB = { day: '2027-01-01', from: 'IST', to: 'BEG', number: 'TK1081', clock: '10:00', minutes: 90, future: true }
+  const initialJson = JSON.stringify([rowA])
+  const prevUndo = JSON.stringify({ before: [], after: [rowA] })
+
+  // 1. Undo write fails (QuotaExceededError) -> main untouched, previous undo untouched, saveCards never called
+  let saveCalls = 0
+  const undoFail = makeMemoryStorage({ [key]: initialJson, [undoKey]: prevUndo }, { failOnKey: k => k === undoKey })
+  const r1 = commitJournalRows({ storage: undoFail, key, saved: [rowA], next: [rowA, rowB], batch: true, cards: [{ id: 'c1' }], saveCards: () => { saveCalls++; return true } })
+  assert.equal(r1.ok, false)
+  assert.equal(r1.reason, 'storage')
+  assert.equal(undoFail.getItem(key), initialJson)
+  assert.equal(undoFail.getItem(undoKey), prevUndo)
+  assert.equal(saveCalls, 0)
+
+  // 2. Main write fails AFTER undo succeeded -> undo rolls back to prevUndo, saveCards never called
+  const mainFail = makeMemoryStorage({ [key]: initialJson, [undoKey]: prevUndo }, { failOnKey: k => k === key })
+  const r2 = commitJournalRows({ storage: mainFail, key, saved: [rowA], next: [rowA, rowB], batch: true, cards: [{ id: 'c1' }], saveCards: () => { saveCalls++; return true } })
+  assert.equal(r2.ok, false)
+  assert.equal(r2.reason, 'storage')
+  assert.equal(mainFail.getItem(key), initialJson)
+  assert.equal(mainFail.getItem(undoKey), prevUndo)
+  assert.equal(saveCalls, 0)
+
+  // 3. saveCards throws exception -> both main AND undo roll back cleanly with reason 'sync'
+  const syncThrow = makeMemoryStorage({ [key]: initialJson, [undoKey]: prevUndo })
+  const r3 = commitJournalRows({ storage: syncThrow, key, saved: [rowA], next: [rowA, rowB], batch: true, cards: [{ id: 'c1' }], saveCards: () => { throw Error('cards full') } })
+  assert.equal(r3.ok, false)
+  assert.equal(r3.reason, 'sync')
+  assert.equal(syncThrow.getItem(key), initialJson)
+  assert.equal(syncThrow.getItem(undoKey), prevUndo)
+
+  // 4. Retry on the same storage once space/sync is available succeeds cleanly
+  let savedCards = null
+  const r4 = commitJournalRows({ storage: syncThrow, key, saved: [rowA], next: [rowA, rowB], batch: true, cards: [{ id: 'c1' }], saveCards: c => { savedCards = c; return true } })
+  assert.equal(r4.ok, true)
+  assert.equal(JSON.parse(syncThrow.getItem(key)).length, 2)
+  assert.deepEqual(savedCards, [{ id: 'c1' }])
 })

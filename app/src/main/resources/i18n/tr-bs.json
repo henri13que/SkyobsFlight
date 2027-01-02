@@ -1536,5 +1536,8 @@
   "Copy original": "Kopiraj original",
   "Try %1$s": "Isprobaj %1$s",
   "Format unavailable for this payload": "Format nije dostupan za ovaj kod",
-  "Records that cannot be imported (invalid or empty): %1$d.": "Zapisi koje nije moguće uvesti (neispravni ili prazni): %1$d."
+  "Records that cannot be imported (invalid or empty): %1$d.": "Zapisi koje nije moguće uvesti (neispravni ili prazni): %1$d.",
+  "Recovered previously invisible entries from backup: %1$d.": "Vraćeni prethodno nevidljivi zapisi iz sigurnosne kopije: %1$d.",
+  "Mixed records with conflicting fields: %1$d (planned/arrivalClock kept).": "Mješoviti zapisi sa različitim poljima: %1$d (zadržano planned/arrivalClock).",
+  "Add upcoming plans (%1$d) to local tracking? No external or paid API requests are made during import.": "Dodati buduće planove (%1$d) u lokalno praćenje? Tokom uvoza ne šalju se vanjski ni plaćeni API zahtjevi."
 }

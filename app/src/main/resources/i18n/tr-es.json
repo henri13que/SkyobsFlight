@@ -1536,5 +1536,8 @@
   "Copy original": "Copiar original",
   "Try %1$s": "Probar %1$s",
   "Format unavailable for this payload": "Formato no disponible para este código",
-  "Records that cannot be imported (invalid or empty): %1$d.": "Registros que no se pueden importar (no válidos o vacíos): %1$d."
+  "Records that cannot be imported (invalid or empty): %1$d.": "Registros que no se pueden importar (no válidos o vacíos): %1$d.",
+  "Recovered previously invisible entries from backup: %1$d.": "Registros anteriormente ocultos recuperados de la copia: %1$d.",
+  "Mixed records with conflicting fields: %1$d (planned/arrivalClock kept).": "Registros mixtos con campos en conflicto: %1$d (se conservó planned/arrivalClock).",
+  "Add upcoming plans (%1$d) to local tracking? No external or paid API requests are made during import.": "¿Añadir los planes futuros (%1$d) al seguimiento local? No se realizan solicitudes externas ni de pago durante la importación."
 }

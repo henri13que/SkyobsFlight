@@ -1,7 +1,7 @@
 import {uiFormat} from './i18n.mjs'
 import {calendarDate,intlLocale} from './i18n.mjs'
 import {drawProfile} from './stats.mjs'
-import {encodeSkyobs,decodeSkyobs,decodeSkyobsDetailed} from './skyobs-backup.mjs'
+import {encodeSkyobs,decodeSkyobs,decodeSkyobsDetailed,normalizeSkyobsRow} from './skyobs-backup.mjs'
 export {world} from './stats.mjs'
 import {wall,instant,km,connectionDuration} from './routes.mjs'
 import {flight,readStored} from './model.mjs'
@@ -9,7 +9,9 @@ import {getWebLang,tr} from './i18n.mjs'
 import {mirrorIosStorage,downloadOrShareFile} from './storage-io.mjs'
 import {canNativeShare,iosShare} from './ios-bridge.mjs'
 const route=r=>[r.day,r.from,r.to].join('/')
-const num=n=>n.replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
+const num=n=>String(n||'').replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
+export const isPlannedJournalRow=r=>Boolean(typeof r?.future==='boolean'?r.future:r?.planned===true)
+export const journalArrivalClock=r=>String(r?.landing||r?.arrivalClock||'').trim()
 export function same(a,b){
   if(route(a)!==route(b))return false
   if(a.clock&&a.clock===b.clock)return true
@@ -322,14 +324,16 @@ export function readJournal(raw,ports,today,now){
 }
 export function scheduled(row,ports){
   try{
-    if(!row.future||!row.clock)return null
+    if(!isPlannedJournalRow(row)||!row.clock)return null
     const departure=instant(row.day+'T'+row.clock,ports[row.from][2])
-    const end=departure+row.minutes*60000
+    const mins=typeof row.minutes==='number'&&Number.isFinite(row.minutes)&&row.minutes>0&&row.minutes<=1440?row.minutes:0
+    const end=departure+mins*60000
+    const arrClock=journalArrivalClock(row)
     const options=[]
-    if(row.landing)for(const diff of [-1,0,1,2]){
+    if(arrClock)for(const diff of [-1,0,1,2]){
       const day=new Date(Date.parse(row.day)+diff*86400000).toISOString().slice(0,10)
       try{
-        const t=instant(day+'T'+row.landing,ports[row.to][2])
+        const t=instant(day+'T'+arrClock,ports[row.to][2])
         if(t>departure&&t<=departure+86400000)options.push(t)
       }catch{}
     }
@@ -382,7 +386,7 @@ export function reconcile(old,rows,future,mode,choices=new Map()){
   return {list:kept,models,tails,unmatched,conflicts,added,updated,removed:replace?part.filter(r=>r.imported&&!seen.has(r)).length:0}
 }
 export function tracking(flights,old,next,ports,now){
-  const ids=arr=>arr.filter(r=>r.future).map(r=>scheduled(r,ports)).filter(Boolean)
+  const ids=arr=>arr.filter(isPlannedJournalRow).map(r=>scheduled(r,ports)).filter(Boolean)
   const previously=new Set(ids(old).map(r=>r.journalOwner))
   const targets=ids(next)
   const current=new Map(targets.map(r=>[r.journalOwner,r]))
@@ -438,6 +442,56 @@ export function repairRows(rows,ports,code,chosen){
 }
 // Rows without a date or route break sorting and statistics.
 export const journalRow=row=>row&&typeof row.day==='string'&&typeof row.from==='string'&&typeof row.to==='string'?row:null
+
+/**
+ * Migrates previously stored skyobs-history-1 rows (e.g. Android .skyobs imports that had
+ * `planned`/`arrivalClock` instead of `future`/`landing`, making them invisible to strict filters).
+ * Deduplicates against existing visible rows without creating duplicates.
+ */
+export function migrateStoredJournalRows(rawRows){
+  const input=Array.isArray(rawRows)?rawRows:[]
+  let recoveredInvisible=0
+  let normalizedCount=0
+  let duplicatesRemoved=0
+  const visible=[]
+  const needsRecovery=[]
+  for(const r of input){
+    if(!journalRow(r))continue
+    if(typeof r.future!=='boolean'){
+      recoveredInvisible++
+      needsRecovery.push(normalizeSkyobsRow(r))
+    }else{
+      const norm=normalizeSkyobsRow(r)
+      if(norm.planned!==r.planned||norm.landing!==r.landing||norm.arrivalClock!==r.arrivalClock||norm.number!==r.number){
+        normalizedCount++
+      }
+      visible.push(norm)
+    }
+  }
+  const byRoute=new Map()
+  for(const r of visible){
+    const k=route(r)
+    if(!byRoute.has(k))byRoute.set(k,[])
+    byRoute.get(k).push(r)
+  }
+  const out=[...visible]
+  let recoveredAdded=0
+  for(const r of needsRecovery){
+    const k=route(r)
+    const group=byRoute.get(k)||[]
+    if(group.some(ex=>same(ex,r))){
+      duplicatesRemoved++
+      continue
+    }
+    group.push(r)
+    byRoute.set(k,group)
+    out.push(r)
+    recoveredAdded++
+  }
+  const changed=recoveredInvisible>0||normalizedCount>0||duplicatesRemoved>0
+  return {rows:out,recoveredInvisible:recoveredAdded,normalizedCount,duplicatesRemoved,changed}
+}
+
 export function setupJournal(catalog,flights,save,zone){
   const $=s=>document.getElementById(s),key='skyobs-history-1'
   const dialog=$('journal'),ports=()=>catalog().airports,today=()=>wall(Date.now(),zone).slice(0,10)
@@ -582,7 +636,7 @@ export function setupJournal(catalog,flights,save,zone){
     $('rollback').hidden=!undo
     $('restorePart').hidden=!undo
     $('restorePart').textContent=future?tr('Вернуть только планы','Restore plans only'):tr('Вернуть только историю','Restore history only')
-    const group=saved.filter(r=>r.future===future)
+    const group=saved.filter(r=>isPlannedJournalRow(r)===future)
     const candidates=flights().filter(f=>!f.demo&&(future?f.departure>Date.now():f.arrival<=Date.now())).map(f=>{
       const [day,clock]=wall(f.departure,ports()[f.from]?.[2]||'UTC').split('T')
       return {day,clock,from:f.from,to:f.to,number:f.number,minutes:Math.round((f.arrival-f.departure)/60000),future,imported:false,
@@ -697,13 +751,19 @@ export function setupJournal(catalog,flights,save,zone){
   }
   $('stats').onclick=()=>{
     if(!dialog.hidden)return
+    let recoveredCount=0
     try{
       const text=localStorage.getItem(key)
       const stored=readStored(key,journalRow)
       // The text as a whole is unreadable: leave it alone rather than start an empty logbook over it.
       if(!stored.kept||stored.damaged[0]===text&&text!==null)throw Error('journal')
-      if(stored.damaged.length)localStorage.setItem(key,JSON.stringify(stored.rows))
-      saved=stored.rows
+      const migrated=migrateStoredJournalRows(stored.rows)
+      if(stored.damaged.length||migrated.changed){
+        localStorage.setItem(key,JSON.stringify(migrated.rows))
+        mirrorIosStorage(key,JSON.stringify(migrated.rows))
+      }
+      saved=migrated.rows
+      recoveredCount=migrated.recoveredInvisible
     }catch{return msg(tr('Не удалось прочитать журнал.','Could not read the logbook.'))}
     if(!Object.keys(ports()).length){msg(tr('Дождитесь загрузки справочника аэропортов.','Wait for the airport directory to load.'));return}
     undo=null
@@ -715,7 +775,8 @@ export function setupJournal(catalog,flights,save,zone){
     const arrived=confirmed(saved,flights(),ports(),Date.now())
     if(arrived.some((r,i)=>r!==saved[i]))commit(arrived,false,false)
     showTools(!saved.length)
-    msg('');refresh();page(true)
+    msg(recoveredCount>0?uiFormat(tr('Восстановлено ранее невидимых записей из копии: %1$d.','Recovered previously invisible entries from backup: %1$d.'),recoveredCount):'')
+    refresh();page(true)
   }
   $('past').onclick=()=>{future=false;$('period').value='';refresh()}
   $('future').onclick=()=>{future=true;$('period').value='';refresh()}
@@ -803,10 +864,14 @@ export function setupJournal(catalog,flights,save,zone){
       const imported=decoded.rows
       const {added,duplicatesTotal:dups}=dedupeJournalImport(saved,imported)
       if(!added.length)return msg(tr('Новых перелётов в копии не найдено (всего строк: ','No new flights found in the backup (total rows: ')+imported.length+').')
-      const pastCount=added.filter(r=>!r.future).length
-      const futureCount=added.filter(r=>r.future).length
-      if(!confirm(uiFormat(tr('Импорт из .skyobs\nНайдено перелётов: %1$s\nНовых: %2$s (прошлых: %3$s, будущих планов: %4$s)\nПропущено дублей: %5$s\n\nДобавить новые записи в журнал?','Import from .skyobs\nFlights found: %1$s\nNew: %2$s (past: %3$s, upcoming plans: %4$s)\nDuplicates skipped: %5$s\n\nAdd the new entries to the logbook?'),imported.length,added.length,pastCount,futureCount,dups)))return msg(tr('Импорт .skyobs отменён.','The .skyobs import was cancelled.'))
-      if(!commit([...saved,...added],true,false))return
+      const pastCount=added.filter(r=>!isPlannedJournalRow(r)).length
+      const futureCount=added.filter(r=>isPlannedJournalRow(r)).length
+      const conflictNote=decoded.fieldConflicts?.length
+        ?'\n'+uiFormat(tr('Смешанных записей со спором полей: %1$d (приоритет у planned/arrivalClock).','Mixed records with conflicting fields: %1$d (planned/arrivalClock kept).'),decoded.fieldConflicts.length)
+        :''
+      if(!confirm(uiFormat(tr('Импорт из .skyobs\nНайдено перелётов: %1$s\nНовых: %2$s (прошлых: %3$s, будущих планов: %4$s)\nПропущено дублей: %5$s\n\nДобавить новые записи в журнал?','Import from .skyobs\nFlights found: %1$s\nNew: %2$s (past: %3$s, upcoming plans: %4$s)\nDuplicates skipped: %5$s\n\nAdd the new entries to the logbook?'),imported.length,added.length,pastCount,futureCount,dups)+conflictNote))return msg(tr('Импорт .skyobs отменён.','The .skyobs import was cancelled.'))
+      const syncPlans=futureCount>0&&confirm(uiFormat(tr('Добавить будущие планы (%1$d) в локальный список отслеживания? Внешние и платные запросы при импорте не выполняются.','Add upcoming plans (%1$d) to local tracking? No external or paid API requests are made during import.'),futureCount))
+      if(!commit([...saved,...added],true,syncPlans))return
       msg(uiFormat(tr('✓ Импортировано из .skyobs: +%1$s (прошлых: %2$s, будущих: %3$s, дублей: %4$s).','✓ Imported from .skyobs: +%1$s (past: %2$s, upcoming: %3$s, duplicates: %4$s).'),added.length,pastCount,futureCount,dups))
     }catch(e){
       msg(e?.message==='format'?tr('Файл не похож на резервную копию SkyObs (.skyobs).','This file does not look like a SkyObs backup (.skyobs).'):tr('Не удалось расшифровать копию. Проверьте пароль.','Could not decrypt the backup. Check the password.'))
@@ -1023,10 +1088,15 @@ export function commitJournalRows({storage=globalThis.localStorage,key='skyobs.j
     }
     storage.setItem(key,serializedNext)
     wroteMain=true
-    if(cards&&typeof saveCards==='function'&&!saveCards(cards)){
-      restoreMain()
-      restoreBackup()
-      return {ok:false,reason:'sync'}
+    if(cards&&typeof saveCards==='function'){
+      let synced=false
+      let syncErr=null
+      try{synced=Boolean(saveCards(cards))}catch(err){syncErr=err}
+      if(!synced){
+        restoreMain()
+        restoreBackup()
+        return {ok:false,reason:'sync',error:syncErr}
+      }
     }
     if(typeof onMirror==='function')onMirror(key,serializedNext)
     return {ok:true,reason:null,undo:batch?saved:null}

@@ -1538,5 +1538,8 @@
   "Copy original": "Original kopieren",
   "Try %1$s": "%1$s testen",
   "Format unavailable for this payload": "Format für diesen Code nicht verfügbar",
-  "Records that cannot be imported (invalid or empty): %1$d.": "Nicht importierbare (ungültige oder leere) Einträge: %1$d."
+  "Records that cannot be imported (invalid or empty): %1$d.": "Nicht importierbare (ungültige oder leere) Einträge: %1$d.",
+  "Recovered previously invisible entries from backup: %1$d.": "Zuvor unsichtbare Einträge aus der Sicherung wiederhergestellt: %1$d.",
+  "Mixed records with conflicting fields: %1$d (planned/arrivalClock kept).": "Gemischte Einträge mit abweichenden Feldern: %1$d (planned/arrivalClock übernommen).",
+  "Add upcoming plans (%1$d) to local tracking? No external or paid API requests are made during import.": "Bevorstehende Pläne (%1$d) zur lokalen Verfolgung hinzufügen? Beim Import erfolgen keine externen oder kostenpflichtigen API-Anfragen."
 }
