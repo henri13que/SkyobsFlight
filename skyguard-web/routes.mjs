@@ -1,5 +1,6 @@
 import {cityLabel,intlLocale,tr,getWebLang,resolveLang} from './i18n.mjs'
 import {STORAGE_KEYS,writeLocalItem} from './storage-io.mjs'
+import {flightStage,hasConfirmedAirborneRadar,hasConfirmedDeparture,hasConfirmedLanding,hasDivertedFlightCompleted} from './normalize.mjs'
 const formats=new Map()
 export function wall(t,z){
   if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat('sv-SE',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))
@@ -722,4 +723,56 @@ export function buildPassFlightRow(segment,{fromTz='UTC',toTz='UTC',canonicalFn,
     arrivalUnknown,
     scheduleConfirmed:false,
   }
+}
+
+const ARCHIVE_CONFIRMED_AFTER_MS=3600000
+const ARCHIVE_ESTIMATED_AFTER_MS=3*3600000
+const ARCHIVE_RADAR_FRESH_MS=10*60000
+const ARCHIVE_ACTIVE_STATUS_FRESH_MS=2*3600000
+const ARCHIVE_ACTIVE_STAGES=new Set(['CHECK_IN','BOARDING','GATE_CLOSED','DELAYED','DEPARTED','EN_ROUTE','APPROACHING'])
+
+/**
+ * Cross-platform archive classifier matching Android TripFlightArchive.kt (A-04, A-11).
+ * Never archives active in-flight, approaching, delayed, diverted-airborne or fresh-telemetry legs
+ * right after ETA.
+ */
+export function flightArchiveReason(row,now=Date.now()){
+  if(!row||row.demo)return null
+  const stage=flightStage(row,now)
+  if(stage==='CANCELED')return 'confirmed'
+  if(stage==='DIVERTED'){
+    if(!hasDivertedFlightCompleted(row,now))return null
+    const completedAt=Number(row.diversionLandedAt||(row.onGround===true&&Number.isFinite(row.signal)?row.signal:NaN))
+    if(Number.isFinite(completedAt))return now-completedAt>=ARCHIVE_CONFIRMED_AFTER_MS?'confirmed':null
+    return 'estimated'
+  }
+  if(hasConfirmedLanding(row,now)){
+    const landedAt=row.arr?.actual&&Number.isFinite(row.arr.time)?row.arr.time
+      :(Number.isFinite(row.arrActual)?row.arrActual
+      :(Number.isFinite(row.statusUpdatedAt)?row.statusUpdatedAt
+      :(Number.isFinite(row.updated)?row.updated:(row.arr?.time??row.arrival))))
+    return Number.isFinite(landedAt)&&now-landedAt>=ARCHIVE_CONFIRMED_AFTER_MS?'confirmed':null
+  }
+  // Fresh airborne ADS-B radar evidence keeps the flight active even hours past ETA.
+  if(!row.approx&&row.onGround===false&&Number.isFinite(row.signal)&&now-row.signal>=0&&now-row.signal<=ARCHIVE_RADAR_FRESH_MS)return null
+  if(hasConfirmedAirborneRadar(row,now))return null
+
+  const dep=row.dep?.time??row.departure
+  if(row.arrivalUnknown===true){
+    return Number.isFinite(dep)&&now-dep>=24*3600000?'estimated':null
+  }
+  const scheduledArr=row.arr?.time??row.arrival
+  if(!Number.isFinite(scheduledArr))return null
+  if(now-scheduledArr<ARCHIVE_ESTIMATED_AFTER_MS)return null
+
+  // Fresh active status evidence or recent confirmed departure delays estimated archiving.
+  const depActual=row.dep?.actual&&Number.isFinite(row.dep.time)?row.dep.time:(Number.isFinite(row.depActual)?row.depActual:NaN)
+  if(Number.isFinite(depActual)&&now-depActual>=0&&now-depActual<6*3600000&&now-scheduledArr<6*3600000)return null
+  const obsAt=Number(row.statusUpdatedAt??row.updated)||0
+  if(ARCHIVE_ACTIVE_STAGES.has(stage)&&obsAt>0&&obsAt<=now&&now-obsAt<=ARCHIVE_ACTIVE_STATUS_FRESH_MS)return null
+  return 'estimated'
+}
+
+export function isFlightArchived(row,now=Date.now()){
+  return flightArchiveReason(row,now)!==null
 }

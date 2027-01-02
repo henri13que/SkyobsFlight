@@ -442,4 +442,87 @@ class FlightPollingTest {
         val withoutOutlook = flight.copy(arrivalOutlook = null)
         assertEquals("rain", withoutOutlook.clientConciergeSnapshot(now)?.get("arrivalTip"))
     }
+
+    @Test fun staleObservationAndDiversionLifecycleParity() {
+        val dep = now - 70 * 60_000L
+        val arr = now + 50 * 60_000L
+        val depUtc = Instant.ofEpochMilli(dep).toString()
+        val arrUtc = Instant.ofEpochMilli(arr).toString()
+        val tFresh = now - 10 * 60_000L
+        val tStale = now - 30 * 60_000L
+        val tNewer = now - 2 * 60_000L
+
+        // A-08: Stale snapshot must NOT overwrite CANCELED, DIVERTED, or fresher gate B12 -> A1
+        val canceled = TrackedFlight(
+            id = "ju663", flightNumber = "JU663",
+            status = FlightStatus.CANCELED, statusSource = "OAG Flight Info", statusUpdatedAt = tFresh,
+            departure = FlightEndpoint(iata = "BEG", scheduledUtc = depUtc, gate = "B12"),
+            arrival = FlightEndpoint(iata = "TGD", scheduledUtc = arrUtc),
+        )
+        val staleScheduled = canceled.copy(
+            status = FlightStatus.EXPECTED, statusSource = "AeroDataBox", statusUpdatedAt = tStale,
+            departure = FlightEndpoint(iata = "BEG", scheduledUtc = depUtc, gate = "A1"),
+        )
+        val keptCanceled = SkyGuardRepository.mergeFresh(canceled, staleScheduled)
+        assertEquals(FlightStatus.CANCELED, keptCanceled.status)
+        assertEquals("B12", keptCanceled.departure?.displayGate)
+
+        // Unreliable schedule source (Yandex) cannot reinstate CANCELED even with newer timestamp
+        val yandexReinst = canceled.copy(status = FlightStatus.EXPECTED, statusSource = "yandex", statusUpdatedAt = tNewer)
+        assertEquals(FlightStatus.CANCELED, SkyGuardRepository.mergeFresh(canceled, yandexReinst).status)
+
+        // Strictly newer reliable live source DOES reinstate CANCELED
+        val reliableReinst = canceled.copy(status = FlightStatus.EXPECTED, statusSource = "OAG Flight Info", statusUpdatedAt = tNewer)
+        assertEquals(FlightStatus.EXPECTED, SkyGuardRepository.mergeFresh(canceled, reliableReinst).status)
+
+        // Fresher gate B12 is not overwritten by stale snapshot gate A1
+        val boardingB12 = canceled.copy(status = FlightStatus.BOARDING)
+        val staleBoardingA1 = boardingB12.copy(
+            statusSource = "AeroDataBox", statusUpdatedAt = tStale,
+            departure = FlightEndpoint(iata = "BEG", scheduledUtc = depUtc, gate = "A1", terminal = "1"),
+        )
+        val mergedGate = SkyGuardRepository.mergeFresh(boardingB12, staleBoardingA1)
+        assertEquals("B12", mergedGate.departure?.displayGate)
+
+        // A-11: Diverted flight stays tracked via bounded ADS-B, does not archive while airborne, blocks original arrival
+        val diverted = TrackedFlight(
+            id = "ju663-div", flightNumber = "JU663",
+            status = FlightStatus.DIVERTED, statusSource = "OAG Flight Info", statusUpdatedAt = tFresh,
+            departure = FlightEndpoint(iata = "BEG", scheduledUtc = depUtc, actualUtc = depUtc),
+            arrival = FlightEndpoint(iata = "TGD", scheduledUtc = arrUtc),
+            live = LiveTelemetry(43.5, 20.1, altitudeM = 5500, speedKmh = 620, onGround = false, source = SOURCE_ADSB_LOL, fetchedAt = now - 30_000L),
+            skyAttempt = SkyAttempt(now - 30_000L, "ok"),
+        )
+        assertTrue(diverted.isDivertedActive(now))
+        assertFalse(diverted.hasLandedAtDestination(now))
+        assertNotNull(FlightPolling.nextOpenSky(diverted, FlightPollState(), now))
+        assertNotNull(diverted.trackingLabel(now))
+        assertTrue(flightArchiveCandidates(listOf(diverted), now).isEmpty())
+
+        // False ARRIVED at original TGD is blocked
+        val falseOrigArr = diverted.copy(status = FlightStatus.ARRIVED, statusSource = "AeroDataBox", statusUpdatedAt = tNewer)
+        assertEquals(FlightStatus.DIVERTED, SkyGuardRepository.mergeFresh(diverted, falseOrigArr).status)
+
+        // Re-approach (APPROACHING) on strictly newer observation is allowed
+        val reApproach = diverted.copy(status = FlightStatus.APPROACHING, statusSource = "OAG Flight Info", statusUpdatedAt = tNewer)
+        assertEquals(FlightStatus.APPROACHING, SkyGuardRepository.mergeFresh(diverted, reApproach).status)
+
+        // Arrival at alternate airport SOF is allowed
+        val altArr = diverted.copy(
+            status = FlightStatus.ARRIVED, statusSource = "OAG Flight Info", statusUpdatedAt = tNewer,
+            arrival = FlightEndpoint(iata = "SOF", actualUtc = Instant.ofEpochMilli(tNewer).toString()),
+        )
+        val mergedAlt = SkyGuardRepository.mergeFresh(diverted, altArr)
+        assertEquals(FlightStatus.ARRIVED, mergedAlt.status)
+        assertEquals("SOF", mergedAlt.arrival?.iata)
+
+        // Grounded ADS-B completes diversion, stops radar & paid polling, and allows archive after 1h
+        val groundedDiverted = diverted.copy(
+            live = LiveTelemetry(42.69, 23.41, altitudeM = 0, speedKmh = 15, onGround = true, source = SOURCE_ADSB_LOL, fetchedAt = tNewer),
+        )
+        assertTrue(groundedDiverted.hasDivertedCompleted(now))
+        assertNull(FlightPolling.nextOpenSky(groundedDiverted, FlightPollState(), now))
+        assertNull(FlightPolling.intervalMillis(groundedDiverted, now))
+        assertTrue(flightArchiveCandidates(listOf(groundedDiverted), tNewer + 3_600_000L).containsKey("ju663-div"))
+    }
 }

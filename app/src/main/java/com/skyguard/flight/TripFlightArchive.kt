@@ -17,6 +17,13 @@ internal fun flightArchiveCandidates(
 
 private fun TrackedFlight.archiveReason(now: Long): FlightArchiveReason? {
     if (status == FlightStatus.CANCELED) return FlightArchiveReason.CONFIRMED
+    if (status == FlightStatus.DIVERTED) {
+        if (isDivertedActive(now)) return null
+        val completedAt = live?.takeUnless { it.receiverArea }?.takeIf { it.onGround == true }?.fetchedAt
+        return if (completedAt != null) {
+            FlightArchiveReason.CONFIRMED.takeIf { now - completedAt >= TimeUnit.HOURS.toMillis(1) }
+        } else FlightArchiveReason.ESTIMATED
+    }
     if (hasLandedAtDestination(now) && (arrival?.actualInstant != null || statusUpdatedAt != null || lastUpdated != null)) {
         return FlightArchiveReason.CONFIRMED.takeIf { shouldArchiveAfterLanding(now) }
     }
@@ -26,6 +33,7 @@ private fun TrackedFlight.archiveReason(now: Long): FlightArchiveReason? {
 }
 
 private fun TrackedFlight.hasFreshOngoingEvidence(now: Long): Boolean {
+    if (isDivertedActive(now)) return true
     if (listOfNotNull(live, lastOpenSky).any { it.onGround == false && now - it.fetchedAt in 0..600_000L }) return true
     val departureAt = departure?.actualInstant?.toEpochMilli()
     val pollInterval = FlightPolling.intervalMillis(this, now)

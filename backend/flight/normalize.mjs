@@ -35,6 +35,23 @@ const stageRanks={
   'У гейта':8,
 }
 export const flightStageRank=s=>Object.prototype.hasOwnProperty.call(stageRanks,s)?stageRanks[s]:-1
+const RAW_STAGE_MAP={
+  'отменён':'CANCELED','отменен':'CANCELED','canceled':'CANCELED','cancelled':'CANCELED',
+  'изменён маршрут':'DIVERTED','изменен маршрут':'DIVERTED','ушёл на запасной':'DIVERTED','ушел на запасной':'DIVERTED','уход на запасной':'DIVERTED','diverted':'DIVERTED','diversion':'DIVERTED',
+  'приземлился':'ARRIVED','прибыл':'ARRIVED','у гейта':'ARRIVED','arrived':'ARRIVED','landed':'ARRIVED','ingate':'ARRIVED','at gate':'ARRIVED',
+  'заход на посадку':'APPROACHING','на подлёте':'APPROACHING','на подлете':'APPROACHING','приближается':'APPROACHING','approaching':'APPROACHING','approach':'APPROACHING',
+  'в полёте':'EN_ROUTE','в полете':'EN_ROUTE','inair':'EN_ROUTE','in air':'EN_ROUTE','in flight':'EN_ROUTE','enroute':'EN_ROUTE','en route':'EN_ROUTE',
+  'отход от гейта':'DEPARTED','вылетел':'DEPARTED','departed':'DEPARTED','outgate':'DEPARTED','off gate':'DEPARTED',
+  'выход закрыт':'GATE_CLOSED','посадка окончена':'GATE_CLOSED','gateclosed':'GATE_CLOSED','gate closed':'GATE_CLOSED',
+  'посадка':'BOARDING','boarding':'BOARDING',
+  'регистрация':'CHECK_IN','checkin':'CHECK_IN','check-in':'CHECK_IN',
+  'задержан':'DELAYED','delayed':'DELAYED',
+  'по расписанию':'SCHEDULED','ожидается':'SCHEDULED','scheduled':'SCHEDULED','expected':'SCHEDULED',
+}
+export function statusToStage(status){
+  const key=String(status||'').trim().toLowerCase()
+  return Object.prototype.hasOwnProperty.call(RAW_STAGE_MAP,key)?RAW_STAGE_MAP[key]:'UNKNOWN'
+}
 const RADAR_FRESHNESS_MS=30*60000
 function radarCallsignConflicts(callsign,number){
   const cs=String(callsign||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
@@ -44,7 +61,7 @@ function radarCallsignConflicts(callsign,number){
   return Boolean(csD&&fnD&&csD!==fnD)
 }
 export function hasConfirmedAirborneRadar(f,refNow=Date.now()){
-  if(!f||f.status==='Отменён'||f.approx)return false
+  if(!f||statusToStage(f.status)==='CANCELED'||f.approx)return false
   if(f.onGround!==false)return false
   if(!(f.airborne===true||Number(f.altitudeM||0)>=150))return false
   if(radarCallsignConflicts(f.callsign||f.liveCallsign,f.number))return false
@@ -55,16 +72,52 @@ export function hasConfirmedAirborneRadar(f,refNow=Date.now()){
   return true
 }
 export function hasConfirmedLanding(f,refNow=Date.now()){
-  if(!f||f.status==='Отменён'||f.status==='Изменён маршрут')return false
-  if(flightStageRank(f.status)>=7)return true
-  return Boolean(f.arr?.actual&&(!Number.isFinite(f.arr.time)||!Number.isFinite(refNow)||f.arr.time<=refNow))
+  if(!f)return false
+  const st=statusToStage(f.status)
+  if(st==='CANCELED'||st==='DIVERTED')return false
+  if(st==='ARRIVED'||flightStageRank(f.status)>=7)return true
+  const arrAct=f.arr?.actual?(Number.isFinite(f.arr.time)?f.arr.time:true):f.arrActual
+  if(arrAct===true)return true
+  return Boolean(Number.isFinite(arrAct)&&(!Number.isFinite(refNow)||arrAct<=refNow))
 }
 export function hasConfirmedDeparture(f,refNow=Date.now()){
-  if(!f||f.status==='Отменён')return false
+  if(!f)return false
+  const st=statusToStage(f.status)
+  if(st==='CANCELED')return false
   if(hasConfirmedLanding(f,refNow))return true
-  if(flightStageRank(f.status)>=4)return true
-  if(f.dep?.actual&&(!Number.isFinite(f.dep.time)||!Number.isFinite(refNow)||f.dep.time<=refNow))return true
+  if(st==='DEPARTED'||st==='EN_ROUTE'||st==='APPROACHING'||flightStageRank(f.status)>=4)return true
+  const depAct=f.dep?.actual?(Number.isFinite(f.dep.time)?f.dep.time:true):f.depActual
+  if(depAct===true)return true
+  if(Number.isFinite(depAct)&&(!Number.isFinite(refNow)||depAct<=refNow))return true
+  if(f.airborne===true&&f.onGround!==true&&!f.approx)return true
   return hasConfirmedAirborneRadar(f,refNow)
+}
+export function flightStage(f,refNow=Date.now()){
+  if(!f)return 'UNKNOWN'
+  const raw=statusToStage(f.status)
+  if(raw==='CANCELED')return 'CANCELED'
+  if(raw==='DIVERTED')return 'DIVERTED'
+  if(hasConfirmedLanding(f,refNow))return 'ARRIVED'
+  if(raw==='APPROACHING')return 'APPROACHING'
+  if(raw==='EN_ROUTE'||hasConfirmedAirborneRadar(f,refNow))return 'EN_ROUTE'
+  if(raw==='DEPARTED'||hasConfirmedDeparture(f,refNow))return 'DEPARTED'
+  return raw
+}
+export function isDivertedFlight(f){
+  return statusToStage(f?.status)==='DIVERTED'
+}
+export function hasDivertedFlightCompleted(f,now=Date.now()){
+  if(!isDivertedFlight(f))return false
+  if(f.diversionCompleted===true)return true
+  if(Number.isFinite(f.diversionLandedAt)&&f.diversionLandedAt<=now)return true
+  const depFloor=Number(f.dep?.time||f.depActual||f.departure)||0
+  const divAt=Number(f.divertedAt||0)
+  if(f.onGround===true&&Number.isFinite(f.signal)&&f.signal<=now&&(!divAt||f.signal>=divAt)&&(!depFloor||f.signal>=depFloor+15*60000)){
+    return true
+  }
+  const anchor=Math.max(divAt,Number(f.arrival)||0,depFloor)
+  if(anchor>0&&now-anchor>=4*3600000&&!hasConfirmedAirborneRadar(f,now))return true
+  return false
 }
 export function confirmedStageRank(f,refNow=Date.now()){
   if(!f)return -1
@@ -85,18 +138,18 @@ export function parseFlights(raw,filter={},updated=Date.now()){
     const aero=x.sourceProvider==='AeroDataBox'||(!x.carrier&&!!x.number)
     const number=canonical(aero?x.number:(x.carrier?.iata??'')+(x.flightNumber??'')+(x.serviceSuffix??''))
     const from=d.airport?.iata,to=a.airport?.iata
-    if(!/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(number)||![from,to].every(c=>/^[A-Z]{3}$/.test(c))||from===to)continue
-    if(filter.number&&canonical(filter.number)!==number||filter.from&&from!==filter.from||filter.to&&to!==filter.to)continue
-    const date=d.date?.local||d.scheduledTime?.local?.slice(0,10)
-    if(date&&filter.date&&date!==filter.date)continue
-    const departure=planned(d),arrival=planned(a)
-    if(!departure||!arrival||departure>=arrival||arrival-departure>86400000||arrival>=4102444800000)continue
     const details=Array.isArray(x.statusDetails)?x.statusDetails.filter(t=>t&&String(t.irregularOperationType).toLowerCase()!=='recovery'):[]
     const s=details.length===1?details[0]:undefined
     const state=String(s?.state??x.status??'').toLowerCase()
     const status=String(s?.irregularOperationType).toLowerCase()==='diversion'?'Изменён маршрут':
       state==='scheduled'&&String(s?.departure?.estimatedTime?.outGateTimeliness).toLowerCase()==='delayed'?'Задержан':states[state]||'Статус не получен'
     const diverted=status==='Изменён маршрут'
+    if(!/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(number)||![from,to].every(c=>/^[A-Z]{3}$/.test(c))||(from===to&&!diverted))continue
+    if(filter.number&&canonical(filter.number)!==number||filter.from&&from!==filter.from||filter.to&&to!==filter.to)continue
+    const date=d.date?.local||d.scheduledTime?.local?.slice(0,10)
+    if(date&&filter.date&&date!==filter.date)continue
+    const departure=planned(d),arrival=planned(a)
+    if(!departure||!arrival||departure>=arrival||arrival-departure>86400000||arrival>=4102444800000)continue
     const type=x.aircraft?.model??x.aircraft?.type??s?.equipment?.aircraftType??x.aircraftType
     const model=typeof type==='string'?type.trim().slice(0,48):''
     const row={model,registration:clean(s?.equipment?.aircraftRegistrationNumber??x.aircraft?.reg??x.aircraft?.registration??s?.aircraft?.registration),number,from,to,departure,arrival,updated,status,source:aero?'AeroDataBox':'OAG',
@@ -230,34 +283,77 @@ export function mergeFacts(old,row){
   const sameNum=sameFlightNumberIdentity(old.number,row.number)
   const sameOrigin=old.from===row.from
   const sameDest=old.to===row.to
-  const divertedDest=!sameDest&&row.status==='Изменён маршрут'
+  const divertedDest=!sameDest&&statusToStage(row.status)==='DIVERTED'
   const depCompatible=old.timeUnknown===true||old.departure===row.departure||(Number.isFinite(old.departure)&&Number.isFinite(row.departure)&&Math.abs(row.departure-old.departure)<=12*3600000)
   if(!sameNum||!sameOrigin||(!sameDest&&!divertedDest)||!depCompatible)return row
-  const refNow=Math.max(Number(old.updated)||0,Number(row.updated)||0,Number(old.signal)||0)||Date.now()
+  const oldObsAt=Number(old.statusUpdatedAt??old.updated)||0
+  const rowObsAt=Number(row.statusUpdatedAt??row.updated)||0
+  const incomingIsOlder=Boolean(oldObsAt>0&&rowObsAt>0&&rowObsAt<oldObsAt)
+  const refNow=Math.max(oldObsAt,rowObsAt,Number(old.signal)||0)||Date.now()
   const unknownIncoming=!row.status||row.status==='Статус не получен'||row.status==='Статус не передан'
+  const oldStage=statusToStage(old.status)
+  const rowStage=statusToStage(row.status)
   const oldConfirmedRank=confirmedStageRank(old,refNow)
-  const incomingIsCrit=row.status==='Отменён'||row.status==='Изменён маршрут'
+  const incomingIsCrit=rowStage==='CANCELED'||rowStage==='DIVERTED'
   const incomingRank=flightStageRank(row.status)
   const incomingEffectiveRank=Math.max(
     incomingRank,
     !incomingIsCrit&&row.arr?.actual?7:-1,
     !incomingIsCrit&&row.dep?.actual?4:-1,
   )
+  const oldFields={...(old.fieldUpdatedAt&&typeof old.fieldUpdatedAt==='object'?old.fieldUpdatedAt:{})}
+  const fieldStale=k=>{
+    const incAt=Number(row.fieldUpdatedAt?.[k]??rowObsAt)||0
+    const prevAt=Number(oldFields[k]||oldObsAt)||0
+    return Boolean(incAt>0&&prevAt>0&&incAt<prevAt)
+  }
+
+  // Stale observation protection (A-08): an older snapshot NEVER overwrites fresher status, gate, terminal, check-in, ETA or baggage.
+  if(incomingIsOlder){
+    const kept={...old}
+    kept.updated=Math.max(Number(old.updated)||0,rowObsAt)||refNow
+    kept.statusUpdatedAt=oldObsAt
+    kept.fieldUpdatedAt={...oldFields}
+    if(!kept.model&&row.model)kept.model=row.model
+    if(!kept.registration&&row.registration){kept.registration=row.registration;kept.fieldUpdatedAt.registration=rowObsAt}
+    for(const k of ['gate','departureTerminal','terminal','checkIn','baggage']){
+      if(!kept[k]&&row[k]&&!(oldStage==='DIVERTED'&&(k==='terminal'||k==='baggage'))){
+        kept[k]=row[k]
+        kept.fieldUpdatedAt[k]=rowObsAt
+      }
+    }
+    if(!kept.dep&&row.dep){kept.dep=row.dep;kept.depSource=row.depSource||row.source;kept.fieldUpdatedAt.dep=rowObsAt}
+    if(!kept.arr&&row.arr&&oldStage!=='DIVERTED'){kept.arr=row.arr;kept.arrSource=row.arrSource||row.source;kept.fieldUpdatedAt.arr=rowObsAt}
+    return kept
+  }
+
+  // Protection for active CANCELED or DIVERTED against equal-age, unreliable or lagging non-disruption statuses:
+  // Genuine reinstatement of a cancelled flight is allowed ONLY on a strictly newer reliable live observation.
+  const unreliableReinstatement=/boardingpass|booking|yandex|яндекс|opensky|demo|manual/i.test(String(row.statusSource||row.source||''))||row.scheduleConfirmed===false
+  const cancelRollbackBlocked=oldStage==='CANCELED'&&!unknownIncoming&&rowStage!=='CANCELED'&&(!(rowObsAt>oldObsAt)||unreliableReinstatement)
+  const divertedAltArrival=divertedDest||Boolean(old.originalTo&&row.to&&row.to!==old.originalTo)
+  const divertRollbackBlocked=oldStage==='DIVERTED'&&!unknownIncoming&&rowStage!=='DIVERTED'&&!(rowObsAt>oldObsAt&&(rowStage==='APPROACHING'||rowStage==='EN_ROUTE'||rowStage==='DEPARTED'||(rowStage==='ARRIVED'&&divertedAltArrival)))
+
   const oldDep=old.dep?.time||old.departure||0
   const newDep=row.dep?.time||row.departure||0
   const pushedLater=Boolean(oldDep&&newDep&&newDep-oldDep>=20*60000)
   const allowedPreDepReschedule=oldConfirmedRank>=1&&oldConfirmedRank<=3&&(row.status==='По расписанию'||row.status==='Ожидается'||row.status==='Задержан')&&pushedLater
-  const regressionBlocked=!unknownIncoming&&(
+  const regressionBlocked=cancelRollbackBlocked||divertRollbackBlocked||(!unknownIncoming&&(
     (oldConfirmedRank>=7&&incomingEffectiveRank<7)||
     (!incomingIsCrit&&!allowedPreDepReschedule&&oldConfirmedRank>=1&&incomingEffectiveRank>=0&&incomingEffectiveRank<oldConfirmedRank)
-  )
+  ))
   if(regressionBlocked){
     // Preserve confirmed airport/time fields when rejecting a regressive or post-arrival status packet.
     const kept={...old}
     kept.updated=Math.max(Number(old.updated)||0,Number(row.updated)||0)||Date.now()
+    if(oldObsAt>0)kept.statusUpdatedAt=oldObsAt
     if(!kept.model&&row.model)kept.model=row.model
     if(!kept.registration&&row.registration)kept.registration=row.registration
-    kept.status=flightStageRank(old.status)>=oldConfirmedRank?old.status:(oldConfirmedRank>=7?'Прибыл':'В полёте')
+    if(oldStage==='CANCELED'||oldStage==='DIVERTED'){
+      kept.status=old.status
+    }else{
+      kept.status=flightStageRank(old.status)>=oldConfirmedRank?old.status:(oldConfirmedRank>=7?'Прибыл':'В полёте')
+    }
     kept.statusSource=old.statusSource||old.source||''
     kept.statusConflict={
       at:row.updated||Date.now(),
@@ -269,6 +365,7 @@ export function mergeFacts(old,row){
     return kept
   }
   const next={...old,...row}
+  const nextFields={...oldFields}
   if(old.id)next.id=old.id
   if(old.boardingTime&&!row.boardingTime)next.boardingTime=old.boardingTime
   if(old.documentSource&&!row.documentSource)next.documentSource=old.documentSource
@@ -278,23 +375,44 @@ export function mergeFacts(old,row){
     next.arrivalUnknown=false
     next.scheduleConfirmed=true
   }
-  if(divertedDest){
-    next.originalTo=old.originalTo||old.to
+  const allowDivertClear=rowStage==='DIVERTED'&&oldConfirmedRank<7
+  if(allowDivertClear){
+    next.divertedAt=old.divertedAt||rowObsAt||refNow
+    if(divertedDest){
+      next.originalTo=old.originalTo||old.to
+      next.divertedTo=row.to
+      if(row.to===old.from)next.returnedToOrigin=true
+    }
+  }else if(oldStage==='DIVERTED'&&rowStage==='ARRIVED'&&divertedAltArrival){
+    next.diversionCompleted=true
+    next.diversionLandedAt=row.arr?.time||rowObsAt||refNow
+    if(old.originalTo)next.originalTo=old.originalTo
     next.divertedTo=row.to
+    if(row.to===old.from)next.returnedToOrigin=true
   }
   const regKey=v=>clean(v).replace(/-/g,'')
   if(row.registration&&old.registration&&regKey(row.registration)!==regKey(old.registration)){
-    for(const k of ['hex','trackedHex','signal','lat','lon','skySource','airborne','heading','altitudeM','speedKmh','onGround','approx','operationalCallsign','callsign','aircraftModeS']){
-      if(row[k]==null)delete next[k]
+    if(fieldStale('registration')){
+      next.registration=old.registration
+    }else{
+      nextFields.registration=rowObsAt||refNow
+      for(const k of ['hex','trackedHex','signal','lat','lon','skySource','airborne','heading','altitudeM','speedKmh','onGround','approx','operationalCallsign','callsign','aircraftModeS']){
+        if(row[k]==null)delete next[k]
+      }
     }
+  }else if(row.registration&&!fieldStale('registration')){
+    nextFields.registration=rowObsAt||refNow
   }
-  const allowDivertClear=row.status==='Изменён маршрут'&&oldConfirmedRank<7
   for(const k of ['arr','dep']){
     if(k==='arr'&&allowDivertClear){delete next.arr;delete next.arrSource;continue}
     const planned=k==='dep'?old.departure:old.arrival
     const oldDelayed=Boolean(old[k]?.time&&planned&&old[k].time>planned)
     const keepOldDelay=oldDelayed&&!row[k]?.actual&&(unknownIncoming||!row[k]?.time||row[k].time<=planned&&unknownIncoming)
-    if(!row[k]||old[k]?.actual&&!row[k]?.actual||keepOldDelay)next[k]=old[k]
+    if(!row[k]||old[k]?.actual&&!row[k]?.actual||keepOldDelay||(old[k]&&fieldStale(k))){
+      next[k]=old[k]
+    }else if(row[k]){
+      nextFields[k]=rowObsAt||refNow
+    }
     const owner=next[k]===old[k]?old:row
     if(next[k])next[k+'Source']=owner[k+'Source']||owner.source
   }
@@ -302,27 +420,34 @@ export function mergeFacts(old,row){
     next.terminal=''
     next.baggage=''
   }else{
-    if(!row.terminal)next.terminal=old.terminal||''
+    if(!row.terminal||(old.terminal&&fieldStale('terminal')))next.terminal=old.terminal||''
+    else if(row.terminal)nextFields.terminal=rowObsAt||refNow
   }
   if(!row.model&&(!row.registration||row.registration===old.registration))next.model=old.model||''
   if(row.model&&old.model&&row.model!==old.model&&!row.registration)next.registration=''
   for(const k of ['gate','departureTerminal','checkIn','registration','baggage']){
     if(k==='baggage'&&allowDivertClear)continue
-    if(!row[k]&&!(k==='registration'&&row.model&&old.model&&row.model!==old.model))next[k]=old[k]||''
+    if(k==='registration')continue
+    if(!row[k]||(old[k]&&fieldStale(k)))next[k]=old[k]||''
+    else if(row[k])nextFields[k]=rowObsAt||refNow
   }
+  if(!next.registration&&old.registration&&!(row.model&&old.model&&row.model!==old.model))next.registration=old.registration
   if(unknownIncoming&&old.status)next.status=old.status
   else if(!incomingIsCrit&&!allowedPreDepReschedule&&incomingRank>=0&&incomingRank<oldConfirmedRank){
     next.status=flightStageRank(old.status)>=oldConfirmedRank?old.status:(oldConfirmedRank>=7?'Прибыл':'В полёте')
   }
   if(!unknownIncoming){
     next.statusSource=row.statusSource||row.source||old.statusSource||old.source||''
+    next.statusUpdatedAt=rowObsAt||refNow
     delete next.statusConflict
   }else{
     next.statusSource=old.statusSource||old.source||''
+    if(oldObsAt>0)next.statusUpdatedAt=oldObsAt
   }
-  const isCrit=s=>s==='Отменён'||s==='Изменён маршрут'
+  const isCrit=s=>statusToStage(s)==='CANCELED'||statusToStage(s)==='DIVERTED'
   if(next.arr?.actual&&flightStageRank(next.status)<7&&!isCrit(next.status))next.status='Прибыл'
   else if(next.dep?.actual&&flightStageRank(next.status)<4&&!isCrit(next.status))next.status='В полёте'
+  next.fieldUpdatedAt=nextFields
   return next
 }
 export function oagQuery(input){

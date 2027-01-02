@@ -25,9 +25,9 @@ internal fun TrackedFlight.landingAnchor(now: Long) = arrivalAnchor ?: sourceUtc
     ?: arrival?.actualInstant?.toEpochMilli()?.takeIf { it <= now } ?: statusUpdatedAt ?: lastUpdated
 
 internal fun TrackedFlight.needsArrivalDetails(now: Long): Boolean =
-    hasLandedAtDestination(now) && (touchdownUtc != null || statusRaw.equals("landed", true) && statusSource.equals("OAG Flight Info", true)) &&
+    hasLandedAtDestination(now) &&
         (atGateUtc == null || arrival?.baggageBelt.isNullOrBlank() || arrival?.gate.isNullOrBlank()) &&
-        landingAnchor(now)?.let { now - it in 0 until 1_800_000L } == true
+        landingAnchor(now)?.let { now - it in 0 until 2_100_000L } == true
 
 internal class PendingRequests<T> {
     private val running = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<T>>()

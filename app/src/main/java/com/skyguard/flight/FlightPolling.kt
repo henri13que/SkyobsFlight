@@ -93,7 +93,9 @@ internal object FlightPolling {
     fun intervalMillis(flight: TrackedFlight, now: Long, manual: Boolean = false, economy: Boolean = Economy.on): Long? {
         if (flight.isDemo) return null
         if (flight.needsArrivalDetails(now)) return if (economy && !manual) 900_000L else 300_000L
-        if (flight.status == FlightStatus.CANCELED || flight.hasLandedAtDestination(now)) return null
+        if (flight.status == FlightStatus.CANCELED || flight.hasLandedAtDestination(now) ||
+            (flight.status == FlightStatus.DIVERTED && flight.hasDivertedCompleted(now))
+        ) return null
         val departure = flight.departure?.expectedInstant?.toEpochMilli()
         val arrival = flight.arrival?.expectedInstant?.toEpochMilli()
         if (manual) return MANUAL_COOLDOWN
@@ -281,20 +283,33 @@ internal object FlightPolling {
     }
 
     fun nextOpenSky(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {
-        if (flight.isDemo || flight.status?.isFinal == true || flight.archivedByEstimate == true || flight.hasLandedAtDestination(now)) return null
+        if (flight.isDemo || flight.status == FlightStatus.CANCELED || flight.archivedByEstimate == true ||
+            flight.hasLandedAtDestination(now) || (flight.status == FlightStatus.DIVERTED && flight.hasDivertedCompleted(now))
+        ) return null
+        val divertedActive = flight.isDivertedActive(now)
         val depBest = flight.departure?.actualInstant?.toEpochMilli() ?: flight.departure?.expectedInstant?.toEpochMilli()
-        val inAutoWindow = flight.hasDeparted(now) || (depBest != null && now >= depBest - TimeUnit.MINUTES.toMillis(15))
+        val inAutoWindow = flight.hasDeparted(now) || divertedActive || (depBest != null && now >= depBest - TimeUnit.MINUTES.toMillis(15))
         if (!flight.hasManualTracker && !inAutoWindow) return null
         if (!flight.hasManualTracker) {
             val start = flight.departure?.actualInstant ?: flight.departure?.expectedInstant
-            val end = flight.arrival?.expectedInstant?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(6))
-                ?: start?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(30))
+            val end = if (divertedActive) {
+                val anchor = maxOf(
+                    flight.statusUpdatedAt ?: flight.lastUpdated ?: 0L,
+                    flight.arrival?.expectedInstant?.toEpochMilli() ?: 0L,
+                    start?.toEpochMilli() ?: 0L,
+                )
+                anchor.takeIf { it > 0L }?.plus(TimeUnit.HOURS.toMillis(4))
+            } else {
+                flight.arrival?.expectedInstant?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(6))
+                    ?: start?.toEpochMilli()?.plus(TimeUnit.HOURS.toMillis(30))
+            }
             if (end != null && now > end) return null
         }
         val last = maxOf(state.openSkyAttemptedAt,
             flight.live?.takeIf { it.source == OPEN_SKY_SOURCE }?.fetchedAt ?: 0L)
         if (last <= 0 || last > now) return now
-        val due = last + trackingInterval(flight, now)
+        val interval = if (divertedActive) maxOf(OPEN_SKY_INTERVAL, trackingInterval(flight, now)) else trackingInterval(flight, now)
+        val due = last + interval
         val retry = flight.skyRetryAt?.takeIf { it > last && flight.skyAttempt?.result != "ok" }
         return if (retry == null || openSkyIntervalMillis(flight, now) == OVERDUE_SKY_INTERVAL) due else minOf(due, retry)
     }

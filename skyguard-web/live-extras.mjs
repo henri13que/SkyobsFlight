@@ -1,6 +1,7 @@
 import {feedOn,trackRequest} from './feed-settings.mjs'
 import { km } from './routes.mjs'
 import { tr } from './i18n.mjs'
+import { flightStage, hasConfirmedDeparture, hasConfirmedLanding, hasDivertedFlightCompleted } from './normalize.mjs'
 
 // Direct browser helpers for SkyObs Web/Telegram:
 // - adsb.lol live aircraft lookup (hex / reg / callsign, no API key, ODbL 1.0)
@@ -338,19 +339,35 @@ export function landingSkyIntervalMs(arrivalMs, now = Date.now()) {
 }
 
 const MIN = 60000
-const FLIGHT_OVER = /отмен|прибыл|приземлился|у гейта|cancel|arrived|landed/i
 /**
  * Pause between automatic status requests for one flight, or null when it needs none.
  * Every request spends the owner's key, so an open page asks rarely until the flight is close.
  * `returned`: the person has just opened the page or come back to it, so fresher data is worth a request.
  */
 export function flightDataGaps(row, now = Date.now()) {
-  if (!row || row.demo || /отмен|cancel/i.test(row.status || '')) {
+  if (!row || row.demo) {
     return { needsStatus: false, needsGate: false, needsAircraft: false, needsLive: false, needsBaggage: false, needsScheduleOrStatus: false, any: false }
   }
-  const landed = Boolean(row.arr?.actual || row.arrActual || /приземлился|прибыл|у гейта|landed|arrived/i.test(row.status || ''))
+  const stage = flightStage(row, now)
+  if (stage === 'CANCELED') {
+    return { needsStatus: false, needsGate: false, needsAircraft: false, needsLive: false, needsBaggage: false, needsScheduleOrStatus: false, any: false }
+  }
+  if (stage === 'DIVERTED') {
+    if (hasDivertedFlightCompleted(row, now)) {
+      return { needsStatus: false, needsGate: false, needsAircraft: false, needsLive: false, needsBaggage: false, needsScheduleOrStatus: false, any: false }
+    }
+    const statusFresh = Number.isFinite(row.updated) && now >= row.updated && now - row.updated <= 5 * MIN
+    const liveFresh = !row.approx && Number.isFinite(row.signal) && now >= row.signal && now - row.signal <= 2 * MIN
+    const needsStatus = !statusFresh
+    const needsLive = !liveFresh
+    return { needsStatus, needsGate: false, needsAircraft: false, needsLive, needsBaggage: false, needsScheduleOrStatus: needsStatus, any: needsStatus || needsLive }
+  }
+  const landed = stage === 'ARRIVED' || hasConfirmedLanding(row, now)
   if (landed) {
-    const arrAnchor = row.arr?.actual ? row.arr.time : (row.arrActual || row.arr?.time || row.arrival)
+    const arrAnchor = row.arr?.actual && Number.isFinite(row.arr.time) ? row.arr.time
+      : (Number.isFinite(row.arrActual) ? row.arrActual
+      : (Number.isFinite(row.statusUpdatedAt) ? row.statusUpdatedAt
+      : (Number.isFinite(row.updated) ? row.updated : (row.arr?.time ?? row.arrival))))
     const needsBaggage = !row.baggage && Number.isFinite(arrAnchor) && now >= arrAnchor && now - arrAnchor <= 35 * MIN
     return { needsStatus: false, needsGate: false, needsAircraft: false, needsLive: false, needsBaggage, needsScheduleOrStatus: needsBaggage, any: needsBaggage }
   }
@@ -358,9 +375,9 @@ export function flightDataGaps(row, now = Date.now()) {
   const hasDep = Number.isFinite(dep)
   const distant = hasDep && dep - now > 48 * 60 * MIN
   const statusFreshMs = distant ? 360 * MIN : 5 * MIN
-  const recognized = Boolean(row.status && !/^статус не|unknown|неизвест/i.test(String(row.status)))
+  const recognized = stage !== 'UNKNOWN' && Boolean(row.status && !/^статус не|unknown|неизвест/i.test(String(row.status)))
   const statusFresh = recognized && Number.isFinite(row.updated) && now >= row.updated && now - row.updated <= statusFreshMs
-  const departed = Boolean(row.dep?.actual || row.airborne || /в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status || ''))
+  const departed = hasConfirmedDeparture(row, now)
   const inGateWindow = !departed && (!hasDep || dep - now <= 240 * MIN)
   const inAircraftWindow = departed || !hasDep || dep - now <= 1440 * MIN
   const inLiveWindow = departed || !hasDep || dep - now <= 120 * MIN
@@ -375,22 +392,35 @@ export function flightDataGaps(row, now = Date.now()) {
 }
 
 export function statusPauseMs(row, now = Date.now(), returned = false) {
-  if (!row || row.demo || FLIGHT_OVER.test(row.status || '') || row.arr?.actual) return null
+  if (!row || row.demo) return null
+  const stage = flightStage(row, now)
+  if (stage === 'CANCELED' || stage === 'ARRIVED' || hasConfirmedLanding(row, now)) return null
+  if (stage === 'DIVERTED') {
+    if (hasDivertedFlightCompleted(row, now)) return null
+    return returned ? 15 * MIN : 30 * MIN
+  }
   const dep = row.dep?.time ?? row.departure
   const arr = row.arr?.time ?? row.arrival
   if (!dep || !arr || dep - now > 1440 * MIN) return null
-  const departed = Boolean(row.dep?.actual || row.airborne || /в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status || ''))
+  const departed = hasConfirmedDeparture(row, now)
   if (now - arr > (departed ? 180 : 30) * MIN) return null
   if (returned) return dep - now <= 120 * MIN ? 10 * MIN : 30 * MIN
-  if (row.dep?.actual) return arr - now > 30 * MIN ? 90 * MIN : 15 * MIN
+  if (row.dep?.actual || departed) return arr - now > 30 * MIN ? 90 * MIN : 15 * MIN
   if (dep - now > 180 * MIN) return 240 * MIN
   return dep - now > 60 * MIN ? 30 * MIN : 15 * MIN
 }
 
 export function skyInterval(row,state={},now=Date.now()) {
-  if(row.demo||row.arr?.actual||FLIGHT_OVER.test(row.status||'')||/diverted|изменён маршрут/i.test(row.status||'')) return null
+  if(!row||row.demo) return null
+  const stage=flightStage(row,now)
+  if(stage==='CANCELED'||stage==='ARRIVED'||hasConfirmedLanding(row,now)) return null
   const dep=row.dep?.time??row.departure, arr=row.arr?.time??row.arrival
-  const departed=row.dep?.actual||row.airborne||/в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status||'')
+  if(stage==='DIVERTED') {
+    if(hasDivertedFlightCompleted(row,now)) return null
+    // Limited free ADS-B observation while diverted aircraft may still be airborne.
+    return Math.max(180000, landingSkyIntervalMs(arr,now))
+  }
+  const departed=hasConfirmedDeparture(row,now)
   if(!departed && !(now>=dep-15*MIN)) return null
   if(!departed && Number.isFinite(arr) && now>arr+35*MIN) return null
   if(now>(Number.isFinite(arr)?arr+360*MIN:dep+1800*MIN)) return null

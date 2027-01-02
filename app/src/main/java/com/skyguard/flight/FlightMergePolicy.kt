@@ -89,6 +89,33 @@ internal fun TrackedFlight.hasConfirmedTakeoff(now: Long = Long.MAX_VALUE): Bool
 internal fun TrackedFlight.hasConfirmedDeparture(now: Long = Long.MAX_VALUE): Boolean =
     hasConfirmedLanding(now) || hasConfirmedTakeoff(now)
 
+internal fun TrackedFlight.hasDivertedCompleted(now: Long = System.currentTimeMillis()): Boolean {
+    if (status != FlightStatus.DIVERTED) return false
+    val depFloor = (departure?.actualInstant ?: departure?.expectedInstant)?.toEpochMilli() ?: 0L
+    val divAt = statusUpdatedAt ?: lastUpdated ?: 0L
+    val obs = live?.takeUnless { it.receiverArea }
+    if (obs != null && obs.onGround == true && obs.fetchedAt <= now &&
+        (divAt == 0L || obs.fetchedAt >= divAt) &&
+        (depFloor == 0L || obs.fetchedAt >= depFloor + 15 * 60_000L)
+    ) {
+        return true
+    }
+    val anchor = maxOf(divAt, arrival?.expectedInstant?.toEpochMilli() ?: 0L, depFloor)
+    if (anchor > 0L && now - anchor >= 4 * 3_600_000L && !hasConfirmedAirborneRadar(now)) {
+        return true
+    }
+    return false
+}
+
+internal fun TrackedFlight.isDivertedActive(now: Long = System.currentTimeMillis()): Boolean =
+    status == FlightStatus.DIVERTED && !hasDivertedCompleted(now)
+
+private fun isReliableReinstatementSource(source: String?): Boolean {
+    val s = source?.trim()?.lowercase().orEmpty()
+    if (s.isEmpty()) return false
+    return listOf("yandex", "яндекс", "opensky", "boardingpass", "booking", "manual", "demo").none { it in s }
+}
+
 internal fun decideStatus(old: TrackedFlight, fresh: TrackedFlight): StatusDecision {
     fun currentObservation(flight: TrackedFlight): FlightStatusObservation? {
         val source = flight.statusSource?.trim()?.takeIf(String::isNotEmpty) ?: return null
@@ -181,12 +208,39 @@ internal fun decideStatus(old: TrackedFlight, fresh: TrackedFlight): StatusDecis
     val allowedPreDepReschedule = confirmedFloor in 1..3 &&
         rawWinner?.status in setOf(FlightStatus.EXPECTED, FlightStatus.DELAYED) && pushedLater
 
+    val oldObsAt = old.statusUpdatedAt ?: old.lastUpdated ?: 0L
+    val oldArrKey = old.arrival?.airportKey()
+    val freshArrKey = fresh.arrival?.airportKey()
+    val arrivalAirportChanged = oldArrKey != null && freshArrKey != null && oldArrKey != freshArrKey
+    val cancelRollbackBlocked = old.status == FlightStatus.CANCELED &&
+        rawWinner != null && rawWinner.status != FlightStatus.CANCELED && rawWinner.status != FlightStatus.UNKNOWN &&
+        (rawWinner.observedAt <= oldObsAt || !isReliableReinstatementSource(rawWinner.source))
+    val divertRollbackBlocked = old.status == FlightStatus.DIVERTED &&
+        rawWinner != null && rawWinner.status != FlightStatus.DIVERTED && rawWinner.status != FlightStatus.UNKNOWN &&
+        !(rawWinner.observedAt > oldObsAt && (
+            rawWinner.status in setOf(FlightStatus.DEPARTED, FlightStatus.EN_ROUTE, FlightStatus.APPROACHING) ||
+                (rawWinner.status == FlightStatus.ARRIVED && arrivalAirportChanged)
+            ))
+
     val rawRegresses = rawWinner != null && (
-        (confirmedFloor >= 7 && rawRank < 7) ||
+        cancelRollbackBlocked || divertRollbackBlocked ||
+            (confirmedFloor >= 7 && rawRank < 7) ||
             (!rawIsDisruption && !allowedPreDepReschedule && confirmedFloor >= 1 && rawRank in 0 until confirmedFloor)
         )
 
     fun preservedConfirmedObservation(fallback: FlightStatusObservation): FlightStatusObservation {
+        if (cancelRollbackBlocked || divertRollbackBlocked) {
+            if (oldCurrent != null && oldCurrent.status == old.status) return oldCurrent
+            return FlightStatusObservation(
+                source = old.statusSource?.takeIf(String::isNotBlank) ?: fallback.source,
+                observedAt = old.statusUpdatedAt ?: fallback.observedAt,
+                status = old.status ?: fallback.status,
+                statusRaw = old.statusRaw,
+                departureForecast = old.departure?.revisedInstant?.toEpochMilli(),
+                arrivalForecast = old.arrival?.revisedInstant?.toEpochMilli(),
+                reportedGate = old.departure?.displayGate,
+            )
+        }
         val fromPool = recognizedObservations
             .filter { flightStageRank(it.status) >= confirmedFloor }
             .maxWithOrNull(

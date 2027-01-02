@@ -91,7 +91,10 @@ test('SkyLink targeting, key interchange and localized settings',async()=>{
   assert.equal(skyLinkStage({airborne:true,arrival:now-500000},now),'belt')
   assert.equal(skyLinkStage({airborne:true,arrival:now-500000,arrActual:now-1000},now),'belt')
   assert.equal(skyLinkStage({arr:{actual:true,time:now-1000},baggage:'1'},now),null)
-  assert.equal(skyLinkStage({arr:{actual:true,time:now-1800001}},now),null)
+  assert.equal(skyLinkStage({arr:{actual:true,time:now-2100000}},now),'belt')
+  assert.equal(skyLinkStage({arr:{actual:true,time:now-2100001}},now),null)
+  assert.equal(skyLinkStage({status:'Приземлился',updated:now-600000,arrival:now-600000},now),'belt')
+  assert.equal(skyLinkStage({status:'Заход на посадку',departure:now-3600000,arrival:now+900000},now),'arrival')
   const map={skylink:{key,mode:'gateway'}}
   const pass='synthetic backup fixture'
   assert.deepEqual(await decodeApiKeys(await encodeApiKeys(map,pass),pass),map)
