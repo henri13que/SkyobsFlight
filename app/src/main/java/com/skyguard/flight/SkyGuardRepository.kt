@@ -3280,7 +3280,7 @@ class SkyGuardRepository(context: Context) {
                 if (saved.journalOwner != null && saved.legKey == flight.legKey) saved.copy(journalOwner = null) else saved
             } }.also {
                 scheduleAirborne(it)
-                SkyGuardWorker.syncMonitorSchedule(appContext, this)
+                SkyGuardWorker.syncMonitorSchedule(appContext, this@SkyGuardRepository)
             }
         }
 
