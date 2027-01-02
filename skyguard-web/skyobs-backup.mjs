@@ -51,12 +51,78 @@ export function isValidClockTime(clock) {
   return h >= 0 && h <= 23 && mi >= 0 && mi <= 59 && s >= 0 && s <= 59
 }
 
+function normalizeClockString(v) {
+  return typeof v === 'string' ? v.trim() : ''
+}
+
+/**
+ * Inspects Android (planned, arrivalClock) and Web (future, landing) fields on a .skyobs row.
+ * Deterministically resolves conflicts (planned wins over future; arrivalClock wins over landing)
+ * identically on Android and Web while preserving backward compatibility.
+ */
+export function resolveSkyobsCompatFields(row) {
+  const conflicts = []
+  const hasPlanned = typeof row?.planned === 'boolean'
+  const hasFuture = typeof row?.future === 'boolean'
+  if (hasPlanned && hasFuture && row.planned !== row.future) {
+    conflicts.push({ field: 'planned_future', kept: row.planned, dropped: row.future })
+  }
+  const hasAnyPlan = hasPlanned || hasFuture
+  const resolvedFuture = hasPlanned ? row.planned : (hasFuture ? row.future : false)
+
+  const arrClock = normalizeClockString(row?.arrivalClock)
+  const landing = normalizeClockString(row?.landing)
+  if (arrClock && landing && arrClock !== landing) {
+    conflicts.push({ field: 'arrival_clock', kept: arrClock, dropped: landing })
+  }
+  const resolvedArrival = arrClock || landing
+  return {
+    hasAnyPlan,
+    resolvedFuture,
+    resolvedArrival,
+    conflicts,
+  }
+}
+
+export function normalizeSkyobsRow(row) {
+  if (!row || typeof row !== 'object') return row
+  const { resolvedFuture, resolvedArrival } = resolveSkyobsCompatFields(row)
+  const out = {
+    ...row,
+    number: typeof row.number === 'string' ? row.number.trim() : '',
+    clock: normalizeClockString(row.clock),
+    future: resolvedFuture,
+    planned: resolvedFuture,
+    landing: resolvedArrival,
+    arrivalClock: resolvedArrival,
+  }
+  return out
+}
+
+function prepareSkyobsWireRow(row) {
+  if (!row || typeof row !== 'object') return row
+  const { hasAnyPlan, resolvedFuture, resolvedArrival } = resolveSkyobsCompatFields(row)
+  const out = { ...row }
+  if (hasAnyPlan) {
+    out.planned = resolvedFuture
+    out.future = resolvedFuture
+  }
+  if (resolvedArrival) {
+    if (hasAnyPlan || row.landing !== undefined) {
+      out.arrivalClock = resolvedArrival
+      out.landing = resolvedArrival
+    }
+  }
+  return out
+}
+
 export function validateSkyobsRow(row) {
   if (!row || typeof row !== 'object') return 'format'
   if (!isValidCalendarDate(row.day)) return 'day'
   if (!row.from || !row.to || typeof row.from !== 'string' || typeof row.to !== 'string' || !row.from.trim() || !row.to.trim() || row.from === row.to) return 'route'
   if (row.clock != null && row.clock !== '' && !isValidClockTime(row.clock)) return 'clock'
   if (row.arrivalClock != null && row.arrivalClock !== '' && !isValidClockTime(row.arrivalClock)) return 'arrivalClock'
+  if (row.landing != null && row.landing !== '' && !isValidClockTime(row.landing)) return 'landing'
   return null
 }
 
@@ -64,13 +130,18 @@ export function partitionSkyobsRows(rows) {
   if (!Array.isArray(rows)) throw Error('format')
   const valid = []
   const invalid = []
+  const fieldConflicts = []
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]
     const reason = validateSkyobsRow(row)
     if (reason) invalid.push({ line: i + 1, reason, row })
-    else valid.push(row)
+    else {
+      const { conflicts } = resolveSkyobsCompatFields(row)
+      for (const c of conflicts) fieldConflicts.push({ line: i + 1, ...c })
+      valid.push(row)
+    }
   }
-  return { valid, invalid, total: rows.length }
+  return { valid, invalid, fieldConflicts, total: rows.length }
 }
 
 function validateRows(rows) {
@@ -86,10 +157,11 @@ function validateRows(rows) {
 export async function encodeSkyobs(rows, password) {
   if (typeof password !== 'string' || password.length < 12) throw Error('password')
   validateRows(rows)
+  const wireRows = rows.map(prepareSkyobsWireRow)
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(16))
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12))
   const key = await deriveKey(password, salt, 'encrypt')
-  const payload = new TextEncoder().encode(JSON.stringify(rows))
+  const payload = new TextEncoder().encode(JSON.stringify(wireRows))
   if (payload.length + 52 > LIMIT) throw Error('size')
   const encrypted = new Uint8Array(await subtle().encrypt(
     { name: 'AES-GCM', iv, additionalData: HEADER, tagLength: 128 },
@@ -126,14 +198,14 @@ async function decryptSkyobsRows(input, password) {
 
 export async function decodeSkyobsDetailed(input, password) {
   const rawRows = await decryptSkyobsRows(input, password)
-  const { valid, invalid, total } = partitionSkyobsRows(rawRows)
-  return { rows: valid, invalid, total }
+  const { valid, invalid, fieldConflicts, total } = partitionSkyobsRows(rawRows)
+  return { rows: valid.map(normalizeSkyobsRow), invalid, fieldConflicts, total }
 }
 
 export async function decodeSkyobs(input, password) {
   const rows = await decryptSkyobsRows(input, password)
   validateRows(rows)
-  return rows
+  return rows.map(prepareSkyobsWireRow)
 }
 
 function validateKeys(keys) {

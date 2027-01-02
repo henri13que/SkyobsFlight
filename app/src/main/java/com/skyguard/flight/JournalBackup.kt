@@ -12,6 +12,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.core.content.edit
 import com.google.gson.Gson
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import kotlinx.coroutines.*
 import java.security.SecureRandom
 import javax.crypto.*
@@ -31,12 +35,75 @@ internal object JournalBackup {
         }
     }
     internal data class InvalidRow(val line: Int, val reason: String)
+    internal data class FieldConflict(val line: Int, val field: String)
     internal data class DetailedDecode(
         val valid: List<JournalLeg>,
         val invalid: List<InvalidRow>,
         val duplicatesSkipped: Int,
         val total: Int,
+        val fieldConflicts: List<FieldConflict> = emptyList(),
     )
+
+    private val gson = Gson()
+
+    private fun JsonObject.optBoolean(name: String): Boolean? =
+        get(name)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+
+    private fun JsonObject.optTrimmedString(name: String): String? =
+        get(name)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim()
+
+    /**
+     * Parses a JSON object representing either Android (planned/arrivalClock), Web (future/landing),
+     * or mixed .skyobs row into a canonical JournalLeg while reporting field-level conflicts.
+     */
+    internal fun parseCompatLeg(
+        obj: JsonObject,
+        line: Int = 0,
+        conflictsOut: MutableList<FieldConflict>? = null,
+    ): JournalLeg? {
+        val rawLeg = runCatching { gson.fromJson(obj, JournalLeg::class.java) }.getOrNull() ?: return null
+        @Suppress("SENSELESS_COMPARISON")
+        if (rawLeg.day == null || rawLeg.from == null || rawLeg.to == null) return null
+
+        val planned = obj.optBoolean("planned")
+        val future = obj.optBoolean("future")
+        if (planned != null && future != null && planned != future) {
+            conflictsOut?.add(FieldConflict(line, "planned_future"))
+        }
+        val resolvedPlanned = planned ?: future
+
+        val arrClock = obj.optTrimmedString("arrivalClock")?.takeIf(String::isNotEmpty)
+        val landing = obj.optTrimmedString("landing")?.takeIf(String::isNotEmpty)
+        if (arrClock != null && landing != null && arrClock != landing) {
+            conflictsOut?.add(FieldConflict(line, "arrival_clock"))
+        }
+        val resolvedArrivalClock = arrClock ?: landing
+        val cleanClock = rawLeg.clock?.trim()?.takeIf(String::isNotEmpty)
+
+        @Suppress("USELESS_ELVIS")
+        val safeNumber = (rawLeg.number ?: "").trim()
+        return rawLeg.copy(
+            day = rawLeg.day.trim(),
+            from = rawLeg.from.trim(),
+            to = rawLeg.to.trim(),
+            number = safeNumber,
+            clock = cleanClock,
+            planned = resolvedPlanned,
+            arrivalClock = resolvedArrivalClock,
+        )
+    }
+
+    private fun encodeWireArray(rows: List<JournalLeg>): ByteArray {
+        val arr = JsonArray()
+        for (row in rows) {
+            val obj = gson.toJsonTree(row).asJsonObject
+            // Mirror Web-compatible aliases alongside canonical Android fields so both platforms read seamlessly.
+            row.planned?.let { obj.addProperty("future", it) }
+            row.arrivalClock?.takeIf(String::isNotBlank)?.let { obj.addProperty("landing", it) }
+            arr.add(obj)
+        }
+        return gson.toJson(arr).toByteArray(Charsets.UTF_8)
+    }
 
     internal fun validateRowReason(row: JournalLeg): String? {
         if (row.day.isBlank() || runCatching { java.time.LocalDate.parse(row.day) }.isFailure) return "day"
@@ -56,52 +123,79 @@ internal object JournalBackup {
         val random=SecureRandom()
         val salt=ByteArray(16).also(random::nextBytes)
         val iv=ByteArray(12).also(random::nextBytes)
-        val bytes=Gson().toJson(rows).toByteArray()
+        val bytes=encodeWireArray(rows)
         require(bytes.size+52<=limit)
         return header+salt+iv+cipher(Cipher.ENCRYPT_MODE,password,salt,iv).doFinal(bytes)
     }
 
-    private fun decryptRawRows(bytes:ByteArray,password:String):List<JournalLeg> {
+    private fun decryptRawObjects(bytes:ByteArray,password:String):List<JsonElement> {
         require(bytes.size in 53..limit && bytes.copyOfRange(0,8).contentEquals(header))
         val data=cipher(Cipher.DECRYPT_MODE,password,bytes.copyOfRange(8,24),bytes.copyOfRange(24,36))
             .doFinal(bytes,36,bytes.size-36)
-        val rows=Gson().fromJson(data.toString(Charsets.UTF_8),Array<JournalLeg>::class.java).toList()
-        require(rows.isNotEmpty())
-        return rows
+        val parsed = JsonParser.parseString(data.toString(Charsets.UTF_8))
+        require(parsed.isJsonArray && parsed.asJsonArray.size() > 0)
+        return parsed.asJsonArray.toList()
     }
 
     internal fun decodeDetailed(bytes:ByteArray,password:String):DetailedDecode {
-        val rows = decryptRawRows(bytes, password)
+        val rawObjects = decryptRawObjects(bytes, password)
         val invalid = mutableListOf<InvalidRow>()
+        val conflicts = mutableListOf<FieldConflict>()
         val valid = mutableListOf<JournalLeg>()
         val seen = LinkedHashSet<JournalLeg>()
         var dups = 0
-        rows.forEachIndexed { idx, row ->
+        rawObjects.forEachIndexed { idx, el ->
+            val line = idx + 1
+            if (!el.isJsonObject) {
+                invalid += InvalidRow(line, "format")
+                return@forEachIndexed
+            }
+            val obj = el.asJsonObject
+            // Validate both arrivalClock and landing BEFORE merging aliases so invalid landing (e.g. 99:99) is caught.
+            val rawLanding = obj.optTrimmedString("landing")?.takeIf(String::isNotEmpty)
+            if (rawLanding != null && runCatching { java.time.LocalTime.parse(rawLanding) }.isFailure) {
+                invalid += InvalidRow(line, "landing")
+                return@forEachIndexed
+            }
+            val row = parseCompatLeg(obj, line, conflicts)
+            if (row == null) {
+                invalid += InvalidRow(line, "format")
+                return@forEachIndexed
+            }
             val reason = validateRowReason(row)
             if (reason != null) {
-                invalid += InvalidRow(idx + 1, reason)
+                invalid += InvalidRow(line, reason)
             } else if (!seen.add(row)) {
                 dups++
             } else {
                 valid += row
             }
         }
-        return DetailedDecode(valid = valid, invalid = invalid, duplicatesSkipped = dups, total = rows.size)
+        return DetailedDecode(valid = valid, invalid = invalid, duplicatesSkipped = dups, total = rawObjects.size, fieldConflicts = conflicts)
     }
 
     fun decode(bytes:ByteArray,password:String):List<JournalLeg> {
-        val rows = decryptRawRows(bytes, password)
+        val rawObjects = decryptRawObjects(bytes, password)
+        val rows = rawObjects.mapIndexed { idx, el ->
+            require(el.isJsonObject)
+            val obj = el.asJsonObject
+            val rawLanding = obj.optTrimmedString("landing")?.takeIf(String::isNotEmpty)
+            if (rawLanding != null) require(runCatching { java.time.LocalTime.parse(rawLanding) }.isSuccess)
+            val leg = requireNotNull(parseCompatLeg(obj, idx + 1))
+            require(validateRowReason(leg) == null)
+            leg
+        }
         require(rows.distinct().size==rows.size)
-        rows.forEach { require(validateRowReason(it) == null) }
         return rows
     }
 }
 
-/** Gson can leave required fields empty, and such a row would break the whole logbook screen. */
+/** Gson can leave required fields empty, and legacy Web rows may store future/landing instead of planned/arrivalClock. */
 @Suppress("SENSELESS_COMPARISON")
 internal fun readJournalLeg(json: String, gson: Gson): JournalLeg? =
-    runCatching { gson.fromJson(json, JournalLeg::class.java) }.getOrNull()
-        ?.takeIf { it.day != null && it.from != null && it.to != null }
+    runCatching { JsonParser.parseString(json) }.getOrNull()
+        ?.takeIf { it.isJsonObject }
+        ?.let { JournalBackup.parseCompatLeg(it.asJsonObject) }
 
 internal fun loadStoredJournal(context: android.content.Context): List<JournalLeg> {
     val prefs = context.getSharedPreferences("skyguard_prefs", 0).takeIf { it.contains("journal") }
@@ -193,8 +287,14 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
                 next.size,
             )
         } else ""
+        val conflictNote = if (decoded.fieldConflicts.isNotEmpty()) {
+            "\n\n" + String.format(
+                tr("Смешанных записей со спором полей: %1\$d (приоритет у planned/arrivalClock).", "Mixed records with conflicting fields: %1\$d (planned/arrivalClock kept)."),
+                decoded.fieldConflicts.size,
+            )
+        } else ""
         AlertDialog(onDismissRequest={pending=null},title={Text(tr("Заменить журнал?", "Replace the logbook?"))},
-            text={Text(tr("Сейчас записей · ", "Entries now · ")+rows.size+tr(". В копии · ", ". In the backup · ")+next.size+tr(". Планы · ", ". Plans · ")+rows.count { it.planned==true }+" → "+next.count { it.planned==true }+tr(". Отслеживание планов обновится.", ". Tracking of plans will be updated.")+invalidNote)},
+            text={Text(tr("Сейчас записей · ", "Entries now · ")+rows.size+tr(". В копии · ", ". In the backup · ")+next.size+tr(". Планы · ", ". Plans · ")+rows.count { it.planned==true }+" → "+next.count { it.planned==true }+tr(". Отслеживание планов обновится.", ". Tracking of plans will be updated.")+conflictNote+invalidNote)},
             confirmButton={TextButton(enabled=!blocked,onClick={pending=null;restore(next)}, shape = MaterialTheme.shapes.small){Text(tr("Заменить", "Replace"))}},
             dismissButton={TextButton(onClick={pending=null}, shape = MaterialTheme.shapes.small){Text(tr("Отмена", "Cancel"))}})
     }

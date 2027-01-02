@@ -150,4 +150,42 @@ class JournalUpdateTest {
         assertTrue(detailed.invalid.isEmpty())
         assertEquals(0, detailed.duplicatesSkipped)
     }
+
+    @Test fun e03CrossPlatformWebAndMixedSkyobsCompatibilityAndConflicts() {
+        val gson = com.google.gson.Gson()
+        // 1. Legacy Web JSON stored locally with future/landing and missing number recovers cleanly via readJournalLeg
+        val webPast = readJournalLeg("""{"day":"2026-12-31","from":"JFK","to":"IST","clock":"20:00","future":false,"minutes":600}""", gson)
+        assertNotNull(webPast)
+        assertEquals(false, webPast!!.planned)
+        assertEquals("", webPast.number)
+
+        val webPlan = readJournalLeg("""{"day":"2027-01-01","from":"JFK","to":"IST","number":"TK2","clock":"20:00","landing":"06:00","future":true,"minutes":600}""", gson)
+        assertNotNull(webPlan)
+        assertEquals(true, webPlan!!.planned)
+        assertEquals("06:00", webPlan.arrivalClock)
+
+        // 2. Mixed conflicting row (planned vs future, arrivalClock vs landing) resolves deterministically to planned/arrivalClock
+        val conflicts = mutableListOf<JournalBackup.FieldConflict>()
+        val mixedObj = com.google.gson.JsonParser.parseString(
+            """{"day":"2027-01-02","from":"JFK","to":"IST","number":"TK2","clock":"20:00","planned":true,"future":false,"arrivalClock":"06:00","landing":"07:30"}"""
+        ).asJsonObject
+        val resolved = JournalBackup.parseCompatLeg(mixedObj, 1, conflicts)
+        assertNotNull(resolved)
+        assertEquals(true, resolved!!.planned)
+        assertEquals("06:00", resolved.arrivalClock)
+        assertEquals(2, conflicts.size)
+
+        // 3. Android encode writes BOTH planned/arrivalClock AND Web-compatible future/landing across 2 cycles
+        val androidRows = listOf(
+            JournalLeg("2026-12-31", "JFK", "IST", "TK2", "20:00", 600, planned = false),
+            JournalLeg("2027-01-01", "JFK", "IST", "TK2", "20:00", 600, planned = true, arrivalClock = "06:00"),
+        )
+        val password = "wave-e-e03-android-2027"
+        var current = androidRows
+        repeat(2) {
+            val encoded = JournalBackup.encode(current, password)
+            current = JournalBackup.decode(encoded, password)
+            assertEquals(androidRows, current)
+        }
+    }
 }
