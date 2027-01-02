@@ -3,6 +3,7 @@ package com.skyguard.flight
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ internal object JournalBackup {
         val duplicatesSkipped: Int,
         val total: Int,
         val fieldConflicts: List<FieldConflict> = emptyList(),
+        val disputedCount: Int = 0,
     )
 
     private val gson = Gson()
@@ -162,9 +164,7 @@ internal object JournalBackup {
         val rawObjects = decryptRawObjects(bytes, password)
         val invalid = mutableListOf<InvalidRow>()
         val conflicts = mutableListOf<FieldConflict>()
-        val valid = mutableListOf<JournalLeg>()
-        val seen = LinkedHashSet<JournalLeg>()
-        var dups = 0
+        val parsedValid = mutableListOf<JournalLeg>()
         rawObjects.forEachIndexed { idx, el ->
             val line = idx + 1
             if (!el.isJsonObject) {
@@ -190,13 +190,19 @@ internal object JournalBackup {
             val reason = validateRowReason(row)
             if (reason != null) {
                 invalid += InvalidRow(line, reason)
-            } else if (!seen.add(row)) {
-                dups++
             } else {
-                valid += row
+                parsedValid += row
             }
         }
-        return DetailedDecode(valid = valid, invalid = invalid, duplicatesSkipped = dups, total = rawObjects.size, fieldConflicts = conflicts)
+        val deduped = dedupeJournalImport(emptyList(), parsedValid)
+        return DetailedDecode(
+            valid = deduped.added,
+            invalid = invalid,
+            duplicatesSkipped = deduped.duplicatesInBatch,
+            total = rawObjects.size,
+            fieldConflicts = conflicts,
+            disputedCount = deduped.disputed.size,
+        )
     }
 
     fun decode(bytes:ByteArray,password:String):List<JournalLeg> {
@@ -314,6 +320,8 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
     }
     pending?.let { decoded ->
         val next = decoded.valid
+        val merged = remember(rows, next) { dedupeJournalImport(rows, next) }
+        val totalDisputed = decoded.disputedCount + merged.disputed.size
         val invalidNote = if (decoded.invalid.isNotEmpty()) {
             val badLines = decoded.invalid.take(8).joinToString(", ") { "#${it.line}" } + if (decoded.invalid.size > 8) "…" else ""
             "\n\n" + String.format(
@@ -328,9 +336,24 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
                 decoded.fieldConflicts.size,
             )
         } else ""
-        AlertDialog(onDismissRequest={pending=null},title={Text(tr("Заменить журнал?", "Replace the logbook?"))},
-            text={Text(tr("Сейчас записей · ", "Entries now · ")+rows.size+tr(". В копии · ", ". In the backup · ")+next.size+tr(". Планы · ", ". Plans · ")+rows.count { it.planned==true }+" → "+next.count { it.planned==true }+tr(". Отслеживание планов обновится.", ". Tracking of plans will be updated.")+conflictNote+invalidNote)},
-            confirmButton={TextButton(enabled=!blocked,onClick={pending=null;restore(next)}, shape = MaterialTheme.shapes.small){Text(tr("Заменить", "Replace"))}},
+        val disputedNote = if (totalDisputed > 0) {
+            "\n\n" + String.format(
+                tr("Пропущено спорных совпадений (разные номера или время): %1\$d.", "Disputed matches skipped (different flight numbers or times): %1\$d."),
+                totalDisputed,
+            )
+        } else ""
+        AlertDialog(onDismissRequest={pending=null},title={Text(tr("Восстановить копию", "Restore backup"))},
+            text={Text(tr("Сейчас записей · ", "Entries now · ")+rows.size+tr(". В копии · ", ". In the backup · ")+next.size+tr(". Планы · ", ". Plans · ")+rows.count { it.planned==true }+" → "+next.count { it.planned==true }+tr(". Отслеживание планов обновится.", ". Tracking of plans will be updated.")+conflictNote+disputedNote+invalidNote)},
+            confirmButton={
+                Row {
+                    if (rows.isNotEmpty() && merged.added.isNotEmpty()) {
+                        TextButton(enabled=!blocked,onClick={pending=null;restore(rows + merged.added)}, shape = MaterialTheme.shapes.small){
+                            Text(tr("Объединить", "Merge") + " (+${merged.added.size})")
+                        }
+                    }
+                    TextButton(enabled=!blocked,onClick={pending=null;restore(next)}, shape = MaterialTheme.shapes.small){Text(tr("Заменить", "Replace"))}
+                }
+            },
             dismissButton={TextButton(onClick={pending=null}, shape = MaterialTheme.shapes.small){Text(tr("Отмена", "Cancel"))}})
     }
 }

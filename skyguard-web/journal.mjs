@@ -10,6 +10,23 @@ import {mirrorIosStorage,downloadOrShareFile} from './storage-io.mjs'
 import {canNativeShare,iosShare} from './ios-bridge.mjs'
 const route=r=>[r.day,r.from,r.to].join('/')
 const num=n=>String(n||'').replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
+function indexJournalByRoute(rows){
+  const map=new Map()
+  if(!Array.isArray(rows))return map
+  for(const r of rows){
+    if(!r)continue
+    const k=route(r)
+    let bucket=map.get(k)
+    if(!bucket){bucket=[];map.set(k,bucket)}
+    bucket.push(r)
+  }
+  return map
+}
+function isDisputedJournalMatch(a,b){
+  const numConflict=Boolean(a?.number&&b?.number&&num(a.number)!==num(b.number))
+  const clockConflict=Boolean(a?.clock&&b?.clock&&a.clock!==b.clock)
+  return numConflict||clockConflict
+}
 export const isPlannedJournalRow=r=>Boolean(typeof r?.future==='boolean'?r.future:r?.planned===true)
 export const journalArrivalClock=r=>String(r?.landing||r?.arrivalClock||'').trim()
 export function same(a,b){
@@ -642,11 +659,12 @@ export function setupJournal(catalog,flights,save,zone){
     $('restorePart').hidden=!undo
     $('restorePart').textContent=future?tr('Вернуть только планы','Restore plans only'):tr('Вернуть только историю','Restore history only')
     const group=saved.filter(r=>isPlannedJournalRow(r)===future)
+    const savedByRoute=indexJournalByRoute(saved)
     const candidates=flights().filter(f=>!f.demo&&(future?f.departure>Date.now():f.arrival<=Date.now())).map(f=>{
       const [day,clock]=wall(f.departure,ports()[f.from]?.[2]||'UTC').split('T')
       return {day,clock,from:f.from,to:f.to,number:f.number,minutes:Math.round((f.arrival-f.departure)/60000),future,imported:false,
         model:f.model||f.aircraftModel||'',registration:f.registration||'',airline:f.airline||''}
-    }).filter(row=>!saved.some(existing=>same(existing,row)))
+    }).filter(row=>!(savedByRoute.get(route(row))||[]).some(existing=>same(existing,row)))
     const period=$('period'),previous=period.value
     period.replaceChildren(new Option(tr('Все годы','All years'),''))
     for(const year of [...new Set(group.concat(candidates).map(r=>r.day.slice(0,4)))].sort().reverse())period.append(new Option(year,year))
@@ -875,14 +893,20 @@ export function setupJournal(catalog,flights,save,zone){
         }
       }
       const imported=decoded.rows
-      const {added,duplicatesTotal:dups}=dedupeJournalImport(saved,imported)
-      if(!added.length)return msg(tr('Новых перелётов в копии не найдено (всего строк: ','No new flights found in the backup (total rows: ')+imported.length+').')
+      const {added,duplicatesTotal:dups,disputed}=dedupeJournalImport(saved,imported)
+      if(!added.length){
+        if(disputed.length)return msg(uiFormat(tr('Новых однозначных перелётов не найдено. Спорных совпадений (разные номера или время): %1$d — проверьте их вручную.','No unambiguous new flights found. Disputed matches (different flight numbers or times): %1$d — review them manually.'),disputed.length))
+        return msg(tr('Новых перелётов в копии не найдено (всего строк: ','No new flights found in the backup (total rows: ')+imported.length+').')
+      }
       const pastCount=added.filter(r=>!isPlannedJournalRow(r)).length
       const futureCount=added.filter(r=>isPlannedJournalRow(r)).length
       const conflictNote=decoded.fieldConflicts?.length
         ?'\n'+uiFormat(tr('Смешанных записей со спором полей: %1$d (приоритет у planned/arrivalClock).','Mixed records with conflicting fields: %1$d (planned/arrivalClock kept).'),decoded.fieldConflicts.length)
         :''
-      if(!confirm(uiFormat(tr('Импорт из .skyobs\nНайдено перелётов: %1$s\nНовых: %2$s (прошлых: %3$s, будущих планов: %4$s)\nПропущено дублей: %5$s\n\nДобавить новые записи в журнал?','Import from .skyobs\nFlights found: %1$s\nNew: %2$s (past: %3$s, upcoming plans: %4$s)\nDuplicates skipped: %5$s\n\nAdd the new entries to the logbook?'),imported.length,added.length,pastCount,futureCount,dups)+conflictNote))return msg(tr('Импорт .skyobs отменён.','The .skyobs import was cancelled.'))
+      const disputedNote=disputed.length
+        ?'\n'+uiFormat(tr('Пропущено спорных совпадений (разные номера или время): %1$d.','Disputed matches skipped (different flight numbers or times): %1$d.'),disputed.length)
+        :''
+      if(!confirm(uiFormat(tr('Импорт из .skyobs\nНайдено перелётов: %1$s\nНовых: %2$s (прошлых: %3$s, будущих планов: %4$s)\nПропущено дублей: %5$s\n\nДобавить новые записи в журнал?','Import from .skyobs\nFlights found: %1$s\nNew: %2$s (past: %3$s, upcoming plans: %4$s)\nDuplicates skipped: %5$s\n\nAdd the new entries to the logbook?'),imported.length,added.length,pastCount,futureCount,dups)+conflictNote+disputedNote))return msg(tr('Импорт .skyobs отменён.','The .skyobs import was cancelled.'))
       const syncPlans=futureCount>0&&confirm(uiFormat(tr('Добавить будущие планы (%1$d) в локальный список отслеживания? Внешние и платные запросы при импорте не выполняются.','Add upcoming plans (%1$d) to local tracking? No external or paid API requests are made during import.'),futureCount))
       if(!commit([...saved,...added],true,syncPlans))return
       msg(uiFormat(tr('✓ Импортировано из .skyobs: +%1$s (прошлых: %2$s, будущих: %3$s, дублей: %4$s).','✓ Imported from .skyobs: +%1$s (past: %2$s, upcoming: %3$s, duplicates: %4$s).'),added.length,pastCount,futureCount,dups))
@@ -895,9 +919,10 @@ export function setupJournal(catalog,flights,save,zone){
     }
   }
   const decisions=new Map()
+  const inOtherSection=(savedByRoute,r)=>(savedByRoute.get(route(r))||[]).some(x=>isPlannedJournalRow(x)!==isPlannedJournalRow(r)&&same(x,r))
   function calculate(){
-    const selected=preview.rows.filter(r=>!excluded.has(r))
-      .filter(r=>!saved.some(x=>x.future!==r.future&&same(x,r)))
+    const savedByRoute=indexJournalByRoute(saved)
+    const selected=preview.rows.filter(r=>!excluded.has(r)&&!inOtherSection(savedByRoute,r))
     return choices.map((mode,i)=>reconcile(saved,selected,!!i,mode,decisions))
   }
   function summary(change){
@@ -912,7 +937,8 @@ export function setupJournal(catalog,flights,save,zone){
     $('operation').hidden=step===2||step===1&&valid!=='yes'
     $('choose').hidden=step===2||mode==='skip'
     const c=calculate()
-    const blank=mode==='replace'&&!preview.rows.some(r=>r.future===!!step&&!excluded.has(r)&&!saved.some(x=>x.future!==r.future&&same(x,r)))
+    const savedByRoute=indexJournalByRoute(saved)
+    const blank=mode==='replace'&&!preview.rows.some(r=>r.future===!!step&&!excluded.has(r)&&!inOtherSection(savedByRoute,r))
     if(step===2){
       $('choose').replaceChildren()
       const disputed=c.flatMap(x=>x.conflicts||[])
@@ -938,8 +964,9 @@ export function setupJournal(catalog,flights,save,zone){
   }
   function showStep(){
     const rows=preview.rows.filter(r=>r.future===!!step)
+    const savedByRoute=indexJournalByRoute(saved)
     text('step',step===2?tr('Подтверждение','Confirmation'):(step?tr('Будущие · ','Upcoming · '):tr('Прошлые · ','Past · '))+rows.length)
-    const other=preview.rows.filter(r=>saved.some(x=>x.future!==r.future&&same(x,r))).length
+    const other=preview.rows.filter(r=>inOtherSection(savedByRoute,r)).length
     const scope=step===2?preview.rows:rows
     const missing=[...new Set(scope.flatMap(r=>[r.from,r.to]).filter(k=>!ports()[k]))]
     const problems=Object.entries(preview.reasons).map(([k,v])=>k+' · '+v)
@@ -953,7 +980,7 @@ export function setupJournal(catalog,flights,save,zone){
     $('actual').hidden=step!==1
     $('operation').value='add';$('valid').value=''
     $('choose').replaceChildren()
-    const eligible=new Set(rows.filter(r=>!saved.some(x=>x.future!==r.future&&same(x,r))))
+    const eligible=new Set(rows.filter(r=>!inOtherSection(savedByRoute,r)))
     if(step<2)foldRows($('choose'),tr('Рейсы из файла','Flights from the file'),rows,(parent,r,updateLabel)=>{
       if(!eligible.has(r)){
         line(parent,'p',label(r)+tr(' · уже в другом разделе',' · already in the other section'))
@@ -1054,23 +1081,67 @@ export function exportCsv(rows){
 
 export function appendSelectedLegs(saved,picked){
   const result=[...saved]
-  for(const r of picked)if(!result.some(x=>same(x,r)))result.push(r)
+  const byRoute=indexJournalByRoute(result)
+  for(const r of picked){
+    if(!r)continue
+    const k=route(r)
+    let bucket=byRoute.get(k)
+    if(bucket&&bucket.some(x=>same(x,r)))continue
+    result.push(r)
+    if(bucket)bucket.push(r)
+    else byRoute.set(k,[r])
+  }
   return result
 }
 
-export function dedupeJournalImport(saved,imported){
+export function dedupeJournalImport(saved,imported,options={}){
   const existing=Array.isArray(saved)?saved:[]
   const incoming=Array.isArray(imported)?imported:[]
+  const sameFn=typeof options?.sameFn==='function'?options.sameFn:same
+  const existingByRoute=indexJournalByRoute(existing)
   const added=[]
+  const addedByRoute=new Map()
+  const disputed=[]
   let duplicatesExisting=0
   let duplicatesInBatch=0
   for(const row of incoming){
     if(!row)continue
-    if(existing.some(ex=>same(ex,row))){duplicatesExisting++;continue}
-    if(added.some(seen=>same(seen,row))){duplicatesInBatch++;continue}
+    const k=route(row)
+    const exBucket=existingByRoute.get(k)
+    if(exBucket){
+      const exMatches=exBucket.filter(ex=>sameFn(ex,row))
+      if(exMatches.length){
+        if(exMatches.length>1||exMatches.some(ex=>isDisputedJournalMatch(ex,row))){
+          disputed.push({row,candidates:exMatches,source:'existing'})
+        }else{
+          duplicatesExisting++
+        }
+        continue
+      }
+    }
+    const addBucket=addedByRoute.get(k)
+    if(addBucket){
+      const batchMatches=addBucket.filter(seen=>sameFn(seen,row))
+      if(batchMatches.length){
+        if(batchMatches.length>1||batchMatches.some(seen=>isDisputedJournalMatch(seen,row))){
+          disputed.push({row,candidates:batchMatches,source:'batch'})
+        }else{
+          duplicatesInBatch++
+        }
+        continue
+      }
+    }
     added.push(row)
+    if(addBucket)addBucket.push(row)
+    else addedByRoute.set(k,[row])
   }
-  return {added,duplicatesExisting,duplicatesInBatch,duplicatesTotal:duplicatesExisting+duplicatesInBatch}
+  return {
+    added,
+    duplicatesExisting,
+    duplicatesInBatch,
+    duplicatesTotal:duplicatesExisting+duplicatesInBatch,
+    disputed,
+  }
 }
 
 export function commitJournalRows({storage=globalThis.localStorage,key='skyobs.journal.v1',saved=[],next=[],batch=false,cards=null,saveCards=null,onMirror=null}){

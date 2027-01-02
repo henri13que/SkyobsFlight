@@ -262,4 +262,60 @@ class JournalUpdateTest {
         val emptyJsonErr = runCatching { JournalBackup.decodeDetailed(encryptRaw("[]"), password) }.exceptionOrNull()!!
         assertEquals("data", JournalBackup.classifyDecodeError(emptyJsonErr))
     }
+
+    @Test fun e01AndE09IndexedDedupeDisputedMatchesAnd5000Scaling() {
+        val past = JournalLeg("2026-12-31", "JFK", "IST", "TK2", "20:00", 600, planned = false)
+
+        // 1. E01: intra-batch exact duplicate (even with different optional model) collapses to 1
+        val batchDup = dedupeJournalImport(emptyList(), listOf(past, past.copy(model = "B77W")))
+        assertEquals(1, batchDup.added.size)
+        assertEquals(1, batchDup.duplicatesInBatch)
+        assertTrue(batchDup.disputed.isEmpty())
+
+        // 2. E01: two real flights on same route & day with different numbers and clocks are BOTH kept
+        val morning = JournalLeg("2027-01-15", "IST", "JFK", "TK1", "08:30", 600, planned = false)
+        val evening = JournalLeg("2027-01-15", "IST", "JFK", "TK11", "19:15", 600, planned = false)
+        val twoFlights = dedupeJournalImport(emptyList(), listOf(morning, evening))
+        assertEquals(2, twoFlights.added.size)
+        assertEquals(0, twoFlights.duplicatesTotal)
+        assertTrue(twoFlights.disputed.isEmpty())
+
+        // 3. E01: disputed matches (conflicting flight number at same clock, conflicting clock for same number, ambiguous blank clock)
+        val diffNumSameClock = JournalLeg("2027-01-15", "IST", "JFK", "TK99", "08:30", 600, planned = false)
+        val sameNumDiffClock = JournalLeg("2027-01-15", "IST", "JFK", "TK1", "12:00", 600, planned = false)
+        val ambiguousNoClock = JournalLeg("2027-01-15", "IST", "JFK", "", null, 600, planned = false)
+        val disp = dedupeJournalImport(listOf(morning, evening), listOf(diffNumSameClock, sameNumDiffClock, ambiguousNoClock))
+        assertTrue(disp.added.isEmpty())
+        assertEquals(0, disp.duplicatesTotal)
+        assertEquals(3, disp.disputed.size)
+
+        // 4. E01: JournalBackup.decodeDetailed uses route-indexed alsoMatches dedupe and reports disputedCount
+        val password = "wave-e-e01-android-2027"
+        val encodedWithDupAndDispute = JournalBackup.encode(
+            listOf(morning, morning.copy(model = "A359"), evening, diffNumSameClock),
+            password,
+        )
+        val det = JournalBackup.decodeDetailed(encodedWithDupAndDispute, password)
+        assertEquals(2, det.valid.size)
+        assertEquals(1, det.duplicatesSkipped)
+        assertEquals(1, det.disputedCount)
+
+        // 5. E09: deterministic O(N) comparison counter across 500, 1000, 2500, 5000 unique dates
+        val baseDate = LocalDate.of(2010, 1, 1)
+        for (n in listOf(500, 1000, 2500, 5000)) {
+            val rows = List(n) { i ->
+                JournalLeg(baseDate.plusDays(i.toLong()).toString(), "JFK", "IST", "TK2", "20:00", 600, planned = false)
+            }
+            var freshChecks = 0
+            val fresh = dedupeJournalImport(emptyList(), rows) { a, b -> freshChecks++; a.alsoMatches(b) }
+            assertEquals(n, fresh.added.size)
+            assertEquals(0, freshChecks)
+
+            var repeatChecks = 0
+            val repeat = dedupeJournalImport(rows, rows) { a, b -> repeatChecks++; a.alsoMatches(b) }
+            assertEquals(0, repeat.added.size)
+            assertEquals(n, repeat.duplicatesExisting)
+            assertEquals(n, repeatChecks)
+        }
+    }
 }

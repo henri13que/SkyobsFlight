@@ -40,6 +40,7 @@ import {
 } from './skyobs-backup.mjs'
 import {
   dedupeJournalImport,
+  appendSelectedLegs,
   commitJournalRows,
   migrateStoredJournalRows,
   isPlannedJournalRow,
@@ -1192,5 +1193,92 @@ test('Wave E (E05 + E06): safeFlightMinutes blocks NaN/concat/negative durations
       distinct.add(val)
     }
     assert.ok(distinct.size >= 7, `Too few distinct translations for "${en}"`)
+  }
+})
+
+// =========================================================================
+// Wave E — E01 + E09: O(N) route-indexed deduplication, exact vs disputed
+// match classification, and deterministic 500/1000/2500/5000 scaling
+// =========================================================================
+
+test('Wave E (E01 + E09): route-indexed dedupe separates exact vs disputed matches, keeps distinct same-day flights, and runs in strictly O(N) comparisons up to 5,000 rows', () => {
+  const ports = {
+    JFK: ['NY', '', 'UTC', 40.64, -73.78, '', 'US'],
+    IST: ['Istanbul', '', 'UTC', 41.26, 28.74, '', 'TR'],
+  }
+  const past = { day: '2026-12-31', clock: '20:00', number: 'TK2', from: 'JFK', to: 'IST', minutes: 600, future: false }
+
+  // 1. E01: intra-batch exact duplicate [past, past] never doubles statistics (8,027 km, NOT 16,054)
+  const batchDup = dedupeJournalImport([], [past, { ...past, model: 'B77W' }])
+  assert.equal(batchDup.added.length, 1)
+  assert.equal(batchDup.duplicatesInBatch, 1)
+  assert.equal(batchDup.disputed.length, 0)
+  assert.equal(totals(batchDup.added, ports).km, totals([past], ports).km)
+
+  // 2. E01: two real flights on the same route & day with different numbers and times are BOTH kept
+  const morning = { day: '2027-01-15', from: 'IST', to: 'JFK', clock: '08:30', number: 'TK1', minutes: 600, future: false }
+  const evening = { day: '2027-01-15', from: 'IST', to: 'JFK', clock: '19:15', number: 'TK11', minutes: 600, future: false }
+  const twoFlights = dedupeJournalImport([], [morning, evening])
+  assert.equal(twoFlights.added.length, 2)
+  assert.equal(twoFlights.duplicatesTotal, 0)
+  assert.equal(twoFlights.disputed.length, 0)
+
+  // 3. E01: disputed matches (same clock different number; same number different clock; blank-clock matching 2 flights)
+  const diffNumSameClock = { day: '2027-01-15', from: 'IST', to: 'JFK', clock: '08:30', number: 'TK99', minutes: 600, future: false }
+  const sameNumDiffClock = { day: '2027-01-15', from: 'IST', to: 'JFK', clock: '12:00', number: 'TK1', minutes: 600, future: false }
+  const ambiguousNoClock = { day: '2027-01-15', from: 'IST', to: 'JFK', clock: '', number: '', minutes: 600, future: false }
+  const disp = dedupeJournalImport([morning, evening], [diffNumSameClock, sameNumDiffClock, ambiguousNoClock])
+  assert.equal(disp.added.length, 0)
+  assert.equal(disp.duplicatesTotal, 0)
+  assert.equal(disp.disputed.length, 3)
+  assert.equal(disp.disputed[0].candidates.length, 1)
+  assert.equal(disp.disputed[2].candidates.length, 2)
+
+  // 4. E09: deterministic O(N) comparison counter across 500, 1000, 2500, 5000 distinct dates (NO flaky ms threshold)
+  const makeUniqueRows = n => Array.from({ length: n }, (_, i) => {
+    const d = new Date(Date.UTC(2010, 0, 1) + i * 86400000).toISOString().slice(0, 10)
+    return { day: d, from: 'JFK', to: 'IST', clock: '20:00', number: 'TK2', minutes: 600, future: false }
+  })
+  for (const n of [500, 1000, 2500, 5000]) {
+    const rows = makeUniqueRows(n)
+    let freshChecks = 0
+    const freshRes = dedupeJournalImport([], rows, { sameFn: (a, b) => { freshChecks++; return same(a, b) } })
+    assert.equal(freshRes.added.length, n)
+    assert.equal(freshChecks, 0, `Fresh ${n}-row unique-day import must do 0 pairwise same() checks (got ${freshChecks})`)
+
+    let repeatChecks = 0
+    const repRes = dedupeJournalImport(rows, rows, { sameFn: (a, b) => { repeatChecks++; return same(a, b) } })
+    assert.equal(repRes.added.length, 0)
+    assert.equal(repRes.duplicatesExisting, n)
+    assert.equal(repeatChecks, n, `Repeat ${n}-row unique-day import must be O(N) (${n} checks, got ${repeatChecks})`)
+  }
+
+  // 5. E09: appendSelectedLegs + commitJournalRows rollback cleanly on 5,000-row logbook
+  const big5k = makeUniqueRows(5000)
+  const extra1 = { day: '2035-06-01', from: 'JFK', to: 'IST', clock: '20:00', number: 'TK2', minutes: 600, future: false }
+  const appended = appendSelectedLegs(big5k, [big5k[0], extra1, extra1])
+  assert.equal(appended.length, 5001)
+
+  const mem = makeMemoryStorage({ 'skyobs-history-1': JSON.stringify(big5k.slice(0, 10)) })
+  const commitOk = commitJournalRows({ storage: mem, key: 'skyobs-history-1', saved: big5k.slice(0, 10), next: big5k, batch: true })
+  assert.equal(commitOk.ok, true)
+  assert.equal(JSON.parse(mem.getItem('skyobs-history-1')).length, 5000)
+  const undoSnap = JSON.parse(mem.getItem('skyobs-history-1-undo'))
+  const rollbackOk = commitJournalRows({ storage: mem, key: 'skyobs-history-1', saved: big5k, next: undoSnap.before, batch: false })
+  assert.equal(rollbackOk.ok, true)
+  assert.equal(JSON.parse(mem.getItem('skyobs-history-1')).length, 10)
+
+  // 6. All new PR #109 user strings localize cleanly across all 10 languages
+  const pr109Pairs = [
+    ['Новых однозначных перелётов не найдено. Спорных совпадений (разные номера или время): %1$d — проверьте их вручную.', 'No unambiguous new flights found. Disputed matches (different flight numbers or times): %1$d — review them manually.'],
+    ['Пропущено спорных совпадений (разные номера или время): %1$d.', 'Disputed matches skipped (different flight numbers or times): %1$d.'],
+  ]
+  for (const [ru, en] of pr109Pairs) {
+    for (const lang of ALL_10_LOCALES) {
+      const val = uiFormat(tr(ru, en, lang), 4)
+      assert.ok(val.includes('4') && !val.includes('%1$d'), `Broken placeholder in ${lang}`)
+      if (lang !== 'en') assert.notEqual(val, uiFormat(en, 4))
+      if (lang !== 'ru') assert.notEqual(val, uiFormat(ru, 4))
+    }
   }
 })
