@@ -559,7 +559,7 @@ class SkyGuardRepositoryTest {
             arrival = FlightEndpoint(iata = "ESB", scheduled = "2027-05-10T11:30:00+03:00", timeZoneId = "Europe/Istanbul"),
             status = FlightStatus.DIVERTED,
         )
-        val nonDivertedWrongDest = diverted.copy(status = FlightStatus.SCHEDULED)
+        val nonDivertedWrongDest = diverted.copy(status = FlightStatus.EXPECTED)
         assertNull(SkyGuardRepository.selectRefreshLeg(listOf(nonDivertedWrongDest), dayBase))
         assertEquals(diverted, SkyGuardRepository.selectRefreshLeg(listOf(diverted), dayBase))
 
