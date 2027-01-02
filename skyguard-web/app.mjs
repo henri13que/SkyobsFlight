@@ -66,12 +66,13 @@ import {identifyLegs,wall,instant,km,connection,connectionLabels,connectionDurat
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 import {isNativeIos,initIosNative,iosHaptic,iosShare,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission} from './ios-bridge.mjs'
+import {STORAGE_KEYS,writeLocalItem,storageErrorMessage} from './storage-io.mjs'
 const $=s=>document.querySelector(s)
 const fragment=new URLSearchParams(location.hash.slice(1))
 const standalone=document.documentElement.dataset.mode==='local'
 const snapshot=fragment.get('snapshot')
 const viewKey=fragment.has('snapshot')?(snapshot||'invalid'):(standalone?null:fragment.get('flight'))
-const store='skyguard-web-v1'
+const store=STORAGE_KEYS.FLIGHTS
 const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
 // Collect and translate the static page text before anything dynamic is rendered.
 document.title='SkyObs · '+tKey('nav.flights')
@@ -153,11 +154,10 @@ if(saveBlocked)notice(tr('Не удалось прочитать локальн�
 else if(storedFlights.damaged.length)notice(tr('Не удалось прочитать записей: ','Records that could not be read: ')+storedFlights.damaged.length+tr('. Остальные рейсы на месте. Скачать непрочитанное: «Настройки», «Данные и копии».','. Other flights are in place. To download the unread ones: Settings, Data and backups.'))
 function save(next,{requestPermission=true}={}){
   next=identifyLegs(next)
-  if(saveBlocked){notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
+  if(saveBlocked){notice(storageErrorMessage('corrupt'));return false}
   const json=JSON.stringify(next)
-  try{localStorage.setItem(store,json)}
-  catch {notice(tr('Хранилище недоступно. Изменения не сохранены.','Storage is not available. Changes were not saved.'));return false}
-  mirrorIosStorage(store,json)
+  const res=writeLocalItem(store,json)
+  if(!res.ok){notice(storageErrorMessage(res.reason));return false}
   rows=next
   if(isNativeIos())syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission})
   if(canPublish)for(const row of rows)syncPublication(clientRow(row),catalog,rows.map(clientRow))
@@ -2177,10 +2177,10 @@ const relabelJournal=viewKey?null:setupJournal(()=>catalog,()=>rows,save,zone)
 
 const PILOT_AIRPORTS=['SVO','DME','VKO','LED','AER','KZN','SVX','OVB','IST','DXB','JFK','LHR','CDG']
 const QUICK_SEARCH_PORTS=['SVO','LED','AER','DME','VKO','KZN','SVX','OVB','IST','DXB']
-const FAV_AIRPORTS_STORE='skyobs_fav_airports_v1'
+const FAV_AIRPORTS_STORE=STORAGE_KEYS.FAV_AIRPORTS
 let favAirports=new Set()
 try{const a=JSON.parse(localStorage.getItem(FAV_AIRPORTS_STORE)||'[]');if(Array.isArray(a))favAirports=new Set(a.filter(x=>typeof x==='string'))}catch{}
-function saveFavAirports(){try{localStorage.setItem(FAV_AIRPORTS_STORE,JSON.stringify([...favAirports]))}catch{}}
+function saveFavAirports(){writeLocalItem(FAV_AIRPORTS_STORE,JSON.stringify([...favAirports]))}
 let currentTab='flights',inlineSearchMode='number',inlineReqId=0
 
 const pageTitle=tab=>'SkyObs · '+tKey('nav.'+tab)
@@ -3128,6 +3128,7 @@ function setupSettingsHub(){
   }
   for(const [id] of hubMap)attachNav(id)
   if($('#dataHubBtn'))$('#dataHubBtn').onclick=openDataHub
+  window.addEventListener('skyobs-open-backup',()=>openDataHub())
   if($('#closeDataHub'))$('#closeDataHub').onclick=()=>dlg?.close()
   if($('#dhExportJournal'))$('#dhExportJournal').onclick=()=>{
     const src=$('#exportSkyobs')
@@ -3210,7 +3211,10 @@ window.skyobsApplyLang=(lang=getWebLang())=>{
   if($('#langSelect'))$('#langSelect').value=lang
   if(currentTab==='boards')renderBoards()
   if(currentTab==='wallet')renderWallet()
-  if(isNativeIos())syncIosReminders(rows,loadTripEvents(),lang,Date.now(),window,{requestPermission:false})
+  if(isNativeIos()){
+    mirrorIosStorage(STORAGE_KEYS.LANG,lang)
+    syncIosReminders(rows,loadTripEvents(),lang,Date.now(),window,{requestPermission:false})
+  }
 }
 if($('#langSelect'))$('#langSelect').onchange=e=>{
   const next=setWebLang(e.target.value)

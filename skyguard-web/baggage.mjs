@@ -1,8 +1,9 @@
 // Shared baggage decoding, carrier policy lookup and local baggage tag storage for Web Wallet.
 import { airlineByNumericCode } from './pass-enrich.mjs'
 import { readStored } from './model.mjs'
+import { STORAGE_KEYS, writeLocalItem } from './storage-io.mjs'
 
-export const BAGGAGE_STORAGE_KEY = 'skyobs.baggage.v1'
+export const BAGGAGE_STORAGE_KEY = STORAGE_KEYS.BAGGAGE
 
 export const BAGGAGE_KINDS = [
   ['checked', 'Сдаваемый'],
@@ -108,8 +109,12 @@ export function loadBaggageItems() {
   return readStored(BAGGAGE_STORAGE_KEY, normalizeBaggageItem).rows
 }
 
-export function saveBaggageItems(items) {
+export function saveBaggageItemsResult(items) {
   const clean = (Array.isArray(items) ? items : []).map(normalizeBaggageItem).filter(Boolean)
-  try { localStorage.setItem(BAGGAGE_STORAGE_KEY, JSON.stringify(clean)) } catch {}
-  return clean
+  const res = writeLocalItem(BAGGAGE_STORAGE_KEY, JSON.stringify(clean))
+  return { ok: res.ok, items: res.ok ? clean : loadBaggageItems(), reason: res.reason, error: res.error }
+}
+
+export function saveBaggageItems(items) {
+  return saveBaggageItemsResult(items).items
 }

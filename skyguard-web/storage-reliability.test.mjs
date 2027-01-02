@@ -1,0 +1,354 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  STORAGE_KEYS,
+  IOS_MIRROR_KEYS,
+  IOS_HYDRATED_SENTINEL,
+  MAX_PREF_MIRROR_BYTES,
+  classifyStorageError,
+  storageErrorMessage,
+  readLocalJson,
+  writeLocalItem,
+  removeLocalItem,
+  mirrorIosStorage,
+  restoreIosMirroredStorage,
+  syncAllIosStorageToPreferences,
+} from './storage-io.mjs'
+import {
+  TRIP_EVENTS_STORAGE_KEY,
+  loadTripEvents,
+  upsertTripEvent,
+  upsertTripEventResult,
+  removeTripEventResult,
+  mergeTripEventsFromBackup,
+  mergeTripEventsFromBackupResult,
+  saveTripDoc,
+  getTripDoc,
+  deleteTripDoc,
+} from './trip-events.mjs'
+import {
+  PASS_STORE,
+  loadPasses,
+  savePasses,
+  restorePassesFromBackup,
+  restorePassesFromBackupResult,
+} from './wallet.mjs'
+import {
+  BAGGAGE_STORAGE_KEY,
+  loadBaggageItems,
+  saveBaggageItems,
+  saveBaggageItemsResult,
+} from './baggage.mjs'
+import { initIosNative } from './ios-bridge.mjs'
+import { tr } from './i18n.mjs'
+
+const ALL_10_LOCALES = ['ru', 'en', 'de', 'es', 'hr', 'bs', 'sr', 'sr-Latn', 'cnr-Latn', 'cnr-Cyrl']
+
+function makeMemoryStorage({ failSet = null, failGet = null } = {}) {
+  const map = new Map()
+  return {
+    _map: map,
+    getItem(k) {
+      if (failGet) failGet(k)
+      return map.has(k) ? map.get(k) : null
+    },
+    setItem(k, v) {
+      if (failSet) failSet(k, v)
+      map.set(String(k), String(v))
+    },
+    removeItem(k) {
+      map.delete(String(k))
+    },
+    clear() {
+      map.clear()
+    },
+  }
+}
+
+function makeIosEnv({ localStorage, prefsMap = new Map(), fsMap = new Map() } = {}) {
+  const ls = localStorage || makeMemoryStorage()
+  const listeners = new Map()
+  const doc = { documentElement: { dataset: { platform: 'ios', theme: 'light', shape: 'soft' } } }
+  const win = {
+    localStorage: ls,
+    dispatchEvent() {},
+    Capacitor: {
+      isNativePlatform: () => true,
+      Plugins: {
+        Preferences: {
+          async get({ key }) {
+            return { value: prefsMap.has(key) ? prefsMap.get(key) : null }
+          },
+          async set({ key, value }) {
+            prefsMap.set(key, String(value))
+          },
+          async remove({ key }) {
+            prefsMap.delete(key)
+          },
+        },
+        Filesystem: {
+          async writeFile({ path, data }) {
+            fsMap.set(path, String(data))
+          },
+          async rename({ from, to }) {
+            if (!fsMap.has(from)) throw Error('ENOENT')
+            fsMap.set(to, fsMap.get(from))
+            fsMap.delete(from)
+          },
+          async readFile({ path }) {
+            if (!fsMap.has(path)) throw Error('ENOENT')
+            return { data: fsMap.get(path) }
+          },
+          async deleteFile({ path }) {
+            fsMap.delete(path)
+          },
+        },
+        App: {
+          addListener(evt, cb) {
+            listeners.set(evt, cb)
+          },
+        },
+        StatusBar: { async setStyle() {} },
+        SplashScreen: { async hide() {} },
+      },
+    },
+  }
+  return { doc, win, ls, prefsMap, fsMap, listeners }
+}
+
+test('iOS storage mirror uses canonical keys, restores after WebView wipe, migrates legacy key, and never resurrects deleted items', async () => {
+  assert.equal(TRIP_EVENTS_STORAGE_KEY, 'skyobs.tripEvents.v1')
+  assert.equal(TRIP_EVENTS_STORAGE_KEY, STORAGE_KEYS.TRIP_EVENTS)
+  assert.equal(PASS_STORE, STORAGE_KEYS.PASSES)
+  assert.equal(BAGGAGE_STORAGE_KEY, STORAGE_KEYS.BAGGAGE)
+  for (const key of [
+    'skyguard-web-v1',
+    'skyobs-history-1',
+    'skyobs_passes_v1',
+    'skyobs.tripEvents.v1',
+    'skyobs.baggage.v1',
+    'skyobs.tickets.v1',
+    'skyobs.travelWallet.v1',
+    'skyobs.loungeCards.v1',
+    'skyobs.guestPasses.v1',
+    'skyobs.tripGroups.v1',
+    'skyobs_fav_airports_v1',
+    'skyobs_docs_profile_v1',
+    'skyobs.lang.v1',
+    'skyobs-theme',
+    'skyobs-shape',
+    'skyobs-modules-v1',
+    'skyobs.disabledSources.v1',
+    'skyobs.skylink.budget.v1',
+    'skyobs.vfmcp.budget.v1',
+    'skyobs.ios.reminders.v1',
+  ]) {
+    assert.ok(IOS_MIRROR_KEYS.includes(key), `Missing mirror key: ${key}`)
+  }
+
+  const prevWin = globalThis.window
+  const prevDoc = globalThis.document
+  const prevLs = globalThis.localStorage
+  try {
+    // 1. Cold start after WebView wipe with legacy skyobs_trip_events_v1 + full user datasets in Preferences
+    const prefsMap = new Map([
+      ['skyguard-web-v1', JSON.stringify([{ number: 'TK410', from: 'VKO', to: 'IST' }])],
+      ['skyobs_trip_events_v1', JSON.stringify([{ id: 'h1', kind: 'hotel', title: 'Legacy Hotel', startDate: '2027-06-01' }])],
+      ['skyobs_passes_v1', JSON.stringify([{ id: 'p1', number: 'TK410' }])],
+      ['skyobs.baggage.v1', JSON.stringify([{ id: 'b1', passId: 'p1', label: 'Red Case' }])],
+      ['skyobs.tickets.v1', JSON.stringify([{ id: 't1', flightNumber: 'TK410' }])],
+      ['skyobs.loungeCards.v1', JSON.stringify([{ id: 'l1', service: 'Priority Pass' }])],
+      ['skyobs.travelWallet.v1', JSON.stringify([{ id: 'tw1', title: 'Insurance' }])],
+      ['skyobs.lang.v1', 'sr-Latn'],
+    ])
+    const env = makeIosEnv({ prefsMap })
+    globalThis.window = env.win
+    globalThis.document = env.doc
+    globalThis.localStorage = env.ls
+
+    let restoredCbCalled = false
+    await initIosNative({ onRestored: () => { restoredCbCalled = true } }, env.doc, env.win)
+    assert.equal(restoredCbCalled, true)
+    assert.equal(env.ls.getItem(IOS_HYDRATED_SENTINEL), '1')
+    assert.ok(env.ls.getItem(TRIP_EVENTS_STORAGE_KEY)?.includes('Legacy Hotel'))
+    assert.equal(prefsMap.has('skyobs_trip_events_v1'), false, 'Legacy key should be cleaned up after migration')
+    assert.ok(prefsMap.get(TRIP_EVENTS_STORAGE_KEY)?.includes('Legacy Hotel'))
+    assert.equal(env.ls.getItem('skyobs.lang.v1'), 'sr-Latn')
+
+    // 2. Delete booking & verify it NEVER resurrects on next launch OR after a subsequent WebView wipe
+    const rmRes = removeTripEventResult('h1')
+    assert.equal(rmRes.ok, true)
+    assert.equal(loadTripEvents().length, 0)
+    await new Promise(r => setTimeout(r, 10))
+    assert.equal(prefsMap.get(TRIP_EVENTS_STORAGE_KEY), '[]')
+
+    // Also delete a key explicitly via removeLocalItem and verify Preferences removes it
+    removeLocalItem(STORAGE_KEYS.LOUNGE_CARDS, env.ls, env.win)
+    await new Promise(r => setTimeout(r, 10))
+    assert.equal(prefsMap.has(STORAGE_KEYS.LOUNGE_CARDS), false)
+
+    // Simulate intact relaunch with stale Preferences entry trying to resurrect deleted key
+    prefsMap.set(STORAGE_KEYS.LOUNGE_CARDS, JSON.stringify([{ id: 'ghost', service: 'Ghost Lounge' }]))
+    const recIntact = await restoreIosMirroredStorage(env.doc, env.win)
+    assert.equal(recIntact.restored, false)
+    assert.equal(env.ls.getItem(STORAGE_KEYS.LOUNGE_CARDS), null, 'Intact WebView must NEVER resurrect deleted key')
+
+    // Sync to Preferences on backgrounding clears stale Preferences copy
+    await syncAllIosStorageToPreferences(env.win, env.doc)
+    assert.equal(prefsMap.has(STORAGE_KEYS.LOUNGE_CARDS), false)
+
+    // Simulate full WebView eviction AFTER deletion: h1 and lounge card stay deleted, baggage & passes recover
+    env.ls.clear()
+    const recAfterWipe = await restoreIosMirroredStorage(env.doc, env.win)
+    assert.equal(recAfterWipe.restored, true)
+    assert.equal(loadTripEvents().length, 0, 'Deleted booking must NOT resurrect after WebView wipe')
+    assert.equal(env.ls.getItem(STORAGE_KEYS.LOUNGE_CARDS), null, 'Deleted lounge cards must NOT resurrect')
+    assert.ok(env.ls.getItem(BAGGAGE_STORAGE_KEY)?.includes('Red Case'))
+
+    // 3. Oversized payload (>512 KB) is rejected from Preferences
+    const huge = 'x'.repeat(MAX_PREF_MIRROR_BYTES + 10)
+    assert.equal(mirrorIosStorage(STORAGE_KEYS.FLIGHTS, huge, env.win), false)
+
+    // 4. Binary PDF attachment mirrors to Capacitor Filesystem Directory.Data, NEVER Preferences!
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x25, 0x45, 0x4f, 0x46])
+    const savedDoc = await saveTripDoc('ev-pdf-1', pdfBytes, 'voucher.pdf', 'application/pdf')
+    assert.equal(savedDoc, true)
+    assert.equal([...prefsMap.keys()].some(k => k.includes('ev-pdf-1') || k.includes('doc')), false)
+    assert.ok(env.fsMap.has('skyobs-trip-docs/ev-pdf-1.bin'))
+    const restoredDoc = await getTripDoc('ev-pdf-1')
+    assert.ok(restoredDoc)
+    assert.equal(restoredDoc.name, 'voucher.pdf')
+    assert.equal(restoredDoc.mime, 'application/pdf')
+    await deleteTripDoc('ev-pdf-1')
+    assert.equal(env.fsMap.has('skyobs-trip-docs/ev-pdf-1.bin'), false)
+  } finally {
+    globalThis.window = prevWin
+    globalThis.document = prevDoc
+    globalThis.localStorage = prevLs
+  }
+})
+
+test('Web persistence never reports false success on QuotaExceededError, SecurityError, unavailable storage, or corrupt JSON', async () => {
+  const prevLs = globalThis.localStorage
+  const prevWin = globalThis.window
+  const prevDoc = globalThis.document
+  try {
+    globalThis.window = undefined
+    globalThis.document = undefined
+
+    const quotaErr = () => {
+      const e = new Error('Storage quota exceeded')
+      e.name = 'QuotaExceededError'
+      return e
+    }
+    const secErr = () => {
+      const e = new Error('Access denied')
+      e.name = 'SecurityError'
+      return e
+    }
+
+    assert.equal(classifyStorageError(quotaErr()), 'quota')
+    assert.equal(classifyStorageError(secErr()), 'security')
+    assert.equal(classifyStorageError(new SyntaxError('Unexpected token')), 'corrupt')
+
+    // 1. QuotaExceededError on upsertTripEvent, mergeTripEventsFromBackup, restorePassesFromBackup, saveBaggageItems
+    let shouldFail = true
+    const ls = makeMemoryStorage({
+      failSet: () => { if (shouldFail) throw quotaErr() },
+    })
+    globalThis.localStorage = ls
+
+    const upRes = upsertTripEventResult({ id: 'h-q1', kind: 'hotel', title: 'Grand Hotel', startDate: '2027-07-01' })
+    assert.equal(upRes.ok, false)
+    assert.equal(upRes.reason, 'quota')
+    assert.equal(upRes.items.length, 0)
+    assert.equal(upsertTripEvent({ id: 'h-q1', kind: 'hotel', title: 'Grand Hotel', startDate: '2027-07-01' }).length, 0)
+    assert.equal(loadTripEvents().length, 0)
+
+    const impRes = mergeTripEventsFromBackupResult([{ id: 'h-q2', kind: 'hotel', title: 'Backup Hotel', startDate: '2027-07-02' }])
+    assert.equal(impRes.ok, false)
+    assert.equal(impRes.added, 0)
+    assert.equal(impRes.reason, 'quota')
+    assert.equal(mergeTripEventsFromBackup([{ id: 'h-q2', kind: 'hotel', title: 'Backup Hotel', startDate: '2027-07-02' }]), 0)
+
+    const passWire = [{ id: 'p-q1', raw: 'M1DOE/JOHN            EABC123 SVOISTTK 0410 182Y012A0001 100', number: 'TK410', from: 'SVO', to: 'IST', date: '2027-07-01' }]
+    const pRes = restorePassesFromBackupResult(passWire)
+    assert.equal(pRes.ok, false)
+    assert.equal(pRes.count, 0)
+    assert.equal(pRes.reason, 'quota')
+    assert.equal(restorePassesFromBackup(passWire), 0)
+    assert.equal(loadPasses().length, 0)
+
+    const bagRes = saveBaggageItemsResult([{ id: 'b-q1', passId: 'p-q1', label: 'Carry-on' }])
+    assert.equal(bagRes.ok, false)
+    assert.equal(bagRes.reason, 'quota')
+    assert.equal(saveBaggageItems([{ id: 'b-q1', passId: 'p-q1', label: 'Carry-on' }]).length, 0)
+    assert.equal(loadBaggageItems().length, 0)
+
+    // 2. Retry after quota clears succeeds cleanly
+    shouldFail = false
+    const retryUp = upsertTripEventResult({ id: 'h-q1', kind: 'hotel', title: 'Grand Hotel', startDate: '2027-07-01' })
+    assert.equal(retryUp.ok, true)
+    assert.equal(loadTripEvents().length, 1)
+    assert.equal(restorePassesFromBackup(passWire), 1)
+    assert.equal(loadPasses().length, 1)
+
+    // 3. Failed delete preserves existing booking
+    shouldFail = true
+    const rmFail = removeTripEventResult('h-q1')
+    assert.equal(rmFail.ok, false)
+    assert.equal(rmFail.reason, 'quota')
+    assert.equal(loadTripEvents().length, 1)
+
+    // 4. Corrupt JSON read is explicitly distinguished
+    ls._map.set('corrupt-key', '{not valid json')
+    const badRead = readLocalJson('corrupt-key', [], ls)
+    assert.equal(badRead.ok, false)
+    assert.equal(badRead.reason, 'corrupt')
+    assert.deepEqual(badRead.value, [])
+
+    // 5. SecurityError & unavailable localStorage
+    const secLs = makeMemoryStorage({ failSet: () => { throw secErr() }, failGet: () => { throw secErr() } })
+    const wSec = writeLocalItem('k', 'v', secLs)
+    assert.equal(wSec.ok, false)
+    assert.equal(wSec.reason, 'security')
+    const rSec = readLocalJson('k', [], secLs)
+    assert.equal(rSec.ok, false)
+    assert.equal(rSec.reason, 'security')
+
+    globalThis.localStorage = null
+    assert.equal(savePasses([{ id: 'p-null' }]), false)
+    assert.equal(writeLocalItem('k', 'v', null).reason, 'unavailable')
+  } finally {
+    globalThis.localStorage = prevLs
+    globalThis.window = prevWin
+    globalThis.document = prevDoc
+  }
+})
+
+test('storage error messages and retry/backup actions are localized across all 10 languages', () => {
+  const reasons = ['quota', 'security', 'corrupt', 'idb', 'write']
+  for (const reason of reasons) {
+    const en = storageErrorMessage(reason, 'en')
+    const ru = storageErrorMessage(reason, 'ru')
+    assert.notEqual(en, ru)
+    for (const lang of ALL_10_LOCALES) {
+      const rendered = storageErrorMessage(reason, lang)
+      assert.ok(rendered && rendered.length > 8, `Empty storage error for ${reason}/${lang}`)
+      if (lang !== 'en') {
+        assert.notEqual(rendered, en, `Untranslated English fallback for ${reason}/${lang}: ${rendered}`)
+      }
+    }
+  }
+  const retryEn = tr('Повторить', 'Retry', 'en')
+  const backupEn = tr('Создать резервную копию', 'Create backup', 'en')
+  for (const lang of ALL_10_LOCALES) {
+    const r = tr('Повторить', 'Retry', lang)
+    const b = tr('Создать резервную копию', 'Create backup', lang)
+    assert.ok(r && b)
+    if (lang !== 'en') {
+      assert.notEqual(r, retryEn, `Untranslated Retry for ${lang}`)
+      assert.notEqual(b, backupEn, `Untranslated Create backup for ${lang}`)
+    }
+  }
+})

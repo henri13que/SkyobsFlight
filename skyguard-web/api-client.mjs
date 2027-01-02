@@ -4,6 +4,7 @@ import {personalRequest,personalVersion,requestFor,validKey,endpointNames,MCP_CA
 import {flight} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
 import {defaultTransportMode} from './ios-bridge.mjs'
+import {mirrorIosStorage} from './storage-io.mjs'
 
 export const providerLabels={skylink:'SkyLink',oag:'OAG Flight Info',rapid:'AeroDataBox',get yandex(){return tr('Яндекс Расписания','Yandex Schedules')},sky:'OpenSky',adsb:'ADSB.lol',variflight:'VariFlight API',variflight_mcp:'VariFlight MCP'}
 const viaLabel=mode=>mode==='direct'?tr('напрямую','directly'):tr('через SkyObs','via SkyObs')
@@ -73,7 +74,9 @@ export function skyLinkBudget(now=Date.now(),store=globalThis.localStorage){
 }
 function writeLinkBudget(b,store){
   if(!store)throw Error('storage')
-  store.setItem(linkQuotaKey,JSON.stringify(b))
+  const json=JSON.stringify(b)
+  store.setItem(linkQuotaKey,json)
+  if(store===globalThis.localStorage)mirrorIosStorage(linkQuotaKey,json)
   globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
 }
 function linkLock(action){
@@ -156,7 +159,9 @@ export function setVfMcpBudget(limit,used,now=Date.now(),store=globalThis.localS
   if(!Number.isSafeInteger(limit)||limit<1||limit>9999999||!Number.isSafeInteger(used)||used<0)throw Error('budget')
   if(!store)throw Error('storage')
   const b=vfMcpBudget(now,store)
-  store.setItem(vfQuotaKey,JSON.stringify({...b,limit,used,start:b.start??(used?now:null)}))
+  const json=JSON.stringify({...b,limit,used,start:b.start??(used?now:null)})
+  store.setItem(vfQuotaKey,json)
+  if(store===globalThis.localStorage)mirrorIosStorage(vfQuotaKey,json)
   globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
 }
 function createMemoryStore(){
@@ -182,7 +187,9 @@ async function reserveVfMcpCall(clock,store,{allowUnmeteredManual=false,hasExpli
       if(raw!=null)JSON.parse(raw)
       const now=clock(),b=vfMcpBudget(now,target)
       if(b.used>=b.limit)return {ok:false,reserved:false,storageError:false}
-      target.setItem(vfQuotaKey,JSON.stringify({...b,start:b.start??now,used:b.used+1}))
+      const json=JSON.stringify({...b,start:b.start??now,used:b.used+1})
+      target.setItem(vfQuotaKey,json)
+      if(target===globalThis.localStorage)mirrorIosStorage(vfQuotaKey,json)
       globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
       return {ok:true,reserved:true,storageError:false}
     }catch{
@@ -196,7 +203,9 @@ async function refundVfMcpCall(clock,store,{hasExplicitStore=false}={}){
       const target=resolveVfStore(store,hasExplicitStore)
       if(!target||typeof target.getItem!=='function'||typeof target.setItem!=='function')return
       const now=clock(),b=vfMcpBudget(now,target)
-      target.setItem(vfQuotaKey,JSON.stringify({...b,used:Math.max(0,b.used-1)}))
+      const json=JSON.stringify({...b,used:Math.max(0,b.used-1)})
+      target.setItem(vfQuotaKey,json)
+      if(target===globalThis.localStorage)mirrorIosStorage(vfQuotaKey,json)
       globalThis.window?.dispatchEvent(new Event('skyobs-budget'))
     }catch{}
   })

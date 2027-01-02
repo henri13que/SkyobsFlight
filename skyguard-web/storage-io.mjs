@@ -1,0 +1,380 @@
+// Unified localStorage reliability, error classification, and iOS Capacitor storage mirroring.
+// Zero circular imports with app/wallet/trip-events/ios-bridge.
+// Binary attachments NEVER go into Preferences (UserDefaults); they mirror via Capacitor Filesystem Directory.Data.
+import { tr, getWebLang } from './i18n.mjs'
+
+export const STORAGE_KEYS = Object.freeze({
+  FLIGHTS: 'skyguard-web-v1',
+  HISTORY: 'skyobs-history-1',
+  PASSES: 'skyobs_passes_v1',
+  TRIP_EVENTS: 'skyobs.tripEvents.v1',
+  BAGGAGE: 'skyobs.baggage.v1',
+  TICKETS: 'skyobs.tickets.v1',
+  TRAVEL_WALLET: 'skyobs.travelWallet.v1',
+  LOUNGE_CARDS: 'skyobs.loungeCards.v1',
+  GUEST_PASSES: 'skyobs.guestPasses.v1',
+  TRIP_GROUPS: 'skyobs.tripGroups.v1',
+  FAV_AIRPORTS: 'skyobs_fav_airports_v1',
+  DOCS_PROFILE: 'skyobs_docs_profile_v1',
+  LANG: 'skyobs.lang.v1',
+  THEME: 'skyobs-theme',
+  SHAPE: 'skyobs-shape',
+  MODULES: 'skyobs-modules-v1',
+  DISABLED_SOURCES: 'skyobs.disabledSources.v1',
+  SKYLINK_BUDGET: 'skyobs.skylink.budget.v1',
+  VFMCP_BUDGET: 'skyobs.vfmcp.budget.v1',
+  IOS_REMINDERS: 'skyobs.ios.reminders.v1',
+  // API keys remain temporarily in Preferences mirror until PR 7 migrates them to Apple Keychain.
+  API_KEYS: 'skyobs_keys_v1',
+})
+
+export const IOS_MIRROR_KEYS = Object.freeze(Object.values(STORAGE_KEYS))
+export const IOS_LEGACY_KEY_MAP = Object.freeze({
+  skyobs_trip_events_v1: STORAGE_KEYS.TRIP_EVENTS,
+})
+export const IOS_HYDRATED_SENTINEL = 'skyobs.ios.hydrated.v1'
+export const MAX_PREF_MIRROR_BYTES = 512 * 1024
+const IOS_DOCS_DIR = 'skyobs-trip-docs'
+
+export function isNativeIos(doc = globalThis.document, win = globalThis.window) {
+  return Boolean(doc?.documentElement?.dataset?.platform === 'ios' || win?.Capacitor?.isNativePlatform?.())
+}
+
+function capPlugins(win = globalThis.window) {
+  return win?.Capacitor?.Plugins || null
+}
+
+export function classifyStorageError(err) {
+  if (!err) return 'write'
+  const name = String(err.name || '')
+  const msg = String(err.message || '')
+  const code = Number(err.code)
+  if (
+    name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    code === 22 ||
+    code === 1014 ||
+    /quota|storage.*full|disk.*full|exceeded/i.test(msg)
+  ) {
+    return 'quota'
+  }
+  if (name === 'SecurityError' || /security|denied|blocked|access.*localStorage/i.test(msg)) {
+    return 'security'
+  }
+  if (name === 'SyntaxError' || /json|unexpected token|corrupt/i.test(msg)) {
+    return 'corrupt'
+  }
+  if (/unavailable|not available/i.test(msg)) {
+    return 'unavailable'
+  }
+  return 'write'
+}
+
+export function storageErrorMessage(reason, lang = getWebLang()) {
+  switch (reason) {
+    case 'quota':
+      return tr(
+        'Недостаточно места на устройстве. Данные не изменены.',
+        'Not enough storage space on this device. Data was not changed.',
+        lang,
+      )
+    case 'security':
+    case 'unavailable':
+      return tr(
+        'Хранилище недоступно. Данные не изменены.',
+        'Storage is unavailable. Data was not changed.',
+        lang,
+      )
+    case 'corrupt':
+      return tr(
+        'Сохранённые данные повреждены. Данные не изменены.',
+        'Saved data is corrupted. Data was not changed.',
+        lang,
+      )
+    case 'idb':
+      return tr(
+        'Не удалось сохранить вложение на устройстве.',
+        'Could not save the attachment on this device.',
+        lang,
+      )
+    default:
+      return tr(
+        'Не удалось сохранить изменения. Данные не изменены.',
+        'Could not save changes. Data was not changed.',
+        lang,
+      )
+  }
+}
+
+export function mirrorIosStorage(key, value, win = globalThis.window) {
+  if (!isNativeIos(globalThis.document, win) || !IOS_MIRROR_KEYS.includes(key)) return false
+  const prefs = capPlugins(win)?.Preferences
+  if (!prefs?.set) return false
+  try {
+    if (value == null) {
+      prefs.remove?.({ key })?.catch?.(() => {})
+      return true
+    }
+    const text = String(value)
+    // Never write oversized payloads or binary attachments into Preferences (UserDefaults).
+    if (text.length > MAX_PREF_MIRROR_BYTES) return false
+    prefs.set({ key, value: text })?.catch?.(() => {})
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function writeLocalItem(key, value, storage = globalThis.localStorage, win = globalThis.window) {
+  if (!storage || typeof storage.setItem !== 'function') {
+    return { ok: false, reason: 'unavailable', error: Error('Storage unavailable') }
+  }
+  const text = String(value)
+  try {
+    storage.setItem(key, text)
+  } catch (err) {
+    return { ok: false, reason: classifyStorageError(err), error: err }
+  }
+  try {
+    if (isNativeIos(globalThis.document, win) && key !== IOS_HYDRATED_SENTINEL) {
+      try { storage.setItem(IOS_HYDRATED_SENTINEL, '1') } catch {}
+      mirrorIosStorage(key, text, win)
+    }
+  } catch {}
+  return { ok: true, reason: null, error: null }
+}
+
+export function removeLocalItem(key, storage = globalThis.localStorage, win = globalThis.window) {
+  if (!storage || typeof storage.removeItem !== 'function') {
+    return { ok: false, reason: 'unavailable', error: Error('Storage unavailable') }
+  }
+  try {
+    storage.removeItem(key)
+  } catch (err) {
+    return { ok: false, reason: classifyStorageError(err), error: err }
+  }
+  try {
+    if (isNativeIos(globalThis.document, win) && key !== IOS_HYDRATED_SENTINEL) {
+      try { storage.setItem(IOS_HYDRATED_SENTINEL, '1') } catch {}
+      mirrorIosStorage(key, null, win)
+    }
+  } catch {}
+  return { ok: true, reason: null, error: null }
+}
+
+export function readLocalJson(key, fallback, storage = globalThis.localStorage) {
+  if (!storage || typeof storage.getItem !== 'function') {
+    return { ok: false, exists: false, value: fallback, reason: 'unavailable', error: Error('Storage unavailable') }
+  }
+  let raw
+  try {
+    raw = storage.getItem(key)
+  } catch (err) {
+    return { ok: false, exists: false, value: fallback, reason: classifyStorageError(err), error: err }
+  }
+  if (raw == null || raw === '') {
+    return { ok: true, exists: false, value: fallback, reason: null, error: null }
+  }
+  try {
+    return { ok: true, exists: true, value: JSON.parse(raw), reason: null, error: null }
+  } catch (err) {
+    return { ok: false, exists: true, value: fallback, reason: 'corrupt', error: err }
+  }
+}
+
+export async function syncAllIosStorageToPreferences(win = globalThis.window, doc = globalThis.document) {
+  if (!isNativeIos(doc, win)) return false
+  const prefs = capPlugins(win)?.Preferences
+  const ls = win?.localStorage
+  if (!prefs?.set || !ls) return false
+  for (const key of IOS_MIRROR_KEYS) {
+    try {
+      const val = ls.getItem(key)
+      if (val == null) {
+        await prefs.remove?.({ key })?.catch?.(() => {})
+      } else if (val.length <= MAX_PREF_MIRROR_BYTES) {
+        await prefs.set({ key, value: val })?.catch?.(() => {})
+      }
+    } catch {}
+  }
+  return true
+}
+
+/**
+ * Restore mirrored iOS Preferences back to WebView localStorage ONLY when WebView storage
+ * was cleared (evicted) or migrating legacy Build #6 keys.
+ * Guarantees:
+ * - Intact WebView storage is NEVER overwritten by stale Preferences.
+ * - Deleted records/keys are NEVER resurrected.
+ * - Legacy `skyobs_trip_events_v1` is migrated seamlessly into `skyobs.tripEvents.v1`.
+ */
+export async function restoreIosMirroredStorage(doc = globalThis.document, win = globalThis.window) {
+  if (!isNativeIos(doc, win)) return { restored: false, restoredKeys: [], migratedLegacy: false }
+  const prefs = capPlugins(win)?.Preferences
+  const ls = win?.localStorage
+  if (!prefs?.get || !ls) return { restored: false, restoredKeys: [], migratedLegacy: false }
+
+  let hydrated = false
+  let hasAnyLocal = false
+  try {
+    hydrated = ls.getItem(IOS_HYDRATED_SENTINEL) === '1'
+    hasAnyLocal = IOS_MIRROR_KEYS.some(k => ls.getItem(k) != null)
+  } catch {
+    return { restored: false, restoredKeys: [], migratedLegacy: false }
+  }
+
+  const restoredKeys = []
+  let migratedLegacy = false
+
+  // Case 1: WebView storage is already hydrated and intact — never overwrite or resurrect deleted items.
+  if (hydrated) {
+    // Still clean up any stray legacy key in Preferences if present.
+    for (const legacyKey of Object.keys(IOS_LEGACY_KEY_MAP)) {
+      try { await prefs.remove?.({ key: legacyKey })?.catch?.(() => {}) } catch {}
+    }
+    return { restored: false, restoredKeys, migratedLegacy: false }
+  }
+
+  // Case 2: Upgrade from pre-sentinel build where localStorage already has user data.
+  // Never overwrite existing keys; only migrate legacy `skyobs_trip_events_v1` if new key is absent.
+  if (hasAnyLocal) {
+    for (const [legacyKey, canonicalKey] of Object.entries(IOS_LEGACY_KEY_MAP)) {
+      try {
+        if (ls.getItem(canonicalKey) == null) {
+          const fromCanon = await prefs.get({ key: canonicalKey })
+          const fromLegacy = fromCanon?.value ? null : await prefs.get({ key: legacyKey })
+          const recovered = fromCanon?.value || fromLegacy?.value || null
+          if (recovered) {
+            ls.setItem(canonicalKey, recovered)
+            restoredKeys.push(canonicalKey)
+            if (fromLegacy?.value) {
+              migratedLegacy = true
+              await prefs.set?.({ key: canonicalKey, value: recovered })?.catch?.(() => {})
+            }
+          }
+        }
+        await prefs.remove?.({ key: legacyKey })?.catch?.(() => {})
+      } catch {}
+    }
+    await syncAllIosStorageToPreferences(win, doc)
+    try { ls.setItem(IOS_HYDRATED_SENTINEL, '1') } catch {}
+    return { restored: restoredKeys.length > 0, restoredKeys, migratedLegacy }
+  }
+
+  // Case 3: WebView localStorage is empty (cold start after iOS storage eviction or fresh install).
+  for (const key of IOS_MIRROR_KEYS) {
+    try {
+      let val = (await prefs.get({ key }))?.value ?? null
+      if (val == null) {
+        for (const [legacyKey, canonicalKey] of Object.entries(IOS_LEGACY_KEY_MAP)) {
+          if (canonicalKey === key) {
+            const legacyRes = await prefs.get({ key: legacyKey })
+            if (legacyRes?.value != null) {
+              val = legacyRes.value
+              migratedLegacy = true
+              await prefs.set?.({ key: canonicalKey, value: val })?.catch?.(() => {})
+              await prefs.remove?.({ key: legacyKey })?.catch?.(() => {})
+            }
+          }
+        }
+      }
+      if (val != null) {
+        ls.setItem(key, val)
+        restoredKeys.push(key)
+      }
+    } catch {}
+  }
+  try { ls.setItem(IOS_HYDRATED_SENTINEL, '1') } catch {}
+  return { restored: restoredKeys.length > 0, restoredKeys, migratedLegacy }
+}
+
+// --- iOS Filesystem mirror for IndexedDB offline booking attachments (Directory.Data, NEVER Preferences) ---
+function safeDocId(id) {
+  return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'doc'
+}
+
+function bytesToBase64(bytes) {
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(bin)
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(String(b64 || ''))
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+export async function mirrorIosTripDoc(id, bytesOrBlob, name, mime, win = globalThis.window) {
+  if (!isNativeIos(globalThis.document, win)) return false
+  const fs = capPlugins(win)?.Filesystem
+  if (!fs?.writeFile) return false
+  try {
+    const sid = safeDocId(id)
+    const bytes = bytesOrBlob instanceof Uint8Array
+      ? bytesOrBlob
+      : new Uint8Array(await (bytesOrBlob instanceof Blob ? bytesOrBlob.arrayBuffer() : new Blob([bytesOrBlob]).arrayBuffer()))
+    const b64 = bytesToBase64(bytes)
+    const finalPath = `${IOS_DOCS_DIR}/${sid}.bin`
+    const tmpPath = `${IOS_DOCS_DIR}/${sid}.bin.tmp.${Date.now().toString(36)}`
+    const metaPath = `${IOS_DOCS_DIR}/${sid}.meta.json`
+    const directory = 'DATA'
+    try {
+      await fs.writeFile({ path: tmpPath, data: b64, directory, recursive: true })
+      if (typeof fs.rename === 'function') {
+        await fs.rename({ from: tmpPath, to: finalPath, directory, toDirectory: directory })
+      } else {
+        await fs.writeFile({ path: finalPath, data: b64, directory, recursive: true })
+        await fs.deleteFile?.({ path: tmpPath, directory })?.catch?.(() => {})
+      }
+      const meta = JSON.stringify({ id: String(id), name: name || 'document', mime: mime || 'application/octet-stream', size: bytes.length, savedAt: Date.now() })
+      await fs.writeFile({ path: metaPath, data: meta, directory, encoding: 'utf8', recursive: true })
+      return true
+    } catch {
+      await fs.deleteFile?.({ path: tmpPath, directory })?.catch?.(() => {})
+      return false
+    }
+  } catch {
+    return false
+  }
+}
+
+export async function restoreIosTripDoc(id, win = globalThis.window) {
+  if (!isNativeIos(globalThis.document, win)) return null
+  const fs = capPlugins(win)?.Filesystem
+  if (!fs?.readFile) return null
+  try {
+    const sid = safeDocId(id)
+    const directory = 'DATA'
+    const metaRes = await fs.readFile({ path: `${IOS_DOCS_DIR}/${sid}.meta.json`, directory, encoding: 'utf8' })
+    const meta = JSON.parse(String(metaRes?.data || '{}'))
+    const binRes = await fs.readFile({ path: `${IOS_DOCS_DIR}/${sid}.bin`, directory })
+    if (!binRes?.data) return null
+    const bytes = base64ToBytes(binRes.data)
+    const mime = meta.mime || 'application/octet-stream'
+    return {
+      id: String(id),
+      blob: new Blob([bytes], { type: mime }),
+      name: meta.name || 'document',
+      mime,
+      savedAt: Number(meta.savedAt) || Date.now(),
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function deleteIosTripDoc(id, win = globalThis.window) {
+  if (!isNativeIos(globalThis.document, win)) return false
+  const fs = capPlugins(win)?.Filesystem
+  if (!fs?.deleteFile) return false
+  const sid = safeDocId(id)
+  const directory = 'DATA'
+  try { await fs.deleteFile({ path: `${IOS_DOCS_DIR}/${sid}.bin`, directory }) } catch {}
+  try { await fs.deleteFile({ path: `${IOS_DOCS_DIR}/${sid}.meta.json`, directory }) } catch {}
+  return true
+}

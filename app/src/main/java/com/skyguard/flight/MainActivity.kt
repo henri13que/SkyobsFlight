@@ -138,13 +138,16 @@ class MainActivity : ComponentActivity() {
             displayName?.endsWith(".eml", ignoreCase = true) == true
         if (isBookingEmailOrHtml) {
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-                if (bytes != null && bytes.isNotEmpty()) {
+                val bytes = runCatching { TripEventStore.readBoundedBytes(applicationContext, uri) }.getOrNull()
+                if (bytes != null && bytes.isNotEmpty() && TripEventStore.hasValidDocSignature(bytes, displayName, mime)) {
                     val events = TripDocumentParser.parseDocumentBytes(bytes, displayName, mime)
                     if (events.isNotEmpty()) {
                         events.forEach { ev ->
-                            TripEventStore.upsert(applicationContext, ev)
-                            TripEventStore.saveDocBytes(applicationContext, ev.id, bytes, displayName, mime)
+                            val savedFile = TripEventStore.saveDocBytes(applicationContext, ev.id, bytes, displayName, mime)
+                            TripEventStore.upsert(
+                                applicationContext,
+                                if (savedFile != null) ev else ev.copy(docFileName = null, docMime = null),
+                            )
                         }
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                             viewModel.selectTab(AppTab.FLIGHTS)

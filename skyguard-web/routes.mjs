@@ -1,4 +1,5 @@
 import {cityLabel,intlLocale,tr,getWebLang,resolveLang} from './i18n.mjs'
+import {STORAGE_KEYS,writeLocalItem} from './storage-io.mjs'
 const formats=new Map()
 export function wall(t,z){
   if(!formats.has(z)) formats.set(z,new Intl.DateTimeFormat('sv-SE',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))
@@ -416,7 +417,7 @@ export function interactive(parent,a,b,plane,en=getWebLang()){
   }
 }
 
-export const TRIP_GROUPS_KEY='skyobs.tripGroups.v1'
+export const TRIP_GROUPS_KEY=STORAGE_KEYS.TRIP_GROUPS
 
 export function loadTripGrouping(){
   try{
@@ -430,8 +431,7 @@ export function loadTripGrouping(){
 }
 
 export function saveTripGrouping(state){
-  try{localStorage.setItem(TRIP_GROUPS_KEY,JSON.stringify({groups:state.groups||[],detachedIds:state.detachedIds||[]}));return true}
-  catch{return false}
+  return writeLocalItem(TRIP_GROUPS_KEY,JSON.stringify({groups:state.groups||[],detachedIds:state.detachedIds||[]})).ok
 }
 
 export function createManualTripGroup(state,title,flightIds){

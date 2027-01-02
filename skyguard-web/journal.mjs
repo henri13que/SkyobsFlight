@@ -6,6 +6,7 @@ export {world} from './stats.mjs'
 import {wall,instant,km,connectionDuration} from './routes.mjs'
 import {flight,readStored} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
+import {mirrorIosStorage} from './storage-io.mjs'
 const route=r=>[r.day,r.from,r.to].join('/')
 const num=n=>n.replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
 export function same(a,b){
@@ -502,6 +503,7 @@ export function setupJournal(catalog,flights,save,zone){
         localStorage.setItem(key,before||'[]')
         throw Error()
       }
+      mirrorIosStorage(key,JSON.stringify(next))
       undo=batch? saved:null
       saved=next
       if(batch)$('fixAirports').open=true

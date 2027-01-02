@@ -670,6 +670,7 @@ internal fun AddTripEventDialog(
     var pendingName by remember(initial?.id) { mutableStateOf(initial?.docFileName) }
     var pendingMime by remember(initial?.id) { mutableStateOf(initial?.docMime) }
     var importHint by remember(initial?.id) { mutableStateOf<String?>(null) }
+    var saving by remember(initial?.id) { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -695,9 +696,11 @@ internal fun AddTripEventDialog(
                 TripDocumentParser.parseDocumentBytes(bytes, name, mime)
             }
             if (parsed.size > 1 && initial == null) {
-                parsed.forEach { ev ->
-                    val savedFile = TripEventStore.saveDocBytes(context, ev.id, bytes, name, mime)
-                    TripEventStore.upsert(context, if (savedFile != null) ev else ev.copy(docFileName = null, docMime = null))
+                withContext(Dispatchers.IO) {
+                    parsed.forEach { ev ->
+                        val savedFile = TripEventStore.saveDocBytes(context, ev.id, bytes, name, mime)
+                        TripEventStore.upsert(context, if (savedFile != null) ev else ev.copy(docFileName = null, docMime = null))
+                    }
                 }
                 Toast.makeText(
                     context,
@@ -942,49 +945,59 @@ internal fun AddTripEventDialog(
         },
         confirmButton = {
             Button(
-                enabled = title.isNotBlank() && startDate.matches(Regex("""\d{4}-\d{2}-\d{2}""")),
+                enabled = !saving && title.isNotBlank() && startDate.matches(Regex("""\d{4}-\d{2}-\d{2}""")),
                 onClick = {
+                    if (saving) return@Button
+                    saving = true
                     val priceVal = priceText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
                     val feeVal = feeText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
                     val depVal = depositText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
                     val ccyVal = currency.trim().uppercase().takeIf { it.matches(Regex("[A-Z]{3}")) && (priceVal != null || feeVal != null || depVal != null) }
                     val shareFrac = parseShareFraction(shareText)
                     val targetId = initial?.id ?: java.util.UUID.randomUUID().toString()
-                    val docSaved = pendingBytes?.let { bytes ->
-                        TripEventStore.saveDocBytes(context, targetId, bytes, pendingName, pendingMime) != null
-                    } ?: true
-                    val ev = (initial ?: TripEvent(id = targetId, title = title.trim(), startDate = startDate.trim())).copy(
-                        kind = kind.wire,
-                        title = title.trim(),
-                        startDate = startDate.trim(),
-                        endDate = endDate.trim().takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}""")) },
-                        confirmationCode = confirmation.trim().takeIf(String::isNotBlank),
-                        address = address.trim().takeIf(String::isNotBlank),
-                        localAddress = localAddress.trim().takeIf(String::isNotBlank),
-                        roomOrDetails = roomOrDetails.trim().takeIf(String::isNotBlank),
-                        notes = notes.trim().takeIf(String::isNotBlank),
-                        externalUrl = sanitizeTripExternalUrl(externalUrl),
-                        bookingStatus = bookingStatus.wire,
-                        priceAmount = priceVal,
-                        currency = ccyVal,
-                        mandatoryFee = feeVal,
-                        depositHold = depVal,
-                        personalShare = shareFrac,
-                        shareLabel = shareText.trim().takeIf(String::isNotBlank),
-                        freeCancelUntil = freeCancelUntil.trim().takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}.*""")) },
-                        cardLabel = sanitizeTripCardLabel(cardLabel),
-                        docFileName = if (pendingBytes != null) (if (docSaved) pendingName else initial?.docFileName) else pendingName,
-                        docMime = if (pendingBytes != null) (if (docSaved) pendingMime else initial?.docMime) else pendingMime,
-                    )
-                    TripEventStore.upsert(context, ev)
-                    Toast.makeText(
-                        context,
-                        if (docSaved) tr("Бронь сохранена", "Booking saved")
-                        else tr("Бронь сохранена, но файл не удалось прикрепить (макс. 12 МБ).", "Booking saved, but the file could not be attached (max 12 MB)."),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    onSaved()
-                    onDismiss()
+                    val bytesToSave = pendingBytes
+                    val nameToSave = pendingName
+                    val mimeToSave = pendingMime
+                    scope.launch {
+                        val docSaved = withContext(Dispatchers.IO) {
+                            bytesToSave?.let { bytes ->
+                                TripEventStore.saveDocBytes(context, targetId, bytes, nameToSave, mimeToSave) != null
+                            } ?: true
+                        }
+                        val ev = (initial ?: TripEvent(id = targetId, title = title.trim(), startDate = startDate.trim())).copy(
+                            kind = kind.wire,
+                            title = title.trim(),
+                            startDate = startDate.trim(),
+                            endDate = endDate.trim().takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}""")) },
+                            confirmationCode = confirmation.trim().takeIf(String::isNotBlank),
+                            address = address.trim().takeIf(String::isNotBlank),
+                            localAddress = localAddress.trim().takeIf(String::isNotBlank),
+                            roomOrDetails = roomOrDetails.trim().takeIf(String::isNotBlank),
+                            notes = notes.trim().takeIf(String::isNotBlank),
+                            externalUrl = sanitizeTripExternalUrl(externalUrl),
+                            bookingStatus = bookingStatus.wire,
+                            priceAmount = priceVal,
+                            currency = ccyVal,
+                            mandatoryFee = feeVal,
+                            depositHold = depVal,
+                            personalShare = shareFrac,
+                            shareLabel = shareText.trim().takeIf(String::isNotBlank),
+                            freeCancelUntil = freeCancelUntil.trim().takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}.*""")) },
+                            cardLabel = sanitizeTripCardLabel(cardLabel),
+                            docFileName = if (bytesToSave != null) (if (docSaved) nameToSave else initial?.docFileName) else nameToSave,
+                            docMime = if (bytesToSave != null) (if (docSaved) mimeToSave else initial?.docMime) else mimeToSave,
+                        )
+                        withContext(Dispatchers.IO) { TripEventStore.upsert(context, ev) }
+                        saving = false
+                        Toast.makeText(
+                            context,
+                            if (docSaved) tr("Бронь сохранена", "Booking saved")
+                            else tr("Бронь сохранена, но файл не удалось прикрепить (макс. 12 МБ).", "Booking saved, but the file could not be attached (max 12 MB)."),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        onSaved()
+                        onDismiss()
+                    }
                 },
             ) { Text(tr("Сохранить", "Save")) }
         },

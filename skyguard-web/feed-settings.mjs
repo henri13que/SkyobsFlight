@@ -1,11 +1,12 @@
 import {tr,getWebLang} from './i18n.mjs'
+import {STORAGE_KEYS,writeLocalItem} from './storage-io.mjs'
 
 export const feedGroups=[
   ['adsb','fi','metar','meteo','air','aurora'],
   ['skylink','yandex','sky','rapid'],
   ['oag','variflight_mcp','variflight']
 ]
-const storeKey='skyobs.disabledSources.v1'
+const storeKey=STORAGE_KEYS.DISABLED_SOURCES
 const counts=new Map()
 let disabled=new Set()
 function load(){
@@ -22,7 +23,8 @@ export function setFeed(id,enabled){
   const next=new Set(disabled)
   if(enabled)next.delete(id)
   else next.add(id)
-  globalThis.localStorage.setItem(storeKey,JSON.stringify([...next]))
+  const res=writeLocalItem(storeKey,JSON.stringify([...next]))
+  if(!res.ok)throw res.error||Error('storage')
   disabled=next
 }
 export const feedOn=id=>!disabled.has(id)
