@@ -1525,5 +1525,10 @@
   "Reissue link (revoke old)": "Link neu ausstellen (alten widerrufen)",
   "Reissue link with updated schedule": "Link mit neuem Flugplan neu ausstellen",
   "A new link has been created and the old links were revoked.": "Ein neuer Link wurde erstellt und die alten Links wurden widerrufen.",
-  "Available until %1$s": "Verfügbar bis %1$s"
+  "Available until %1$s": "Verfügbar bis %1$s",
+  "Not a valid IATA BCBP string (starts with M1… / M2…).": "Keine gültige IATA-BCBP-Zeichenkette (beginnt mit M1… / M2…).",
+  "Pass added from BCBP": "Bordkarte aus BCBP hinzugefügt",
+  "This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.": "Diese BCBP-Zeichenkette ist unvollständig oder abgeschnitten (Anzahl der Abschnitte oder Feldlängen stimmen nicht überein). Bitte das vollständige Original einfügen oder .pkpass importieren.",
+  "No graphical barcode was found in the PDF — flight details can be used as a hint, but no scannable boarding barcode was created. Upload .pkpass or a barcode screenshot for the gate scanner.": "Im PDF wurde kein grafischer Barcode gefunden — die Flugdaten dienen als Hinweis, aber es wurde kein scanbarer Bordkarten-Code erstellt. Für den Scanner am Gate bitte .pkpass oder einen Screenshot des Codes hochladen.",
+  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "Im PDF konnte kein QR-/BCBP-Code erkannt werden. Bitte einen Screenshot des Codes, eine .pkpass-Datei oder die vollständige M1…-Zeichenkette hochladen."
 }

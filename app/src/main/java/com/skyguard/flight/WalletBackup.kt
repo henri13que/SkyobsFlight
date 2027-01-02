@@ -530,12 +530,12 @@ internal object WalletBackup {
             incoming = incoming.boardingPasses,
             idOf = { it.id },
             fingerprintOf = {
-                it.rawValue.trim().takeIf(String::isNotBlank)
+                it.rawValue.takeIf(String::isNotBlank)
                     ?: "${it.flightNumber.orEmpty().trim().uppercase()}|${it.fromIata.orEmpty().uppercase()}|${it.toIata.orEmpty().uppercase()}|${it.flightDateIso.orEmpty()}|${it.passengerName.orEmpty().trim().uppercase()}"
             },
             timestampOf = { it.addedAt },
             contentEqual = { a, b ->
-                a.rawValue.trim() == b.rawValue.trim() && a.safeOriginalFormat == b.safeOriginalFormat &&
+                a.rawValue == b.rawValue && a.safeOriginalFormat == b.safeOriginalFormat &&
                     a.safeDisplayFormat == b.safeDisplayFormat && a.archivedAt == b.archivedAt &&
                     a.seat.orEmpty().trim() == b.seat.orEmpty().trim() &&
                     a.pnr.orEmpty().trim() == b.pnr.orEmpty().trim() &&

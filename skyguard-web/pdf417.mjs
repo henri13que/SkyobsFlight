@@ -126,13 +126,30 @@ function rowIndicatorRight(row, rows, cols, ecLevel = EC_LEVEL) {
 
 export function encodePdf417Matrix(text, tables = cachedTables, opts = {}) {
   const s = String(text || '')
-  if (!s.length || s.length > 600) return null
+  if (!s.length || s.length > 1108) return null
   if (!tables) return null
   const bytes = new TextEncoder().encode(s)
+  if (bytes.length > 1108) return null
   const payload = encodeByteCompaction(bytes)
-  const cols = Math.max(2, Math.min(8, opts.cols || (bytes.length > 100 ? 6 : 4)))
   const minCodewords = 1 + payload.length + EC_LEN
-  const rows = Math.max(3, Math.min(90, Math.ceil(minCodewords / cols)))
+  // ISO/IEC 15438 hard maximum is 928 total codewords per symbol.
+  if (minCodewords > 928) return null
+  const preferredCols = Math.max(2, Math.min(30, opts.cols || (bytes.length > 450 ? 10 : bytes.length > 100 ? 6 : 4)))
+  let cols = preferredCols
+  let rows = Math.max(3, Math.ceil(minCodewords / cols))
+  if (rows > 90 || rows * cols > 928) {
+    let found = false
+    for (let c = preferredCols; c <= 30; c++) {
+      const r = Math.max(3, Math.ceil(minCodewords / c))
+      if (r <= 90 && r * c <= 928) {
+        cols = c
+        rows = r
+        found = true
+        break
+      }
+    }
+    if (!found) return null
+  }
   const totalData = rows * cols - EC_LEN
   const data = new Int32Array(totalData)
   data[0] = totalData

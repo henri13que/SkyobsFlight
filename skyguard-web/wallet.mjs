@@ -195,30 +195,45 @@ export function parseBcbp(raw, refDate = new Date()) {
   let cursor = 23
   let unique = ''
   let dateHint = refDate
+  let hasConditional = false
+  let structurallyComplete = true
   const segments = []
   for (let i = 0; i < count; i++) {
-    if (cursor + 35 > s.length) break
+    if (cursor + 35 > s.length) {
+      structurallyComplete = false
+      break
+    }
     const mandatory = s.slice(cursor, cursor + 35)
-    const varSize = hexLen(s, cursor + 35)
+    const hasVarLenField = cursor + 37 <= s.length
+    const varSize = hasVarLenField ? hexLen(s, cursor + 35) : null
     const varStart = cursor + 37
     const varEnd = varSize !== null ? varStart + varSize : varStart
-    const variable = varEnd <= s.length ? s.slice(varStart, varEnd) : ''
-    cursor = varEnd <= s.length ? varEnd : s.length
+    if (!hasVarLenField || varSize === null || varEnd > s.length) {
+      structurallyComplete = false
+    }
+    const variable = varSize !== null && varEnd <= s.length ? s.slice(varStart, varEnd) : ''
+    cursor = varSize !== null && varEnd <= s.length ? varEnd : s.length
     let repOffset = 0
-    if (i === 0 && variable.startsWith('>') && variable.length >= 4) {
-      const uSize = hexLen(variable, 2)
+    if (i === 0 && variable.startsWith('>')) {
+      hasConditional = true
+      const uSize = variable.length >= 4 ? hexLen(variable, 2) : null
       if (uSize !== null && 4 + uSize <= variable.length) {
         repOffset = 4 + uSize
         unique = variable.slice(4, repOffset)
       } else {
+        structurallyComplete = false
         repOffset = variable.length
       }
     }
     let repeated = ''
-    if (repOffset + 2 <= variable.length) {
-      const rLen = hexLen(variable, repOffset) ?? 0
+    if (repOffset < variable.length) {
+      const rLen = repOffset + 2 <= variable.length ? hexLen(variable, repOffset) : null
       const bStart = repOffset + 2
-      if (bStart + rLen <= variable.length) repeated = variable.slice(bStart, bStart + rLen)
+      if (rLen !== null && bStart + rLen <= variable.length) {
+        repeated = variable.slice(bStart, bStart + rLen)
+      } else if (hasConditional) {
+        structurallyComplete = false
+      }
     }
     const pnr = field(mandatory, 0, 7).toUpperCase()
     const from = field(mandatory, 7, 3).toUpperCase()
@@ -230,7 +245,10 @@ export function parseBcbp(raw, refDate = new Date()) {
     const seatRaw = field(mandatory, 25, 4).toUpperCase()
     const sequence = field(mandatory, 29, 5).replace(/^0+/, '') || field(mandatory, 29, 5)
     const passengerStatus = field(mandatory, 34, 1)
-    if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) continue
+    if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) {
+      structurallyComplete = false
+      continue
+    }
     const date = resolveJulianDate(julian, dateHint)
     if (date) dateHint = new Date(date + 'T00:00:00Z')
     const airlineNumericCode = /^\d{3}$/.test(field(repeated, 0, 3)) ? field(repeated, 0, 3) : ''
@@ -263,6 +281,10 @@ export function parseBcbp(raw, refDate = new Date()) {
     })
   }
   if (!segments.length) return null
+  if (cursor < s.length && s[cursor] === '^') {
+    const secLen = cursor + 4 <= s.length ? hexLen(s, cursor + 2) : null
+    if (secLen === null || cursor + 4 + secLen > s.length) structurallyComplete = false
+  }
   const first = segments[0]
   return {
     passenger,
@@ -286,8 +308,40 @@ export function parseBcbp(raw, refDate = new Date()) {
     docType: field(unique, 7, 1),
     segments,
     encodedSegmentCount: count,
+    bcbpComplete: structurallyComplete && segments.length === count,
     raw: originalRaw,
   }
+}
+
+export function isCompleteBcbp(raw, refDate = new Date()) {
+  const parsed = parseBcbp(raw, refDate)
+  return Boolean(parsed?.bcbpComplete)
+}
+
+/**
+ * Extracts non-scannable flight/booking prefill hints from raw PDF text.
+ * NEVER produces a scannable boarding-pass `raw` barcode from unverified PDF text or OCR.
+ */
+export function extractPdfFlightHints(pdfText, refDate = new Date()) {
+  const text = String(pdfText || '')
+  const extra = parsePassText(text) || {}
+  const hints = { ...extra }
+  // Capture non-whitespace BCBP-like line ONLY to prefill flight metadata, never as a scannable barcode.
+  const bcbpLine = /(M[1-9][A-Z /]{20}[^\r\n]{35,})/i.exec(text)
+  if (bcbpLine) {
+    const parsed = parseBcbp(bcbpLine[1], refDate)
+    if (parsed) {
+      if (!hints.number && parsed.number) hints.number = parsed.number
+      if (!hints.from && parsed.from) hints.from = parsed.from
+      if (!hints.to && parsed.to) hints.to = parsed.to
+      if (!hints.date && parsed.date) hints.date = parsed.date
+      if (!hints.pnr && parsed.pnr) hints.pnr = parsed.pnr
+      if (!hints.seat && parsed.seat) hints.seat = parsed.seat
+      if (!hints.passenger && parsed.passenger) hints.passenger = parsed.passenger
+    }
+  }
+  const hasHints = Boolean(hints.number || (hints.from && hints.to) || hints.pnr || hints.eTicket || hints.seat)
+  return { hints, hasHints, scannableRaw: '' }
 }
 
 export function parsePkPassObject(json, extras = {}) {
@@ -456,8 +510,8 @@ export function normalizePass(input) {
     barcodeFormat: String(input.barcodeFormat || '').trim().slice(0, 24),
     displayFormat: ['qr', 'pdf417', 'aztec'].includes(input.displayFormat) ? input.displayFormat : undefined,
     raw: typeof input.raw === 'string' ? input.raw : (typeof input.rawValue === 'string' ? input.rawValue : ''),
-    fastTrackCode: String(input.fastTrackCode || '').trim().slice(0, 240),
-    loungeAccessCode: String(input.loungeAccessCode || '').trim().slice(0, 240),
+    fastTrackCode: typeof input.fastTrackCode === 'string' ? input.fastTrackCode.slice(0, 2048) : '',
+    loungeAccessCode: typeof input.loungeAccessCode === 'string' ? input.loungeAccessCode.slice(0, 2048) : '',
     loungeProvider: String(input.loungeProvider || '').trim().slice(0, 48),
     archivedAt: Number.isFinite(input.archivedAt) ? input.archivedAt : 0,
     createdAt: Number.isFinite(input.createdAt) ? input.createdAt : Date.now(),
@@ -796,12 +850,18 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const bcbpPreview = el(bcbpRow, 'small', '', 'bcbpLiveCheck')
     bcbpPreview.hidden = true
     const updateBcbpPreview = () => {
-      const val = bcbpInput.value.trim()
+      const val = bcbpInput.value.replace(/[\r\n]+$/, '').trimStart()
       if (!val) { bcbpPreview.hidden = true; bcbpPreview.textContent = ''; return }
       const p = parseBcbp(val)
       if (!p) {
         bcbpPreview.hidden = false
         bcbpPreview.textContent = t('Строка не распознана как IATA BCBP (должна начинаться с M1… / M2…)', 'Not recognized as IATA BCBP (must start with M1… / M2…)')
+        bcbpPreview.style.color = 'var(--err)'
+        return
+      }
+      if (!p.bcbpComplete) {
+        bcbpPreview.hidden = false
+        bcbpPreview.textContent = t('Строка BCBP неполная или обрезана (не совпадает число сегментов или длина полей). Вставьте оригинал целиком или импортируйте .pkpass.', 'This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.')
         bcbpPreview.style.color = 'var(--err)'
         return
       }
@@ -906,12 +966,19 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     parseBtn.onclick = () => {
       const parsed = parseBcbp(bcbpInput.value)
       if (!parsed) {
-        imgStatus.textContent = 'Строка не похожа на IATA BCBP (начинается с M1… / M2…).'
-        report('Строка не похожа на IATA BCBP (начинается с M1… / M2…).', 'error')
+        const msg = tr('Строка не похожа на IATA BCBP (начинается с M1… / M2…).', 'Not a valid IATA BCBP string (starts with M1… / M2…).')
+        imgStatus.textContent = msg
+        report(msg, 'error')
+        return
+      }
+      if (!parsed.bcbpComplete) {
+        const msg = tr('Строка BCBP неполная или обрезана (не совпадает число сегментов или длина полей). Вставьте оригинал целиком или импортируйте .pkpass.', 'This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.')
+        imgStatus.textContent = msg
+        report(msg, 'error')
         return
       }
       const pass = normalizePass({ ...pendingMeta, ...parsed, source: 'BCBP', barcodeFormat: 'QR' })
-      commitPass(pass, 'Талон добавлен из BCBP')
+      commitPass(pass, tr('Талон добавлен из BCBP', 'Pass added from BCBP'))
     }
 
     fileInput.onchange = async () => {
@@ -937,18 +1004,10 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             const result=await decodeBarcodeFromFile(blob).catch(()=>null)
             return result?.rawValue&&parseBcbp(result.rawValue)?result:null
           }}).catch(()=>({text:'',hit:null}))
-          const bcbpHit = /(M[1-9][A-Z /]{20}[A-Z0-9 ]{30,})/i.exec(pdfText || '')
-          const extra = parsePassText(pdfText) || {}
+          const { hints: extra, hasHints } = extractPdfFlightHints(pdfText)
           if(code){
             commitPass(normalizePass({...extra,...pendingMeta,...parseBcbp(code.rawValue),source:'PDF',barcodeFormat:code.format}),tr('Талон распознан из PDF','Pass recognized from PDF'))
             return
-          }
-          if (bcbpHit) {
-            const parsed = parseBcbp(bcbpHit[1])
-            if (parsed) {
-              commitPass(normalizePass({ ...extra, ...pendingMeta, ...parsed, source: 'PDF', barcodeFormat: 'QR' }), 'Талон распознан из PDF')
-              return
-            }
           }
           // Fallback: scan embedded JPEG images inside the PDF (zero-dependency, CSP-safe)
           const jpegs = extractEmbeddedJpegsFromPdf(pdfBytes)
@@ -964,9 +1023,14 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
               }
             } catch {}
           }
-          const msg = extra.eTicket || extra.pnr
-            ? 'В PDF найден текст билета, но нет строки или JPEG QR BCBP — импортируйте .pkpass или скриншот QR.'
-            : 'Не удалось распознать QR/BCBP внутри PDF. Загрузите скриншот QR-кода, .pkpass или строку M1….'
+          // Never fabricate a scannable barcode from PDF text extraction — only prefill flight hints.
+          if (hasHints) {
+            pendingMeta = { ...pendingMeta, ...extra }
+            formWrap.open = true
+          }
+          const msg = hasHints
+            ? tr('Графический штрихкод в PDF не найден — данные рейса можно использовать как подсказку, но штрихкод для посадки не создан. Для сканера загрузите .pkpass или скриншот кода.', 'No graphical barcode was found in the PDF — flight details can be used as a hint, but no scannable boarding barcode was created. Upload .pkpass or a barcode screenshot for the gate scanner.')
+            : tr('Не удалось распознать QR/BCBP внутри PDF. Загрузите скриншот QR-кода, .pkpass или строку M1….', 'Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.')
           imgStatus.textContent = msg
           report(msg, 'error')
         } catch {
