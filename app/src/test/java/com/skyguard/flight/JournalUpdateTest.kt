@@ -188,4 +188,78 @@ class JournalUpdateTest {
             assertEquals(androidRows, current)
         }
     }
+
+    @Test fun e05AndE06StrictDurationDateClockAndErrorClassification() {
+        val good = JournalLeg("2028-02-29", "JFK", "IST", "TK2", "20:00", 600, planned = false)
+        assertNull(JournalBackup.validateRowReason(good))
+        assertEquals("day", JournalBackup.validateRowReason(good.copy(day = "2027-02-29")))
+        assertEquals("day", JournalBackup.validateRowReason(good.copy(day = "2027-02-31")))
+        assertEquals("clock", JournalBackup.validateRowReason(good.copy(clock = "27:87")))
+        assertEquals("arrivalClock", JournalBackup.validateRowReason(good.copy(arrivalClock = "99:99")))
+        assertEquals("minutes", JournalBackup.validateRowReason(good.copy(minutes = -10)))
+        assertEquals("minutes", JournalBackup.validateRowReason(good.copy(minutes = 2000)))
+        assertNull(JournalBackup.validateRowReason(good.copy(minutes = null)))
+        assertNull(JournalBackup.validateRowReason(good.copy(minutes = 0)))
+
+        // Year review & CSV export ignore invalid negative / out-of-range durations
+        val registry = mapOf(
+            "JFK" to AirportEntry("JFK", "KJFK", "JFK", "JFK", "New York", "New York", "US", 40.64, -73.78, timeZoneId = "UTC"),
+            "IST" to AirportEntry("IST", "LTFM", "IST", "IST", "Istanbul", "Istanbul", "TR", 41.26, 28.74, timeZoneId = "UTC"),
+        )
+        val review = buildYearReviewData(
+            listOf(good, good.copy(day = "2026-12-30", minutes = -10), good.copy(day = "2026-12-29", minutes = 2000), good.copy(day = "2026-12-28", minutes = null)),
+            "2026–2028",
+            registry,
+        )
+        assertEquals(600L, review.totalMinutes)
+
+        // Encrypt raw JSON with string minutes "60", negative -10, invalid landing "99:99", and invalid leap date 2027-02-29
+        val password = "wave-e-e05-e06-android-2027"
+        fun encryptRaw(jsonText: String): ByteArray {
+            val header = "SkyObs01".toByteArray(Charsets.US_ASCII)
+            val salt = ByteArray(16) { (it + 1).toByte() }
+            val iv = ByteArray(12) { (it + 2).toByte() }
+            val spec = javax.crypto.spec.PBEKeySpec(password.toCharArray(), salt, 600_000, 256)
+            val key = javax.crypto.spec.SecretKeySpec(
+                javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded,
+                "AES",
+            )
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, iv))
+            cipher.updateAAD(header)
+            return header + salt + iv + cipher.doFinal(jsonText.toByteArray(Charsets.UTF_8))
+        }
+
+        val rawMixed = encryptRaw(
+            """[
+              {"day":"2028-02-29","from":"JFK","to":"IST","number":"TK2","clock":"20:00","minutes":0,"planned":false},
+              {"day":"2026-12-31","from":"JFK","to":"IST","number":"TK2","clock":"20:00","landing":"99:99","minutes":600},
+              {"day":"2026-12-31","from":"JFK","to":"IST","number":"TK2","clock":"20:00","minutes":"60"},
+              {"day":"2026-12-31","from":"JFK","to":"IST","number":"TK2","clock":"20:00","minutes":-10},
+              {"day":"2027-02-29","from":"JFK","to":"IST","number":"TK2","clock":"20:00","minutes":600}
+            ]"""
+        )
+        assertTrue(runCatching { JournalBackup.decode(rawMixed, password) }.isFailure)
+        val detailed = JournalBackup.decodeDetailed(rawMixed, password)
+        assertEquals(1, detailed.valid.size)
+        assertEquals("2028-02-29", detailed.valid.single().day)
+        assertNull(detailed.valid.single().minutes)
+        assertEquals(
+            listOf(2 to "landing", 3 to "minutes", 4 to "minutes", 5 to "day"),
+            detailed.invalid.map { it.line to it.reason },
+        )
+
+        // Distinct error classification: format vs password vs decrypted corrupted/empty JSON
+        val badFormatErr = runCatching { JournalBackup.decodeDetailed(ByteArray(60), password) }.exceptionOrNull()!!
+        assertEquals("format", JournalBackup.classifyDecodeError(badFormatErr))
+
+        val badPassErr = runCatching { JournalBackup.decodeDetailed(rawMixed, "wrong-password-2027") }.exceptionOrNull()!!
+        assertEquals("password", JournalBackup.classifyDecodeError(badPassErr))
+
+        val badJsonErr = runCatching { JournalBackup.decodeDetailed(encryptRaw("{corrupted"), password) }.exceptionOrNull()!!
+        assertEquals("data", JournalBackup.classifyDecodeError(badJsonErr))
+
+        val emptyJsonErr = runCatching { JournalBackup.decodeDetailed(encryptRaw("[]"), password) }.exceptionOrNull()!!
+        assertEquals("data", JournalBackup.classifyDecodeError(emptyJsonErr))
+    }
 }

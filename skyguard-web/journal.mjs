@@ -1,7 +1,7 @@
 import {uiFormat} from './i18n.mjs'
 import {calendarDate,intlLocale} from './i18n.mjs'
 import {drawProfile} from './stats.mjs'
-import {encodeSkyobs,decodeSkyobs,decodeSkyobsDetailed,normalizeSkyobsRow} from './skyobs-backup.mjs'
+import {encodeSkyobs,decodeSkyobs,decodeSkyobsDetailed,normalizeSkyobsRow,safeFlightMinutes} from './skyobs-backup.mjs'
 export {world} from './stats.mjs'
 import {wall,instant,km,connectionDuration} from './routes.mjs'
 import {flight,readStored} from './model.mjs'
@@ -402,8 +402,13 @@ export function totals(rows,ports){
   const codes=[...new Set(rows.flatMap(r=>[r.from,r.to]))]
   const pairs=rows.filter(r=>ports[r.from]&&ports[r.to])
   const countries=new Set(codes.map(c=>ports[c]?.[6]).filter(Boolean))
+  let minutes=0,timed=0
+  for(const r of rows){
+    const m=safeFlightMinutes(r.minutes)
+    if(m>0){minutes+=m;timed++}
+  }
   return {codes,countries:[...countries].sort(),km:pairs.reduce((sum,r)=>sum+km(ports[r.from],ports[r.to]),0),
-    routes:pairs.length,minutes:rows.reduce((sum,r)=>sum+r.minutes,0),timed:rows.filter(r=>r.minutes).length}
+    routes:pairs.length,minutes,timed}
 }
 export function repairRows(rows,ports,code,chosen){
   const linked=rows.some(r=>r.sourceFrom===code||r.sourceTo===code)
@@ -732,7 +737,15 @@ export function setupJournal(catalog,flights,save,zone){
     const row={...target,imported:false}
     for(const input of form.querySelectorAll('input'))row[input.name]=input.value.trim()
     for(const k of ['from','to','registration','number'])row[k]=row[k].toUpperCase().replaceAll(' ','')
-    row.minutes=Number(row.minutes)
+    const rawMin=String(row.minutes??'').trim()
+    if(rawMin===''){
+      row.minutes=0
+    }else{
+      const parsedMin=Number(rawMin)
+      if(!Number.isInteger(parsedMin)||parsedMin<1||parsedMin>1440)
+        return text('legError',tr('Длительность должна быть от 1 до 1440 минут (или оставьте поле пустым).','Duration must be between 1 and 1440 minutes (or leave blank).'))
+      row.minutes=parsedMin
+    }
     if(row.from===row.to||row.registration&&!tail(row.registration)||!/^[A-Z0-9-]{0,12}$/.test(row.number))
       return text('legError',tr('Проверьте аэропорты, номер и регистрацию.','Check the airports, number and registration.'))
     if(saved.some(x=>x!==target&&same(x,row)))return text('legError',tr('Перелёт уже есть в журнале.','This flight is already in the logbook.'))
@@ -874,7 +887,11 @@ export function setupJournal(catalog,flights,save,zone){
       if(!commit([...saved,...added],true,syncPlans))return
       msg(uiFormat(tr('✓ Импортировано из .skyobs: +%1$s (прошлых: %2$s, будущих: %3$s, дублей: %4$s).','✓ Imported from .skyobs: +%1$s (past: %2$s, upcoming: %3$s, duplicates: %4$s).'),added.length,pastCount,futureCount,dups))
     }catch(e){
-      msg(e?.message==='format'?tr('Файл не похож на резервную копию SkyObs (.skyobs).','This file does not look like a SkyObs backup (.skyobs).'):tr('Не удалось расшифровать копию. Проверьте пароль.','Could not decrypt the backup. Check the password.'))
+      msg(e?.message==='format'
+        ?tr('Файл не похож на резервную копию SkyObs (.skyobs).','This file does not look like a SkyObs backup (.skyobs).')
+        :e?.message==='data'||e?.message==='empty'
+          ?tr('Файл .skyobs расшифрован, но содержит повреждённые или пустые данные журнала.','The .skyobs file was decrypted, but its logbook data is corrupted or empty.')
+          :tr('Неверный пароль или повреждённый зашифрованный файл .skyobs.','Wrong password or corrupted encrypted .skyobs file.'))
     }
   }
   const decisions=new Map()
@@ -1006,7 +1023,7 @@ export function setupJournal(catalog,flights,save,zone){
 export function report(rows,ports){
   const byYear=new Map(),routes=new Map(),airlines=new Map(),planes=new Map(),registrations=new Map(),airports=new Map(),countries=new Map()
   const count=(map,k)=>{if(k)map.set(k,(map.get(k)||0)+1)}
-  const timed=rows.filter(r=>r.minutes>0).sort((a,b)=>a.minutes-b.minutes)
+  const timed=rows.filter(r=>safeFlightMinutes(r.minutes)>0).sort((a,b)=>safeFlightMinutes(a.minutes)-safeFlightMinutes(b.minutes))
   for(const row of rows){
     const year=row.day.slice(0,4)
     if(!byYear.has(year))byYear.set(year,[])
@@ -1031,8 +1048,8 @@ export function exportCsv(rows){
   }
   const header='Date,Flight number,From,To,Dep time,Arr time,Duration,Airline,Aircraft,Registration,Seat type,Flight class,Seat number,Flight reason,Note,Dep_id,Arr_id,Airline_id,Aircraft_id,SourceFrom,SourceTo,CsvMinutes'
   const named=(s,code)=>s&&code?s+' ('+code+')':s
-  return '\uFEFF'+[header,...rows.map(r=>[r.day,r.number,r.from,r.to,r.clock,r.landing,
-    r.minutes?Math.floor(r.minutes/60)+':'+String(r.minutes%60).padStart(2,'0'):'',named(r.airline,r.airlineCodes),named(r.model,r.equipmentCode),r.registration,r.seat,r.cabin,r.seatNumber,r.reason,r.note,r.depId,r.arrId,r.airlineId,r.aircraftId,r.sourceFrom,r.sourceTo,r.csvMinutes].map(field).join(','))].join('\r\n')+'\r\n'
+  return '\uFEFF'+[header,...rows.map(r=>{const m=safeFlightMinutes(r.minutes);return [r.day,r.number,r.from,r.to,r.clock,journalArrivalClock(r),
+    m?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):'',named(r.airline,r.airlineCodes),named(r.model,r.equipmentCode),r.registration,r.seat,r.cabin,r.seatNumber,r.reason,r.note,r.depId,r.arrId,r.airlineId,r.aircraftId,r.sourceFrom,r.sourceTo,r.csvMinutes].map(field).join(',')})].join('\r\n')+'\r\n'
 }
 
 export function appendSelectedLegs(saved,picked){

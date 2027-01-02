@@ -3,6 +3,7 @@ import {cityLabel,intlLocale} from './i18n.mjs'
 import {mapColors} from './routes.mjs'
 import {getWebLang,tr} from './i18n.mjs'
 import {LIVERIES_205} from './liveries-205.mjs'
+import {safeFlightMinutes} from './skyobs-backup.mjs'
 const isoFlag=code=>{
   const c=String(code||'').trim().toUpperCase()
   return /^[A-Z]{2}$/.test(c)?String.fromCodePoint(0x1F1E6+c.charCodeAt(0)-65,0x1F1E6+c.charCodeAt(1)-65):''
@@ -66,16 +67,20 @@ export function compareYears(rows){
     if(!byYear.has(year))byYear.set(year,{year,count:0,minutes:0,timed:0,airborne:0,airborneCount:0})
     const entry=byYear.get(year)
     entry.count++
-    if(r.minutes>0){entry.minutes+=r.minutes;entry.timed++}
-    if(r.airborne>0){entry.airborne+=r.airborne;entry.airborneCount++}
+    const m=safeFlightMinutes(r.minutes)
+    const am=safeFlightMinutes(r.airborne)
+    if(m>0){entry.minutes+=m;entry.timed++}
+    if(am>0){entry.airborne+=am;entry.airborneCount++}
   }
   return [...byYear.values()].sort((a,b)=>b.year.localeCompare(a.year))
 }
 export function timeBreakdown(rows){
   let blockMinutes=0,blockCount=0,airMinutes=0,airCount=0
   for(const r of rows){
-    if(r.minutes>0){blockMinutes+=r.minutes;blockCount++}
-    if(r.airborne>0){airMinutes+=r.airborne;airCount++}
+    const m=safeFlightMinutes(r.minutes)
+    const am=safeFlightMinutes(r.airborne)
+    if(m>0){blockMinutes+=m;blockCount++}
+    if(am>0){airMinutes+=am;airCount++}
   }
   return {blockMinutes,blockCount,airMinutes,airCount,total:rows.length}
 }
@@ -427,7 +432,7 @@ function showTimes(parent,data,analytics,rows,future){
       const box=el(grid,'div')
       el(box,'span',title)
       el(box,'b',row.from+' → '+row.to)
-      el(box,'strong',time(row.minutes),style)
+      el(box,'strong',time(safeFlightMinutes(row.minutes)),style)
       el(box,'span',[row.day,row.clock,row.number].filter(Boolean).join(' · '))
     }
     record(split.blockCount===1?tr('Перелёт','Flight'):tr('Самый долгий','Longest'),analytics.longest,'gold')
@@ -543,7 +548,7 @@ export function buildYearReviewStats(rows,catalog,periodLabel=''){
       if(d>longestKm){longestKm=d;longestRoute=r.from+' → '+r.to}
     }
   }
-  const totalMinutes=rows.reduce((s,r)=>s+(r.minutes>0?r.minutes:0),0)
+  const totalMinutes=rows.reduce((s,r)=>s+safeFlightMinutes(r.minutes),0)
   const airportList=rows.flatMap(r=>[r.from,r.to]).filter(Boolean)
   const airports=[...new Set(airportList)]
   const countries=[...new Set(airportList.map(c=>ports[c]?.[6]).filter(Boolean))]

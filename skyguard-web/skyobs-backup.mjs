@@ -51,6 +51,25 @@ export function isValidClockTime(clock) {
   return h >= 0 && h <= 23 && mi >= 0 && mi <= 59 && s >= 0 && s <= 59
 }
 
+/**
+ * Returns a valid flight duration in minutes (1..1440), or 0 when unknown/invalid.
+ * Never produces NaN, never concatenates numeric strings ("60060"), and never allows negatives.
+ */
+export function safeFlightMinutes(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  const n = Math.round(value)
+  return n >= 1 && n <= 1440 ? n : 0
+}
+
+/**
+ * Strict .skyobs duration validator: undefined/null/0 represent unknown duration;
+ * non-number values (e.g. "60"), negatives (-10), NaN/Infinity, fractions, or >1440 are rejected.
+ */
+export function isValidSkyobsMinutes(value) {
+  if (value === undefined || value === null || value === 0) return true
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 1440
+}
+
 function normalizeClockString(v) {
   return typeof v === 'string' ? v.trim() : ''
 }
@@ -91,6 +110,7 @@ export function normalizeSkyobsRow(row) {
     ...row,
     number: typeof row.number === 'string' ? row.number.trim() : '',
     clock: normalizeClockString(row.clock),
+    minutes: safeFlightMinutes(row.minutes),
     future: resolvedFuture,
     planned: resolvedFuture,
     landing: resolvedArrival,
@@ -123,6 +143,7 @@ export function validateSkyobsRow(row) {
   if (row.clock != null && row.clock !== '' && !isValidClockTime(row.clock)) return 'clock'
   if (row.arrivalClock != null && row.arrivalClock !== '' && !isValidClockTime(row.arrivalClock)) return 'arrivalClock'
   if (row.landing != null && row.landing !== '' && !isValidClockTime(row.landing)) return 'landing'
+  if (!isValidSkyobsMinutes(row.minutes)) return 'minutes'
   return null
 }
 
@@ -186,12 +207,22 @@ async function decryptSkyobsRows(input, password) {
   const iv = bytes.subarray(24, 36)
   const cipher = bytes.subarray(36)
   const key = await deriveKey(password, salt, 'decrypt')
-  const plain = new Uint8Array(await subtle().decrypt(
-    { name: 'AES-GCM', iv, additionalData: HEADER, tagLength: 128 },
-    key,
-    cipher,
-  ))
-  const rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain))
+  let plain
+  try {
+    plain = new Uint8Array(await subtle().decrypt(
+      { name: 'AES-GCM', iv, additionalData: HEADER, tagLength: 128 },
+      key,
+      cipher,
+    ))
+  } catch {
+    throw Error('password')
+  }
+  let rows
+  try {
+    rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain))
+  } catch {
+    throw Error('data')
+  }
   if (!Array.isArray(rows) || !rows.length) throw Error('empty')
   return rows
 }

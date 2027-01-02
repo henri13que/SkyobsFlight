@@ -81,7 +81,7 @@ internal fun exportJournal(rows: List<JournalLeg>): String {
     return buildString {
         append("Date,Flight number,From,To,Dep time,Arr time,Duration,Airline,Aircraft,Registration,Seat type,Flight class,Seat number,Flight reason,Note,Dep_id,Arr_id,Airline_id,Aircraft_id,SourceFrom,SourceTo,CsvMinutes\r\n")
         rows.forEach { r ->
-            val duration = r.minutes?.let { (it / 60).toString()+":"+(it % 60).toString().padStart(2,'0') }
+            val duration = r.minutes?.takeIf { it in 1..1440 }?.let { (it / 60).toString()+":"+(it % 60).toString().padStart(2,'0') }
             append(listOf(r.day,r.number,r.from,r.to,r.clock,r.arrivalClock,duration,
                 r.airline?.plus(r.airlineCodes?.let { " ($it)" }.orEmpty()),
                 r.model?.plus(r.equipmentCode?.let { " ($it)" }.orEmpty()),r.registration,r.seat,r.cabin,

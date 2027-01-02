@@ -52,6 +52,22 @@ internal object JournalBackup {
     private fun JsonObject.optTrimmedString(name: String): String? =
         get(name)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim()
 
+    private fun hasInvalidRawMinutes(obj: JsonObject): Boolean {
+        val el = obj.get("minutes") ?: return false
+        if (el.isJsonNull) return false
+        if (!el.isJsonPrimitive || !el.asJsonPrimitive.isNumber) return true
+        val num = runCatching { el.asDouble }.getOrNull() ?: return true
+        if (!num.isFinite() || num != kotlin.math.floor(num)) return true
+        val n = num.toLong()
+        return n < 0L || n > 1440L
+    }
+
+    internal fun classifyDecodeError(error: Throwable): String = when {
+        error is javax.crypto.AEADBadTagException || error is javax.crypto.BadPaddingException -> "password"
+        error is com.google.gson.JsonParseException || error is IllegalStateException -> "data"
+        else -> "format"
+    }
+
     /**
      * Parses a JSON object representing either Android (planned/arrivalClock), Web (future/landing),
      * or mixed .skyobs row into a canonical JournalLeg while reporting field-level conflicts.
@@ -79,6 +95,7 @@ internal object JournalBackup {
         }
         val resolvedArrivalClock = arrClock ?: landing
         val cleanClock = rawLeg.clock?.trim()?.takeIf(String::isNotEmpty)
+        val cleanMinutes = if (hasInvalidRawMinutes(obj)) null else rawLeg.minutes?.takeIf { it in 1..1440 }
 
         @Suppress("USELESS_ELVIS")
         val safeNumber = (rawLeg.number ?: "").trim()
@@ -88,6 +105,7 @@ internal object JournalBackup {
             to = rawLeg.to.trim(),
             number = safeNumber,
             clock = cleanClock,
+            minutes = cleanMinutes,
             planned = resolvedPlanned,
             arrivalClock = resolvedArrivalClock,
         )
@@ -114,6 +132,9 @@ internal object JournalBackup {
         row.arrivalClock?.takeIf(String::isNotBlank)?.let {
             if (runCatching { java.time.LocalTime.parse(it) }.isFailure) return "arrivalClock"
         }
+        row.minutes?.let {
+            if (it < 0 || it > 1440) return "minutes"
+        }
         return null
     }
 
@@ -133,7 +154,7 @@ internal object JournalBackup {
         val data=cipher(Cipher.DECRYPT_MODE,password,bytes.copyOfRange(8,24),bytes.copyOfRange(24,36))
             .doFinal(bytes,36,bytes.size-36)
         val parsed = JsonParser.parseString(data.toString(Charsets.UTF_8))
-        require(parsed.isJsonArray && parsed.asJsonArray.size() > 0)
+        check(parsed.isJsonArray && parsed.asJsonArray.size() > 0) { "empty_or_corrupt_journal" }
         return parsed.asJsonArray.toList()
     }
 
@@ -155,6 +176,10 @@ internal object JournalBackup {
             val rawLanding = obj.optTrimmedString("landing")?.takeIf(String::isNotEmpty)
             if (rawLanding != null && runCatching { java.time.LocalTime.parse(rawLanding) }.isFailure) {
                 invalid += InvalidRow(line, "landing")
+                return@forEachIndexed
+            }
+            if (hasInvalidRawMinutes(obj)) {
+                invalid += InvalidRow(line, "minutes")
                 return@forEachIndexed
             }
             val row = parseCompatLeg(obj, line, conflicts)
@@ -181,6 +206,7 @@ internal object JournalBackup {
             val obj = el.asJsonObject
             val rawLanding = obj.optTrimmedString("landing")?.takeIf(String::isNotEmpty)
             if (rawLanding != null) require(runCatching { java.time.LocalTime.parse(rawLanding) }.isSuccess)
+            require(!hasInvalidRawMinutes(obj))
             val leg = requireNotNull(parseCompatLeg(obj, idx + 1))
             require(validateRowReason(leg) == null)
             leg
@@ -258,7 +284,16 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
                 if(save) BackupReminder.markSaved(context, BackupKind.JOURNAL)
                 if(save) report(tr("Зашифрованная копия сохранена", "Encrypted backup saved"))
             } catch(e:CancellationException){throw e}
-            catch(_:Exception){ report(if(save) tr("Не удалось записать копию", "Couldn't save the backup") else tr("Проверьте пароль и файл копии", "Check the password and the backup file")) }
+            catch(e:Exception){
+                report(
+                    if(save) tr("Не удалось записать копию", "Couldn't save the backup")
+                    else when (JournalBackup.classifyDecodeError(e)) {
+                        "password" -> tr("Неверный пароль или повреждённый зашифрованный файл .skyobs.", "Wrong password or corrupted encrypted .skyobs file.")
+                        "data" -> tr("Файл .skyobs расшифрован, но содержит повреждённые или пустые данные журнала.", "The .skyobs file was decrypted, but its logbook data is corrupted or empty.")
+                        else -> tr("Файл не похож на резервную копию SkyObs (.skyobs).", "This file does not look like a SkyObs backup (.skyobs).")
+                    }
+                )
+            }
             finally {working=false}
         }
     }

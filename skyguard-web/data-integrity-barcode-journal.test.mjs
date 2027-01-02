@@ -28,6 +28,8 @@ import { encodePdf417Matrix, setPdf417TablesFromSource } from './pdf417.mjs'
 import {
   isValidCalendarDate,
   isValidClockTime,
+  safeFlightMinutes,
+  isValidSkyobsMinutes,
   validateSkyobsRow,
   partitionSkyobsRows,
   resolveSkyobsCompatFields,
@@ -48,7 +50,7 @@ import {
   scheduled,
   same,
 } from './journal.mjs'
-import { buildYearReviewStats } from './stats.mjs'
+import { buildYearReviewStats, compareYears, timeBreakdown } from './stats.mjs'
 import {
   buildWalletBackupBundle,
   exportEncryptedWalletBackup,
@@ -312,7 +314,7 @@ test('E01: .skyobs strictly rejects impossible calendar dates (2027-02-31) and i
   const detailed = await decodeSkyobsDetailed(legacyBytes, pwd)
   assert.equal(detailed.total, 3)
   assert.equal(detailed.rows.length, 1)
-  assert.deepEqual(detailed.rows[0], { ...goodRow, future: false, planned: false, landing: '10:15' })
+  assert.deepEqual(detailed.rows[0], { ...goodRow, minutes: 0, future: false, planned: false, landing: '10:15' })
   assert.deepEqual(detailed.invalid.map(x => [x.line, x.reason]), [[2, 'day'], [3, 'clock']])
   assert.deepEqual(legacyBytes, snapshotCopy, 'Original archive bytes must never be mutated')
 
@@ -1060,4 +1062,135 @@ test('Wave E (E04): commitJournalRows isolates undo failure, main failure, throw
   assert.equal(r4.ok, true)
   assert.equal(JSON.parse(syncThrow.getItem(key)).length, 2)
   assert.deepEqual(savedCards, [{ id: 'c1' }])
+})
+
+// =========================================================================
+// Wave E — E05 + E06: Safe duration arithmetic/validation, strict calendar
+// date & clock/landing validation, and distinct .skyobs error classification
+// =========================================================================
+
+test('Wave E (E05 + E06): safeFlightMinutes blocks NaN/concat/negative durations; .skyobs rejects bad minutes/dates/landing and classifies decode errors', async () => {
+  const ports = {
+    JFK: ['NY', '', 'UTC', 40.64, -73.78, '', 'US'],
+    IST: ['Istanbul', '', 'UTC', 41.26, 28.74, '', 'TR'],
+  }
+  const catalog = { airports: ports, airlines: {} }
+  const good = { day: '2026-12-31', clock: '20:00', number: 'TK2', from: 'JFK', to: 'IST', minutes: 600, future: false }
+
+  // 1. E05: unit checks for safeFlightMinutes & isValidSkyobsMinutes
+  assert.equal(safeFlightMinutes(600), 600)
+  assert.equal(safeFlightMinutes(1440), 1440)
+  assert.equal(safeFlightMinutes(undefined), 0)
+  assert.equal(safeFlightMinutes(null), 0)
+  assert.equal(safeFlightMinutes(0), 0)
+  assert.equal(safeFlightMinutes(-10), 0)
+  assert.equal(safeFlightMinutes(2000), 0)
+  assert.equal(safeFlightMinutes('60'), 0)
+  assert.equal(safeFlightMinutes(NaN), 0)
+
+  assert.equal(isValidSkyobsMinutes(undefined), true)
+  assert.equal(isValidSkyobsMinutes(null), true)
+  assert.equal(isValidSkyobsMinutes(0), true)
+  assert.equal(isValidSkyobsMinutes(600), true)
+  assert.equal(isValidSkyobsMinutes(1440), true)
+  assert.equal(isValidSkyobsMinutes('60'), false)
+  assert.equal(isValidSkyobsMinutes(-10), false)
+  assert.equal(isValidSkyobsMinutes(1441), false)
+  assert.equal(isValidSkyobsMinutes(60.5), false)
+  assert.equal(isValidSkyobsMinutes(NaN), false)
+
+  // 2. E05: totals, report, compareYears, timeBreakdown, buildYearReviewStats NEVER return NaN, '60060', or 590
+  for (const badMinutes of [undefined, null, 0, '60', -10, 2000, NaN]) {
+    const pair = [good, { ...good, day: '2026-12-30', minutes: badMinutes }]
+    const t = totals(pair, ports)
+    const rev = buildYearReviewStats(pair, catalog)
+    const yr = compareYears(pair)
+    const tb = timeBreakdown(pair)
+    const rep = report(pair, ports)
+    assert.strictEqual(t.minutes, 600, `totals.minutes corrupted for ${String(badMinutes)}`)
+    assert.strictEqual(t.timed, 1, `totals.timed must ignore ${String(badMinutes)}`)
+    assert.strictEqual(rev.totalMinutes, 600, `buildYearReviewStats.totalMinutes corrupted for ${String(badMinutes)}`)
+    assert.strictEqual(yr[0].minutes, 600, `compareYears.minutes corrupted for ${String(badMinutes)}`)
+    assert.strictEqual(yr[0].timed, 1, `compareYears.timed must ignore ${String(badMinutes)}`)
+    assert.strictEqual(tb.blockMinutes, 600, `timeBreakdown.blockMinutes corrupted for ${String(badMinutes)}`)
+    assert.strictEqual(tb.blockCount, 1, `timeBreakdown.blockCount must ignore ${String(badMinutes)}`)
+    assert.strictEqual(rep.longest?.minutes, 600)
+    assert.strictEqual(rep.shortest?.minutes, 600)
+  }
+
+  // 3. E05 + E06: .skyobs validation of dates (leap year), clock, arrivalClock, landing, and minutes
+  assert.equal(validateSkyobsRow({ ...good, day: '2028-02-29' }), null)
+  assert.equal(validateSkyobsRow({ ...good, day: '2027-02-29' }), 'day')
+  assert.equal(validateSkyobsRow({ ...good, day: '2027-02-31' }), 'day')
+  assert.equal(validateSkyobsRow({ ...good, clock: '27:87' }), 'clock')
+  assert.equal(validateSkyobsRow({ ...good, arrivalClock: '99:99' }), 'arrivalClock')
+  assert.equal(validateSkyobsRow({ ...good, landing: '99:99' }), 'landing')
+  assert.equal(validateSkyobsRow({ ...good, minutes: '60' }), 'minutes')
+  assert.equal(validateSkyobsRow({ ...good, minutes: -10 }), 'minutes')
+  assert.equal(validateSkyobsRow({ ...good, minutes: 2000 }), 'minutes')
+  assert.equal(validateSkyobsRow({ ...good, minutes: 60.5 }), 'minutes')
+  assert.equal(validateSkyobsRow({ ...good, minutes: undefined }), null)
+  assert.equal(validateSkyobsRow({ ...good, minutes: null }), null)
+  assert.equal(validateSkyobsRow({ ...good, minutes: 0 }), null)
+
+  // Encrypt raw synthetic payloads to verify decodeSkyobs / decodeSkyobsDetailed + distinct errors
+  const pwd = 'wave-e-e05-e06-password-2027'
+  const encryptRaw = async (textPayload, pass = pwd) => {
+    const HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4f, 0x62, 0x73, 0x30, 0x31])
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16))
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12))
+    const baseKey = await globalThis.crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey'])
+    const aesKey = await globalThis.crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt'])
+    const cipher = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: HEADER, tagLength: 128 }, aesKey, new TextEncoder().encode(textPayload)))
+    const out = new Uint8Array(36 + cipher.length)
+    out.set(HEADER, 0); out.set(salt, 8); out.set(iv, 24); out.set(cipher, 36)
+    return out
+  }
+
+  // Bad landing '99:99' & bad minutes '60' / -10 are rejected cleanly
+  const badPayloadBytes = await encryptRaw(JSON.stringify([
+    { ...good, day: '2028-02-29', minutes: 0 },
+    { ...good, landing: '99:99' },
+    { ...good, minutes: '60' },
+    { ...good, minutes: -10 },
+    { ...good, day: '2027-02-29' },
+  ]))
+  await assert.rejects(() => decodeSkyobs(badPayloadBytes, pwd), err => err.message === 'landing')
+  const salvaged = await decodeSkyobsDetailed(badPayloadBytes, pwd)
+  assert.equal(salvaged.rows.length, 1)
+  assert.equal(salvaged.rows[0].day, '2028-02-29')
+  assert.equal(salvaged.rows[0].minutes, 0)
+  assert.deepEqual(salvaged.invalid.map(x => [x.line, x.reason]), [
+    [2, 'landing'],
+    [3, 'minutes'],
+    [4, 'minutes'],
+    [5, 'day'],
+  ])
+
+  // Distinct error codes: format vs password vs data vs empty
+  await assert.rejects(() => decodeSkyobsDetailed(new Uint8Array(60), pwd), err => err.message === 'format')
+  await assert.rejects(() => decodeSkyobsDetailed(badPayloadBytes, 'wrong-password-2027'), err => err.message === 'password')
+  const corruptJsonBytes = await encryptRaw('{not valid json')
+  await assert.rejects(() => decodeSkyobsDetailed(corruptJsonBytes, pwd), err => err.message === 'data')
+  const emptyArrayBytes = await encryptRaw('[]')
+  await assert.rejects(() => decodeSkyobsDetailed(emptyArrayBytes, pwd), err => err.message === 'empty')
+
+  // 4. All 3 new PR #108 strings localize across all 10 languages
+  const pr108Pairs = [
+    ['Длительность должна быть от 1 до 1440 минут (или оставьте поле пустым).', 'Duration must be between 1 and 1440 minutes (or leave blank).'],
+    ['Файл .skyobs расшифрован, но содержит повреждённые или пустые данные журнала.', 'The .skyobs file was decrypted, but its logbook data is corrupted or empty.'],
+    ['Неверный пароль или повреждённый зашифрованный файл .skyobs.', 'Wrong password or corrupted encrypted .skyobs file.'],
+    ['Файл не похож на резервную копию SkyObs (.skyobs).', 'This file does not look like a SkyObs backup (.skyobs).'],
+  ]
+  for (const [ru, en] of pr108Pairs) {
+    const distinct = new Set()
+    for (const lang of ALL_10_LOCALES) {
+      const val = tr(ru, en, lang)
+      assert.ok(val && val.length > 5, `Empty translation for "${en}" in ${lang}`)
+      if (lang !== 'en') assert.notEqual(val, en, `Untranslated English fallback for "${en}" in ${lang}`)
+      if (lang !== 'ru') assert.notEqual(val, ru, `Untranslated Russian fallback for "${en}" in ${lang}`)
+      distinct.add(val)
+    }
+    assert.ok(distinct.size >= 7, `Too few distinct translations for "${en}"`)
+  }
 })

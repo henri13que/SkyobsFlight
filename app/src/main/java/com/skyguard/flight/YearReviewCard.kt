@@ -112,7 +112,7 @@ internal fun buildYearReviewData(
             }
         }
     }
-    val totalMinutes = legs.mapNotNull { it.minutes?.takeIf { m -> m > 0 }?.toLong() }.sum()
+    val totalMinutes = legs.mapNotNull { it.minutes?.takeIf { m -> m in 1..1440 }?.toLong() }.sum()
     val airports = legs.flatMap { listOf(it.from, it.to) }.filter(String::isNotBlank)
     val countries = airports.mapNotNull { registry[it]?.country?.takeIf(String::isNotBlank) }.distinct()
     val airlines = legs.mapNotNull { journalCarrier(it, false)?.takeIf(String::isNotBlank) }

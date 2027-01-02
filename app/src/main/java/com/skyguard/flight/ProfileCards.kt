@@ -117,7 +117,7 @@ internal fun ProfileHeader(
     countryCodes: List<String> = emptyList(),
     airlinesCount: Int = 0,
 ) {
-    val timed = remember(rows) { rows.mapNotNull { it.minutes?.takeIf { n -> n > 0 }?.toLong() } }
+    val timed = remember(rows) { rows.mapNotNull { it.minutes?.takeIf { n -> n in 1..1440 }?.toLong() } }
     val years = rows.map { it.day.take(4) }
     val range = listOf(years.min(),years.max()).distinct().joinToString(" – ")
     val totalKm = remember(distances) { distances.sumOf { it.toLong() } }

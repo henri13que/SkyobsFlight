@@ -1539,5 +1539,9 @@
   "Records that cannot be imported (invalid or empty): %1$d.": "Zapisi koje nije moguće uvesti (neispravni ili prazni): %1$d.",
   "Recovered previously invisible entries from backup: %1$d.": "Vraćeni prethodno nevidljivi zapisi iz rezervne kopije: %1$d.",
   "Mixed records with conflicting fields: %1$d (planned/arrivalClock kept).": "Mešoviti zapisi sa različitim poljima: %1$d (zadržano planned/arrivalClock).",
-  "Add upcoming plans (%1$d) to local tracking? No external or paid API requests are made during import.": "Dodati buduće planove (%1$d) u lokalno praćenje? Tokom uvoza se ne šalju spoljni ni plaćeni API zahtevi."
+  "Add upcoming plans (%1$d) to local tracking? No external or paid API requests are made during import.": "Dodati buduće planove (%1$d) u lokalno praćenje? Tokom uvoza se ne šalju spoljni ni plaćeni API zahtevi.",
+  "Duration must be between 1 and 1440 minutes (or leave blank).": "Trajanje mora biti od 1 do 1440 minuta (ili ostavite prazno).",
+  "The .skyobs file was decrypted, but its logbook data is corrupted or empty.": "Datoteka .skyobs je dešifrovana, ali su podaci dnevnika oštećeni ili prazni.",
+  "Wrong password or corrupted encrypted .skyobs file.": "Pogrešna lozinka ili oštećena šifrovana .skyobs datoteka.",
+  "This file does not look like a SkyObs backup (.skyobs).": "Ova datoteka ne izgleda kao SkyObs rezervna kopija (.skyobs)."
 }
