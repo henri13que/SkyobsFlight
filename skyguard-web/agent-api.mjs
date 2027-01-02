@@ -23,6 +23,10 @@ const AUTO_POLL_ERR_BACKOFF_MS=15*60000
 const AUTO_POLL_DAY_BEFORE_MS=24*3600000
 const AUTO_POLL_DAY_MS=4*3600000
 const AUTO_POLL_DIVERTED_MS=30*60000
+// Cancelled flights are re-checked sparsely (max 2 times, >= 3h apart, never after planned departure)
+// to catch carrier reinstatement without burning active-flight 7-minute OAG cadence.
+export const AUTO_POLL_CANCELLED_MS=3*3600000
+export const AUTO_POLL_CANCELLED_MAX_RECHECKS=2
 const LINK_MAX_MS=31*agentDay
 const LINK_MAX_DELAY_MS=7*agentDay
 /** Statuses a client must know at any time. The app and the website use different words. */
@@ -372,6 +376,11 @@ export async function agentGateway(request,env,now=Date.now()){
     const nextBoost=typeof x.boardingBoost==='boolean'?(x.boardingBoost?1:0):Number(current.boarding_boost||0)
     const result=await sql('UPDATE streams SET card=?,revision=revision+1,published=?,expires=?,boarding_boost=? WHERE id=? AND revision=?',JSON.stringify(card),now,expires,nextBoost,owner,current.revision).run()
     if(!result.meta.changes)return reply(409)
+    for(let i=0;i<legs.length;i++){
+      if(criticalStatus(old[i]?.status)==='cancelled'&&criticalStatus(legs[i]?.status)!=='cancelled'){
+        try{await sql('UPDATE auto_poll SET cancel_polls=0 WHERE stream=? AND leg_idx=?',owner,i).run()}catch{}
+      }
+    }
     const tgChanges=filterChangesForTelegram(tgRawChanges,old,legs,history,now)
     if(botReady(env)||whatsappReady(env)){
       const work=Promise.allSettled([
@@ -396,7 +405,7 @@ async function viewerSchema(db){
     db.prepare("CREATE TABLE IF NOT EXISTS notes(viewer TEXT PRIMARY KEY REFERENCES viewers(id) ON DELETE CASCADE,message TEXT DEFAULT '',contact TEXT DEFAULT '',edited INTEGER DEFAULT 0,opens INTEGER DEFAULT 0,ticket TEXT,untilMs INTEGER,chat TEXT,link_enc TEXT,ticket_lang TEXT,lang TEXT,live_msg_id INTEGER)"),
     db.prepare('CREATE TABLE IF NOT EXISTS favt_sent(stream TEXT,airport TEXT,fingerprint TEXT,sent_at INTEGER,PRIMARY KEY(stream,airport,fingerprint))'),
     db.prepare('CREATE TABLE IF NOT EXISTS pre5_sent(stream TEXT,leg_idx INTEGER,sent_at INTEGER,PRIMARY KEY(stream,leg_idx))'),
-    db.prepare('CREATE TABLE IF NOT EXISTS auto_poll(stream TEXT,leg_idx INTEGER,last_poll INTEGER DEFAULT 0,last_err INTEGER DEFAULT 0,polls INTEGER DEFAULT 0,vf_polls INTEGER DEFAULT 0,PRIMARY KEY(stream,leg_idx))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS auto_poll(stream TEXT,leg_idx INTEGER,last_poll INTEGER DEFAULT 0,last_err INTEGER DEFAULT 0,polls INTEGER DEFAULT 0,vf_polls INTEGER DEFAULT 0,cancel_polls INTEGER DEFAULT 0,PRIMARY KEY(stream,leg_idx))'),
     db.prepare('CREATE TABLE IF NOT EXISTS auto_poll_quota(day TEXT PRIMARY KEY,count INTEGER DEFAULT 0)'),
     db.prepare('CREATE TABLE IF NOT EXISTS open_seen(viewer TEXT REFERENCES viewers(id) ON DELETE CASCADE,open_id TEXT,at INTEGER,PRIMARY KEY(viewer,open_id))')])
   // Upgrade existing D1 databases created before these columns existed.
@@ -405,6 +414,7 @@ async function viewerSchema(db){
   await Promise.resolve().then(()=>db.prepare('ALTER TABLE notes ADD COLUMN wa_window_until INTEGER').run()).catch(()=>{})
   await Promise.resolve().then(()=>db.prepare('ALTER TABLE streams ADD COLUMN boarding_boost INTEGER DEFAULT 0').run()).catch(()=>{})
   await Promise.resolve().then(()=>db.prepare('ALTER TABLE auto_poll ADD COLUMN vf_polls INTEGER DEFAULT 0').run()).catch(()=>{})
+  await Promise.resolve().then(()=>db.prepare('ALTER TABLE auto_poll ADD COLUMN cancel_polls INTEGER DEFAULT 0').run()).catch(()=>{})
   readyStores.add(db)
 }
 const b64u=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
@@ -745,7 +755,7 @@ async function notifyChats(db,owner,changes,legs,env,sendFn=telegramSend,waSendF
   const outcomes=await Promise.allSettled(tasks)
   return outcomes.filter(o=>o.status==='fulfilled'&&o.value).length
 }
-export function formatPre5hBriefText(leg,lang='ru'){
+export function formatPre5hBriefText(leg,lang='ru',now=Date.now()){
   const activeLang=normalizeBotLang(lang)
   const t=(ru,en)=>botTr(ru,en,activeLang)
   if(!leg)return ''
@@ -798,6 +808,11 @@ export function formatPre5hBriefText(leg,lang='ru'){
     }
     if(travelParts.length)lines.push(travelParts.join(' · '))
   }
+  const updatedAt=Number(leg.updated)||0
+  if(updatedAt>0&&now-updatedAt>1800000){
+    const updStr=shortDay(updatedAt,depZone,activeLang)+' '+hm(updatedAt,depZone,activeLang)
+    lines.push('ℹ️ '+t('Сохранённые данные на ','Saved data as of ')+updStr+t(' (обновление недоступно — сверьте с табло аэропорта).',' (live refresh unavailable — check the airport board).'))
+  }
   lines.push(t('Слежу за рейсом — закреплённая карточка обновляется сама, напишу при важных изменениях.','Tracking your flight — the pinned card updates automatically, I will message you on important changes.'))
   return lines.join('\n')
 }
@@ -838,7 +853,7 @@ export async function sendPre5hBriefIfDue(db,owner,legs,env,now=Date.now(),sendF
       try{
         const rawTok=await decryptLinkToken(r.link_enc,env.LINK_KEY?.trim()||env.HOOK_SECRET?.trim())
         const markup=buildAlertReplyMarkup(leg.number,[leg.from,leg.to],rawTok,PUBLIC_BASE,r.lang)
-        ok=Boolean(await sendFn(env,r.chat,formatPre5hBriefText(leg,r.lang),markup,true))
+        ok=Boolean(await sendFn(env,r.chat,formatPre5hBriefText(leg,r.lang,now),markup,true))
       }catch{ok=false}
       await db.prepare('UPDATE pre5_sent_chat SET status=?,updated_at=? WHERE stream=? AND leg_idx=? AND chat=?')
         .bind(ok?'sent':'failed',now,owner,i,chatId).run()
@@ -855,11 +870,17 @@ function localDateIso(ms,zone){
   try{return new Intl.DateTimeFormat('en-CA',{timeZone:zone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(ms))}
   catch{return new Date(ms).toISOString().slice(0,10)}
 }
-export function autoPollIntervalForLeg(leg,now=Date.now()){
+export function autoPollIntervalForLeg(leg,now=Date.now(),cancelPolls=0){
   if(!leg||leg.arrActual)return null
   const depStart=preDepWindowStart(leg)
   if(!leg.depActual){
     if(!depStart||now<depStart-(AUTO_POLL_DAY_BEFORE_MS-PRE_DEP_WINDOW_MS))return null
+    if(criticalStatus(leg.status)==='cancelled'){
+      const depRef=Number(leg.depEstimate)||Number(leg.departure)||0
+      if(!depRef||now>=depRef)return null
+      if(Number(cancelPolls)>=AUTO_POLL_CANCELLED_MAX_RECHECKS)return null
+      return now<depStart?AUTO_POLL_DAY_MS:AUTO_POLL_CANCELLED_MS
+    }
     if(now<depStart)return AUTO_POLL_DAY_MS
     const depRef=Number(leg.depEstimate)||Number(leg.departure)||0
     const toDep=depRef-now
@@ -1058,17 +1079,18 @@ export function shouldPollVariFlightBaggage(leg,vfPolls=0,now=Date.now(),cap=VF_
   const elapsed=now-Number(leg.arrActual)
   return elapsed>=0&&elapsed<=VF_BAGGAGE_WINDOW_MS
 }
-export function shouldPollVariFlightAutonomous(leg,vfPolls=0,now=Date.now(),cap=VF_AUTO_LEG_CAP){
+export function shouldPollVariFlightAutonomous(leg,vfPolls=0,now=Date.now(),cap=VF_AUTO_LEG_CAP,cancelPolls=0){
   if(!leg||Number(vfPolls)>=cap)return false
   if(shouldPollVariFlightBaggage(leg,vfPolls,now,cap))return true
-  return autoPollIntervalForLeg(leg,now)!==null
+  return autoPollIntervalForLeg(leg,now,cancelPolls)!==null
 }
 export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=telegramSend){
   const key=env?.OAG_KEY?.trim()
   const vfMcpKey=env?.VARIFLIGHT_MCP_KEY?.trim()
   const vfKey=vfMcpKey||env?.VARIFLIGHT_KEY?.trim()
   const vfProv=vfMcpKey||/^(?:Bearer\s+)?(?:vf_usr_|sk-user-)/i.test(vfKey||'')?'variflight_mcp':'variflight'
-  if(!db||(!key&&!vfKey))return {ok:false,reason:'unconfigured',polled:0,notified:0}
+  const canSendBrief=botReady(env)||sendFn!==telegramSend
+  if(!db||(!key&&!vfKey&&!canSendBrief))return {ok:false,reason:'unconfigured',polled:0,notified:0}
   await viewerSchema(db)
   const day=new Date(now).toISOString().slice(0,10)
   const monthKey='m:'+day.slice(0,7)
@@ -1085,8 +1107,8 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
   const monthRow=await db.prepare('SELECT count FROM auto_poll_quota WHERE day=?').bind(monthKey).first()
   let usedToday=Number(quotaRow?.count||0)
   let usedMonth=Number(monthRow?.count||0)
-  if(dailyCap<=0||usedToday>=dailyCap)return {ok:true,reason:'daily_cap',polled:0,notified:0}
-  if(monthlyCap<=0||usedMonth>=monthlyCap)return {ok:true,reason:'monthly_cap',polled:0,notified:0}
+  const quotaReason=dailyCap<=0||usedToday>=dailyCap?'daily_cap':monthlyCap<=0||usedMonth>=monthlyCap?'monthly_cap':null
+  const canPollProviders=Boolean((key||vfKey)&&!quotaReason)
   // Only active streams with at least one reachable subscriber (Telegram chat or active non-expired WhatsApp 24h window).
   const {results:streams}=await db.prepare('SELECT DISTINCT s.id, s.card, s.revision, s.expires, coalesce(s.boarding_boost,0) boarding_boost FROM streams s JOIN viewers v ON v.stream=s.id JOIN notes n ON n.viewer=v.id WHERE s.expires>? AND (n.chat IS NOT NULL OR (n.wa_phone IS NOT NULL AND coalesce(n.wa_window_until,0)>?))').bind(now,now).all()
   let polled=0,notified=0,updated=0,vfPolled=0
@@ -1107,8 +1129,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
     return true
   }
   for(const s of streams||[]){
-    if(polled>=maxPerTick||usedToday>=dailyCap||usedMonth>=monthlyCap)break
-    // Respect explicit auto-alerts toggle for BOTH OAG and VariFlight.
+    // Respect explicit auto-alerts toggle for OAG, VariFlight, and autonomous T-5h briefs.
     const boostOn=Number(s.boarding_boost)===1
     if(!boostOn)continue
     let card
@@ -1120,98 +1141,116 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
     let dirty=false
     const allChanges=[]
     const allTgChanges=[]
-    for(let i=0;i<oldLegs.length;i++){
-      if(polled>=maxPerTick||usedToday>=dailyCap||usedMonth>=monthlyCap)break
-      const leg=oldLegs[i]
-      const baseInterval=autoPollIntervalForLeg(leg,now)
-      const baggageMode=!baseInterval&&vfLegCap>0&&Boolean(vfKey)&&shouldPollVariFlightBaggage(leg,0,now,vfLegCap)
-      const interval=baseInterval||(baggageMode?VF_BAGGAGE_INTERVAL_MS:null)
-      if(!interval)continue
-      // Early checks never use up the requests that flights about to depart or land need.
-      if(interval===AUTO_POLL_DAY_MS&&usedToday>=dailyCap/2)continue
-      const meta=await db.prepare('SELECT last_poll,last_err,polls,coalesce(vf_polls,0) vf_polls FROM auto_poll WHERE stream=? AND leg_idx=?').bind(s.id,i).first()
-      const lastPoll=Number(meta?.last_poll||0)
-      const lastErr=Number(meta?.last_err||0)
-      const vfCount=Number(meta?.vf_polls||0)
-      if(lastPoll&&now-lastPoll<interval)continue
-      if(lastErr&&now-lastErr<AUTO_POLL_ERR_BACKOFF_MS)continue
-      const dateIso=localDateIso(Number(leg.departure)||now,leg.zone)
-      let currentLeg=leg
-      let legDirty=false
-      let oagMatched=false
-      let oagConflict=false
-      if(key&&baseInterval){
-        const q=oagQuery({number:leg.number,date:dateIso,from:leg.from,to:leg.to})
-        if(q&&await reserve()){
-          let res,raw
-          try{
-            res=await fetcher('https://api.oag.com/flight-instances/?'+q,{method:'GET',redirect:'error',headers:{'Subscription-Key':key},signal:AbortSignal.timeout(12000)})
-            if(res.ok)raw=await res.json()
-          }catch{res=null}
-          if(!res?.ok||!Array.isArray(raw?.data)){
-            await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,?,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_err=excluded.last_err').bind(s.id,i,lastPoll,now).run()
-          }else{
-            await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,0,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,last_err=0,polls=polls+1').bind(s.id,i,now).run()
-            const rows=parseFlights(raw,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},now)
-            const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
-              .sort((a,b)=>Math.abs(a.departure-leg.departure)-Math.abs(b.departure-leg.departure))[0]
-            if(hit){
-              oagMatched=true
-              try{
-                const resMerge=mergeOagIntoLegWithConflict(currentLeg,hit,now)
-                oagConflict=resMerge.conflict
-                currentLeg=resMerge.leg;nextLegs[i]=resMerge.leg;legDirty=true
-              }catch{}
+    if(canPollProviders&&polled<maxPerTick&&usedToday<dailyCap&&usedMonth<monthlyCap){
+      for(let i=0;i<oldLegs.length;i++){
+        if(polled>=maxPerTick||usedToday>=dailyCap||usedMonth>=monthlyCap)break
+        const leg=oldLegs[i]
+        const wasCancelled=criticalStatus(leg.status)==='cancelled'
+        const meta=await db.prepare('SELECT last_poll,last_err,polls,coalesce(vf_polls,0) vf_polls,coalesce(cancel_polls,0) cancel_polls FROM auto_poll WHERE stream=? AND leg_idx=?').bind(s.id,i).first()
+        const lastPoll=Number(meta?.last_poll||0)
+        const lastErr=Number(meta?.last_err||0)
+        const vfCount=Number(meta?.vf_polls||0)
+        const cancelCount=Number(meta?.cancel_polls||0)
+        const baseInterval=autoPollIntervalForLeg(leg,now,cancelCount)
+        const baggageMode=!baseInterval&&vfLegCap>0&&Boolean(vfKey)&&shouldPollVariFlightBaggage(leg,0,now,vfLegCap)
+        const interval=baseInterval||(baggageMode?VF_BAGGAGE_INTERVAL_MS:null)
+        if(!interval)continue
+        // Early checks never use up the requests that flights about to depart or land need.
+        if(interval===AUTO_POLL_DAY_MS&&usedToday>=dailyCap/2)continue
+        if(lastPoll&&now-lastPoll<interval)continue
+        if(lastErr&&now-lastErr<AUTO_POLL_ERR_BACKOFF_MS)continue
+        const dateIso=localDateIso(Number(leg.departure)||now,leg.zone)
+        let currentLeg=leg
+        let legDirty=false
+        let oagMatched=false
+        let oagChecked=false
+        let oagConflict=false
+        let providerAttempted=false
+        if(key&&baseInterval){
+          const q=oagQuery({number:leg.number,date:dateIso,from:leg.from,to:leg.to})
+          if(q&&await reserve()){
+            providerAttempted=true
+            oagChecked=true
+            let res,raw
+            try{
+              res=await fetcher('https://api.oag.com/flight-instances/?'+q,{method:'GET',redirect:'error',headers:{'Subscription-Key':key},signal:AbortSignal.timeout(12000)})
+              if(res.ok)raw=await res.json()
+            }catch{res=null}
+            if(!res?.ok||!Array.isArray(raw?.data)){
+              await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,?,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_err=excluded.last_err').bind(s.id,i,lastPoll,now).run()
+            }else{
+              await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,0,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,last_err=0,polls=polls+1').bind(s.id,i,now).run()
+              const rows=parseFlights(raw,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},now)
+              const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
+                .sort((a,b)=>Math.abs(a.departure-leg.departure)-Math.abs(b.departure-leg.departure))[0]
+              if(hit){
+                oagMatched=true
+                try{
+                  const resMerge=mergeOagIntoLegWithConflict(currentLeg,hit,now)
+                  oagConflict=resMerge.conflict
+                  currentLeg=resMerge.leg;nextLegs[i]=resMerge.leg;legDirty=true
+                }catch{}
+              }
             }
           }
         }
-      }
-      // Subscriber-only autonomous VariFlight MCP:
-      // - When OAG is absent, failed, or returned no matching leg: full lifecycle within vfLegCap.
-      // - When OAG matched: targeted boarding boost (T-75..T-15m, capped by min(3, vfLegCap)), +35m baggage belt fill,
-      //   or 1 bounded cross-check when OAG tried to regress an already confirmed flight stage.
-      const boardingCap=Math.min(VF_BOARDING_MAX_POLLS,vfLegCap)
-      const vfAutonomous=vfLegCap>0&&Boolean(vfKey)&&(!key||!oagMatched)&&shouldPollVariFlightAutonomous(currentLeg,vfCount,now,vfLegCap)
-      const vfSupplement=vfLegCap>0&&Boolean(vfKey)&&oagMatched&&(oagConflict||(boardingCap>0&&shouldPollVariFlightBoarding(currentLeg,vfCount,now)&&vfCount<boardingCap)||shouldPollVariFlightBaggage(currentLeg,vfCount,now,vfLegCap))
-      if(vfAutonomous||vfSupplement){
-        const activeCap=vfAutonomous||baggageMode||oagConflict?vfLegCap:boardingCap
-        let attempts=vfCount
-        let vfFailed=false
-        const countedFetch=async(url,init)=>{
-          if(JSON.parse(init.body).method==='tools/call'){
-            if(attempts>=activeCap||!await reserve())return new Response(null,{status:429})
-            const row=await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls,vf_polls) VALUES(?,?,?,0,1,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,last_err=0,vf_polls=coalesce(vf_polls,0)+1 WHERE coalesce(vf_polls,0)<? RETURNING vf_polls').bind(s.id,i,now,activeCap).first()
-            if(!row)return new Response(null,{status:429})
-            attempts=row.vf_polls
-            vfPolled++
+        // Subscriber-only autonomous VariFlight MCP:
+        // - When OAG is absent, failed, or returned no matching leg: full lifecycle within vfLegCap (never double-spend on a cancelled flight already checked via OAG).
+        // - When OAG matched: targeted boarding boost (T-75..T-15m, capped by min(3, vfLegCap)), +35m baggage belt fill,
+        //   or 1 bounded cross-check when OAG tried to regress an already confirmed flight stage.
+        const boardingCap=Math.min(VF_BOARDING_MAX_POLLS,vfLegCap)
+        const vfAutonomous=vfLegCap>0&&Boolean(vfKey)&&(!key||(!oagMatched&&!(wasCancelled&&oagChecked)))&&shouldPollVariFlightAutonomous(currentLeg,vfCount,now,vfLegCap,cancelCount)
+        const vfSupplement=vfLegCap>0&&Boolean(vfKey)&&oagMatched&&(oagConflict||(boardingCap>0&&shouldPollVariFlightBoarding(currentLeg,vfCount,now)&&vfCount<boardingCap)||shouldPollVariFlightBaggage(currentLeg,vfCount,now,vfLegCap))
+        if(vfAutonomous||vfSupplement){
+          const activeCap=vfAutonomous||baggageMode||oagConflict?vfLegCap:boardingCap
+          let attempts=vfCount
+          let vfFailed=false
+          const countedFetch=async(url,init)=>{
+            if(JSON.parse(init.body).method==='tools/call'){
+              if(attempts>=activeCap||!await reserve())return new Response(null,{status:429})
+              const row=await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls,vf_polls) VALUES(?,?,?,0,1,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_poll=excluded.last_poll,last_err=0,vf_polls=coalesce(vf_polls,0)+1 WHERE coalesce(vf_polls,0)<? RETURNING vf_polls').bind(s.id,i,now,activeCap).first()
+              if(!row)return new Response(null,{status:429})
+              attempts=row.vf_polls
+              vfPolled++
+              providerAttempted=true
+            }
+            const resp=await fetcher(url,init)
+            if(!resp?.ok)vfFailed=true
+            return resp
           }
-          const resp=await fetcher(url,init)
-          if(!resp?.ok)vfFailed=true
-          return resp
-        }
-        try{
-          const vfRes=await personalRequest(vfProv,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},vfKey,countedFetch)
-          if(vfRes?.error)vfFailed=true
-          const rows=Array.isArray(vfRes?.data?.rows)?vfRes.data.rows:[]
-          const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
-            .sort((a,b)=>Math.abs(a.departure-leg.departure)-Math.abs(b.departure-leg.departure))[0]
-          if(hit){
-            const merged=mergeOagIntoLeg(currentLeg,hit,now)
-            currentLeg=merged;nextLegs[i]=merged;legDirty=true
+          try{
+            const vfRes=await personalRequest(vfProv,{number:leg.number,date:dateIso,from:leg.from,to:leg.to},vfKey,countedFetch)
+            if(vfRes?.error)vfFailed=true
+            const rows=Array.isArray(vfRes?.data?.rows)?vfRes.data.rows:[]
+            const hit=rows.filter(r=>r.from===leg.from&&r.to===leg.to&&Math.abs(r.departure-leg.departure)<12*3600000)
+              .sort((a,b)=>Math.abs(a.departure-leg.departure)-Math.abs(b.departure-leg.departure))[0]
+            if(hit){
+              const merged=mergeOagIntoLeg(currentLeg,hit,now)
+              currentLeg=merged;nextLegs[i]=merged;legDirty=true
+            }
+          }catch{vfFailed=true}
+          if(vfFailed&&!oagMatched){
+            await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,?,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_err=excluded.last_err').bind(s.id,i,lastPoll,now).run()
           }
-        }catch{vfFailed=true}
-        if(vfFailed&&!oagMatched){
-          await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls) VALUES(?,?,?,?,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET last_err=excluded.last_err').bind(s.id,i,lastPoll,now).run()
         }
-      }
-      if(legDirty){
-        dirty=true
-        const baseCh=legChanges(i,leg,nextLegs[i],history,now)
-        allChanges.push(...baseCh)
-        allTgChanges.push(...baseCh,...telegramExtraChanges(i,leg,nextLegs[i],history,now))
+        if(providerAttempted){
+          const stillCancelled=criticalStatus(currentLeg.status)==='cancelled'
+          if(wasCancelled&&stillCancelled){
+            await db.prepare('INSERT INTO auto_poll(stream,leg_idx,last_poll,last_err,polls,cancel_polls) VALUES(?,?,?,0,1,1) ON CONFLICT(stream,leg_idx) DO UPDATE SET cancel_polls=coalesce(cancel_polls,0)+1').bind(s.id,i,now).run()
+          }else if(!stillCancelled&&cancelCount>0){
+            await db.prepare('UPDATE auto_poll SET cancel_polls=0 WHERE stream=? AND leg_idx=?').bind(s.id,i).run()
+          }
+        }
+        if(legDirty){
+          dirty=true
+          const baseCh=legChanges(i,leg,nextLegs[i],history,now)
+          allChanges.push(...baseCh)
+          allTgChanges.push(...baseCh,...telegramExtraChanges(i,leg,nextLegs[i],history,now))
+        }
       }
     }
-    if(botReady(env)||sendFn!==telegramSend){
+    // Always evaluate the T-5h pre-departure brief from saved data independently of external provider quotas.
+    if(canSendBrief){
       notified+=await sendPre5hBriefIfDue(db,s.id,dirty?nextLegs:oldLegs,env,now,sendFn).catch(()=>0)
     }
     if(!dirty)continue
@@ -1229,7 +1268,7 @@ export async function runAutoPoll(db,env,now=Date.now(),fetcher=fetch,sendFn=tel
       if(botReady(env))await updateLiveCards(db,s.id,nextLegs,env,now).catch(()=>{})
     }
   }
-  return {ok:true,polled,vfPolled,updated,notified,usedToday,dailyCap}
+  return {ok:true,...(quotaReason?{reason:quotaReason}:{}),polled,vfPolled,updated,notified,usedToday,dailyCap}
 }
 /** Telegram may leave the code out. Maps user language_code to one of the 10 supported SkyObs languages. */
 function botLanguage(code){

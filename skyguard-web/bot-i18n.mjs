@@ -930,3 +930,37 @@ Object.assign(BOT_PACK["es"], {
   "Dress for warmer weather": "Elige ropa más ligera",
   "Time difference: ": "Diferencia horaria: ",
 })
+
+// Wave C (C06): Stale-data marker in T-5h pre-departure summary across all 10 locales
+Object.assign(BOT_PACK["hr"], {
+  "Saved data as of ": "Spremljeni podaci od ",
+  " (live refresh unavailable — check the airport board).": " (osvježavanje nije dostupno — provjerite ploču zračne luke).",
+})
+Object.assign(BOT_PACK["bs"], {
+  "Saved data as of ": "Sačuvani podaci od ",
+  " (live refresh unavailable — check the airport board).": " (osvježavanje nije dostupno — provjerite tablu aerodroma).",
+})
+Object.assign(BOT_PACK["cnr-Latn"], {
+  "Saved data as of ": "Sačuvani podaci od ",
+  " (live refresh unavailable — check the airport board).": " (osvježavanje nije dostupno — provjerite tablu aerodroma).",
+})
+Object.assign(BOT_PACK["cnr-Cyrl"], {
+  "Saved data as of ": "Сачувани подаци од ",
+  " (live refresh unavailable — check the airport board).": " (освјежавање није доступно — провјерите таблу аеродрома).",
+})
+Object.assign(BOT_PACK["sr-Latn"], {
+  "Saved data as of ": "Sačuvani podaci od ",
+  " (live refresh unavailable — check the airport board).": " (osvežavanje nije dostupno — proverite tablu aerodroma).",
+})
+Object.assign(BOT_PACK["sr"], {
+  "Saved data as of ": "Сачувани подаци од ",
+  " (live refresh unavailable — check the airport board).": " (освежавање није доступно — проверите таблу аеродрома).",
+})
+Object.assign(BOT_PACK["de"], {
+  "Saved data as of ": "Gespeicherte Daten vom ",
+  " (live refresh unavailable — check the airport board).": " (Live-Aktualisierung nicht verfügbar — bitte Anzeigetafel am Flughafen prüfen).",
+})
+Object.assign(BOT_PACK["es"], {
+  "Saved data as of ": "Datos guardados del ",
+  " (live refresh unavailable — check the airport board).": " (actualización no disponible — comprueba la pantalla del aeropuerto).",
+})
