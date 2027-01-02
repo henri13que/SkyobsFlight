@@ -1,7 +1,7 @@
 import {feedGroups,feedNames,feedOn,guideCopy,sessionRequests,setFeed} from './feed-settings.mjs'
 import {uiFormat,statusLabel,intlLocale,getWebLang} from './i18n.mjs'
 import {encodeApiKeys,decodeApiKeys} from './skyobs-backup.mjs'
-import {defaultTransportMode,isNativeIos,mirrorIosStorage} from './ios-bridge.mjs'
+import {defaultTransportMode,isNativeIos,mirrorIosStorage,resolveTransportMode} from './ios-bridge.mjs'
 const LOCAL_KEYS_STORE='skyobs_keys_v1'
 const PERSIST_SOURCES=['oag','rapid','yandex','sky','variflight','variflight_mcp','skylink']
 export function readLocalKeys(storage=globalThis.localStorage){
@@ -9,11 +9,10 @@ export function readLocalKeys(storage=globalThis.localStorage){
     const raw=JSON.parse(storage?.getItem(LOCAL_KEYS_STORE)||'{}')
     if(!raw||typeof raw!=='object')return {}
     const out={}
-    const forceDirect=isNativeIos()
     for(const k of PERSIST_SOURCES){
       const entry=raw[k]
       if(entry&&typeof entry==='object'&&typeof entry.key==='string'&&validKey(k,entry.key)){
-        out[k]={key:entry.key,mode:forceDirect||entry.mode==='direct'?'direct':'gateway'}
+        out[k]={key:entry.key,mode:resolveTransportMode(entry.mode)}
       }
     }
     // One-time split migration: move vf_usr_ / sk-user- from variflight into variflight_mcp.
@@ -29,7 +28,7 @@ export function saveLocalKey(source,key,mode=defaultTransportMode(),storage=glob
   if(!PERSIST_SOURCES.includes(source)||!validKey(source,key))return false
   try{
     const all=readLocalKeys(storage)
-    all[source]={key,mode:isNativeIos()||mode==='direct'?'direct':'gateway'}
+    all[source]={key,mode:resolveTransportMode(mode)}
     const json=JSON.stringify(all)
     storage.setItem(LOCAL_KEYS_STORE,json)
     mirrorIosStorage(LOCAL_KEYS_STORE,json)
@@ -71,7 +70,14 @@ export function deviceStore(tg){
 import {validKey} from './personal-api.mjs'
 import {tr} from './i18n.mjs'
 import {skyLinkFeedback,positionText,explain,providerLabels,skyLinkBudget,setSkyLinkBudget,vfMcpBudget,setVfMcpBudget,formatMcpCatalogReport} from './api-client.mjs'
-export function transportHelp(k,direct,hostname){
+export function transportHelp(k,direct,hostname,ios=isNativeIos(),lang=getWebLang()){
+  if(ios){
+    return {
+      label:tr('Напрямую (iOS)','Direct (iOS)',lang),
+      blocked:false,
+      text:tr('На iPhone запросы отправляются напрямую поставщику без ограничений CORS и без промежуточного сервера SkyObs.','On iPhone, requests are sent directly to the provider without browser CORS limits or a SkyObs proxy.',lang),
+    }
+  }
   const local=hostname==='127.0.0.1'||hostname==='localhost'
   const blocked=['skyobs.fly','skyobs.pages.dev'].includes(hostname)&&['oag','yandex','sky'].includes(k)
   const label=blocked?'Напрямую · блокирует CORS':'Напрямую · зависит от CORS'
@@ -270,10 +276,14 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   }
   function describe(){
     const k=picker.value
-    const help=transportHelp(k,transport.value==='direct',location.hostname)
+    const ios=isNativeIos()
+    const gwOpt=transport.querySelector('option[value="gateway"]')
+    if(gwOpt){gwOpt.hidden=ios;gwOpt.disabled=ios}
+    if(ios&&transport.value!=='direct')transport.value='direct'
+    const help=transportHelp(k,transport.value==='direct',location.hostname,ios)
     transport.querySelector('option[value="direct"]').textContent=help.label
     $('#transportNote').textContent=help.text
-    $('#transportNote').classList.toggle('directWarning',transport.value==='direct')
+    $('#transportNote').classList.toggle('directWarning',!ios&&transport.value==='direct')
   }
   let previousSource=''
   function showLinkBudget(){
@@ -384,7 +394,9 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   picker.onchange=display
   transport.onchange=()=>{
     const k=picker.value
-    client.replace(k,client.forDevice(k),transport.value)
+    const effective=resolveTransportMode(transport.value)
+    transport.value=effective
+    client.replace(k,client.forDevice(k),effective)
     onChange(k);describe();badge();show('Способ подключения изменён для этой вкладки.')
   }
   function open(source){
@@ -431,11 +443,13 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
   function accept(k,report){
     const v=field.value.trim()
     if(!v||!validKey(k,v)){report('Вставьте значение ключа без кавычек и заголовков.');return false}
-    client.replace(k,v,transport.value);field.value=''
+    const effectiveMode=resolveTransportMode(transport.value)
+    transport.value=effectiveMode
+    client.replace(k,v,effectiveMode);field.value=''
     const rememberBox=$('#rememberKey')
     let savedMsg='Ключ применён для этой вкладки.'
     if(!rememberBox||rememberBox.checked){
-      const localOk=saveLocalKey(k,v,transport.value)
+      const localOk=saveLocalKey(k,v,effectiveMode)
       const sec=store()
       if(sec)sec('setItem',k,v).catch(()=>{})
       if(localOk)savedMsg=sec?'Ключ применён и сохранён в Telegram и на устройстве.':'Ключ применён и сохранён на этом устройстве.'
@@ -522,24 +536,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     try{
       show('Расшифровка ключей…')
       const imported=await decodeApiKeys(new Uint8Array(await file.arrayBuffer()),pass)
-      const sec=store()
-      const rememberBox=$('#rememberKey')
-      const shouldPersist=!rememberBox||rememberBox.checked
-      const loaded=[]
-      for(const [src,entry] of Object.entries(imported)){
-        if(!PERSIST_SOURCES.includes(src)||!entry?.key||!validKey(src,entry.key))continue
-        const mode=entry.mode==='direct'?'direct':'gateway'
-        client.replace(src,entry.key,mode)
-        if(shouldPersist){
-          saveLocalKey(src,entry.key,mode)
-          if(sec)sec('setItem',src,entry.key).catch(()=>{})
-        }
-        onChange(src)
-        loaded.push(providerLabels[src]||src)
-      }
-      if(!loaded.length)return show('В файле не найдено подходящих ключей.')
-      if(dialog.open)display()
-      show('✓ Загружено ключей: '+loaded.length+' ('+loaded.join(', ')+')'+(shouldPersist?' · сохранено на устройстве.':'.'))
+      applyImportedKeys(imported,true)
     }catch(e){
       show(e?.message==='format'?'Файл не похож на архив ключей .skyobs-keys.':'Не удалось расшифровать ключи. Проверьте пароль.')
     }
@@ -549,18 +546,18 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     const payload={}
     for(const src of PERSIST_SOURCES){
       const key=client.has(src)?client.forDevice(src):saved[src]?.key
-      if(key&&validKey(src,key))payload[src]={key,mode:client.has(src)?client.mode(src):(saved[src]?.mode||'gateway')}
+      if(key&&validKey(src,key))payload[src]={key,mode:resolveTransportMode(client.has(src)?client.mode(src):(saved[src]?.mode||defaultTransportMode()))}
     }
     return payload
   }
-  const applyImportedKeys=imported=>{
+  const applyImportedKeys=(imported,markOk=false)=>{
     const sec=store()
     const rememberBox=$('#rememberKey')
     const shouldPersist=!rememberBox||rememberBox.checked
     const loaded=[]
     for(const [src,entry] of Object.entries(imported||{})){
       if(!PERSIST_SOURCES.includes(src)||!entry?.key||!validKey(src,entry.key))continue
-      const mode=entry.mode==='direct'?'direct':'gateway'
+      const mode=resolveTransportMode(entry.mode)
       client.replace(src,entry.key,mode)
       if(shouldPersist){
         saveLocalKey(src,entry.key,mode)
@@ -571,7 +568,7 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     }
     if(!loaded.length)return show('В файле не найдено подходящих ключей.')
     if(dialog.open)display()
-    show('Загружено ключей: '+loaded.length+' ('+loaded.join(', ')+')'+(shouldPersist?' · сохранено на устройстве.':'.'))
+    show((markOk?'✓ ':'')+'Загружено ключей: '+loaded.length+' ('+loaded.join(', ')+')'+(shouldPersist?' · сохранено на устройстве.':'.'))
   }
   if($('#exportKeysPlain'))$('#exportKeysPlain').onclick=()=>{
     const payload=collectKeys()
@@ -607,7 +604,14 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
     const routeMatch=k==='yandex'?id.match(/^([A-Z]{3})\s*[-–—/\s→>]+\s*([A-Z]{3})$/):null
     const yandexStation=routeMatch?routeMatch[1]:id
     const args=isMcpStation?{station:id,date,event:'departure'}:isFlight(k)?{date,number:id}:k==='yandex'?{station:yandexStation,date,event:'departure'}:{hex:id.toLowerCase()}
-    const result=await client.run(k,args)
+    let result=await client.run(k,args)
+    if(k==='variflight_mcp'&&result.error==='vfmcp_storage'&&valid()){
+      const proceed=typeof globalThis.confirm==='function'&&globalThis.confirm(tr(
+        'Не удалось проверить локальный счётчик VariFlight MCP. Выполнить этот ручной запрос без учёта лимита?',
+        'Could not verify the local VariFlight MCP counter. Run this manual request without quota tracking?',
+      ))
+      if(proceed)result=await client.run(k,{...args,allowUnmeteredManual:true})
+    }
     if(!valid())return
     const localDay=k==='skylink'&&date?new Date(date+'T12:00Z').toLocaleDateString(intlLocale(getWebLang()),{timeZone:'UTC'}):''
     if(k==='skylink'&&result.data?.skyLinkIssue)return report([id,localDay,(skyLinkFeedback(result.data.skyLinkIssue)+(result.data.skyLinkRoute?' · '+result.data.skyLinkRoute:''))].join(' · '))
@@ -656,8 +660,9 @@ export function setupSources({client,getTelegram,active,today,onChange,onFlights
       initialSecure('getItem',k).then(v=>{
         if(v&&validKey(k,v)&&!client.has(k)){
           try{
-            client.replace(k,v,client.mode(k)||'gateway')
-            saveLocalKey(k,v,client.mode(k)||'gateway')
+            const m=resolveTransportMode(client.mode(k)||defaultTransportMode())
+            client.replace(k,v,m)
+            saveLocalKey(k,v,m)
             onChange(k)
           }catch{}
         }

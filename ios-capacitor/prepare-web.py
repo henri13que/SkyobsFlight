@@ -34,8 +34,10 @@ for name in text_assets:
     if name == "index.html":
         data = data.replace('<html lang="ru">', '<html lang="ru" data-mode="local" data-platform="ios">')
         data = data.replace('<small id="host">WEB</small>', '<small id="host">iOS</small>')
+        data = data.replace('<a href="/privacy">', '<a href="https://skyobs.fly/privacy" target="_blank" rel="noopener noreferrer">')
         assert 'data-platform="ios"' in data
         assert '<small id="host">iOS</small>' in data
+        assert 'https://skyobs.fly/privacy' in data
     assert "staging-skyobs-backend-" not in data
     assert not re.search(r"\b[0-9]{8,12}:[a-zA-Z0-9_-]{30,}\b", data)
     for imported in re.findall(r"from ['\"]\./([^'\"]+)['\"]", data):

@@ -6,6 +6,7 @@ import {formatCountryTip,isRuAirportCode} from './country-info.mjs'
 import {openRichAirportDialog,renderFavtBrief} from './airport-card.mjs'
 import {normalizePublicStatus,sanitizePublicWeather} from './terms.mjs'
 import {ageLabel,applyWebLang,getWebLang,setWebLang,statusLabel,SUPPORTED_LANGS,tr,uiFormat,weatherLabel} from './i18n.mjs'
+import {publicAppOrigin,canNativeShare,iosShare} from './ios-bridge.mjs'
 const TRACK_LANG_OPTIONS=[
   ['ru','Русский'],
   ['en','English'],
@@ -817,14 +818,14 @@ export function agentDialog(row,catalog,rows=[]){
         const linkCard=element(box,'div','','agentLinkCard')
         const linkHead=element(linkCard,'div','','agentLinkHead')
         element(linkHead,'strong',tr('Ссылка № ','Link no. ')+(i+1)+' · …'+token.slice(-5))
-        const publicBase=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)?'https://skyobs.fly':location.origin
+        const publicBase=publicAppOrigin()
         const url=publicBase+'/track#'+token
         const linkBtn=element(linkCard,'button',url,'clientCopyLink')
         linkBtn.type='button'
         linkBtn.onclick=async()=>{try{await navigator.clipboard.writeText(url);error.textContent=tr('Ссылка скопирована','Link copied');error.className='agentFeedback ok'}catch{prompt(tr('Скопируйте ссылку','Copy the link'),url)}}
         const line=element(linkCard,'div','','actions')
         button(line,tr('Копировать','Copy'),async()=>{try{await navigator.clipboard.writeText(url);error.textContent=tr('Ссылка скопирована','Link copied');error.className='agentFeedback ok'}catch{prompt(tr('Скопируйте ссылку','Copy the link'),url)}},'quiet miniBtn')
-        if(navigator.share)button(line,tr('Поделиться','Share'),()=>navigator.share({url}).catch(()=>{}),'quiet miniBtn')
+        if(canNativeShare())button(line,tr('Поделиться','Share'),()=>{iosShare({title:'SkyObs',url})},'quiet miniBtn')
         button(line,tr('Отозвать','Revoke'),()=>run(async()=>{
           if(!confirm(tr('Закрыть доступ по этой ссылке?','Close access through this link?')))return
           await exchange({op:'revoke',owner:saved.owner,token})
@@ -909,9 +910,9 @@ export function dashboard(rows,catalog){
         const lh=element(group,'div','','agentLinkHead')
         element(lh,'strong',tr('Ссылка № ','Link no. ')+(i+1)+' · …'+token.slice(-5))
         const acts=element(group,'div','','actions')
-        const publicBase=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)?'https://skyobs.fly':location.origin
+        const publicBase=publicAppOrigin()
         button(acts,tr('Копировать','Copy'),()=>navigator.clipboard.writeText(publicBase+'/track#'+token).catch(()=>prompt(tr('Ссылка','Link'),publicBase+'/track#'+token)),'quiet miniBtn')
-        if(navigator.share)button(acts,tr('Поделиться','Share'),()=>navigator.share({url:publicBase+'/track#'+token}).catch(()=>{}),'quiet miniBtn')
+        if(canNativeShare())button(acts,tr('Поделиться','Share'),()=>{iosShare({title:'SkyObs',url:publicBase+'/track#'+token})},'quiet miniBtn')
         button(acts,tr('Отозвать','Revoke'),()=>run(async()=>{
           if(!confirm(tr('Отозвать доступ?','Revoke access?')))return
           await exchange({op:'revoke',owner:saved.owner,token})
@@ -930,7 +931,7 @@ export function dashboard(rows,catalog){
     element(lost,'summary',tr('Отозвать старую ссылку','Revoke an old link'))
     const lostBox=element(lost,'section','','agentControls')
     element(lostBox,'small',tr('Для ссылок, созданных на другом устройстве или до переустановки. Вставьте ссылку из переписки с клиентом.','For links created on another device or before a reinstall. Paste the link from your chat with the client.'))
-    const lostBase=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)?'https://skyobs.fly':location.origin
+    const lostBase=publicAppOrigin()
     const address=element(lostBox,'input');address.placeholder=lostBase+'/track#…';address.autocomplete='off'
     address.setAttribute('aria-label',tr('Ссылка клиента','Client link'))
     const code=element(lostBox,'input');code.type='password';code.autocomplete='off';code.placeholder=tr('Личный код агента (скрытый ввод)','Personal agent code (hidden input)')
