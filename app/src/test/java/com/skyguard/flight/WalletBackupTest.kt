@@ -202,15 +202,23 @@ class WalletBackupTest {
             referenceDate = java.time.LocalDate.of(2026, 12, 31),
         ).copy(displayFormat = BarcodeDisplayFormat.AZTEC)
         assertEquals(raw577, parsed.rawValue)
-        assertEquals(2, parsed.segments.size)
+        assertEquals(2, parsed.segments?.size)
 
-        val encoded = WalletBackup.encode(WalletBackupBundle(boardingPasses = listOf(parsed)), "skyobs-g01-pass-2027")
+        val encoded = WalletBackup.encode(
+            WalletBackupBundle(
+                baggageItems = emptyList(),
+                loungeCards = emptyList(),
+                travelWalletItems = emptyList(),
+                boardingPasses = listOf(parsed),
+            ),
+            "skyobs-g01-pass-2027",
+        )
         val decoded = WalletBackup.decode(encoded, "skyobs-g01-pass-2027")
         val restored = decoded.boardingPasses.single()
         assertEquals(577, restored.rawValue.length)
         assertEquals(raw577, restored.rawValue)
         assertEquals(BarcodeDisplayFormat.PDF417, restored.safeOriginalFormat)
         assertEquals(BarcodeDisplayFormat.AZTEC, restored.safeDisplayFormat)
-        assertEquals(2, restored.segments.size)
+        assertEquals(2, restored.segments?.size)
     }
 }
