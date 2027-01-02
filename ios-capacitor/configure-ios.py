@@ -5,6 +5,7 @@ import plistlib
 import re
 import shutil
 import struct
+import tempfile
 from pathlib import Path
 
 
@@ -40,7 +41,7 @@ def patch_icon(icon_src: Path, app_dir: Path) -> None:
     (iconset / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n", encoding="utf8")
 
 
-IOS_BUNDLE_LOCALIZATIONS = ("en", "ru", "de", "es", "hr", "bs", "sr", "sr-Latn")
+IOS_BUNDLE_LOCALIZATIONS = ("en", "ru", "de", "es", "hr", "bs", "sr", "sr-Latn", "cnr-Latn", "cnr-Cyrl")
 
 INFO_PLIST_STRINGS = {
     "en": (
@@ -74,6 +75,14 @@ INFO_PLIST_STRINGS = {
     "sr-Latn": (
         "SkyObs lokalno koristi kameru na vašem iPhone-u za skeniranje bar-kodova karata za ukrcavanje i MRZ redova. Slike se nikad ne šalju.",
         "SkyObs lokalno čita snimke ekrana ili fajlove rezervacija koje priložite putovanjima na svom iPhone-u.",
+    ),
+    "cnr-Latn": (
+        "SkyObs lokalno koristi kameru na vašem iPhone-u za skeniranje bar-kodova karata za ukrcavanje i MRZ redova. Slike se nikad ne šalju.",
+        "SkyObs lokalno čita snimke ekrana ili fajlove rezervacija koje priložite putovanjima na svom iPhone-u.",
+    ),
+    "cnr-Cyrl": (
+        "SkyObs локално користи камеру на вашем iPhone-у за скенирање бар-кодова карата за укрцавање и MRZ редова. Слике се никад не шаљу.",
+        "SkyObs локално чита снимке екрана или фајлове резервација које приложите путовањима на свом iPhone-у.",
     ),
 }
 
@@ -188,14 +197,43 @@ def configure_ios(ios_cap_dir: Path, team_id: str, version: str, build_number: s
     print(f"Configured iOS Xcode project: com.skyobs.flight v{version} ({build_number}), upload={upload}, locales={len(IOS_BUNDLE_LOCALIZATIONS)}, privacy_manifest={has_privacy}")
 
 
+def verify_lproj_and_assets(ios_cap_dir: Path) -> None:
+    expected = sorted(IOS_BUNDLE_LOCALIZATIONS)
+    assert len(expected) == 10, f"Expected 10 iOS permission locales, got {len(expected)}"
+    cyrillic_locales = {"ru", "sr", "cnr-Cyrl"}
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = Path(tmp) / "lproj"
+        write_lproj_strings(out_dir)
+        generated = sorted(p.parent.stem for p in out_dir.glob("*/InfoPlist.strings"))
+        assert generated == expected, f"Mismatch in generated .lproj locales: {generated} != {expected}"
+        for loc in expected:
+            txt = (out_dir / f"{loc}.lproj" / "InfoPlist.strings").read_text(encoding="utf8")
+            assert '"NSCameraUsageDescription" = "' in txt, f"Missing camera string in {loc}"
+            assert '"NSPhotoLibraryUsageDescription" = "' in txt, f"Missing photo library string in {loc}"
+            has_cyr = bool(re.search(r"[А-Яа-яЁё]", txt))
+            if loc in cyrillic_locales:
+                assert has_cyr, f"Expected Cyrillic permission text in {loc}"
+            else:
+                assert not has_cyr, f"Unexpected Cyrillic text in Latin locale {loc}"
+        verify_app_store_icon(ios_cap_dir / "icon-1024.png")
+        assert verify_and_stage_privacy_manifest(ios_cap_dir, Path(tmp)), "Missing or invalid PrivacyInfo.xcprivacy"
+    print(f"iOS lproj & privacy assets OK: {len(expected)} locales ({', '.join(expected)})")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ios-dir", default=str(Path(__file__).resolve().parent))
-    parser.add_argument("--team-id", required=True)
-    parser.add_argument("--version", required=True)
-    parser.add_argument("--build", required=True)
+    parser.add_argument("--verify-lproj", action="store_true")
+    parser.add_argument("--team-id")
+    parser.add_argument("--version")
+    parser.add_argument("--build")
     parser.add_argument("--upload", choices=("true", "false"), default="true")
     args = parser.parse_args()
+    if args.verify_lproj:
+        verify_lproj_and_assets(Path(args.ios_dir))
+        return
+    if not (args.team_id and args.version and args.build):
+        parser.error("--team-id, --version, and --build are required unless --verify-lproj is set")
     configure_ios(Path(args.ios_dir), args.team_id.strip(), args.version.strip(), args.build.strip(), args.upload == "true")
 
 

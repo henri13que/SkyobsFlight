@@ -4,12 +4,20 @@
 
 | Платформа | Актуальная версия | Статус на 02.01.2027 |
 |---|---|---|
-| **Android Pro** (`com.skyguard.flight`) | **`4.0.53`** | Стабилизационные PR #85–#114 (Волны A–F + Аудит A–H) в `main`, все проверки CI (`web`, `android`, `proxy`, `backend`) зелёные; готов к сборке релизного APK и публикации. |
+| **Android Pro** (`com.skyguard.flight`) | **`4.0.53`** | Стабилизационные PR #85–#117 (Волны A–H + Аудит A–H) в `main`, все проверки CI (`web`, `android`, `proxy`, `backend` + i18n/ASC/iOS-гейты) зелёные; готов к сборке релизного APK и публикации. |
 | **Android Google Play** (`com.skyobs.flight`) | **`4.0.53 (453)`** | Готов к сборке подписанного `.aab` и загрузке в Play Console после подтверждения пользователя (Play-компиляция зелёная в CI). |
 | **Web / Telegram Mini App / Бот** | **`1.4.5`** | Код в `main`, пакеты `skyobs-pages.zip` и `SkyObs-Web-1.4.5-local.zip` проверены (`verify-packages.py` + полный SW-граф + Playwright E2E + 10 языков); готов к выкладке на `https://skyobs.fly` по команде пользователя. |
-| **iOS** (`com.skyobs.flight`, App ID `6855140441`) | **`1.0.1` (подготовка Build #7)** | Завершены все исправления независимых аудитов (Apple Keychain `SkyobsKeychain`, `PrivacyInfo.xcprivacy`, уведомления об отмене, хронологическая очередь, зеркало `Directory.Data`, публичные ссылки `https://skyobs.fly/`, принудительный `direct`-транспорт, нативный Share/QuickLook экспорт, Safe Area, `package-lock.json` + `npm ci`); готов к запуску `.github/workflows/ios-testflight.yml` (Build #7) по команде пользователя. |
+| **iOS** (`com.skyobs.flight`, App ID `6855140441`) | **`1.0.1` (подготовка Build #7)** | Завершены все исправления независимых аудитов (Apple Keychain `SkyobsKeychain`, `PrivacyInfo.xcprivacy`, 10 локализаций `InfoPlist.strings`, уведомления об отмене, хронологическая очередь, зеркало `Directory.Data`, честный откат кошелька, публичные ссылки `https://skyobs.fly/`, принудительный `direct`-транспорт, нативный Share/QuickLook экспорт, Safe Area, `package-lock.json` + `npm ci`); готов к запуску `.github/workflows/ios-testflight.yml` (Build #7) по команде пользователя. |
 
 ---
+
+## Что сделано 02.01.2027 (Волны G и H · интерфейс, доступность и готовность к выпуску, PR #115–#117)
+
+| Блок | PR | Итог |
+|---|---|---|
+| **Честный верифицируемый откат `.skyobs-wallet` и снимок восстановления (H02)** | PR #115 | Снимок до импорта без перезаписи незавершённого снимка, обратное чтение каждой записи и отката, разграничение `none`/`complete`/`partial` (`rolledBack: false` при двойном отказе), кнопка «Повторить откат кошелька» в обеих точках входа Web/iOS и в `WalletBackupPanel` Android, отложенное зеркало iOS `Preferences`, 10 языков. |
+| **Легенда карты, клавиатурные кнопки импорта, `<label>` пароля и словарь кошелька (G01–G05)** | PR #116 | Многострочная доступная `.routeMapLegend` на Web/iOS и `maxLines = 3` + TalkBack-семантика в Android `FlightRoutePreview.kt`; 11 нативных `<button>` для выбора файлов (`Tab`/`Enter`/`Space`/возврат фокуса); постоянные `<label for>` + `aria-describedby` для пароля; очищен `Import Wallet → Uvezi Wallet` в `i18n-bcsm.mjs`; 360/360 проверок Playwright с 0 обрезаний и 0 переполнений. |
+| **10 локалей разрешений iOS и предрелизные CI-гейты (H01, H03, H04)** | PR #117 | Подтверждён `package-lock.json` + `npm ci` (H01), добавлены `cnr-Latn` и `cnr-Cyrl` в `configure-ios.py` (`--verify-lproj`) + матрица подстановки в `STORAGE_AND_RECOVERY.md`, включены `docs/i18n/audit.py`, `sync-asc-metadata.py --validate-only`, `prepare-web.py` и `configure-ios.py --verify-lproj` в общий CI `tests.yml`. |
 
 ## Что сделано 02.01.2027 (Волна F · обновления, восстановление и защита данных, PR #111–#114)
 

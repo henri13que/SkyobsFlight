@@ -274,10 +274,17 @@ test('Z01: ios-capacitor has package-lock.json, workflow uses npm ci & verifies 
   assert.match(workflow, /NSPhotoLibraryUsageDescription/, 'ios-testflight.yml must verify NSPhotoLibraryUsageDescription in archive')
 
   const configurePy = readFileSync(join(rootDir, 'ios-capacitor', 'configure-ios.py'), 'utf8')
-  for (const loc of ['"en"', '"ru"', '"de"', '"es"', '"hr"', '"bs"', '"sr"', '"sr-Latn"']) {
+  for (const loc of ['"en"', '"ru"', '"de"', '"es"', '"hr"', '"bs"', '"sr"', '"sr-Latn"', '"cnr-Latn"', '"cnr-Cyrl"']) {
     assert.ok(configurePy.includes(loc), `Missing iOS lproj locale ${loc} in configure-ios.py`)
   }
   assert.ok(existsSync(join(rootDir, 'ios-capacitor', 'PrivacyInfo.xcprivacy')))
+
+  // H04: Common pre-release CI workflow (.github/workflows/tests.yml) must run i18n audit, ASC validation, prepare-web, and iOS lproj check
+  const testsYml = readFileSync(join(rootDir, '.github', 'workflows', 'tests.yml'), 'utf8')
+  assert.match(testsYml, /python3 docs\/i18n\/audit\.py/)
+  assert.match(testsYml, /python3 ios-capacitor\/sync-asc-metadata\.py --validate-only/)
+  assert.match(testsYml, /python3 ios-capacitor\/prepare-web\.py/)
+  assert.match(testsYml, /python3 ios-capacitor\/configure-ios\.py --verify-lproj/)
 
   // Cross-platform version alignment check
   const gradle = readFileSync(join(rootDir, 'app', 'build.gradle.kts'), 'utf8')
