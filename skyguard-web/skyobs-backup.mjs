@@ -33,13 +33,53 @@ async function deriveKey(password, salt, usage) {
   )
 }
 
+export function isValidCalendarDate(day) {
+  if (typeof day !== 'string') return false
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (!m) return false
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3])
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false
+  const dt = new Date(Date.UTC(y, mo - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() + 1 === mo && dt.getUTCDate() === d
+}
+
+export function isValidClockTime(clock) {
+  if (typeof clock !== 'string') return false
+  const m = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(clock)
+  if (!m) return false
+  const h = Number(m[1]), mi = Number(m[2]), s = m[3] != null ? Number(m[3]) : 0
+  return h >= 0 && h <= 23 && mi >= 0 && mi <= 59 && s >= 0 && s <= 59
+}
+
+export function validateSkyobsRow(row) {
+  if (!row || typeof row !== 'object') return 'format'
+  if (!isValidCalendarDate(row.day)) return 'day'
+  if (!row.from || !row.to || typeof row.from !== 'string' || typeof row.to !== 'string' || !row.from.trim() || !row.to.trim() || row.from === row.to) return 'route'
+  if (row.clock != null && row.clock !== '' && !isValidClockTime(row.clock)) return 'clock'
+  if (row.arrivalClock != null && row.arrivalClock !== '' && !isValidClockTime(row.arrivalClock)) return 'arrivalClock'
+  return null
+}
+
+export function partitionSkyobsRows(rows) {
+  if (!Array.isArray(rows)) throw Error('format')
+  const valid = []
+  const invalid = []
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    const reason = validateSkyobsRow(row)
+    if (reason) invalid.push({ line: i + 1, reason, row })
+    else valid.push(row)
+  }
+  return { valid, invalid, total: rows.length }
+}
+
 function validateRows(rows) {
   if (!Array.isArray(rows) || !rows.length) throw Error('empty')
-  for (const row of rows) {
-    if (!row || typeof row.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.day)) throw Error('day')
-    if (!row.from || !row.to || row.from === row.to) throw Error('route')
-    if (row.clock != null && row.clock !== '' && !/^\d{2}:\d{2}(?::\d{2})?$/.test(row.clock)) throw Error('clock')
-    if (row.arrivalClock != null && row.arrivalClock !== '' && !/^\d{2}:\d{2}(?::\d{2})?$/.test(row.arrivalClock)) throw Error('arrivalClock')
+  const { invalid } = partitionSkyobsRows(rows)
+  if (invalid.length) {
+    const err = Error(invalid[0].reason)
+    err.invalidRows = invalid
+    throw err
   }
 }
 
@@ -64,7 +104,7 @@ export async function encodeSkyobs(rows, password) {
   return out
 }
 
-export async function decodeSkyobs(input, password) {
+async function decryptSkyobsRows(input, password) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
   if (bytes.length < 53 || bytes.length > LIMIT || !bytesEqual(bytes.subarray(0, 8), HEADER)) {
     throw Error('format')
@@ -80,6 +120,18 @@ export async function decodeSkyobs(input, password) {
     cipher,
   ))
   const rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain))
+  if (!Array.isArray(rows) || !rows.length) throw Error('empty')
+  return rows
+}
+
+export async function decodeSkyobsDetailed(input, password) {
+  const rawRows = await decryptSkyobsRows(input, password)
+  const { valid, invalid, total } = partitionSkyobsRows(rawRows)
+  return { rows: valid, invalid, total }
+}
+
+export async function decodeSkyobs(input, password) {
+  const rows = await decryptSkyobsRows(input, password)
   validateRows(rows)
   return rows
 }

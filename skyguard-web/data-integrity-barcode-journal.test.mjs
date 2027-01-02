@@ -1,0 +1,405 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import {
+  parseBcbp,
+  parsePkPassObject,
+  normalizePass,
+  normalizeWirePassForBackup,
+  serializePassForBackup,
+  passesForFlight,
+  passengerLabel,
+  samePass,
+} from './wallet.mjs'
+import {
+  encodeAztecMatrix,
+  encodeQrZxingMatrix,
+  codeRenderNotice,
+  renderCodeWithStatus,
+} from './pass-code.mjs'
+import { encodePdf417Matrix, setPdf417TablesFromSource } from './pdf417.mjs'
+import {
+  isValidCalendarDate,
+  isValidClockTime,
+  validateSkyobsRow,
+  partitionSkyobsRows,
+  encodeSkyobs,
+  decodeSkyobs,
+  decodeSkyobsDetailed,
+} from './skyobs-backup.mjs'
+import {
+  dedupeJournalImport,
+  commitJournalRows,
+  same,
+} from './journal.mjs'
+import {
+  buildWalletBackupBundle,
+  exportEncryptedWalletBackup,
+  decodeAndPlanWalletBackup,
+  applyWalletBackupRestore,
+} from './wallet-backup-flow.mjs'
+import { STORAGE_KEYS } from './storage-io.mjs'
+import { tr, uiFormat } from './i18n.mjs'
+
+const require = createRequire(import.meta.url)
+const zxingSrc = readFileSync(new URL('./zxing.js', import.meta.url), 'utf8')
+const ZXing = require('./zxing.js')
+const pdfTables = setPdf417TablesFromSource(zxingSrc)
+
+const ALL_10_LOCALES = ['ru', 'en', 'de', 'es', 'hr', 'bs', 'sr', 'sr-Latn', 'cnr-Latn', 'cnr-Cyrl']
+
+function makeMemoryStorage(initial = {}, { failOnKey = null } = {}) {
+  const map = new Map(Object.entries(initial))
+  return {
+    _map: map,
+    getItem(k) { return map.has(k) ? map.get(k) : null },
+    setItem(k, v) {
+      if (failOnKey && failOnKey(k, v)) {
+        const err = new Error('QuotaExceededError')
+        err.name = 'QuotaExceededError'
+        throw err
+      }
+      map.set(String(k), String(v))
+    },
+    removeItem(k) { map.delete(String(k)) },
+    clear() { map.clear() },
+  }
+}
+
+function decodeSquareMatrix(matrix, ReaderClass) {
+  const scale = 3
+  const pad = 4 * scale
+  const h = matrix.length
+  const w = matrix[0].length
+  const imgW = w * scale + pad * 2
+  const imgH = h * scale + pad * 2
+  const lum = new Uint8ClampedArray(imgW * imgH).fill(255)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (matrix[y][x] === 1) {
+        for (let dy = 0; dy < scale; dy++) {
+          const yy = pad + y * scale + dy
+          for (let dx = 0; dx < scale; dx++) {
+            lum[yy * imgW + pad + x * scale + dx] = 0
+          }
+        }
+      }
+    }
+  }
+  const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.RGBLuminanceSource(lum, imgW, imgH)))
+  return new ReaderClass().decode(bmp).getText()
+}
+
+function decodePdf417Matrix(mat) {
+  const sx = 2, sy = 6, px = 12, py = 12
+  const w = mat.width * sx + px * 2
+  const h = mat.rows * sy + py * 2
+  const lum = new Uint8ClampedArray(w * h).fill(255)
+  for (let r = 0; r < mat.rows; r++) {
+    for (let c = 0; c < mat.width; c++) {
+      if (mat.modules[r][c] === 1) {
+        for (let dy = 0; dy < sy; dy++) {
+          const yy = py + r * sy + dy
+          for (let dx = 0; dx < sx; dx++) {
+            lum[yy * w + px + c * sx + dx] = 0
+          }
+        }
+      }
+    }
+  }
+  const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.RGBLuminanceSource(lum, w, h)))
+  const hints = new Map([
+    [ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.PDF_417]],
+    [ZXing.DecodeHintType.TRY_HARDER, true],
+  ])
+  return new ZXing.MultiFormatReader().decode(bmp, hints).getText()
+}
+
+// =========================================================================
+// Г01 (P1): Exact Barcode Payload Integrity (no silent 520-char slice/trim)
+// =========================================================================
+
+test('G01: 577+ char M2 multi-segment BCBP with trailing spaces is preserved verbatim across parse, normalize, PKPass, backup, and independent ZXing QR/PDF417/Aztec decode', async () => {
+  // Synthetic M2 string with two segments and two 240-char variable blocks (total 577 chars + trailing spaces)
+  const seg1Var = 'A'.repeat(240)
+  const seg2Var = 'B'.repeat(237) + '   ' // 240 chars ending in 3 significant spaces
+  const varHex1 = seg1Var.length.toString(16).toUpperCase().padStart(2, '0')
+  const varHex2 = seg2Var.length.toString(16).toUpperCase().padStart(2, '0')
+  const raw577 =
+    'M2IVANOV/IVAN         E' +
+    'ABC123 JFKISTTK 0002 365Y014A0023 1' + varHex1 + seg1Var +
+    'ABC123 ISTBEGTK 1081 001Y004C0011 1' + varHex2 + seg2Var
+  assert.equal(raw577.length, 577)
+  assert.ok(raw577.endsWith('   '), 'Test payload must retain trailing spaces')
+
+  // 1. parseBcbp preserves exact raw payload verbatim (NO 520-char slice, NO trim)
+  const parsed = parseBcbp(raw577, new Date('2026-12-31T12:00:00Z'))
+  assert.ok(parsed)
+  assert.equal(parsed.segments.length, 2)
+  assert.equal(parsed.segments[0].date, '2026-12-31')
+  assert.equal(parsed.segments[1].date, '2027-01-01')
+  assert.equal(parsed.raw.length, 577)
+  assert.equal(parsed.raw, raw577)
+
+  // 2. normalizePass preserves exact raw payload verbatim
+  const normalized = normalizePass({ ...parsed, barcodeFormat: 'PDF_417', displayFormat: 'aztec' })
+  assert.equal(normalized.raw.length, 577)
+  assert.equal(normalized.raw, raw577)
+  assert.equal(normalized.barcodeFormat, 'PDF_417')
+  assert.equal(normalized.displayFormat, 'aztec')
+
+  // 3. PKPass preserves exact raw barcode message (including trailing spaces & >520 chars)
+  const pkPass = parsePkPassObject({
+    boardingPass: {
+      headerFields: [{ key: 'pax', label: 'Passenger', value: 'Иван Иванов' }],
+    },
+    barcodes: [{ format: 'PKBarcodeFormatAztec', message: raw577 }],
+    relevantDate: '2026-12-31T23:00:00Z',
+  })
+  assert.equal(pkPass.raw.length, 577)
+  assert.equal(pkPass.raw, raw577)
+
+  // 4. Encrypted .skyobs-wallet backup round-trip preserves exact 577-char raw payload + both segments + formats
+  const prevLs = globalThis.localStorage
+  try {
+    const srcStore = makeMemoryStorage()
+    globalThis.localStorage = srcStore
+    srcStore.setItem(STORAGE_KEYS.PASSES, JSON.stringify([normalized]))
+    const bundle = buildWalletBackupBundle(srcStore)
+    assert.equal(bundle.boardingPasses[0].rawValue, raw577)
+    assert.equal(bundle.boardingPasses[0].raw, raw577)
+    const { bytes } = await exportEncryptedWalletBackup('skyobs-g01-pass-2027', srcStore)
+
+    const dstStore = makeMemoryStorage()
+    globalThis.localStorage = dstStore
+    const { decoded } = await decodeAndPlanWalletBackup(bytes, 'skyobs-g01-pass-2027', dstStore)
+    const restoreRes = applyWalletBackupRestore(decoded, { mode: 'merge', storage: dstStore })
+    assert.equal(restoreRes.ok, true)
+    const restoredPasses = JSON.parse(dstStore.getItem(STORAGE_KEYS.PASSES))
+    assert.equal(restoredPasses.length, 1)
+    assert.equal(restoredPasses[0].raw.length, 577)
+    assert.equal(restoredPasses[0].raw, raw577)
+    assert.equal(restoredPasses[0].barcodeFormat, 'PDF_417')
+    assert.equal(restoredPasses[0].displayFormat, 'aztec')
+    assert.equal(passesForFlight(restoredPasses, { number: 'TK1081', from: 'IST', to: 'BEG' }, '2027-01-01').length, 1)
+  } finally {
+    globalThis.localStorage = prevLs
+  }
+
+  // 5. Independent ZXing decoder verification of all 3 barcode formats for the exact 577-char payload
+  const qrMatrix = encodeQrZxingMatrix(raw577, ZXing)
+  assert.ok(qrMatrix, 'Full QR encoder must encode 577-char M2 payload')
+  assert.equal(decodeSquareMatrix(qrMatrix, ZXing.QRCodeReader), raw577)
+
+  const azMatrix = encodeAztecMatrix(raw577, ZXing)
+  assert.ok(azMatrix, 'Aztec encoder must encode 577-char M2 payload')
+  assert.equal(decodeSquareMatrix(azMatrix, ZXing.AztecCodeReader), raw577)
+
+  const pdfMatrix = encodePdf417Matrix(raw577, pdfTables)
+  assert.ok(pdfMatrix, 'PDF417 encoder must encode 577-char M2 payload')
+  assert.equal(decodePdf417Matrix(pdfMatrix), raw577)
+})
+
+test('G01: edge cases — Cyrillic name, multi-passenger same PNR, reissued seat, archived pass, and explicit localized warning when payload exceeds renderable size', async () => {
+  // Multi-passenger with identical PNR + reissued seat + Cyrillic display name
+  const p1 = normalizePass({
+    number: 'SU100', from: 'SVO', to: 'LED', date: '2027-02-01',
+    passenger: 'ИВАНОВ/ИВАН', pnr: 'SAMEPN', seat: '12A', raw: 'RAW-PAX-1 ',
+  })
+  const p2 = normalizePass({
+    number: 'SU100', from: 'SVO', to: 'LED', date: '2027-02-01',
+    passenger: 'ИВАНОВА/АННА', pnr: 'SAMEPN', seat: '12B', raw: 'RAW-PAX-2 ',
+  })
+  const p1Reissued = normalizePass({ ...p1, seat: '14F', raw: 'RAW-PAX-1-REISSUED ' })
+  const pArchived = normalizePass({ ...p1, archivedAt: 1798000000000 })
+
+  assert.equal(passengerLabel(p1.passenger), 'ИВАН ИВАНОВ')
+  assert.equal(samePass(p1, p2), false)
+  assert.equal(samePass(p1, p1Reissued), false)
+  assert.equal(p1.raw, 'RAW-PAX-1 ')
+  assert.equal(passesForFlight([pArchived], { number: 'SU100', from: 'SVO', to: 'LED' }, '2027-02-01').length, 0)
+
+  // Oversized payload (>2331 bytes): preserved verbatim, NEVER truncated, explicit localized unsupported warning on all 10 locales
+  const hugeRaw = 'M1' + 'Z'.repeat(2600) + '  '
+  const hugePass = normalizePass({ number: 'TK2', from: 'JFK', to: 'IST', date: '2027-01-01', raw: hugeRaw })
+  assert.equal(hugePass.raw.length, hugeRaw.length)
+  assert.equal(hugePass.raw, hugeRaw)
+
+  const prevZxing = globalThis.ZXing
+  globalThis.ZXing = ZXing
+  try {
+    const status = await renderCodeWithStatus(hugeRaw, 'qr', 220)
+    assert.equal(status.svg, null)
+    assert.equal(status.unsupported, true)
+    const seenTexts = new Set()
+    for (const lang of ALL_10_LOCALES) {
+      const unsupportedMsg = codeRenderNotice({ unsupported: true }, lang)
+      const fallbackMsg = codeRenderNotice({ fallbackUsed: true, requestedFormat: 'aztec' }, lang)
+      assert.ok(unsupportedMsg.length > 10, `Missing unsupported notice for ${lang}`)
+      assert.ok(fallbackMsg.includes('Aztec'), `Missing format label in fallback notice for ${lang}`)
+      assert.ok(!fallbackMsg.includes('%1$s'), `Unexpanded placeholder for ${lang}`)
+      seenTexts.add(unsupportedMsg)
+    }
+    assert.ok(seenTexts.size >= 8, 'Must have localized notices across languages')
+  } finally {
+    globalThis.ZXing = prevZxing
+  }
+})
+
+// =========================================================================
+// Е01 (P1): Strict Calendar Date & 24h Time Validation in .skyobs
+// =========================================================================
+
+test('E01: .skyobs strictly rejects impossible calendar dates (2027-02-31) and invalid clock times (27:87), reports 1-based row numbers, and allows partial salvage without modifying original', async () => {
+  assert.equal(isValidCalendarDate('2027-02-31'), false)
+  assert.equal(isValidCalendarDate('2026-02-29'), false)
+  assert.equal(isValidCalendarDate('2028-02-29'), true) // leap year
+  assert.equal(isValidCalendarDate('2027-13-01'), false)
+  assert.equal(isValidClockTime('27:87'), false)
+  assert.equal(isValidClockTime('24:00'), false)
+  assert.equal(isValidClockTime('12:60'), false)
+  assert.equal(isValidClockTime('23:59'), true)
+  assert.equal(isValidClockTime('00:00:59'), true)
+
+  const pwd = 'strong-skyobs-password-2027'
+  const badDateRow = { day: '2027-02-31', from: 'IST', to: 'BEG', clock: '10:00', number: 'TK1081' }
+  const badClockRow = { day: '2027-01-15', from: 'IST', to: 'BEG', clock: '27:87', number: 'TK1081' }
+  const goodRow = { day: '2027-01-15', from: 'IST', to: 'BEG', clock: '09:30', arrivalClock: '10:15', number: 'TK1081' }
+
+  // 1. encodeSkyobs rejects invalid dates and times BEFORE writing
+  await assert.rejects(() => encodeSkyobs([badDateRow], pwd), err => err.message === 'day' && err.invalidRows?.[0]?.line === 1)
+  await assert.rejects(() => encodeSkyobs([goodRow, badClockRow], pwd), err => err.message === 'clock' && err.invalidRows?.[0]?.line === 2)
+
+  // 2. partitionSkyobsRows returns exact 1-based row numbers and separates valid rows
+  const part = partitionSkyobsRows([goodRow, badDateRow, badClockRow])
+  assert.equal(part.valid.length, 1)
+  assert.deepEqual(part.invalid.map(x => [x.line, x.reason]), [[2, 'day'], [3, 'clock']])
+
+  // 3. Simulate a legacy archive already containing invalid rows (2027-02-31 and 27:87) encrypted with SkyObs01 header:
+  const HEADER = new Uint8Array([0x53, 0x6b, 0x79, 0x4f, 0x62, 0x73, 0x30, 0x31])
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12))
+  const baseKey = await globalThis.crypto.subtle.importKey('raw', new TextEncoder().encode(pwd), 'PBKDF2', false, ['deriveKey'])
+  const aesKey = await globalThis.crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt'])
+  const legacyPayload = new TextEncoder().encode(JSON.stringify([goodRow, badDateRow, badClockRow]))
+  const cipher = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: HEADER, tagLength: 128 }, aesKey, legacyPayload))
+  const legacyBytes = new Uint8Array(36 + cipher.length)
+  legacyBytes.set(HEADER, 0); legacyBytes.set(salt, 8); legacyBytes.set(iv, 24); legacyBytes.set(cipher, 36)
+  const snapshotCopy = new Uint8Array(legacyBytes)
+
+  // Strict decodeSkyobs rejects the legacy file with exact invalid line numbers
+  await assert.rejects(() => decodeSkyobs(legacyBytes, pwd), err => err.message === 'day' && err.invalidRows.length === 2)
+
+  // decodeSkyobsDetailed salvages valid rows, reports lines #2 and #3, and leaves original bytes untouched
+  const detailed = await decodeSkyobsDetailed(legacyBytes, pwd)
+  assert.equal(detailed.total, 3)
+  assert.equal(detailed.rows.length, 1)
+  assert.deepEqual(detailed.rows[0], goodRow)
+  assert.deepEqual(detailed.invalid.map(x => [x.line, x.reason]), [[2, 'day'], [3, 'clock']])
+  assert.deepEqual(legacyBytes, snapshotCopy, 'Original archive bytes must never be mutated')
+
+  // Verify E01 messages are localized across all 10 locales
+  for (const lang of ALL_10_LOCALES) {
+    const allBad = uiFormat(tr('В файле .skyobs найдены некорректные строки (%1$s). Импорт отменён, исходный файл не изменён.', 'Invalid rows were found in the .skyobs file (%1$s). Import cancelled; the original file was not modified.', lang), '#2, #3')
+    const partial = uiFormat(tr('В файле .skyobs найдены некорректные строки (%1$s) с неверной датой, временем или маршрутом.\n\nПропустить их и продолжить с остальными (%2$d)? Исходный файл не изменится.', 'Invalid rows (%1$s) with a bad date, time, or route were found in the .skyobs file.\n\nSkip them and continue with the remaining %2$d rows? The original file will not be modified.', lang), '#2, #3', 1)
+    assert.ok(allBad.includes('#2, #3') && !allBad.includes('%1$s'), `E01 allBad broken in ${lang}`)
+    assert.ok(partial.includes('#2, #3') && partial.includes('1') && !partial.includes('%2$d'), `E01 partial broken in ${lang}`)
+  }
+})
+
+// =========================================================================
+// Д01 (P1): Intra-Batch Journal Deduplication & Same-Day Distinct Flights
+// =========================================================================
+
+test('D01: dedupeJournalImport removes duplicates inside the same .skyobs batch and against saved, while keeping two real flights on the same route/day', () => {
+  const existing = [{ day: '2027-01-10', from: 'BEG', to: 'IST', clock: '08:00', number: 'JU552', future: false }]
+  const morningFlight = { day: '2027-01-15', from: 'IST', to: 'BEG', clock: '08:30', number: 'TK1081', future: false }
+  const morningDup = { ...morningFlight }
+  const eveningFlight = { day: '2027-01-15', from: 'IST', to: 'BEG', clock: '19:15', number: 'TK1083', future: false }
+  const existingDup = { ...existing[0] }
+
+  assert.equal(same(morningFlight, morningDup), true)
+  assert.equal(same(morningFlight, eveningFlight), false)
+
+  const res = dedupeJournalImport(existing, [morningFlight, morningDup, eveningFlight, existingDup])
+  assert.equal(res.added.length, 2, 'Should keep morningFlight and eveningFlight, dropping both duplicates')
+  assert.equal(res.duplicatesInBatch, 1)
+  assert.equal(res.duplicatesExisting, 1)
+  assert.equal(res.duplicatesTotal, 2)
+  assert.deepEqual(res.added.map(r => r.number), ['TK1081', 'TK1083'])
+
+  // Repeat import after saving yields 0 added and 4 duplicates skipped
+  const afterSave = [...existing, ...res.added]
+  const repeat = dedupeJournalImport(afterSave, [morningFlight, morningDup, eveningFlight, existingDup])
+  assert.equal(repeat.added.length, 0)
+  assert.equal(repeat.duplicatesTotal, 4)
+})
+
+// =========================================================================
+// Е02 (P1): Honest Journal Commit & Rollback (No False "Импортировано")
+// =========================================================================
+
+test('E02: commitJournalRows returns explicit false on QuotaExceededError, cross-tab conflict, and sync failure, rolling back storage and undo cleanly', () => {
+  const key = 'skyobs.journal.v1'
+  const undoKey = key + '-undo'
+  const initialRow = { day: '2027-01-10', from: 'BEG', to: 'IST', clock: '08:00', number: 'JU552', future: false }
+  const newRow = { day: '2027-01-15', from: 'IST', to: 'BEG', clock: '09:30', number: 'TK1081', future: false }
+  const initialJson = JSON.stringify([initialRow])
+
+  // 1. QuotaExceededError on writing main journal key -> returns ok:false, rolls back undo key cleanly
+  const fullStorage = makeMemoryStorage({ [key]: initialJson }, { failOnKey: k => k === key })
+  const rFull = commitJournalRows({ storage: fullStorage, key, saved: [initialRow], next: [initialRow, newRow], batch: true })
+  assert.equal(rFull.ok, false)
+  assert.equal(rFull.reason, 'storage')
+  assert.equal(fullStorage.getItem(key), initialJson, 'Original journal must remain intact')
+  assert.equal(fullStorage.getItem(undoKey), null, 'Orphan undo entry must be rolled back on write failure')
+
+  // 2. Cross-tab version conflict -> returns ok:false without touching other tab's newer storage
+  const otherTabJson = JSON.stringify([initialRow, { day: '2027-01-12', from: 'BEG', to: 'TGD', clock: '11:00', number: 'JU172', future: false }])
+  const conflictStorage = makeMemoryStorage({ [key]: otherTabJson })
+  const rConflict = commitJournalRows({ storage: conflictStorage, key, saved: [initialRow], next: [initialRow, newRow], batch: true })
+  assert.equal(rConflict.ok, false)
+  assert.equal(rConflict.reason, 'conflict')
+  assert.equal(conflictStorage.getItem(key), otherTabJson)
+  assert.equal(conflictStorage.getItem(undoKey), null)
+
+  // 3. Downstream saveCards() failure -> rolls back BOTH main journal and undo entry
+  const prevUndoVal = JSON.stringify({ before: [], after: [initialRow] })
+  const syncFailStorage = makeMemoryStorage({ [key]: initialJson, [undoKey]: prevUndoVal })
+  const rSync = commitJournalRows({
+    storage: syncFailStorage,
+    key,
+    saved: [initialRow],
+    next: [initialRow, newRow],
+    batch: true,
+    cards: [{ number: 'TK1081' }],
+    saveCards: () => false,
+  })
+  assert.equal(rSync.ok, false)
+  assert.equal(rSync.reason, 'sync')
+  assert.equal(syncFailStorage.getItem(key), initialJson)
+  assert.equal(syncFailStorage.getItem(undoKey), prevUndoVal)
+
+  // 4. Successful batch commit writes both journal and undo snapshot; undo restores exact previous state
+  const okStorage = makeMemoryStorage({ [key]: initialJson })
+  let mirroredKey = ''
+  const rOk = commitJournalRows({
+    storage: okStorage,
+    key,
+    saved: [initialRow],
+    next: [initialRow, newRow],
+    batch: true,
+    onMirror: (k) => { mirroredKey = k },
+  })
+  assert.equal(rOk.ok, true)
+  assert.equal(mirroredKey, key)
+  assert.equal(JSON.parse(okStorage.getItem(key)).length, 2)
+  const undoSnap = JSON.parse(okStorage.getItem(undoKey))
+  assert.deepEqual(undoSnap.before, [initialRow])
+
+  const rUndo = commitJournalRows({ storage: okStorage, key, saved: [initialRow, newRow], next: undoSnap.before, batch: false })
+  assert.equal(rUndo.ok, true)
+  assert.deepEqual(JSON.parse(okStorage.getItem(key)), [initialRow])
+  assert.equal(okStorage.getItem(undoKey), null)
+})

@@ -30,8 +30,29 @@ internal object JournalBackup {
             updateAAD(header)
         }
     }
+    internal data class InvalidRow(val line: Int, val reason: String)
+    internal data class DetailedDecode(
+        val valid: List<JournalLeg>,
+        val invalid: List<InvalidRow>,
+        val duplicatesSkipped: Int,
+        val total: Int,
+    )
+
+    internal fun validateRowReason(row: JournalLeg): String? {
+        if (row.day.isBlank() || runCatching { java.time.LocalDate.parse(row.day) }.isFailure) return "day"
+        if (row.from.isBlank() || row.to.isBlank() || row.from == row.to) return "route"
+        row.clock?.takeIf(String::isNotBlank)?.let {
+            if (runCatching { java.time.LocalTime.parse(it) }.isFailure) return "clock"
+        }
+        row.arrivalClock?.takeIf(String::isNotBlank)?.let {
+            if (runCatching { java.time.LocalTime.parse(it) }.isFailure) return "arrivalClock"
+        }
+        return null
+    }
+
     fun encode(rows:List<JournalLeg>,password:String):ByteArray {
         require(password.length>=12 && rows.isNotEmpty())
+        rows.forEach { require(validateRowReason(it) == null) }
         val random=SecureRandom()
         val salt=ByteArray(16).also(random::nextBytes)
         val iv=ByteArray(12).also(random::nextBytes)
@@ -39,18 +60,39 @@ internal object JournalBackup {
         require(bytes.size+52<=limit)
         return header+salt+iv+cipher(Cipher.ENCRYPT_MODE,password,salt,iv).doFinal(bytes)
     }
-    fun decode(bytes:ByteArray,password:String):List<JournalLeg> {
+
+    private fun decryptRawRows(bytes:ByteArray,password:String):List<JournalLeg> {
         require(bytes.size in 53..limit && bytes.copyOfRange(0,8).contentEquals(header))
         val data=cipher(Cipher.DECRYPT_MODE,password,bytes.copyOfRange(8,24),bytes.copyOfRange(24,36))
             .doFinal(bytes,36,bytes.size-36)
         val rows=Gson().fromJson(data.toString(Charsets.UTF_8),Array<JournalLeg>::class.java).toList()
-        require(rows.isNotEmpty() && rows.distinct().size==rows.size)
-        rows.forEach {
-            java.time.LocalDate.parse(it.day)
-            require(it.from.isNotBlank() && it.to.isNotBlank() && it.from!=it.to)
-            it.clock?.takeIf(String::isNotBlank)?.let(java.time.LocalTime::parse)
-            it.arrivalClock?.takeIf(String::isNotBlank)?.let(java.time.LocalTime::parse)
+        require(rows.isNotEmpty())
+        return rows
+    }
+
+    internal fun decodeDetailed(bytes:ByteArray,password:String):DetailedDecode {
+        val rows = decryptRawRows(bytes, password)
+        val invalid = mutableListOf<InvalidRow>()
+        val valid = mutableListOf<JournalLeg>()
+        val seen = LinkedHashSet<JournalLeg>()
+        var dups = 0
+        rows.forEachIndexed { idx, row ->
+            val reason = validateRowReason(row)
+            if (reason != null) {
+                invalid += InvalidRow(idx + 1, reason)
+            } else if (!seen.add(row)) {
+                dups++
+            } else {
+                valid += row
+            }
         }
+        return DetailedDecode(valid = valid, invalid = invalid, duplicatesSkipped = dups, total = rows.size)
+    }
+
+    fun decode(bytes:ByteArray,password:String):List<JournalLeg> {
+        val rows = decryptRawRows(bytes, password)
+        require(rows.distinct().size==rows.size)
+        rows.forEach { require(validateRowReason(it) == null) }
         return rows
     }
 }
@@ -91,7 +133,7 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
     var password by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<List<JournalLeg>?>(null) }
+    var pending by remember { mutableStateOf<JournalBackup.DetailedDecode?>(null) }
     fun reset(){ writing=null; password=""; repeat="" }
     fun process(uri:android.net.Uri?,save:Boolean) {
         val secret=password
@@ -101,14 +143,22 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
         working=true
         scope.launch {
             try {
-                pending=withContext(Dispatchers.IO) {
+                val decoded = withContext(Dispatchers.IO) {
                     if(save) {
                         val data=JournalBackup.encode(rows,secret)
                         requireNotNull(resolver.openOutputStream(uri,"wt")).use { it.write(data) }
                         null
                     } else {
                         val data=requireNotNull(resolver.openInputStream(uri)).use { it.readUpTo(16777217) }
-                        JournalBackup.decode(data,secret)
+                        JournalBackup.decodeDetailed(data,secret)
+                    }
+                }
+                if (decoded != null) {
+                    if (decoded.valid.isEmpty()) {
+                        val badLines = decoded.invalid.take(8).joinToString(", ") { "#${it.line}" } + if (decoded.invalid.size > 8) "…" else ""
+                        report(String.format(tr("В файле .skyobs найдены некорректные строки (%1\$s). Импорт отменён, исходный файл не изменён.", "Invalid rows were found in the .skyobs file (%1\$s). Import cancelled; the original file was not modified."), badLines))
+                    } else {
+                        pending = decoded
                     }
                 }
                 if(save) BackupReminder.markSaved(context, BackupKind.JOURNAL)
@@ -133,9 +183,18 @@ internal fun JournalBackupPanel(rows:List<JournalLeg>,blocked:Boolean,report:(St
             if(save) output.launch("SkyObs-journal.skyobs") else input.launch(arrayOf("*/*"))
         }, shape = MaterialTheme.shapes.small) {Text(tr("Выбрать файл", "Choose file"))}},dismissButton={TextButton(onClick={reset()}, shape = MaterialTheme.shapes.small){Text(tr("Отмена", "Cancel"))}})
     }
-    pending?.let { next ->
+    pending?.let { decoded ->
+        val next = decoded.valid
+        val invalidNote = if (decoded.invalid.isNotEmpty()) {
+            val badLines = decoded.invalid.take(8).joinToString(", ") { "#${it.line}" } + if (decoded.invalid.size > 8) "…" else ""
+            "\n\n" + String.format(
+                tr("В файле .skyobs найдены некорректные строки (%1\$s) с неверной датой, временем или маршрутом.\n\nПропустить их и продолжить с остальными (%2\$d)? Исходный файл не изменится.", "Invalid rows (%1\$s) with a bad date, time, or route were found in the .skyobs file.\n\nSkip them and continue with the remaining %2\$d rows? The original file will not be modified."),
+                badLines,
+                next.size,
+            )
+        } else ""
         AlertDialog(onDismissRequest={pending=null},title={Text(tr("Заменить журнал?", "Replace the logbook?"))},
-            text={Text(tr("Сейчас записей · ", "Entries now · ")+rows.size+tr(". В копии · ", ". In the backup · ")+next.size+tr(". Планы · ", ". Plans · ")+rows.count { it.planned==true }+" → "+next.count { it.planned==true }+tr(". Отслеживание планов обновится.", ". Tracking of plans will be updated."))},
+            text={Text(tr("Сейчас записей · ", "Entries now · ")+rows.size+tr(". В копии · ", ". In the backup · ")+next.size+tr(". Планы · ", ". Plans · ")+rows.count { it.planned==true }+" → "+next.count { it.planned==true }+tr(". Отслеживание планов обновится.", ". Tracking of plans will be updated.")+invalidNote)},
             confirmButton={TextButton(enabled=!blocked,onClick={pending=null;restore(next)}, shape = MaterialTheme.shapes.small){Text(tr("Заменить", "Replace"))}},
             dismissButton={TextButton(onClick={pending=null}, shape = MaterialTheme.shapes.small){Text(tr("Отмена", "Cancel"))}})
     }

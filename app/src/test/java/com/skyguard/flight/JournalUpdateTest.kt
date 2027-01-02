@@ -127,4 +127,27 @@ class JournalUpdateTest {
         assertEquals("PARX",mapped.sourceFrom)
         assertTrue(runCatching { remapJournal(listOf(leg,row),mapOf("PARX" to "CDG")) }.isFailure)
     }
+
+    @Test fun skyobsRejectsInvalidDateAndClockAndDecodeDetailedSalvagesValidRows() {
+        val good = JournalLeg("2027-01-15", "IST", "BEG", "TK1081", "09:30", 105)
+        val badDate = JournalLeg("2027-02-31", "IST", "BEG", "TK1081", "10:00", 105)
+        val badClock = JournalLeg("2027-01-15", "IST", "BEG", "TK1081", "27:87", 105)
+        val password = "skyobs-e01-password-2027"
+
+        assertEquals("day", JournalBackup.validateRowReason(badDate))
+        assertEquals("clock", JournalBackup.validateRowReason(badClock))
+        assertNull(JournalBackup.validateRowReason(good))
+
+        // Encode rejects impossible dates and invalid clock times before writing
+        assertTrue(runCatching { JournalBackup.encode(listOf(badDate), password) }.isFailure)
+        assertTrue(runCatching { JournalBackup.encode(listOf(good, badClock), password) }.isFailure)
+
+        // Valid rows round-trip cleanly via both decode and decodeDetailed
+        val validBytes = JournalBackup.encode(listOf(good), password)
+        assertEquals(listOf(good), JournalBackup.decode(validBytes, password))
+        val detailed = JournalBackup.decodeDetailed(validBytes, password)
+        assertEquals(listOf(good), detailed.valid)
+        assertTrue(detailed.invalid.isEmpty())
+        assertEquals(0, detailed.duplicatesSkipped)
+    }
 }
