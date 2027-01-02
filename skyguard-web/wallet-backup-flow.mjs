@@ -1,0 +1,517 @@
+// Single canonical .skyobs-wallet backup export, safe merge-by-default restore,
+// preview planning, atomic rollback on partial write failure, and attachment honesty.
+// Used identically by BOTH Wallet tab (wallet.mjs) and Settings -> Data & backups (app.mjs #dataHub).
+import { tr, uiFormat, getWebLang } from './i18n.mjs'
+import { STORAGE_KEYS, writeLocalItem, removeLocalItem, storageErrorMessage } from './storage-io.mjs'
+import { encodeWalletBackup, decodeWalletBackup } from './skyobs-backup.mjs'
+import { loadBaggageItems, normalizeBaggageItem } from './baggage.mjs'
+import { loadTripEvents, sanitizeTripEvent, getTripDoc } from './trip-events.mjs'
+import { loadPasses, normalizeWirePassForBackup, serializePassForBackup, samePass } from './wallet.mjs'
+
+function readJsonArray(key, storage = globalThis.localStorage) {
+  try {
+    const raw = storage?.getItem?.(key)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function normStr(v) {
+  return String(v || '').trim().toLowerCase()
+}
+
+function normalizeLoungeCard(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const service = String(raw.service || '').trim().slice(0, 80)
+  const payload = String(raw.rawValue || raw.payload || '').trim().slice(0, 512)
+  if (!service || !payload) return null
+  return {
+    id: String(raw.id || ('lg-' + service.toLowerCase().replace(/[^a-z0-9]/g, '') + '-' + payload.slice(0, 12))),
+    service,
+    payload,
+    rawValue: payload,
+    format: String(raw.format || 'qr').toLowerCase(),
+    updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : (Number.isFinite(Number(raw.addedAt)) ? Number(raw.addedAt) : 0),
+  }
+}
+
+function normalizeTravelCard(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const title = String(raw.title || '').trim().slice(0, 80)
+  if (!title) return null
+  const rawKind = normStr(raw.kind)
+  const kind = rawKind === 'entry_doc' ? 'entry' : (['loyalty', 'transit', 'insurance', 'stay', 'entry', 'esim'].includes(rawKind) ? rawKind : 'loyalty')
+  return {
+    id: String(raw.id || ('tw-' + kind + '-' + title.toLowerCase().slice(0, 20))),
+    kind,
+    title,
+    subtitle: String(raw.subtitle || '').trim().slice(0, 120),
+    code: String(raw.code || '').trim().slice(0, 64),
+    validUntil: String(raw.validUntil || '').trim().slice(0, 48),
+    phone: String(raw.phone || '').trim().slice(0, 32),
+    notes: String(raw.notes || '').trim().slice(0, 300),
+    qrPayload: String(raw.qrPayload || '').trim().slice(0, 512),
+    addedAt: Number.isFinite(Number(raw.addedAt)) ? Number(raw.addedAt) : 0,
+    updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : (Number.isFinite(Number(raw.addedAt)) ? Number(raw.addedAt) : 0),
+  }
+}
+
+function normalizeTicket(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = String(raw.id || '').trim()
+  const pnr = String(raw.pnr || '').trim().toUpperCase().slice(0, 16)
+  const ticketNumber = String(raw.ticketNumber || '').trim().slice(0, 32)
+  const route = String(raw.route || '').trim().slice(0, 80)
+  const flightNumber = String(raw.flightNumber || '').trim().toUpperCase().slice(0, 16)
+  const date = String(raw.date || raw.flightDate || '').trim().slice(0, 16)
+  if (!id && !pnr && !ticketNumber && !route && !flightNumber) return null
+  return {
+    ...raw,
+    id: id || ('tk-' + (ticketNumber || pnr || flightNumber || Date.now().toString(36))),
+    pnr,
+    ticketNumber,
+    route,
+    flightNumber,
+    date,
+    vendor: String(raw.vendor || '').trim().slice(0, 80),
+    baggageFare: String(raw.baggageFare || '').trim().slice(0, 120),
+    price: String(raw.price || '').trim().slice(0, 48),
+    addedAt: Number.isFinite(Number(raw.addedAt)) ? Number(raw.addedAt) : 0,
+    updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : (Number.isFinite(Number(raw.addedAt)) ? Number(raw.addedAt) : 0),
+  }
+}
+
+function itemTimestamp(x) {
+  const candidates = [x?.updatedAt, x?.addedAt, x?.createdAt].map(Number).filter(Number.isFinite)
+  return candidates.length ? Math.max(...candidates) : 0
+}
+
+function canonicalContentEqual(a, b, fields) {
+  for (const f of fields) {
+    const va = a?.[f] ?? ''
+    const vb = b?.[f] ?? ''
+    if (String(va).trim() !== String(vb).trim()) return false
+  }
+  return true
+}
+
+function mergeCategory(existingList, incomingList, { keyFn, matchFn, contentFields }) {
+  const result = existingList.slice()
+  let newCount = 0
+  let matchingCount = 0
+  let conflictingCount = 0
+  let updatedCount = 0
+
+  for (const inc of incomingList) {
+    const idx = result.findIndex(ex => (inc.id && ex.id && ex.id === inc.id) || (matchFn ? matchFn(ex, inc) : keyFn(ex) === keyFn(inc)))
+    if (idx === -1) {
+      result.push(inc)
+      newCount++
+      continue
+    }
+    const ex = result[idx]
+    if (canonicalContentEqual(ex, inc, contentFields)) {
+      matchingCount++
+      continue
+    }
+    conflictingCount++
+    // Preserve newer user edits: incoming replaces existing ONLY when strictly newer.
+    if (itemTimestamp(inc) > itemTimestamp(ex)) {
+      result[idx] = { ...ex, ...inc, id: ex.id || inc.id }
+      updatedCount++
+    }
+  }
+  return { merged: result, newCount, matchingCount, conflictingCount, updatedCount }
+}
+
+/**
+ * Single production builder for .skyobs-wallet across ALL Web and iOS entry points.
+ * Always includes all 7 categories (matching Android WalletBackup.kt 1:1).
+ */
+export function buildWalletBackupBundle(storage = globalThis.localStorage) {
+  const passes = storage === globalThis.localStorage
+    ? loadPasses()
+    : readJsonArray(STORAGE_KEYS.PASSES, storage).map(normalizeWirePassForBackup).filter(Boolean)
+  const baggageItems = storage === globalThis.localStorage
+    ? loadBaggageItems()
+    : readJsonArray(STORAGE_KEYS.BAGGAGE, storage).map(normalizeBaggageItem).filter(Boolean)
+  const loungeCards = readJsonArray(STORAGE_KEYS.LOUNGE_CARDS, storage).map(normalizeLoungeCard).filter(Boolean)
+  const travelWalletItems = readJsonArray(STORAGE_KEYS.TRAVEL_WALLET, storage).map(normalizeTravelCard).filter(Boolean)
+  const tickets = readJsonArray(STORAGE_KEYS.TICKETS, storage).map(normalizeTicket).filter(Boolean)
+  const guestPassIds = [...new Set(readJsonArray(STORAGE_KEYS.GUEST_PASSES, storage).map(x => String(x || '').trim()).filter(Boolean))]
+  const tripEvents = storage === globalThis.localStorage
+    ? loadTripEvents()
+    : readJsonArray(STORAGE_KEYS.TRIP_EVENTS, storage).map(sanitizeTripEvent).filter(Boolean)
+
+  const excludedAttachmentsCount = tripEvents.filter(ev => Boolean(String(ev?.docFileName || '').trim())).length
+
+  return {
+    schemaVersion: 2,
+    baggageItems,
+    loungeCards,
+    travelWalletItems,
+    boardingPasses: passes.map(serializePassForBackup),
+    tickets,
+    guestPassIds,
+    tripEvents,
+    excludedAttachmentsCount,
+  }
+}
+
+export function loadCurrentWalletSnapshot(storage = globalThis.localStorage) {
+  const passes = storage === globalThis.localStorage
+    ? loadPasses()
+    : readJsonArray(STORAGE_KEYS.PASSES, storage).map(normalizeWirePassForBackup).filter(Boolean)
+  const baggageItems = storage === globalThis.localStorage
+    ? loadBaggageItems()
+    : readJsonArray(STORAGE_KEYS.BAGGAGE, storage).map(normalizeBaggageItem).filter(Boolean)
+  const loungeCards = readJsonArray(STORAGE_KEYS.LOUNGE_CARDS, storage).map(normalizeLoungeCard).filter(Boolean)
+  const travelWalletItems = readJsonArray(STORAGE_KEYS.TRAVEL_WALLET, storage).map(normalizeTravelCard).filter(Boolean)
+  const tickets = readJsonArray(STORAGE_KEYS.TICKETS, storage).map(normalizeTicket).filter(Boolean)
+  const guestPassIds = [...new Set(readJsonArray(STORAGE_KEYS.GUEST_PASSES, storage).map(x => String(x || '').trim()).filter(Boolean))]
+  const tripEvents = storage === globalThis.localStorage
+    ? loadTripEvents()
+    : readJsonArray(STORAGE_KEYS.TRIP_EVENTS, storage).map(sanitizeTripEvent).filter(Boolean)
+  return { baggageItems, loungeCards, travelWalletItems, boardingPasses: passes, tickets, guestPassIds, tripEvents }
+}
+
+export function normalizeIncomingWalletBundle(rawBundle) {
+  if (!rawBundle || typeof rawBundle !== 'object' || Array.isArray(rawBundle)) {
+    throw Error('format')
+  }
+  const baggageItems = (Array.isArray(rawBundle.baggageItems) ? rawBundle.baggageItems : []).map(normalizeBaggageItem).filter(Boolean)
+  const loungeCards = (Array.isArray(rawBundle.loungeCards) ? rawBundle.loungeCards : []).map(normalizeLoungeCard).filter(Boolean)
+  const travelWalletItems = (Array.isArray(rawBundle.travelWalletItems) ? rawBundle.travelWalletItems : []).map(normalizeTravelCard).filter(Boolean)
+  const boardingPasses = (Array.isArray(rawBundle.boardingPasses) ? rawBundle.boardingPasses : []).map(normalizeWirePassForBackup).filter(Boolean)
+  const tickets = (Array.isArray(rawBundle.tickets) ? rawBundle.tickets : []).map(normalizeTicket).filter(Boolean)
+  const guestPassIds = [...new Set((Array.isArray(rawBundle.guestPassIds) ? rawBundle.guestPassIds : []).map(x => String(x || '').trim()).filter(Boolean))]
+  const tripEvents = (Array.isArray(rawBundle.tripEvents) ? rawBundle.tripEvents : []).map(sanitizeTripEvent).filter(Boolean)
+  return { baggageItems, loungeCards, travelWalletItems, boardingPasses, tickets, guestPassIds, tripEvents }
+}
+
+export function planWalletBackupRestore(rawIncoming, current = loadCurrentWalletSnapshot()) {
+  const incoming = normalizeIncomingWalletBundle(rawIncoming)
+
+  const bagPlan = mergeCategory(current.baggageItems, incoming.baggageItems, {
+    keyFn: x => `${x.passId}|${normStr(x.tagNumber || x.label)}`,
+    contentFields: ['passId', 'kind', 'status', 'label', 'tagNumber', 'weightKg', 'notes'],
+  })
+  const loungePlan = mergeCategory(current.loungeCards, incoming.loungeCards, {
+    keyFn: x => `${normStr(x.service)}|${String(x.rawValue || x.payload || '').trim()}`,
+    contentFields: ['service', 'payload', 'format'],
+  })
+  const travelPlan = mergeCategory(current.travelWalletItems, incoming.travelWalletItems, {
+    keyFn: x => `${normStr(x.kind)}|${normStr(x.title)}|${normStr(x.code)}|${String(x.qrPayload || '').trim()}`,
+    contentFields: ['kind', 'title', 'subtitle', 'code', 'validUntil', 'phone', 'notes', 'qrPayload'],
+  })
+  const passPlan = mergeCategory(current.boardingPasses, incoming.boardingPasses, {
+    matchFn: (a, b) => samePass(a, b),
+    contentFields: ['raw', 'number', 'from', 'to', 'date', 'passenger', 'pnr', 'seat', 'barcodeFormat', 'displayFormat', 'archivedAt', 'fastTrackCode', 'loungeAccessCode', 'loungeProvider', 'baggageInfo'],
+  })
+  const ticketPlan = mergeCategory(current.tickets, incoming.tickets, {
+    keyFn: x => {
+      const digits = String(x.ticketNumber || '').replace(/\D/g, '')
+      if (digits.length >= 10) return 'tn:' + digits
+      return `${normStr(x.pnr)}|${normStr(x.flightNumber)}|${normStr(x.route)}|${normStr(x.date)}`
+    },
+    contentFields: ['pnr', 'ticketNumber', 'route', 'flightNumber', 'date', 'vendor', 'baggageFare', 'price'],
+  })
+  const eventPlan = mergeCategory(current.tripEvents, incoming.tripEvents, {
+    keyFn: x => `${normStr(x.kind || 'hotel')}|${String(x.startDate || '').slice(0, 10)}|${normStr(x.title)}|${normStr(x.confirmationCode)}`,
+    contentFields: ['kind', 'title', 'startDate', 'endDate', 'confirmationCode', 'address', 'localAddress', 'roomOrDetails', 'externalUrl', 'notes', 'bookingStatus', 'priceAmount', 'currency', 'mandatoryFee', 'depositHold', 'personalShare', 'shareLabel', 'cardLabel', 'freeCancelUntil', 'docFileName'],
+  })
+
+  const curGuestSet = new Set(current.guestPassIds)
+  let guestNew = 0
+  let guestMatching = 0
+  for (const gid of incoming.guestPassIds) {
+    if (curGuestSet.has(gid)) guestMatching++
+    else guestNew++
+  }
+  const mergedGuestIds = [...new Set([...current.guestPassIds, ...incoming.guestPassIds])]
+
+  const categories = [
+    ['baggageItems', incoming.baggageItems.length, current.baggageItems.length],
+    ['loungeCards', incoming.loungeCards.length, current.loungeCards.length],
+    ['travelWalletItems', incoming.travelWalletItems.length, current.travelWalletItems.length],
+    ['boardingPasses', incoming.boardingPasses.length, current.boardingPasses.length],
+    ['tickets', incoming.tickets.length, current.tickets.length],
+    ['guestPassIds', incoming.guestPassIds.length, current.guestPassIds.length],
+    ['tripEvents', incoming.tripEvents.length, current.tripEvents.length],
+  ]
+
+  const missingCategories = categories.filter(([, incCount]) => incCount === 0).map(([name]) => name)
+  const incomingTotal = categories.reduce((s, [, c]) => s + c, 0)
+  const existingTotal = categories.reduce((s, [, , c]) => s + c, 0)
+  const newCount = bagPlan.newCount + loungePlan.newCount + travelPlan.newCount + passPlan.newCount + ticketPlan.newCount + eventPlan.newCount + guestNew
+  const matchingCount = bagPlan.matchingCount + loungePlan.matchingCount + travelPlan.matchingCount + passPlan.matchingCount + ticketPlan.matchingCount + eventPlan.matchingCount + guestMatching
+  const conflictingCount = bagPlan.conflictingCount + loungePlan.conflictingCount + travelPlan.conflictingCount + passPlan.conflictingCount + ticketPlan.conflictingCount + eventPlan.conflictingCount
+  const replaceRemovedCount = Math.max(0, existingTotal - matchingCount - conflictingCount)
+  const referencedAttachmentsCount = incoming.tripEvents.filter(ev => Boolean(String(ev?.docFileName || '').trim())).length
+
+  return {
+    incoming,
+    merged: {
+      baggageItems: bagPlan.merged,
+      loungeCards: loungePlan.merged,
+      travelWalletItems: travelPlan.merged,
+      boardingPasses: passPlan.merged,
+      tickets: ticketPlan.merged,
+      guestPassIds: mergedGuestIds,
+      tripEvents: eventPlan.merged,
+    },
+    counts: {
+      baggageItems: incoming.baggageItems.length,
+      loungeCards: incoming.loungeCards.length,
+      travelWalletItems: incoming.travelWalletItems.length,
+      boardingPasses: incoming.boardingPasses.length,
+      tickets: incoming.tickets.length,
+      guestPassIds: incoming.guestPassIds.length,
+      tripEvents: incoming.tripEvents.length,
+    },
+    incomingTotal,
+    existingTotal,
+    newCount,
+    matchingCount,
+    conflictingCount,
+    missingCategories,
+    replaceRemovedCount,
+    referencedAttachmentsCount,
+  }
+}
+
+export async function countMissingImportedAttachments(tripEvents = []) {
+  let missing = 0
+  for (const ev of Array.isArray(tripEvents) ? tripEvents : []) {
+    if (!ev?.docFileName) continue
+    const localDoc = await getTripDoc(ev.id).catch(() => null)
+    if (!localDoc) missing++
+  }
+  return missing
+}
+
+/**
+ * Atomic restore of all 7 wallet categories with rollback on partial write failure.
+ * Default mode is `'merge'` (empty categories NEVER delete existing records).
+ * Full replacement requires explicit `mode: 'replace'`.
+ */
+export function applyWalletBackupRestore(
+  rawIncoming,
+  { mode = 'merge', storage = globalThis.localStorage, win = globalThis.window } = {},
+) {
+  const safeMode = mode === 'replace' ? 'replace' : 'merge'
+  const current = loadCurrentWalletSnapshot(storage)
+  const plan = planWalletBackupRestore(rawIncoming, current)
+  const target = safeMode === 'replace' ? plan.incoming : plan.merged
+
+  const writes = [
+    [STORAGE_KEYS.BAGGAGE, JSON.stringify(target.baggageItems)],
+    [STORAGE_KEYS.LOUNGE_CARDS, JSON.stringify(target.loungeCards)],
+    [STORAGE_KEYS.TRAVEL_WALLET, JSON.stringify(target.travelWalletItems)],
+    [STORAGE_KEYS.PASSES, JSON.stringify(target.boardingPasses)],
+    [STORAGE_KEYS.TICKETS, JSON.stringify(target.tickets)],
+    [STORAGE_KEYS.GUEST_PASSES, JSON.stringify(target.guestPassIds)],
+    [STORAGE_KEYS.TRIP_EVENTS, JSON.stringify(target.tripEvents)],
+  ]
+
+  // Capture exact pre-restore raw values so partial failure rolls back cleanly.
+  const snapshot = new Map()
+  for (const [k] of writes) {
+    try {
+      snapshot.set(k, storage?.getItem?.(k) ?? null)
+    } catch (err) {
+      return { ok: false, mode: safeMode, reason: 'security', error: err, rolledBack: false, plan }
+    }
+  }
+
+  const writtenKeys = []
+  for (const [k, val] of writes) {
+    const res = writeLocalItem(k, val, storage, win)
+    if (!res.ok) {
+      // Roll back every key already modified in this batch.
+      for (const prevKey of writtenKeys.reverse()) {
+        const prevVal = snapshot.get(prevKey)
+        if (prevVal == null) removeLocalItem(prevKey, storage, win)
+        else writeLocalItem(prevKey, prevVal, storage, win)
+      }
+      return { ok: false, mode: safeMode, reason: res.reason, error: res.error, rolledBack: true, plan }
+    }
+    writtenKeys.push(k)
+  }
+
+  try {
+    win?.dispatchEvent?.(new CustomEvent('skyobs-trip-events-changed', { detail: { count: target.tripEvents.length } }))
+  } catch {}
+
+  return {
+    ok: true,
+    mode: safeMode,
+    reason: null,
+    error: null,
+    rolledBack: false,
+    plan,
+    counts: plan.counts,
+  }
+}
+
+export function walletCategoryLabel(key, lang = getWebLang()) {
+  switch (key) {
+    case 'baggageItems': return tr('Багаж', 'Baggage', lang)
+    case 'loungeCards': return tr('Карты бизнес-залов', 'Lounge cards', lang)
+    case 'travelWalletItems': return tr('Другие карточки', 'Travel cards', lang)
+    case 'boardingPasses': return tr('Посадочные талоны', 'Boarding passes', lang)
+    case 'tickets': return tr('Билеты', 'Tickets', lang)
+    case 'guestPassIds': return tr('Чужие талоны', 'Guest passes', lang)
+    case 'tripEvents': return tr('Бронирования', 'Bookings', lang)
+    default: return key
+  }
+}
+
+export function formatWalletRestoreSummary(plan, missingAttachments = 0, lang = getWebLang()) {
+  const c = plan.counts
+  const parts = [
+    uiFormat(
+      tr('Восстановлено: багаж %1$d, лаунж %2$d, карточки %3$d', 'Restored: bags %1$d, lounge %2$d, cards %3$d', lang),
+      c.baggageItems,
+      c.loungeCards,
+      c.travelWalletItems,
+    ),
+  ]
+  if (c.boardingPasses) parts.push(uiFormat(tr('талоны %1$d', 'passes %1$d', lang), c.boardingPasses))
+  if (c.tickets) parts.push(uiFormat(tr('билеты %1$d', 'tickets %1$d', lang), c.tickets))
+  if (c.tripEvents) parts.push(uiFormat(tr('брони %1$d', 'bookings %1$d', lang), c.tripEvents))
+  let msg = parts.join(', ')
+  if (missingAttachments > 0) {
+    msg += ' · ' + uiFormat(
+      tr('Файлы вложений (%1$d) отсутствуют на этом устройстве и не перенесены из копии.', 'Attachment files (%1$d) are not on this device and were not transferred from the backup.', lang),
+      missingAttachments,
+    )
+  }
+  return msg
+}
+
+export function formatWalletExportSummary(bundle, lang = getWebLang()) {
+  const base = tr('Копия кошелька (.skyobs-wallet) зашифрована и сохранена.', 'Wallet backup (.skyobs-wallet) encrypted and saved.', lang)
+  const excluded = Number(bundle?.excludedAttachmentsCount) || 0
+  if (excluded > 0) {
+    return base + ' ' + uiFormat(
+      tr('Вложения броней (%1$d) не входят в .skyobs-wallet — экспортируются только данные броней.', 'Booking attachments (%1$d) are not included in .skyobs-wallet — only booking details are exported.', lang),
+      excluded,
+    )
+  }
+  return base
+}
+
+export async function exportEncryptedWalletBackup(password, storage = globalThis.localStorage) {
+  const bundle = buildWalletBackupBundle(storage)
+  const bytes = await encodeWalletBackup(bundle, password)
+  return { bundle, bytes }
+}
+
+export async function decodeAndPlanWalletBackup(inputBytes, password, storage = globalThis.localStorage) {
+  const decoded = await decodeWalletBackup(inputBytes, password)
+  const plan = planWalletBackupRestore(decoded, loadCurrentWalletSnapshot(storage))
+  const missingAttachments = await countMissingImportedAttachments(plan.incoming.tripEvents)
+  return { decoded, plan, missingAttachments }
+}
+
+/**
+ * Interactive preview dialog used by BOTH Wallet section and Settings -> Data & backups.
+ * Default action is safe Merge; Full Replace requires explicit second confirmation.
+ */
+export function openWalletRestorePreviewDialog(plan, missingAttachments = 0, lang = getWebLang()) {
+  return new Promise(resolve => {
+    const dlg = document.createElement('dialog')
+    dlg.className = 'walletRestoreDlg'
+    const form = document.createElement('div')
+    form.className = 'tripDlgForm'
+
+    const add = (tag, text = '', cls = '') => {
+      const n = document.createElement(tag)
+      if (text) n.textContent = text
+      if (cls) n.className = cls
+      form.append(n)
+      return n
+    }
+
+    add('h3', tr('Импорт копии кошелька', 'Import wallet backup', lang))
+    add('p', uiFormat(tr('Записей в копии: %1$d', 'Records in backup: %1$d', lang), plan.incomingTotal))
+    add('p', uiFormat(
+      tr('Новых: %1$d · Совпадающих: %2$d · Конфликтов: %3$d', 'New: %1$d · Matching: %2$d · Conflicts: %3$d', lang),
+      plan.newCount,
+      plan.matchingCount,
+      plan.conflictingCount,
+    ))
+    if (plan.conflictingCount > 0) {
+      add('small', tr('При конфликтах сохраняются более свежие изменения.', 'Conflict resolution: newer edits are kept.', lang), 'muted')
+    }
+    if (plan.missingCategories.length) {
+      const names = plan.missingCategories.map(k => walletCategoryLabel(k, lang)).join(', ')
+      add('small', uiFormat(tr('Отсутствуют в копии (при объединении сохранятся): %1$s', 'Empty categories in backup (kept in merge): %1$s', lang), names), 'muted')
+    }
+    if (plan.existingTotal > 0) {
+      add('small', uiFormat(
+        tr('Сейчас на устройстве: %1$d записей. Полная замена удалит существующих записей: %2$d.', 'Current data on device: %1$d records. Full replace will remove %2$d existing records.', lang),
+        plan.existingTotal,
+        plan.replaceRemovedCount,
+      ), 'muted')
+    }
+    if (missingAttachments > 0) {
+      add('small', uiFormat(
+        tr('Файлы вложений (%1$d) отсутствуют на этом устройстве и не перенесены из копии.', 'Attachment files (%1$d) are not on this device and were not transferred from the backup.', lang),
+        missingAttachments,
+      ), 'warn')
+    }
+
+    const replaceConfirmBox = document.createElement('div')
+    replaceConfirmBox.hidden = true
+    replaceConfirmBox.className = 'tripSaveErr'
+    const warnTxt = document.createElement('div')
+    warnTxt.textContent = tr('Существующие данные кошелька будут полностью заменены данными из копии. Продолжить?', 'Existing wallet data will be replaced with the backup snapshot. Continue?', lang)
+    const confirmReplaceBtn = document.createElement('button')
+    confirmReplaceBtn.type = 'button'
+    confirmReplaceBtn.className = 'danger miniBtn'
+    confirmReplaceBtn.textContent = tr('Подтвердить полную замену', 'Confirm full replacement', lang)
+    replaceConfirmBox.append(warnTxt, confirmReplaceBtn)
+    form.append(replaceConfirmBox)
+
+    const acts = document.createElement('div')
+    acts.className = 'actions'
+    const mergeBtn = document.createElement('button')
+    mergeBtn.type = 'button'
+    mergeBtn.textContent = tr('Объединить данные', 'Merge data', lang)
+    const replaceBtn = document.createElement('button')
+    replaceBtn.type = 'button'
+    replaceBtn.className = 'quiet danger'
+    replaceBtn.textContent = tr('Полностью заменить', 'Replace all', lang)
+    const cancelBtn = document.createElement('button')
+    cancelBtn.type = 'button'
+    cancelBtn.className = 'quiet'
+    cancelBtn.textContent = tr('Отмена', 'Cancel', lang)
+    acts.append(mergeBtn, replaceBtn, cancelBtn)
+    form.append(acts)
+
+    let settled = false
+    const finish = choice => {
+      if (settled) return
+      settled = true
+      dlg.close()
+      resolve(choice)
+    }
+    mergeBtn.onclick = () => finish('merge')
+    replaceBtn.onclick = () => {
+      replaceConfirmBox.hidden = false
+      replaceBtn.disabled = true
+    }
+    confirmReplaceBtn.onclick = () => finish('replace')
+    cancelBtn.onclick = () => finish(null)
+    dlg.addEventListener('cancel', e => { e.preventDefault(); finish(null) })
+    dlg.addEventListener('close', () => { dlg.remove(); if (!settled) { settled = true; resolve(null) } })
+
+    dlg.append(form)
+    document.body.append(dlg)
+    dlg.showModal()
+  })
+}

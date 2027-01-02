@@ -11,6 +11,7 @@ const CORE_ASSETS = [
   '/ios-bridge.mjs',
   '/feed-settings.mjs',
   '/wallet.mjs',
+  '/wallet-backup-flow.mjs',
   '/journal.mjs',
   '/stats.mjs',
   '/model.mjs',

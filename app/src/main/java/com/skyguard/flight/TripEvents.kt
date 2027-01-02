@@ -94,7 +94,7 @@ internal fun sanitizeTripExternalUrl(raw: String?): String? {
     return parsed.toString()
 }
 
-private fun isValidIsoCalendarDate(raw: String?): Boolean {
+internal fun isValidIsoCalendarDate(raw: String?): Boolean {
     val s = raw?.trim()?.take(10) ?: return false
     if (!s.matches(Regex("""\d{4}-\d{2}-\d{2}"""))) return false
     return runCatching { LocalDate.parse(s).toString() == s }.getOrDefault(false)

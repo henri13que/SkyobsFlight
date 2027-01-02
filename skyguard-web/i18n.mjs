@@ -970,7 +970,7 @@ export function setWebLang(lang) {
 
 // Substitute once, after translation. Values may contain arbitrary user text.
 export function uiFormat(template,...values) {
-  return template.replace(/%(\d+)\$s/g,(token,n)=>n>0&&n<=values.length?String(values[n-1]):token)
+  return template.replace(/%(\d+)\$[sd]/g,(token,n)=>n>0&&n<=values.length?String(values[n-1]):token)
 }
 
 export function tr(ru, en, lang = getWebLang()) {
