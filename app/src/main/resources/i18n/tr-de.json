@@ -1530,5 +1530,12 @@
   "Pass added from BCBP": "Bordkarte aus BCBP hinzugefügt",
   "This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.": "Diese BCBP-Zeichenkette ist unvollständig oder abgeschnitten (Anzahl der Abschnitte oder Feldlängen stimmen nicht überein). Bitte das vollständige Original einfügen oder .pkpass importieren.",
   "No graphical barcode was found in the PDF — flight details can be used as a hint, but no scannable boarding barcode was created. Upload .pkpass or a barcode screenshot for the gate scanner.": "Im PDF wurde kein grafischer Barcode gefunden — die Flugdaten dienen als Hinweis, aber es wurde kein scanbarer Bordkarten-Code erstellt. Für den Scanner am Gate bitte .pkpass oder einen Screenshot des Codes hochladen.",
-  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "Im PDF konnte kein QR-/BCBP-Code erkannt werden. Bitte einen Screenshot des Codes, eine .pkpass-Datei oder die vollständige M1…-Zeichenkette hochladen."
+  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "Im PDF konnte kein QR-/BCBP-Code erkannt werden. Bitte einen Screenshot des Codes, eine .pkpass-Datei oder die vollständige M1…-Zeichenkette hochladen.",
+  "Format %1$s does not support the length or characters of this code. The original payload is preserved intact. You can inspect the original or manually switch format (note that not every airport scanner accepts another format).": "Das Format %1$s unterstützt die Länge oder Zeichen dieses Codes nicht. Die Originaldaten bleiben unverändert erhalten. Sie können das Original anzeigen oder manuell ein anderes Format wählen (beachten Sie, dass nicht jeder Flughafenscanner ein anderes Format akzeptiert).",
+  "Showing %1$s (original: %2$s). Not every airport gate scanner accepts another format.": "Angezeigt als %1$s (Original: %2$s). Nicht jeder Gate-Scanner am Flughafen akzeptiert ein anderes Format.",
+  "Show original payload": "Originaldaten anzeigen",
+  "Hide original payload": "Originaldaten ausblenden",
+  "Copy original": "Original kopieren",
+  "Try %1$s": "%1$s testen",
+  "Format unavailable for this payload": "Format für diesen Code nicht verfügbar"
 }

@@ -52,7 +52,7 @@ import {isConfirmedWindowSeat} from './pass-enrich.mjs'
 import {encodeWalletBackup,decodeWalletBackup} from './skyobs-backup.mjs'
 import {loadTripEvents,mergeTripEventsFromBackup,renderTripEventCard,renderTripLedgerSummary,isInactiveTripEvent,openTripEventDialog} from './trip-events.mjs'
 import {loadBaggageItems,saveBaggageItems,BAGGAGE_STORAGE_KEY} from './baggage.mjs'
-import {codeFormat,codeRenderNotice,renderCodeWithStatus} from './pass-code.mjs'
+import {appendOriginalPayloadControl,codeFormat,codeFormatLabel,codeRenderNotice,formatMismatchNotice,renderCodeWithStatus} from './pass-code.mjs'
 import {ageLabel,applyWebLang,routeMapLabel,getWebLang,setWebLang,statusLabel,tKey,tr,weatherLabel} from './i18n.mjs'
 import {wmoWeatherPair} from './terms.mjs'
 import {parseMrz,iso3ToIso2} from './mrz.mjs'
@@ -2383,11 +2383,12 @@ function openPassViewer(pass){
     const paintCode=async()=>{
       for(const [id,chip] of chips)chip.className=id===mode?'segChip active':'segChip'
       const wanted=mode
-      const res=await renderCodeWithStatus(pass.raw,wanted,wanted==='pdf417'?280:250)
+      const res=await renderCodeWithStatus(pass.raw,wanted,wanted==='pdf417'?280:250,{encoding:pass.messageEncoding||pass.pkPassEncoding||''})
       if(wanted!==mode)return
+      const curLang=getWebLang()
       const nodes=[]
       if(res.svg)nodes.push(res.svg)
-      const noteText=codeRenderNotice(res,getWebLang())
+      const noteText=codeRenderNotice(res,curLang)
       if(noteText){
         const note=document.createElement('small')
         note.className='passCodeStatusNote muted'
@@ -2395,7 +2396,36 @@ function openPassViewer(pass){
         note.textContent=noteText
         nodes.push(note)
       }
+      if(res.actualFormat){
+        const mismatch=formatMismatchNotice(res.actualFormat,pass.barcodeFormat||res.actualFormat,curLang)
+        if(mismatch){
+          const warn=document.createElement('small')
+          warn.className='passCodeStatusNote muted'
+          warn.setAttribute('role','status')
+          warn.textContent=mismatch
+          nodes.push(warn)
+        }
+      }
+      if(res.unsupported&&res.availableAlternatives?.length){
+        const altRow=document.createElement('div')
+        altRow.className='passAltFormatRow'
+        for(const alt of res.availableAlternatives){
+          const btn=document.createElement('button')
+          btn.type='button'
+          btn.className='segChip'
+          btn.textContent=uiFormat(tr('Попробовать %1$s','Try %1$s',curLang),codeFormatLabel(alt))
+          btn.onclick=()=>{
+            mode=alt
+            paintCode()
+            const list=loadPasses()
+            if(list.some(p=>p.id===pass.id)&&savePasses(list.map(p=>p.id===pass.id?{...p,displayFormat:alt}:p))&&currentTab==='wallet')renderWallet()
+          }
+          altRow.append(btn)
+        }
+        nodes.push(altRow)
+      }
       qrBox.replaceChildren(...nodes)
+      if(res.unsupported)appendOriginalPayloadControl(qrBox,pass.raw,curLang)
     }
     card.append(qrBox,fmtBar)
     paintCode()

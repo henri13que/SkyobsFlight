@@ -1528,5 +1528,12 @@
   "Pass added from BCBP": "Tarjeta añadida desde BCBP",
   "This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.": "Esta cadena BCBP está incompleta o truncada (el número de tramos o las longitudes de campo no coinciden). Pega el original completo o importa .pkpass.",
   "No graphical barcode was found in the PDF — flight details can be used as a hint, but no scannable boarding barcode was created. Upload .pkpass or a barcode screenshot for the gate scanner.": "No se encontró ningún código de barras gráfico en el PDF: los datos del vuelo sirven como referencia, pero no se creó ningún código escaneable para embarcar. Sube un .pkpass o una captura del código para el escáner.",
-  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "No se pudo reconocer un código QR/BCBP en el PDF. Sube una captura del código, un .pkpass o la cadena M1… completa."
+  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "No se pudo reconocer un código QR/BCBP en el PDF. Sube una captura del código, un .pkpass o la cadena M1… completa.",
+  "Format %1$s does not support the length or characters of this code. The original payload is preserved intact. You can inspect the original or manually switch format (note that not every airport scanner accepts another format).": "El formato %1$s no admite la longitud ni los caracteres de este código. Los datos originales se conservan intactos. Puedes ver el original o cambiar de formato manualmente (ten en cuenta que no todos los escáneres de aeropuerto aceptan otro formato).",
+  "Showing %1$s (original: %2$s). Not every airport gate scanner accepts another format.": "Mostrando %1$s (original: %2$s). No todos los escáneres de embarque aceptan otro formato.",
+  "Show original payload": "Mostrar código original",
+  "Hide original payload": "Ocultar código original",
+  "Copy original": "Copiar original",
+  "Try %1$s": "Probar %1$s",
+  "Format unavailable for this payload": "Formato no disponible para este código"
 }

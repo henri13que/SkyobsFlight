@@ -1380,6 +1380,7 @@ private fun BoardingPassCard(
                 scannable = inlineCodeVisible,
                 compactFrame = true,
                 opensFullScreen = inlineCodeVisible,
+                originalFormat = pass.safeOriginalFormat,
             )
         }
         Card(

@@ -1536,5 +1536,12 @@
   "Pass added from BCBP": "Бординг карта додата из BCBP-а",
   "This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.": "Овај BCBP низ је непотпун или скраћен (број сегмената или дужине поља се не поклапају). Залијепите цијели оригинал или увезите .pkpass.",
   "No graphical barcode was found in the PDF — flight details can be used as a hint, but no scannable boarding barcode was created. Upload .pkpass or a barcode screenshot for the gate scanner.": "У PDF-у није пронађен графички баркод — подаци о лету могу послужити као напомена, али баркод за укрцавање није креиран. За скенер на излазу учитајте .pkpass или снимак кода.",
-  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "Није могуће препознати QR/BCBP баркод у PDF-у. Учитајте снимак кода, .pkpass или цијели M1… низ."
+  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "Није могуће препознати QR/BCBP баркод у PDF-у. Учитајте снимак кода, .pkpass или цијели M1… низ.",
+  "Format %1$s does not support the length or characters of this code. The original payload is preserved intact. You can inspect the original or manually switch format (note that not every airport scanner accepts another format).": "Формат %1$s не подржава дужину или знакове овог кода. Изворни подаци су сачувани без измјена. Можете отворити оригинал или ручно изабрати други формат (имајте на уму да не прихвата сваки скенер на аеродрому други формат).",
+  "Showing %1$s (original: %2$s). Not every airport gate scanner accepts another format.": "Приказан формат %1$s (оригинал: %2$s). Не прихвата сваки скенер на излазу други формат.",
+  "Show original payload": "Прикажи изворни код",
+  "Hide original payload": "Сакриј изворни код",
+  "Copy original": "Копирај оригинал",
+  "Try %1$s": "Испробај %1$s",
+  "Format unavailable for this payload": "Формат није доступан за овај код"
 }

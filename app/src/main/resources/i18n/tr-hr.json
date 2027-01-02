@@ -1529,5 +1529,12 @@
   "Pass added from BCBP": "Ukrcajna propusnica dodana iz BCBP-a",
   "This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.": "Ovaj BCBP niz je nepotpun ili skraćen (broj segmenata ili duljine polja ne odgovaraju). Zalijepite cijeli original ili uvezite .pkpass.",
   "No graphical barcode was found in the PDF — flight details can be used as a hint, but no scannable boarding barcode was created. Upload .pkpass or a barcode screenshot for the gate scanner.": "U PDF-u nije pronađen grafički barkod — podaci o letu mogu poslužiti kao podsjetnik, ali barkod za ukrcaj nije izrađen. Za skener na izlazu učitajte .pkpass ili snimku koda.",
-  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "Nije moguće prepoznati QR/BCBP barkod u PDF-u. Učitajte snimku koda, .pkpass ili cijeli M1… niz."
+  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "Nije moguće prepoznati QR/BCBP barkod u PDF-u. Učitajte snimku koda, .pkpass ili cijeli M1… niz.",
+  "Format %1$s does not support the length or characters of this code. The original payload is preserved intact. You can inspect the original or manually switch format (note that not every airport scanner accepts another format).": "Format %1$s ne podržava duljinu ili znakove ovog koda. Izvorni podaci sačuvani su bez izmjena. Možete otvoriti original ili ručno odabrati drugi format (imajte na umu da ne prihvaća svaki skener u zračnoj luci drugi format).",
+  "Showing %1$s (original: %2$s). Not every airport gate scanner accepts another format.": "Prikazan format %1$s (original: %2$s). Ne prihvaća svaki skener na izlazu drugi format.",
+  "Show original payload": "Prikaži izvorni kod",
+  "Hide original payload": "Sakrij izvorni kod",
+  "Copy original": "Kopiraj original",
+  "Try %1$s": "Isprobaj %1$s",
+  "Format unavailable for this payload": "Format nije dostupan za ovaj kod"
 }

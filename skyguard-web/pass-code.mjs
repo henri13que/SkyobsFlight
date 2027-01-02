@@ -1,6 +1,6 @@
 // One entry point for pass and card codes: QR, PDF417 and Aztec. Everything is drawn in the browser.
-import { qrSvgElement } from './qr.mjs'
-import { loadPdf417Tables, pdf417SvgElement } from './pdf417.mjs'
+import { encodeQrMatrix, encodeQrPayloadBytes, qrSvgElement } from './qr.mjs'
+import { encodePdf417Matrix, loadPdf417Tables, pdf417SvgElement } from './pdf417.mjs'
 import { loadScriptOnce } from './barcode-scan.mjs'
 import { getWebLang, tr, uiFormat } from './i18n.mjs'
 
@@ -31,17 +31,21 @@ export function encodeAztecMatrix(text, ZXing = globalThis.ZXing) {
 
 /**
  * Full ISO/IEC 18004 QR matrix (Versions 1..40, up to 2,331 bytes ECC-M) via bundled local ZXing.
- * Preserves exact raw payloads (including long M2/M3 BCBP strings >213 bytes and trailing spaces) without truncation.
+ * Preserves exact raw payloads (including long M2/M3/M4 BCBP strings and trailing spaces) without truncation.
  */
-export function encodeQrZxingMatrix(text, ZXing = globalThis.ZXing) {
-  const value = String(text || '')
+export function encodeQrZxingMatrix(text, ZXing = globalThis.ZXing, { encoding = '' } = {}) {
+  const value = String(text ?? '')
   if (!value || !ZXing?.QRCodeWriter) return null
   const isLatin1 = ![...value].some(ch => ch.codePointAt(0) > 255)
-  const byteLen = new TextEncoder().encode(value).length
+  const enc = String(encoding || '').trim().toLowerCase()
+  const useLatin1 = /^(iso-?8859-?1|latin-?1|windows-?1252|us-?ascii|ascii)$/.test(enc)
+    ? isLatin1
+    : (enc === 'utf-8' || enc === 'utf8' ? false : isLatin1)
+  const byteLen = encodeQrPayloadBytes(value, useLatin1 ? 'ISO-8859-1' : 'UTF-8').length
   if (byteLen > 2331) return null
   try {
     const hints = new Map()
-    hints.set(ZXing.EncodeHintType.CHARACTER_SET, isLatin1 ? 'ISO-8859-1' : 'UTF-8')
+    hints.set(ZXing.EncodeHintType.CHARACTER_SET, useLatin1 ? 'ISO-8859-1' : 'UTF-8')
     if (ZXing.QRCodeDecoderErrorCorrectionLevel?.M) {
       hints.set(ZXing.EncodeHintType.ERROR_CORRECTION, ZXing.QRCodeDecoderErrorCorrectionLevel.M)
     }
@@ -82,13 +86,23 @@ function aztecSvgElement(text, pxSize) {
   return matrixSvgElement(encodeAztecMatrix(text), pxSize, 'Aztec', 2)
 }
 
-function qrZxingSvgElement(text, pxSize) {
-  return matrixSvgElement(encodeQrZxingMatrix(text), pxSize, 'QR', 4)
+function qrZxingSvgElement(text, pxSize, opts = {}) {
+  return matrixSvgElement(encodeQrZxingMatrix(text, globalThis.ZXing, opts), pxSize, 'QR', 4)
 }
 
 export function codeRenderNotice(status, lang = getWebLang()) {
   if (!status) return ''
   if (status.unsupported) {
+    if (status.requestedFormat && Array.isArray(status.availableAlternatives) && status.availableAlternatives.length) {
+      return uiFormat(
+        tr(
+          'Формат %1$s не поддерживает длину или символы этого кода. Оригинальные данные сохранены без изменений. Можно открыть оригинал или вручную выбрать другой формат (учтите, что не каждый сканер в аэропорту принимает другой формат).',
+          'Format %1$s does not support the length or characters of this code. The original payload is preserved intact. You can inspect the original or manually switch format (note that not every airport scanner accepts another format).',
+          lang,
+        ),
+        codeFormatLabel(status.requestedFormat),
+      )
+    }
     return tr(
       'Этот код нельзя отрисовать на экране в текущем формате или размере — исходные данные талона сохранены без изменений.',
       'This code cannot be rendered on screen in its current format or size — the original pass payload is preserved intact.',
@@ -108,6 +122,70 @@ export function codeRenderNotice(status, lang = getWebLang()) {
   return ''
 }
 
+export function formatMismatchNotice(actualFormat, originalFormat, lang = getWebLang()) {
+  if (!actualFormat || !originalFormat) return ''
+  const actual = codeFormat(actualFormat)
+  const original = codeFormat(originalFormat)
+  if (actual === original) return ''
+  return uiFormat(
+    tr(
+      'Показан формат %1$s (оригинал: %2$s). Не каждый сканер в аэропорту принимает другой формат.',
+      'Showing %1$s (original: %2$s). Not every airport gate scanner accepts another format.',
+      lang,
+    ),
+    codeFormatLabel(actual),
+    codeFormatLabel(original),
+  )
+}
+
+export function appendOriginalPayloadControl(box, payload, lang = getWebLang()) {
+  if (!box || !payload || typeof document === 'undefined' || typeof document.createElement !== 'function') return null
+  box.querySelector?.('.passRawPayloadBox')?.remove?.()
+  const wrap = document.createElement('div')
+  wrap.className = 'passRawPayloadBox'
+  wrap.addEventListener('click', ev => ev.stopPropagation())
+  wrap.addEventListener('dblclick', ev => ev.stopPropagation())
+
+  const row = document.createElement('div')
+  row.className = 'passRawPayloadActs'
+  const showBtn = document.createElement('button')
+  showBtn.type = 'button'
+  showBtn.className = 'quiet miniBtn'
+  showBtn.textContent = tr('Показать оригинал кода', 'Show original payload', lang)
+
+  const copyBtn = document.createElement('button')
+  copyBtn.type = 'button'
+  copyBtn.className = 'quiet miniBtn'
+  copyBtn.textContent = tr('Скопировать оригинал', 'Copy original', lang)
+
+  const pre = document.createElement('pre')
+  pre.className = 'passRawPayload'
+  pre.hidden = true
+  pre.textContent = String(payload)
+
+  showBtn.onclick = ev => {
+    ev.stopPropagation()
+    pre.hidden = !pre.hidden
+    showBtn.textContent = pre.hidden
+      ? tr('Показать оригинал кода', 'Show original payload', lang)
+      : tr('Скрыть оригинал кода', 'Hide original payload', lang)
+  }
+  copyBtn.onclick = async ev => {
+    ev.stopPropagation()
+    try {
+      await navigator?.clipboard?.writeText?.(String(payload))
+      copyBtn.textContent = tr('Скопировано', 'Copied', lang)
+      setTimeout(() => { copyBtn.textContent = tr('Скопировать оригинал', 'Copy original', lang) }, 1800)
+    } catch {
+      pre.hidden = false
+    }
+  }
+  row.append(showBtn, copyBtn)
+  wrap.append(row, pre)
+  box.append(wrap)
+  return wrap
+}
+
 async function ensureZxingLoaded() {
   if (typeof globalThis.ZXing !== 'undefined') return globalThis.ZXing
   try {
@@ -116,75 +194,105 @@ async function ensureZxingLoaded() {
   return globalThis.ZXing
 }
 
+function canEncodeInFormat(payload, kind, { encoding = '', pdfTables = null } = {}) {
+  if (!payload) return false
+  if (kind === 'qr') return Boolean(encodeQrMatrix(payload, { encoding }))
+  if (kind === 'aztec') return Boolean(encodeAztecMatrix(payload, globalThis.ZXing))
+  if (kind === 'pdf417') {
+    const bytes = new TextEncoder().encode(payload)
+    if (bytes.length > 1108) return false
+    if (pdfTables) return Boolean(encodePdf417Matrix(payload, pdfTables))
+    return true
+  }
+  return false
+}
+
 /**
- * Renders the exact payload without ever truncating it.
- * Reports whether the requested format succeeded, fell back to full QR, or is unsupported on screen.
+ * Renders the exact payload without ever truncating it or silently substituting another format.
+ * By default (`allowFallback = false`), returns `{ svg: null, actualFormat: null, unsupported: true, availableAlternatives }`
+ * when the requested format cannot hold the payload, so the UI never shows a different format under the old label.
  */
-export async function renderCodeWithStatus(text, format, pxSize) {
+export async function renderCodeWithStatus(text, format, pxSize, { encoding = '', allowFallback = false } = {}) {
   const payload = String(text ?? '')
   const requestedFormat = codeFormat(format)
   if (!payload) {
-    return { svg: null, actualFormat: null, requestedFormat, fallbackUsed: false, unsupported: true }
+    return { svg: null, actualFormat: null, requestedFormat, fallbackUsed: false, unsupported: true, availableAlternatives: [] }
   }
+  let pdfTables = null
   try {
-    if (requestedFormat === 'pdf417') {
-      const svg = pdf417SvgElement(payload, pxSize, await loadPdf417Tables())
-      if (svg) return { svg, actualFormat: 'pdf417', requestedFormat, fallbackUsed: false, unsupported: false }
+    if (requestedFormat === 'qr') {
+      const fastQr = qrSvgElement(payload, pxSize, { encoding })
+      if (fastQr) {
+        return { svg: fastQr, actualFormat: 'qr', requestedFormat, fallbackUsed: false, unsupported: false, availableAlternatives: [] }
+      }
+      await ensureZxingLoaded()
+      const fullQr = qrZxingSvgElement(payload, pxSize, { encoding })
+      if (fullQr) {
+        return { svg: fullQr, actualFormat: 'qr', requestedFormat, fallbackUsed: false, unsupported: false, availableAlternatives: [] }
+      }
+    } else if (requestedFormat === 'pdf417') {
+      pdfTables = await loadPdf417Tables()
+      const svg = pdf417SvgElement(payload, pxSize, pdfTables)
+      if (svg) return { svg, actualFormat: 'pdf417', requestedFormat, fallbackUsed: false, unsupported: false, availableAlternatives: [] }
     } else if (requestedFormat === 'aztec') {
       await ensureZxingLoaded()
       const svg = aztecSvgElement(payload, pxSize)
-      if (svg) return { svg, actualFormat: 'aztec', requestedFormat, fallbackUsed: false, unsupported: false }
+      if (svg) return { svg, actualFormat: 'aztec', requestedFormat, fallbackUsed: false, unsupported: false, availableAlternatives: [] }
     }
   } catch {}
 
-  const fastQr = qrSvgElement(payload, pxSize)
-  if (fastQr) {
-    return {
-      svg: fastQr,
-      actualFormat: 'qr',
-      requestedFormat,
-      fallbackUsed: requestedFormat !== 'qr',
-      unsupported: false,
+  // Never silently substitute another barcode format unless explicitly requested (`allowFallback: true`).
+  const availableAlternatives = []
+  for (const candidate of ['qr', 'pdf417', 'aztec']) {
+    if (candidate === requestedFormat) continue
+    if (candidate === 'aztec') await ensureZxingLoaded()
+    if (candidate === 'pdf417' && !pdfTables) {
+      try { pdfTables = await loadPdf417Tables() } catch {}
+    }
+    if (canEncodeInFormat(payload, candidate, { encoding, pdfTables })) availableAlternatives.push(candidate)
+  }
+
+  if (allowFallback && requestedFormat !== 'qr') {
+    const fallbackQr = qrSvgElement(payload, pxSize, { encoding }) || (await ensureZxingLoaded(), qrZxingSvgElement(payload, pxSize, { encoding }))
+    if (fallbackQr) {
+      return {
+        svg: fallbackQr,
+        actualFormat: 'qr',
+        requestedFormat,
+        fallbackUsed: true,
+        unsupported: false,
+        availableAlternatives,
+      }
     }
   }
 
-  await ensureZxingLoaded()
-  const fullQr = qrZxingSvgElement(payload, pxSize)
-  if (fullQr) {
-    return {
-      svg: fullQr,
-      actualFormat: 'qr',
-      requestedFormat,
-      fallbackUsed: requestedFormat !== 'qr',
-      unsupported: false,
-    }
-  }
-
-  return { svg: null, actualFormat: null, requestedFormat, fallbackUsed: false, unsupported: true }
+  return { svg: null, actualFormat: null, requestedFormat, fallbackUsed: false, unsupported: true, availableAlternatives }
 }
 
-/** The code in the wanted format. Full QR is the fallback when another format cannot hold the exact payload. */
-export async function codeSvg(text, format, pxSize) {
-  const res = await renderCodeWithStatus(text, format, pxSize)
+/** The code in the wanted format (never silently substitutes another format). */
+export async function codeSvg(text, format, pxSize, opts = {}) {
+  const res = await renderCodeWithStatus(text, format, pxSize, opts)
   return res.svg
 }
 
-/** Adds the code to a box at once for fast QR and via local encoders for long QR / PDF417 / Aztec, with explicit status when unsupported. */
-export function placeCode(box, text, format, pxSize, { onStatus, lang = getWebLang() } = {}) {
+/** Adds the code to a box synchronously for QR (V1..V40) and via local encoders for PDF417/Aztec, with honest unavailable UI + original payload access. */
+export function placeCode(box, text, format, pxSize, { onStatus, onSwitchFormat, lang = getWebLang(), encoding = '' } = {}) {
   const payload = String(text ?? '')
   if (!payload) return false
   const kind = codeFormat(format)
   if (kind === 'qr') {
-    const svg = qrSvgElement(payload, pxSize)
+    const svg = qrSvgElement(payload, pxSize, { encoding })
     if (svg) {
       box.prepend(svg)
-      onStatus?.({ svg, actualFormat: 'qr', requestedFormat: 'qr', fallbackUsed: false, unsupported: false })
+      onStatus?.({ svg, actualFormat: 'qr', requestedFormat: 'qr', fallbackUsed: false, unsupported: false, availableAlternatives: [] })
       return true
     }
   }
   const targetPx = kind === 'pdf417' ? Math.round(pxSize * 1.7) : pxSize
-  renderCodeWithStatus(payload, format, targetPx).then(res => {
+  renderCodeWithStatus(payload, format, targetPx, { encoding }).then(res => {
     box.querySelector?.('.passCodeStatusNote')?.remove?.()
+    box.querySelector?.('.passRawPayloadBox')?.remove?.()
+    box.querySelector?.('.passAltFormatRow')?.remove?.()
     if (res.svg) box.prepend(res.svg)
     const noteText = codeRenderNotice(res, lang)
     if (noteText && typeof document !== 'undefined' && typeof document.createElement === 'function') {
@@ -193,6 +301,22 @@ export function placeCode(box, text, format, pxSize, { onStatus, lang = getWebLa
       note.setAttribute('role', 'status')
       note.textContent = noteText
       box.append(note)
+    }
+    if (res.unsupported && typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      if (onSwitchFormat && res.availableAlternatives?.length) {
+        const altRow = document.createElement('div')
+        altRow.className = 'passAltFormatRow'
+        for (const alt of res.availableAlternatives) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'segChip'
+          btn.textContent = uiFormat(tr('Попробовать %1$s', 'Try %1$s', lang), codeFormatLabel(alt))
+          btn.onclick = ev => { ev.stopPropagation(); onSwitchFormat(alt) }
+          altRow.append(btn)
+        }
+        box.append(altRow)
+      }
+      appendOriginalPayloadControl(box, payload, lang)
     }
     onStatus?.(res)
   })

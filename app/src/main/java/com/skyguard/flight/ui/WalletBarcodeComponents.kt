@@ -193,6 +193,7 @@ import java.time.LocalDate
 import com.skyguard.flight.AviationRegistry
 import com.skyguard.flight.canArchive
 import com.skyguard.flight.displayCity
+import com.skyguard.flight.tr
 import com.skyguard.flight.uiLocale
 import java.time.Instant
 import java.time.ZoneId
@@ -500,6 +501,84 @@ internal fun SmallAccessCodeBox(
 }
 
 @Composable
+private fun BarcodeUnavailableFallback(
+    rawValue: String,
+    format: BarcodeDisplayFormat,
+) {
+    val context = LocalContext.current
+    var showRaw by remember(rawValue, format) { mutableStateOf(false) }
+    var copied by remember(rawValue, format) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = tr(
+                "Формат %1\$s не поддерживает длину или символы этого кода. Оригинальные данные сохранены без изменений. Можно открыть оригинал или вручную выбрать другой формат (учтите, что не каждый сканер в аэропорту принимает другой формат).",
+                "Format %1\$s does not support the length or characters of this code. The original payload is preserved intact. You can inspect the original or manually switch format (note that not every airport scanner accepts another format).",
+            ).format(java.util.Locale.ROOT, format.title),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = { showRaw = !showRaw },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Text(
+                    if (showRaw) tr("Скрыть оригинал кода", "Hide original payload")
+                    else tr("Показать оригинал кода", "Show original payload"),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            TextButton(
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("SkyObs barcode", rawValue))
+                    copied = true
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Text(
+                    if (copied) tr("Скопировано", "Copied")
+                    else tr("Скопировать оригинал", "Copy original"),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        if (showRaw) {
+            Surface(
+                shape = MaterialTheme.shapes.extraSmall,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 120.dp),
+            ) {
+                SelectionContainer {
+                    Text(
+                        text = rawValue,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun BarcodePreviewBox(
     rawValue: String,
     format: BarcodeDisplayFormat,
@@ -511,14 +590,23 @@ internal fun BarcodePreviewBox(
     compactFrame: Boolean = false,
     encoding: String = "UTF-8",
     opensFullScreen: Boolean = false,
+    originalFormat: BarcodeDisplayFormat? = null,
 ) {
-    val bitmap by key(rawValue, format, scannable, encoding) {
-        produceState<ImageBitmap?>(null) {
-            if (scannable) value = withContext(Dispatchers.Default) {
-                BarcodeCodec.renderBarcodeBitmap(rawValue, format, encoding)?.asImageBitmap()
+    val renderState by key(rawValue, format, scannable, encoding) {
+        produceState<Pair<ImageBitmap?, Boolean>>(null to false) {
+            if (scannable) {
+                val bmp = withContext(Dispatchers.Default) {
+                    BarcodeCodec.renderBarcodeBitmap(rawValue, format, encoding)?.asImageBitmap()
+                }
+                value = bmp to true
+            } else {
+                value = null to false
             }
         }
     }
+    val bitmap = renderState.first
+    val renderDone = renderState.second
+    val formatMismatch = scannable && bitmap != null && originalFormat != null && format != originalFormat
     val tap by rememberUpdatedState(onTap)
     val doubleTap by rememberUpdatedState(onDoubleTap)
     if (compactFrame) {
@@ -529,28 +617,33 @@ internal fun BarcodePreviewBox(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val edge = if (large) 250.dp else 170.dp
-            BoxWithConstraints(Modifier.fillMaxWidth().height(if (scannable) edge else 72.dp), contentAlignment = Alignment.Center) {
-                val square = minOf(maxWidth, edge)
-                val imageModifier = if (format == BarcodeDisplayFormat.PDF417) {
-                    Modifier.fillMaxWidth().height(edge)
-                } else {
-                    Modifier.size(square).then(
-                        if (format == BarcodeDisplayFormat.AZTEC) Modifier.background(Color.White).padding(4.dp)
-                        else Modifier,
-                    )
-                }
-                val image = bitmap
-                when {
-                    !scannable -> Icon(Icons.Outlined.QrCode2, null, modifier = Modifier.size(44.dp))
-                    image != null -> Image(
-                        image, stringResource(R.string.text_barcode_format, format.title),
-                        modifier = imageModifier.then(presentationModifier(large)), contentScale = ContentScale.Fit, filterQuality = FilterQuality.None,
-                    )
+            if (scannable && renderDone && bitmap == null) {
+                BarcodeUnavailableFallback(rawValue, format)
+            } else {
+                BoxWithConstraints(Modifier.fillMaxWidth().height(if (scannable) edge else 72.dp), contentAlignment = Alignment.Center) {
+                    val square = minOf(maxWidth, edge)
+                    val imageModifier = if (format == BarcodeDisplayFormat.PDF417) {
+                        Modifier.fillMaxWidth().height(edge)
+                    } else {
+                        Modifier.size(square).then(
+                            if (format == BarcodeDisplayFormat.AZTEC) Modifier.background(Color.White).padding(4.dp)
+                            else Modifier,
+                        )
+                    }
+                    val image = bitmap
+                    when {
+                        !scannable -> Icon(Icons.Outlined.QrCode2, null, modifier = Modifier.size(44.dp))
+                        image != null -> Image(
+                            image, stringResource(R.string.text_barcode_format, format.title),
+                            modifier = imageModifier.then(presentationModifier(large)), contentScale = ContentScale.Fit, filterQuality = FilterQuality.None,
+                        )
+                    }
                 }
             }
             Box(Modifier.heightIn(min = 28.dp), contentAlignment = Alignment.Center) {
                 Text(
                     when {
+                        scannable && renderDone && bitmap == null -> "${format.title} · " + tr("Формат недоступен для этого кода", "Format unavailable for this payload")
                         large && scannable -> stringResource(R.string.wallet_barcode_double_tap, format.title)
                         large -> stringResource(R.string.ui_boarding_code_hidden)
                         opensFullScreen -> stringResource(R.string.wallet_enlarge_barcode)
@@ -558,6 +651,17 @@ internal fun BarcodePreviewBox(
                         else -> stringResource(R.string.text_open_barcode, format.title)
                     },
                     style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (formatMismatch) {
+                Text(
+                    text = tr(
+                        "Показан формат %1\$s (оригинал: %2\$s). Не каждый сканер в аэропорту принимает другой формат.",
+                        "Showing %1\$s (original: %2\$s). Not every airport gate scanner accepts another format.",
+                    ).format(java.util.Locale.ROOT, format.title, originalFormat!!.title),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -604,30 +708,42 @@ internal fun BarcodePreviewBox(
                 Icon(Icons.Outlined.QrCode2, null, tint = Color(0xFF44506A), modifier = Modifier.size(72.dp).blur(3.dp))
             } else if (bitmap != null) {
                 Image(
-                    bitmap = bitmap!!,
+                    bitmap = bitmap,
                     contentDescription = stringResource(R.string.text_barcode_format, format.title),
                     contentScale = ContentScale.Fit,
                     filterQuality = FilterQuality.None,
                     modifier = sizeModifier,
                 )
+            } else if (renderDone) {
+                BarcodeUnavailableFallback(rawValue, format)
             } else {
                 Box(sizeModifier, contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(R.string.text_format_unavailable, format.title),
-                        color = Color(0xFF44506A),
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                    )
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                 }
             }
 
             Text(
-                text = if (scannable) format.title else stringResource(R.string.text_open_barcode, format.title),
+                text = when {
+                    scannable && renderDone && bitmap == null -> "${format.title} · " + tr("Формат недоступен для этого кода", "Format unavailable for this payload")
+                    scannable -> format.title
+                    else -> stringResource(R.string.text_open_barcode, format.title)
+                },
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xFF44506A),
                 textAlign = TextAlign.Center,
             )
+            if (formatMismatch) {
+                Text(
+                    text = tr(
+                        "Показан формат %1\$s (оригинал: %2\$s). Не каждый сканер в аэропорту принимает другой формат.",
+                        "Showing %1\$s (original: %2\$s). Not every airport gate scanner accepts another format.",
+                    ).format(java.util.Locale.ROOT, format.title, originalFormat!!.title),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
@@ -700,6 +816,7 @@ internal fun FullScreenBoardingPassDialog(
                             large = true,
                             scannable = revealedAccessCode == null,
                             compactFrame = true,
+                            originalFormat = pass.safeOriginalFormat,
                         )
                     }
                 }
