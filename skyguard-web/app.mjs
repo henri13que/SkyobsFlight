@@ -42,7 +42,7 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 })()
 const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)
 const checksByFlight=new Map()
-import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,updatedAgo,tripRouteHeaderLabel} from './routes.mjs'
+import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,updatedAgo,tripRouteHeaderLabel,isFlightArchived} from './routes.mjs'
 import {northernNight,fetchAuroraChance,windowEvent,underYear,fetchMetar,locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectTakeoffTrigger,skyIdentity,skyInterval,applySkyPosition,flightDataGaps,statusPauseMs,chooseBoardProvider,isUniversalVariFlightKey} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
@@ -1218,8 +1218,8 @@ function render(){
     host.append(bar)
   }
   const groups=buildTripGroups(rows,now,groupingState,catalog.airports)
-  const activeGroups=groups.filter(g=>g.legs.some(r=>(r.arr?.time??r.arrival)>now))
-  const archivedGroups=groups.filter(g=>g.legs.every(r=>(r.arr?.time??r.arrival)<=now))
+  const activeGroups=groups.filter(g=>g.legs.some(r=>!isFlightArchived(r,now)))
+  const archivedGroups=groups.filter(g=>g.legs.every(r=>isFlightArchived(r,now)))
   const paintGroup=(groupObj,target)=>{
     const group=groupObj.legs
     let groupHost=target

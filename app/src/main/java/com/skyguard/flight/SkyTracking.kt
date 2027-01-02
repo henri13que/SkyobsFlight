@@ -77,7 +77,7 @@ internal fun TrackedFlight.selectSkyFix(
 
 internal fun TrackedFlight.trackingLabel(now: Long): String? {
     val attempt = skyAttempt ?: return null
-    if (isDemo || status?.isFinal == true || hasLandedAtDestination(now) || archivedByEstimate == true) return null
+    if (isDemo || status == FlightStatus.CANCELED || (status == FlightStatus.DIVERTED && hasDivertedCompleted(now)) || hasLandedAtDestination(now) || archivedByEstimate == true) return null
     val point = routeObservation(now)
     return when {
         attempt.result == "quota" -> tr("Лимит запросов исчерпан. Повторим позже.", "Request limit reached. We’ll retry later.")
@@ -93,7 +93,7 @@ internal fun TrackedFlight.trackingLabel(now: Long): String? {
 
 internal fun TrackedFlight.trackingGlyph(now: Long): String? {
     val attempt = skyAttempt ?: return null
-    if (isDemo || status?.isFinal == true || hasLandedAtDestination(now) || archivedByEstimate == true) return null
+    if (isDemo || status == FlightStatus.CANCELED || (status == FlightStatus.DIVERTED && hasDivertedCompleted(now)) || hasLandedAtDestination(now) || archivedByEstimate == true) return null
     val point = routeObservation(now)
     return when {
         attempt.result == "quota" -> "\u26A0\uFE0F"

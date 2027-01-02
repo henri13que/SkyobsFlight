@@ -25,7 +25,11 @@ class Source325Test {
     @Test fun landingFollowUpBounded() {
         val landed = TrackedFlight("a","SU123",status=FlightStatus.ARRIVED,touchdownUtc="2026-12-18T12:00:00Z")
         assertEquals(300000L, FlightPolling.intervalMillis(landed,now))
-        assertNull(FlightPolling.intervalMillis(landed,now+1800000))
+        assertEquals(300000L, FlightPolling.intervalMillis(landed,now+2_099_999L))
+        assertNull(FlightPolling.intervalMillis(landed,now+2_100_000L))
+        val landedNoTouchdown = TrackedFlight("b","SU123",status=FlightStatus.ARRIVED,statusSource="SkyLink",statusUpdatedAt=now)
+        assertEquals(300000L, FlightPolling.intervalMillis(landedNoTouchdown,now+1_900_000L))
+        assertNull(FlightPolling.intervalMillis(landedNoTouchdown,now+2_100_000L))
         val complete = landed.copy(atGateUtc="2026-12-18T12:19:00Z",
             arrival=FlightEndpoint(gate="A",baggageBelt="2"),statusUpdatedAt=now+1200000)
         assertNull(FlightPolling.intervalMillis(complete,now+1200000))

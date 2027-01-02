@@ -2,6 +2,7 @@ import {feedOn,trackRequest,guideCopy} from './feed-settings.mjs'
 import {uiFormat} from './i18n.mjs'
 import {personalRequest,personalVersion,requestFor,validKey,endpointNames,MCP_CATALOG_GROUPS} from './personal-api.mjs'
 import {flight} from './model.mjs'
+import {flightStage,hasConfirmedDeparture,hasConfirmedLanding} from './normalize.mjs'
 import {getWebLang,tr} from './i18n.mjs'
 import {defaultTransportMode,isNativeIos,resolveTransportMode} from './ios-bridge.mjs'
 import {mirrorIosStorage} from './storage-io.mjs'
@@ -212,12 +213,17 @@ async function refundVfMcpCall(clock,store,{hasExplicitStore=false}={}){
   })
 }
 export function skyLinkStage(r,now){
-  if(r.demo||r.timeUnknown||/отмен|изменён маршрут|cancel|divert/i.test(r.status||''))return null
-  if(r.arr?.actual||r.arrActual||/приземлился|прибыл|у гейта|landed|arrived/i.test(r.status||'')){
-    const t=r.arr?.actual?r.arr.time:r.arrActual
-    return !r.baggage&&Number.isFinite(t)&&now>=t&&now-t<=1800000?'belt':null
+  if(!r||r.demo||r.timeUnknown)return null
+  const stage=flightStage(r,now)
+  if(stage==='CANCELED'||stage==='DIVERTED')return null
+  if(stage==='ARRIVED'||hasConfirmedLanding(r,now)){
+    const t=r.arr?.actual&&Number.isFinite(r.arr.time)?r.arr.time
+      :(Number.isFinite(r.arrActual)?r.arrActual
+      :(Number.isFinite(r.statusUpdatedAt)?r.statusUpdatedAt
+      :(Number.isFinite(r.updated)?r.updated:(r.arr?.time??r.arrival))))
+    return !r.baggage&&Number.isFinite(t)&&now>=t&&now-t<=2100000?'belt':null
   }
-  const departed=r.depActual||r.dep?.actual||r.airborne||/в полёте|вылетел|на подлёте|en route|in flight|departed/i.test(r.status||'')
+  const departed=hasConfirmedDeparture(r,now)
   const dep=(r.dep?.time||r.depEstimate||r.departure)-now,arr=(r.arr?.time||r.arrEstimate||r.arrival)-now
   if(!departed&&dep>1800000&&dep<=7200000&&!r.gate)return 'gate'
   if(!departed&&dep>=-1200000&&dep<=1800000)return 'departure'

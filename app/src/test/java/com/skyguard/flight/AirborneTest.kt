@@ -13,9 +13,15 @@ class AirborneTest {
         val poll = FlightPollState(openSkyAttemptedAt = now)
         assertFalse(FlightPolling.openSkyDue(flight, poll, now + 179999, false))
         assertTrue(FlightPolling.openSkyDue(flight, poll, now + 180000, false))
-        for (status in listOf(FlightStatus.EXPECTED, FlightStatus.CANCELED, FlightStatus.ARRIVED, FlightStatus.DIVERTED)) {
+        for (status in listOf(FlightStatus.EXPECTED, FlightStatus.CANCELED, FlightStatus.ARRIVED)) {
             assertNull(FlightPolling.nextOpenSky(flight.copy(status = status), poll, now))
         }
+        val divertedAirborne = flight.copy(status = FlightStatus.DIVERTED, statusUpdatedAt = now - 60_000L)
+        assertNotNull(FlightPolling.nextOpenSky(divertedAirborne, poll, now))
+        val divertedCompleted = divertedAirborne.copy(
+            live = LiveTelemetry(42.0, 19.0, altitudeM = 0, speedKmh = 20, onGround = true, source = SOURCE_ADSB_LOL, fetchedAt = now - 10_000L)
+        )
+        assertNull(FlightPolling.nextOpenSky(divertedCompleted, poll, now))
     }
 
     @Test fun operationalIdIsNotATicket() {

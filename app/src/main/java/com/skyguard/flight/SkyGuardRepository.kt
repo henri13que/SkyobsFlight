@@ -4241,6 +4241,10 @@ class SkyGuardRepository(context: Context) {
                     merged = merged.copy(scheduled = registrySaved.scheduled, scheduledUtc = registrySaved.scheduledUtc)
                 }
                 if (delayed) merged = merged.copy(
+                    gate = registrySaved.displayGate ?: merged.gate,
+                    gateEvidence = if (registrySaved.displayGate != null) registrySaved.gateEvidence else merged.gateEvidence,
+                    terminal = knownTerminal(registrySaved.terminal) ?: merged.terminal,
+                    terminalEvidence = if (knownTerminal(registrySaved.terminal) != null) registrySaved.terminalEvidence else merged.terminalEvidence,
                     baggageBelt = registrySaved.baggageBelt?.takeIf(String::isNotBlank) ?: merged.baggageBelt,
                     checkInDesk = registrySaved.checkInDesk?.takeIf(String::isNotBlank) ?: merged.checkInDesk,
                 )
