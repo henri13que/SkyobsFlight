@@ -1,7 +1,16 @@
 import {feedOn,trackRequest} from './feed-settings.mjs'
 import { km } from './routes.mjs'
 import { tr } from './i18n.mjs'
-import { flightStage, hasConfirmedDeparture, hasConfirmedLanding, hasDivertedFlightCompleted } from './normalize.mjs'
+import {
+  flightStage,
+  hasConfirmedDeparture,
+  hasConfirmedLanding,
+  hasDivertedFlightCompleted,
+  IATA_TO_ICAO_SHARED,
+  parseFlightDesignator,
+  radarCallsignsCompatible,
+  rossiyaSeriesDigits,
+} from './normalize.mjs'
 
 // Direct browser helpers for SkyObs Web/Telegram:
 // - adsb.lol live aircraft lookup (hex / reg / callsign, no API key, ODbL 1.0)
@@ -48,21 +57,29 @@ export function candidateCallsigns(flightNumber, operatingCarrier, manualCallsig
     if (c && !out.includes(c)) out.push(c)
   }
   if (manualCallsign) add(manualCallsign)
-  const raw = String(flightNumber || '').trim().toUpperCase().replace(/\s+/g, '')
-  const m = /^([A-Z0-9]{2,3}?)(\d+[A-Z]?)$/.exec(raw)
-  if (m) {
-    const [, prefix, numRaw] = m
-    const num = numRaw.replace(/^0+(?=\d)/, '')
-    const op = String(operatingCarrier || '').trim().toUpperCase()
-    const prefixes = [op, prefix].filter(Boolean)
-    for (const p of prefixes) {
-      const icao = p.length === 3 ? p : IATA_TO_ICAO[p]
-      if (icao) {
-        add(icao + num)
-        if (numRaw !== num) add(icao + numRaw)
-      }
-      add(p + num)
+  const parsed = parseFlightDesignator(flightNumber)
+  const rossiya = rossiyaSeriesDigits(flightNumber)
+  const op = String(operatingCarrier || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (parsed) {
+    const num = parsed.digits + parsed.suffix
+    const prefixes = []
+    if (op) prefixes.push(op)
+    // A-06: Rossiya SU6xxx series prioritizes SDM over AFL when no other operating carrier is explicit.
+    if (rossiya && (!op || op === 'SU' || op === 'AFL' || op === 'FV' || op === 'SDM')) {
+      if (!prefixes.includes('FV')) prefixes.push('FV')
+      if (!prefixes.includes('SU')) prefixes.push('SU')
     }
+    if (parsed.carrier && !prefixes.includes(parsed.carrier)) prefixes.push(parsed.carrier)
+    for (const p of prefixes) {
+      const icao = p.length === 3 ? p : (IATA_TO_ICAO_SHARED[p] || null)
+      if (icao) add(icao + num)
+    }
+    for (const p of prefixes) {
+      if (p.length === 2) add(p + num)
+    }
+  } else if (rossiya) {
+    add('SDM' + rossiya)
+    add('AFL' + rossiya)
   }
   return out
 }
@@ -160,46 +177,134 @@ export function skyQueries(f) {
   const manual=normalizeHex(f.manualModeS), cs=normalizeCallsign(f.manualCallsign)
   if(manual) return [['hex',manual]]
   if(cs) return [['callsign',cs]]
-  const hex=normalizeHex(f.hex||f.aircraftModeS), reg=normalizeReg(f.registration)
-  const calls=[f.operationalCallsign,f.callsign,...candidateCallsigns(f.operatingNumber,f.operatingCarrier),
+  const trackedHex=normalizeHex(f.trackedHex)
+  const hex=normalizeHex(f.hex||f.aircraftModeS||trackedHex), reg=normalizeReg(f.registration)
+  const opCs=normalizeCallsign(f.operationalCallsign)
+  const calls=[opCs,f.callsign,...candidateCallsigns(f.operatingNumber,f.operatingCarrier),
     ...candidateCallsigns(f.number,f.operatingCarrier||f.operatingCarrierIata)].map(normalizeCallsign).filter(c=>c.length>=2)
   const queries=[]
-  if(hex) queries.push(['hex',hex])
-  if(reg.length>=3&&reg.length<=10) queries.push(['reg',reg])
-  for(const c of [...new Set(calls)].slice(0,4)) queries.push(['callsign',c])
+  const pushQ=(k,v)=>{if(v&&!queries.some(([qk,qv])=>qk===k&&qv===v))queries.push([k,v])}
+  // A-06 & B-01 priority: locked trackedHex -> confirmed operationalCallsign -> known hex -> registration -> SDM/ICAO callsigns (capped).
+  if(trackedHex) pushQ('hex',trackedHex)
+  if(opCs) pushQ('callsign',opCs)
+  if(hex) pushQ('hex',hex)
+  if(reg.length>=3&&reg.length<=10) pushQ('reg',reg)
+  for(const c of [...new Set(calls)].slice(0,4)) pushQ('callsign',c)
   return queries
 }
 
-function compatiblePosition(f,p,kind,value,queries,departurePort) {
+export function isPhysicallyReachableJump(prevLat,prevLon,prevAt,nextLat,nextLon,nextAt){
+  if(!Number.isFinite(prevLat)||!Number.isFinite(prevLon)||!Number.isFinite(prevAt))return true
+  if(!Number.isFinite(nextLat)||!Number.isFinite(nextLon)||!Number.isFinite(nextAt))return false
+  const elapsed=nextAt-prevAt
+  if(elapsed<=0)return false
+  const distKm=km([0,0,0,prevLat,prevLon],[0,0,0,nextLat,nextLon])
+  // A-07: Never disable physical reachability after 12 minutes.
+  // <=12m: 5km + 1440km/h margin; >12m: 25km + 1260km/h (0.00035 km/ms) hard commercial envelope.
+  const limitKm=elapsed<=720000?(5+elapsed*0.0004):(25+elapsed*0.00035)
+  return distKm<=limitKm
+}
+
+function compatiblePosition(f,p,kind,value,queries,departurePort,arrivalPort=null) {
   if(!p?.hex) return false
   if(kind==='hex' && p.hex!==value || kind==='reg' && normalizeReg(p.registration)!==value ||
       kind==='callsign' && normalizeCallsign(p.callsign)!==value) return false
   const prior=f.trackedHex===p.hex && !f.approx && f.signal>0
+  const elapsedSincePrior=prior?(p.fetchedAt-f.signal):0
   if(prior && Number.isFinite(f.lat) && Number.isFinite(f.lon) && !p.approx) {
-    const elapsed=p.fetchedAt-f.signal
-    if(elapsed<=0 || elapsed<720000 && km([0,0,0,f.lat,f.lon],[0,0,0,p.lat,p.lon])>5+elapsed*0.0004) return false
+    if(!isPhysicallyReachableJump(f.lat,f.lon,f.signal,p.lat,p.lon,p.fetchedAt)) return false
   }
   if(f.manualModeS||f.manualCallsign) return true
   const dep=f.dep?.time??f.departure
-  if(!prior && !p.approx && departurePort && Number.isFinite(dep)) {
+  if(!p.approx && departurePort && Number.isFinite(dep)) {
     const elapsed=Math.max(0,p.fetchedAt-dep)
     if(km([0,0,0,p.lat,p.lon],departurePort)>150+elapsed*0.0004) return false
+    if(arrivalPort && elapsedSincePrior>720000 && flightStage(f,p.fetchedAt)!=='DIVERTED'){
+      const routeKm=km(departurePort,arrivalPort)
+      const viaKm=km(departurePort,[0,0,0,p.lat,p.lon])+km([0,0,0,p.lat,p.lon],arrivalPort)
+      if(viaKm>Math.max(routeKm*2.5+800,2500)) return false
+    }
   }
   if(!p.callsign) return prior && p.fetchedAt-f.signal<=720000
   const cs=normalizeCallsign(p.callsign)
-  if(!queries.some(([k,v])=>k==='callsign'&&v===cs)) return false
-  if(f.registration && p.registration && normalizeReg(p.registration)!==normalizeReg(f.registration)) return false
+  const listed=queries.some(([k,v])=>k==='callsign'&&v===cs)
+  if(!listed && !radarCallsignsCompatible(cs,f.number,{
+    operatingCarrier:f.operatingCarrier||f.operatingCarrierIata,
+    operationalCallsign:f.operationalCallsign,
+  })) return false
+  if(f.registration && p.registration && normalizeReg(f.registration)!==normalizeReg(p.registration)) return false
   return !f.trackedHex || f.trackedHex===p.hex || kind==='reg' && Boolean(p.registration)
 }
 
-export async function locateAircraft(flight, fetcher=fetch, now=Date.now(), departurePort=null) {
+function selectAdaptiveSkyPlan(flight,queries,providers,misses=0){
+  if(!queries.length||!providers.length)return []
+  const m=Math.max(0,Math.floor(Number(misses)||0))
+  const manual=Boolean(normalizeHex(flight.manualModeS)||normalizeCallsign(flight.manualCallsign))
+  if(manual) return queries.map(q=>({q,providers}))
+  const hasLockedHex=Boolean(normalizeHex(flight.trackedHex))
+  const hasHex=Boolean(normalizeHex(flight.hex||flight.aircraftModeS||flight.trackedHex))
+  const hexQ=queries.find(([k])=>k==='hex')
+  const regQ=queries.find(([k])=>k==='reg')
+  const csQs=queries.filter(([k])=>k==='callsign')
+
+  // Initial / fresh acquisition (misses === 0):
+  // Primary query checks primary + reserve provider; secondary candidates check primary only (avoids N*2 burst).
+  if(m===0){
+    const plan=[]
+    const capped=[]
+    if(queries[0])capped.push(queries[0])
+    for(const q of queries.slice(1)){
+      if(q[0]==='callsign'&&capped.filter(([k])=>k==='callsign').length>=2)continue
+      capped.push(q)
+      if(capped.length>=4)break
+    }
+    capped.forEach((q,idx)=>{
+      plan.push({q,providers:idx===0?providers:[providers[0]],fallbackIfBlocked:idx>0})
+    })
+    return plan
+  }
+
+  // Confirmed HEX or known HEX dropout: prioritize HEX only; probe primary callsign every 4th miss for airframe swap.
+  if((hasLockedHex||hasHex)&&hexQ){
+    if(m===1) return [{q:hexQ,providers}]
+    const pick=[providers[m%providers.length]]
+    const out=[{q:hexQ,providers:pick,fallbackIfBlocked:true}]
+    if(m%4===0&&csQs[0]) out.push({q:csQs[0],providers:pick,fallbackIfBlocked:true})
+    return out
+  }
+
+  // Registration known without HEX: try reg on miss 1, then alternate provider on subsequent misses.
+  if(regQ){
+    if(m===1) return [{q:regQ,providers}]
+    const pick=[providers[m%providers.length]]
+    return [{q:(m%3===0&&csQs[0])?csQs[0]:regQ,providers:pick,fallbackIfBlocked:true}]
+  }
+
+  // Unknown airframe (callsign-only): avoid scanning all callsigns x all providers on every miss.
+  const pick=[providers[m%providers.length]]
+  const out=[]
+  if(csQs[0]) out.push({q:csQs[0],providers:pick,fallbackIfBlocked:true})
+  if(m%3===0&&csQs[1]) out.push({q:csQs[1],providers:pick,fallbackIfBlocked:true})
+  return out
+}
+
+export async function locateAircraft(flight, fetcher=fetch, now=Date.now(), departurePort=null, opts={}) {
   const proxy=typeof location!=='undefined' && /^https?:/.test(location.protocol)
   const providers=(proxy?['adsb.fi','adsb.lol']:['adsb.lol','adsb.fi']).filter(p=>feedOn(p==='adsb.fi'?'fi':'adsb'))
   const pauses=pauseTable(fetcher), queries=skyQueries(flight)
+  const misses=Number(opts?.misses)||0
+  const arrivalPort=opts?.arrivalPort||null
+  const plan=selectAdaptiveSkyPlan(flight,queries,providers,misses)
   let approx, success=false, quota=false, failed=false, retryAt=0
   const blocked=new Set()
-  for(const [kind,val] of queries) {
-    for(const provider of providers) {
+  for(const step of plan) {
+    const [kind,val]=step.q
+    const stepProviders=step.fallbackIfBlocked
+      ?[...step.providers,...providers.filter(p=>!step.providers.includes(p))]
+      :step.providers
+    let attemptedSuccess=false
+    for(const provider of stepProviders) {
+      if(step.fallbackIfBlocked&&attemptedSuccess) break
       const pause=pauses.get(provider)
       if(pause?.until>now) {
         quota ||= pause.quota
@@ -231,11 +336,12 @@ export async function locateAircraft(flight, fetcher=fetch, now=Date.now(), depa
         const rows=data?.ac??data?.aircraft
         if(!Array.isArray(rows)) throw Error('adsb')
         success=true
+        attemptedSuccess=true
         const stamp=Number(data.now)
         const snapshot=stamp>0?(stamp<1e12?stamp*1000:stamp):now
         if(snapshot>now+15000) continue
         const candidates=rows.map(raw=>mapAdsbItem(raw,Math.min(now,snapshot)))
-          .filter(p=>p && now-p.fetchedAt<=120000 && compatiblePosition(flight,p,kind,val,queries,departurePort))
+          .filter(p=>p && now-p.fetchedAt<=120000 && compatiblePosition(flight,p,kind,val,queries,departurePort,arrivalPort))
         if(new Set(candidates.map(p=>p.hex)).size!==1) continue
         const p=candidates.sort((a,b)=>Number(a.approx)-Number(b.approx)||b.fetchedAt-a.fetchedAt)[0]
         p.source=(data.source||provider)+(p.approx?' · район приёмника':'')
@@ -260,7 +366,11 @@ export function profileSamples(f,p){
     altitudeM:p.altitudeM,speedKmh:p.speedKmh,gap:!prev||dt>720000||distance>5+dt*0.0004}]
 }
 export function applySkyPosition(f,p) {
+  if(!p) return f
   if(p.approx && f.signal && !f.approx || f.signal>=p.fetchedAt && !f.approx) return f
+  if(!p.approx && !f.approx && f.trackedHex && p.hex && f.trackedHex===p.hex && f.signal>0 && Number.isFinite(f.lat) && Number.isFinite(f.lon)) {
+    if(!isPhysicallyReachableJump(f.lat,f.lon,f.signal,p.lat,p.lon,p.fetchedAt)) return f
+  }
   const next={...f,lat:p.lat,lon:p.lon,approx:p.approx,signal:p.fetchedAt,skySource:p.source,
     heading:p.heading,altitudeM:p.altitudeM,speedKmh:p.speedKmh,onGround:p.onGround}
   if(p.approx) return next
@@ -426,11 +536,30 @@ export function skyInterval(row,state={},now=Date.now()) {
   if(now>(Number.isFinite(arr)?arr+360*MIN:dep+1800*MIN)) return null
   const normal=landingSkyIntervalMs(arr,now)
   if(normal===600000) return normal
-  if(!row.approx && row.signal>0 && now-row.signal>=0 && now-row.signal<=120000 && !state.misses) return normal
+  const misses=Math.max(0,Math.floor(Number(state.misses)||0))
+  const approaching=Number.isFinite(arr)&&arr-now<=60*MIN&&arr-now>=-15*MIN
+  if(!row.approx && row.signal>0 && now-row.signal>=0 && now-row.signal<=120000 && !misses) return normal
   const start=state.started??dep
-  if(now>=start && now-start<5*MIN && !row.trackedHex) return 30000
-  if(row.trackedHex||row.signal) return Math.min(normal,[normal,30000,60000,120000][state.misses]??normal)
-  return normal
+  // Fast post-takeoff acquisition window (first 5 min): keep rapid detection for initial attempts, then ease off if dark.
+  if(now>=start && now-start<5*MIN && !row.trackedHex){
+    if(misses<=2) return 30000
+    if(misses===3) return 60000
+    return 180000
+  }
+  if(row.trackedHex||row.signal){
+    // Restore higher cadence during approach/pre-landing window even after long cruise dropout.
+    if(approaching) return misses<=3?Math.min(normal,[normal,30000,60000,120000][misses]??normal):Math.min(180000,Math.max(normal,90000))
+    if(misses<=4) return Math.min(normal,[normal,30000,60000,120000,180000][misses]??normal)
+    if(misses===5) return 300000
+    if(misses===6) return 600000
+    return 900000
+  }
+  // Never acquired after takeoff window: back off progressively in dark zones, restore on approach.
+  if(approaching) return misses<=2?normal:Math.min(180000,normal*2)
+  if(misses<=1) return normal
+  if(misses<=3) return 300000
+  if(misses<=5) return 600000
+  return 900000
 }
 
 export function isUniversalVariFlightKey(rawKey) {

@@ -181,4 +181,66 @@ class SkyTrackingTest {
         assertEquals("vf_usr_legacy_1234567890", legacyApplied.variFlightMcpKey)
         assertEquals("", legacyApplied.variFlightKey)
     }
+
+    @Test fun radarIdentityDigitsRossiyaPriorityTeleportGuardAndAdaptiveBackoff() {
+        // A-05: Unified callsign parser handles digits inside carrier code and validates operating carrier
+        for ((fn, cs) in listOf(
+            "S71234" to "SBI1234",
+            "W61234" to "WZZ1234",
+            "W95800" to "WUK5800",
+            "TK2" to "THY2",
+            "SU6428" to "SDM6428",
+            "SU6428" to "AFL6428",
+        )) {
+            assertTrue("$fn <-> $cs must be compatible", FlightIdentity.radarCallsignsCompatible(cs, fn))
+            val airborne = TrackedFlight(
+                id = fn, flightNumber = fn, status = FlightStatus.EN_ROUTE,
+                departure = FlightEndpoint(scheduledUtc = Instant.ofEpochMilli(now - 30 * 60_000L).toString()),
+                live = LiveTelemetry(44.0, 20.0, altitudeM = 8000, speedKmh = 750, onGround = false,
+                    source = SOURCE_ADSB_LOL, fetchedAt = now - 60_000L,
+                    openSky = OpenSkyDetails("abc123", cs, null, null, null, null, null, null, null, null, null, null)),
+            )
+            assertTrue("Airborne radar must accept $cs for $fn", airborne.hasConfirmedAirborneRadar(now))
+        }
+        for ((fn, cs) in listOf("S71234" to "UAL1234", "W61234" to "BAW1234", "TK2" to "AFR2", "S71234" to "SBI9999")) {
+            assertFalse("$fn <-> $cs must be rejected", FlightIdentity.radarCallsignsCompatible(cs, fn))
+        }
+
+        // A-06: Rossiya SU6xxx prioritizes SDM over AFL and respects candidate priority
+        val su6428 = TrackedFlight(id = "su", flightNumber = "SU6428", aircraftReg = "RA-89015")
+        val calls = su6428.candidateSkyCallsigns()
+        assertEquals("SDM6428", calls.first())
+        assertTrue("AFL6428" in calls)
+        assertTrue(su6428.acceptsSkyCallsign("SDM6428"))
+        assertTrue(su6428.acceptsSkyCallsign("AFL6428"))
+        val ordered = su6428.copy(operationalCallsign = "SDM6428").skyQueries("151f01")
+        assertEquals(SkyQuery("callsign", "SDM6428"), ordered[0])
+        assertEquals(SkyQuery("hex", "151f01"), ordered[1])
+        assertEquals(SkyQuery("reg", "RA89015"), ordered[2])
+
+        // A-07: JFK -> IST teleport with same HEX rejected at 11m, 13m, and 30m
+        val jfkDep = FlightEndpoint(iata = "JFK", lat = 40.6413, lon = -73.7781,
+            scheduledUtc = Instant.ofEpochMilli(now - 20 * 60_000L).toString())
+        val istArr = FlightEndpoint(iata = "IST", lat = 41.2753, lon = 28.7519,
+            scheduledUtc = Instant.ofEpochMilli(now + 9 * 3_600_000L).toString())
+        val jfkLive = LiveTelemetry(40.6413, -73.7781, altitudeM = 9000, speedKmh = 820, onGround = false,
+            source = SOURCE_ADSB_LOL, fetchedAt = now,
+            openSky = OpenSkyDetails("4ba9c4", "THY2", null, null, null, null, null, null, null, null, null, null))
+        val tk2 = TrackedFlight(id = "tk2", flightNumber = "TK2", status = FlightStatus.EN_ROUTE,
+            departure = jfkDep, arrival = istArr, aircraftModeS = "4ba9c4", live = jfkLive)
+        for (mins in listOf(11L, 13L, 30L)) {
+            val teleport = jfkLive.copy(lat = 41.2753, lon = 28.7519, fetchedAt = now + mins * 60_000L)
+            assertFalse("JFK->IST teleport at ${mins}m must be rejected", tk2.plausibleFix(teleport))
+        }
+        val validCruise13m = jfkLive.copy(lat = 41.75, lon = -72.1, fetchedAt = now + 13 * 60_000L)
+        assertTrue("Realistic 13m cruise move must be accepted", tk2.plausibleFix(validCruise13m))
+        val missingCs13m = validCruise13m.copy(openSky = validCruise13m.openSky?.copy(callsign = null))
+        assertFalse("Missing callsign after >12m gap must be rejected", tk2.plausibleFix(missingCs13m))
+
+        // B-01: Adaptive backoff during prolonged oceanic outage + approach cadence restoration
+        val longOutage = tk2.copy(skyAttempt = SkyAttempt(now, "empty", misses = 8))
+        assertEquals(900_000L, FlightPolling.trackingInterval(longOutage, now + 4 * 3_600_000L))
+        val approachWindow = FlightPolling.trackingInterval(longOutage, now + 8 * 3_600_000L + 30 * 60_000L)
+        assertTrue("Approach window must restore cadence <= 180s, got $approachWindow", approachWindow <= 180_000L)
+    }
 }

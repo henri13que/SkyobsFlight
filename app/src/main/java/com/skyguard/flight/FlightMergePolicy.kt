@@ -41,12 +41,14 @@ private fun parseIsoUtcMillis(raw: String?): Long? =
         runCatching { java.time.Instant.parse(s).toEpochMilli() }.getOrNull()
     }
 
-private fun radarCallsignConflictsWithFlight(callsign: String?, flightNumber: String?): Boolean {
-    val cs = callsign?.trim()?.uppercase()?.replace(Regex("[^A-Z0-9]"), "") ?: return false
-    val fn = flightNumber?.trim()?.uppercase()?.replace(Regex("[^A-Z0-9]"), "") ?: return false
-    val csDigits = Regex("(\\d+)").find(cs)?.groupValues?.getOrNull(1)?.trimStart('0').orEmpty()
-    val fnDigits = Regex("(\\d+)").find(fn)?.groupValues?.getOrNull(1)?.trimStart('0').orEmpty()
-    return csDigits.isNotEmpty() && fnDigits.isNotEmpty() && csDigits != fnDigits
+private fun radarCallsignConflictsWithFlight(
+    callsign: String?,
+    flightNumber: String?,
+    operatingCarrierIata: String? = null,
+    operationalCallsign: String? = null,
+): Boolean {
+    if (callsign.isNullOrBlank() || flightNumber.isNullOrBlank()) return false
+    return !FlightIdentity.radarCallsignsCompatible(callsign, flightNumber, operatingCarrierIata, operationalCallsign)
 }
 
 /**
@@ -68,7 +70,7 @@ internal fun TrackedFlight.hasConfirmedAirborneRadar(now: Long = Long.MAX_VALUE)
     if (status == FlightStatus.CANCELED || hasConfirmedLanding(now)) return false
     val obs = live ?: return false
     if (obs.receiverArea || obs.onGround != false || (obs.altitudeM ?: 0) < 150) return false
-    if (radarCallsignConflictsWithFlight(obs.openSky?.callsign, flightNumber)) return false
+    if (radarCallsignConflictsWithFlight(obs.openSky?.callsign, flightNumber, operatingCarrierIata, operationalCallsign)) return false
     if (now != Long.MAX_VALUE && obs.fetchedAt > 0L && now - obs.fetchedAt > RADAR_FRESHNESS_MS) return false
     val depPlanned = departure?.scheduledInstant?.toEpochMilli()
     if (depPlanned != null && obs.fetchedAt > 0L && obs.fetchedAt < depPlanned - 60 * 60_000L) return false

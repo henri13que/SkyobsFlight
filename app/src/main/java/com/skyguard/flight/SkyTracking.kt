@@ -10,11 +10,19 @@ internal data class SkyFix(val row: AdsbAircraftDto, val point: LiveTelemetry, v
 internal fun TrackedFlight.skyQueries(hex: String?): List<SkyQuery> {
     manualModeS.openSkyHex()?.let { return listOf(SkyQuery("hex", it)) }
     cleanManualCallsign(manualCallsign)?.let { return listOf(SkyQuery("callsign", it)) }
+    val lockedHex = live?.takeUnless { it.receiverArea }?.openSky?.icao24.openSkyHex()
+    val knownHex = hex.openSkyHex()
+    val opCs = FlightIdentity.callsign(operationalCallsign)
     return buildList {
-        hex.openSkyHex()?.let { add(SkyQuery("hex", it)) }
+        // Priority (A-06 & B-01): locked tracked HEX -> confirmed operational callsign -> known HEX -> registration -> SDM/ICAO callsigns.
+        if (lockedHex != null) add(SkyQuery("hex", lockedHex))
+        if (opCs != null) add(SkyQuery("callsign", opCs))
+        if (knownHex != null && knownHex != lockedHex) add(SkyQuery("hex", knownHex))
         aircraftReg?.let(SkyGuardRepository::normalizeRegKey)?.takeIf { it.matches(Regex("[A-Z0-9]{3,10}")) }
             ?.let { add(SkyQuery("reg", it)) }
-        candidateSkyCallsigns().forEach { add(SkyQuery("callsign", it)) }
+        candidateSkyCallsigns().forEach { cs ->
+            if (none { it.kind == "callsign" && it.value == cs }) add(SkyQuery("callsign", cs))
+        }
     }
 }
 
@@ -28,10 +36,20 @@ internal fun TrackedFlight.continuousFix(point: LiveTelemetry): Boolean {
 
 internal fun TrackedFlight.plausibleFix(point: LiveTelemetry): Boolean {
     val previous = live
-    if (previous?.openSky != null && !previous.receiverArea &&
-        previous.openSky.icao24.openSkyHex() == point.openSky?.icao24.openSkyHex()) {
+    val sameHex = previous?.openSky != null && !previous.receiverArea &&
+        previous.openSky.icao24.openSkyHex() == point.openSky?.icao24.openSkyHex()
+    if (sameHex && previous != null) {
         val dt = point.fetchedAt - previous.fetchedAt
-        return dt > 720_000L || continuousFix(point)
+        if (dt <= 0L) return false
+        val distKm = haversineKm(point.lat, point.lon, previous.lat, previous.lon)
+        // A-07: Never disable physical reachability after 12 minutes.
+        // <=12m: 5km + 1440km/h; >12m: 25km + 1260km/h (0.00035 km/ms) commercial aircraft envelope.
+        val limitKm = if (dt <= 720_000L) 5.0 + dt * 0.0004 else 25.0 + dt * 0.00035
+        if (distKm > limitKm) return false
+        if (dt > 720_000L && !hasManualTracker) {
+            val cs = cleanManualCallsign(point.openSky?.callsign)
+            if (cs == null || !acceptsSkyCallsign(cs)) return false
+        }
     }
     if (hasManualTracker) return true
     val origin = departure ?: return true
@@ -39,7 +57,20 @@ internal fun TrackedFlight.plausibleFix(point: LiveTelemetry): Boolean {
     val lat = origin.effectiveLat ?: return true
     val lon = origin.effectiveLon ?: return true
     // A matching callsign may still belong to yesterday's flight.
-    return haversineKm(lat, lon, point.lat, point.lon) <= 150 + (point.fetchedAt - start).coerceAtLeast(0L) * 0.0004
+    if (haversineKm(lat, lon, point.lat, point.lon) > 150 + (point.fetchedAt - start).coerceAtLeast(0L) * 0.0004) {
+        return false
+    }
+    val dest = arrival
+    val dLat = dest?.effectiveLat
+    val dLon = dest?.effectiveLon
+    if (sameHex && previous != null && point.fetchedAt - previous.fetchedAt > 720_000L &&
+        dLat != null && dLon != null && status != FlightStatus.DIVERTED
+    ) {
+        val routeKm = haversineKm(lat, lon, dLat, dLon)
+        val viaKm = haversineKm(lat, lon, point.lat, point.lon) + haversineKm(point.lat, point.lon, dLat, dLon)
+        if (viaKm > maxOf(routeKm * 2.5 + 800.0, 2500.0)) return false
+    }
+    return true
 }
 
 internal fun TrackedFlight.selectSkyFix(
