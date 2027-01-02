@@ -5,8 +5,13 @@ import {
   IOS_MIRROR_KEYS,
   IOS_HYDRATED_SENTINEL,
   IOS_HYDRATED_CATEGORIES_KEY,
+  IOS_MIRROR_STATUS_KEY,
   IOS_RECOVERY_SNAPSHOT_PREFIX,
+  IOS_LARGE_MIRROR_DIR,
   MAX_PREF_MIRROR_BYTES,
+  utf8ByteLength,
+  getIosMirrorProtectionStatus,
+  formatIosMirrorStatus,
   classifyStorageError,
   storageErrorMessage,
   readLocalJson,
@@ -629,6 +634,93 @@ test('Wave F (F08 + F09): blocks destructive writes for passes, baggage, tripEve
   } finally {
     globalThis.localStorage = prevLs
     globalThis.window = prevWin
+    globalThis.document = prevDoc
+  }
+})
+
+// =========================================================================
+// Wave F — F07: UTF-8 byte enforcement (512 KiB), Filesystem large-mirror
+// fallback with read-back verification, honest per-category status & warning
+// =========================================================================
+
+test('Wave F (F07): enforces UTF-8 bytes for 512 KiB Preferences cap, backs up large journals to Filesystem without stale restore, and reports incomplete protection across 10 languages', async () => {
+  const { HISTORY: H } = STORAGE_KEYS
+  const oldData = JSON.stringify([{ day: '2025-01-01', from: 'JFK', to: 'IST', number: 'TK2' }])
+  const bigAscii = JSON.stringify([{ note: 'x'.repeat(MAX_PREF_MIRROR_BYTES) }])
+  const bigCyrillic = 'я'.repeat(300000) // 300,000 chars, 600,000 UTF-8 bytes > 524,288!
+  assert.equal(utf8ByteLength(bigCyrillic), 600000)
+  assert.ok(utf8ByteLength(bigCyrillic) > MAX_PREF_MIRROR_BYTES)
+
+  const doc = { documentElement: { dataset: { platform: 'ios' } } }
+  const prevDoc = globalThis.document
+  try {
+    globalThis.document = doc
+
+    // 1. Without Filesystem plugin: sync returns ok=false (NEVER false true!), keeps Preferences clean (0 bytes for 600KB Cyrillic), records incomplete status!
+    const lsNoFs = makeMemoryStorage()
+    lsNoFs.setItem(IOS_HYDRATED_SENTINEL, '1')
+    lsNoFs.setItem(H, bigCyrillic)
+    const prefsNoFs = new Map([[H, oldData]])
+    const winNoFs = {
+      localStorage: lsNoFs,
+      Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: {
+          Preferences: {
+            async get({ key }) { return { value: prefsNoFs.has(key) ? prefsNoFs.get(key) : null } },
+            async set({ key, value }) { prefsNoFs.set(key, String(value)) },
+            async remove({ key }) { prefsNoFs.delete(key) },
+          },
+        },
+      },
+    }
+    const syncNoFs = await syncAllIosStorageToPreferences(winNoFs, doc)
+    assert.equal(syncNoFs.ok, false, 'Oversize backup without Filesystem MUST report ok=false')
+    assert.ok(syncNoFs.incompleteKeys.includes(H))
+    assert.equal(syncNoFs.categories[H].reason, 'oversize_unbacked')
+    assert.equal(syncNoFs.categories[H].bytes, 600000)
+    assert.equal(prefsNoFs.get(H), oldData, 'Must NOT write 600,000 UTF-8 bytes into Preferences and must preserve last confirmed copy')
+    assert.ok(lsNoFs.getItem(IOS_MIRROR_STATUS_KEY), 'Mirror protection status must be saved')
+
+    // Also test mirrorIosStorage rejects 300,000 Cyrillic chars (600,000 UTF-8 bytes)
+    assert.equal(mirrorIosStorage(H, bigCyrillic, winNoFs), false)
+
+    // 2. With Filesystem plugin: oversize journal (>512 KiB) saves to Directory.Data with read-back verification, removes stale Preferences copy, and restores FRESH version after WebView wipe!
+    const prefsWithFs = new Map([[H, oldData]])
+    const fsMap = new Map()
+    const envWithFs = makeIosEnv({ prefsMap: prefsWithFs, fsMap })
+    envWithFs.ls.setItem(IOS_HYDRATED_SENTINEL, '1')
+    envWithFs.ls.setItem(H, bigAscii)
+
+    const syncFs = await syncAllIosStorageToPreferences(envWithFs.win, envWithFs.doc)
+    assert.equal(syncFs.ok, true)
+    assert.equal(syncFs.categories[H].backend, 'filesystem')
+    assert.equal(prefsWithFs.has(H), false, 'Stale smaller copy in Preferences must be removed once Filesystem copy is verified')
+    assert.ok([...fsMap.keys()].some(k => k.startsWith(IOS_LARGE_MIRROR_DIR + '/')), 'Large payload must live in Filesystem Directory.Data')
+
+    // Wipe WebView localStorage -> restore recovers FRESH bigAscii (NOT stale oldData!)
+    envWithFs.ls.clear()
+    const recFresh = await restoreIosMirroredStorage(envWithFs.doc, envWithFs.win)
+    assert.equal(recFresh.completed, true)
+    assert.equal(envWithFs.ls.getItem(H), bigAscii, 'Must restore fresh large journal from Filesystem, NOT stale version')
+
+    // 3. Mirror protection status formatting across all 10 languages (incomplete with date, incomplete without date, confirmed)
+    const stIncompleteWithDate = { ok: false, lastConfirmedAt: Date.UTC(2027, 0, 2, 10, 0), incompleteKeys: [H] }
+    const stIncompleteNoDate = { ok: false, lastConfirmedAt: null, incompleteKeys: [H] }
+    const stComplete = { ok: true, lastConfirmedAt: Date.UTC(2027, 0, 2, 10, 0), incompleteKeys: [] }
+    for (const st of [stIncompleteWithDate, stIncompleteNoDate, stComplete]) {
+      const en = formatIosMirrorStatus(st, 'en')
+      const ru = formatIosMirrorStatus(st, 'ru')
+      assert.notEqual(en, ru)
+      for (const lang of ALL_10_LOCALES) {
+        const val = formatIosMirrorStatus(st, lang)
+        assert.ok(val && val.length > 10 && !val.includes('%1$'), `Broken mirror status in ${lang}`)
+        if (lang !== 'en') assert.notEqual(val, en, `Untranslated EN fallback in ${lang}`)
+        if (lang !== 'ru') assert.notEqual(val, ru, `Untranslated RU fallback in ${lang}`)
+      }
+    }
+    assert.ok(getIosMirrorProtectionStatus(lsNoFs))
+  } finally {
     globalThis.document = prevDoc
   }
 })

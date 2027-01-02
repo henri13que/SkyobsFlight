@@ -1,7 +1,7 @@
 // Unified localStorage reliability, error classification, and iOS Capacitor storage mirroring.
 // Zero circular imports with app/wallet/trip-events/ios-bridge.
 // Binary attachments NEVER go into Preferences (UserDefaults); they mirror via Capacitor Filesystem Directory.Data.
-import { tr, getWebLang } from './i18n.mjs'
+import { tr, uiFormat, getWebLang, intlLocale } from './i18n.mjs'
 
 export const STORAGE_KEYS = Object.freeze({
   FLIGHTS: 'skyguard-web-v1',
@@ -37,7 +37,9 @@ export const IOS_LEGACY_KEY_MAP = Object.freeze({
 })
 export const IOS_HYDRATED_SENTINEL = 'skyobs.ios.hydrated.v1'
 export const IOS_HYDRATED_CATEGORIES_KEY = 'skyobs.ios.hydrated.categories.v1'
+export const IOS_MIRROR_STATUS_KEY = 'skyobs.ios.mirror.status.v1'
 export const IOS_RECOVERY_SNAPSHOT_PREFIX = 'skyobs.ios.recovery.'
+export const IOS_LARGE_MIRROR_DIR = 'skyobs-large-mirror'
 export const IOS_UI_SETTING_KEYS = Object.freeze(new Set([
   STORAGE_KEYS.LANG,
   STORAGE_KEYS.THEME,
@@ -50,6 +52,97 @@ export const IOS_UI_SETTING_KEYS = Object.freeze(new Set([
 ]))
 export const MAX_PREF_MIRROR_BYTES = 512 * 1024
 const IOS_DOCS_DIR = 'skyobs-trip-docs'
+
+const _utf8Encoder = new TextEncoder()
+export function utf8ByteLength(text) {
+  return _utf8Encoder.encode(String(text ?? '')).length
+}
+
+function safeMirrorFileKey(key) {
+  return String(key || '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'key'
+}
+
+function largeMirrorPath(key) {
+  return `${IOS_LARGE_MIRROR_DIR}/${safeMirrorFileKey(key)}.json`
+}
+
+async function writeVerifiedLargeMirror(fs, key, value) {
+  if (!fs?.writeFile || !fs?.readFile) return false
+  const finalPath = largeMirrorPath(key)
+  const tmpPath = `${finalPath}.tmp.${Date.now().toString(36)}`
+  const directory = 'DATA'
+  try {
+    await fs.writeFile({ path: tmpPath, data: value, directory, encoding: 'utf8', recursive: true })
+    if (typeof fs.rename === 'function') {
+      await fs.rename({ from: tmpPath, to: finalPath, directory, toDirectory: directory })
+    } else {
+      await fs.writeFile({ path: finalPath, data: value, directory, encoding: 'utf8', recursive: true })
+      await fs.deleteFile?.({ path: tmpPath, directory })?.catch?.(() => {})
+    }
+    const readBack = await fs.readFile({ path: finalPath, directory, encoding: 'utf8' })
+    return readBack?.data === value
+  } catch {
+    await fs.deleteFile?.({ path: tmpPath, directory })?.catch?.(() => {})
+    return false
+  }
+}
+
+async function readLargeMirror(fs, key) {
+  if (!fs?.readFile) return null
+  try {
+    const res = await fs.readFile({ path: largeMirrorPath(key), directory: 'DATA', encoding: 'utf8' })
+    return typeof res?.data === 'string' ? res.data : null
+  } catch {
+    return null
+  }
+}
+
+async function deleteLargeMirror(fs, key) {
+  if (!fs?.deleteFile) return
+  try {
+    await fs.deleteFile({ path: largeMirrorPath(key), directory: 'DATA' })
+  } catch {}
+}
+
+export function getIosMirrorProtectionStatus(storage = globalThis.localStorage) {
+  try {
+    const raw = storage?.getItem?.(IOS_MIRROR_STATUS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export function formatIosMirrorStatus(status, lang = getWebLang()) {
+  if (!status || typeof status !== 'object') return ''
+  const incomplete = Array.isArray(status.incompleteKeys) ? status.incompleteKeys.length : 0
+  const ts = Number(status.lastConfirmedAt)
+  const dateText = Number.isFinite(ts) && ts > 0
+    ? new Intl.DateTimeFormat(intlLocale(lang), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ts))
+    : ''
+  if (incomplete > 0 && dateText) {
+    return uiFormat(
+      tr('Локальная защита iPhone неполная (%1$d). Последняя подтверждённая копия: %2$s. Сделайте экспорт копии вручную.', 'Local iPhone backup protection is incomplete (%1$d). Last confirmed copy: %2$s. Export a manual backup.', lang),
+      incomplete,
+      dateText,
+    )
+  }
+  if (incomplete > 0) {
+    return uiFormat(
+      tr('Локальная защита iPhone неполная (%1$d). Сделайте экспорт копии вручную.', 'Local iPhone backup protection is incomplete (%1$d). Export a manual backup.', lang),
+      incomplete,
+    )
+  }
+  if (dateText) {
+    return uiFormat(
+      tr('Последняя подтверждённая локальная копия iPhone: %1$s.', 'Last confirmed local iPhone backup: %1$s.', lang),
+      dateText,
+    )
+  }
+  return ''
+}
 
 function isIosFullyHydrated(ls) {
   try {
@@ -184,17 +277,29 @@ export function storageErrorMessage(reason, lang = getWebLang()) {
 
 export function mirrorIosStorage(key, value, win = globalThis.window) {
   if (!isNativeIos(globalThis.document, win) || !IOS_MIRROR_KEYS.includes(key)) return false
-  const prefs = capPlugins(win)?.Preferences
+  const plugins = capPlugins(win)
+  const prefs = plugins?.Preferences
+  const fs = plugins?.Filesystem
   if (!prefs?.set) return false
   try {
     if (value == null) {
       prefs.remove?.({ key })?.catch?.(() => {})
+      deleteLargeMirror(fs, key).catch?.(() => {})
       return true
     }
     const text = String(value)
-    // Never write oversized payloads or binary attachments into Preferences (UserDefaults).
-    if (text.length > MAX_PREF_MIRROR_BYTES) return false
+    // F07: Enforce UTF-8 byte cap (never UTF-16 .length) for Preferences (UserDefaults).
+    // Oversized payloads mirror asynchronously to Filesystem Directory.Data instead of Preferences.
+    if (utf8ByteLength(text) > MAX_PREF_MIRROR_BYTES) {
+      if (fs?.writeFile && fs?.readFile) {
+        writeVerifiedLargeMirror(fs, key, text).then(ok => {
+          if (ok) prefs.remove?.({ key })?.catch?.(() => {})
+        }).catch(() => {})
+      }
+      return false
+    }
     prefs.set({ key, value: text })?.catch?.(() => {})
+    deleteLargeMirror(fs, key).catch?.(() => {})
     return true
   } catch {
     return false
@@ -264,27 +369,86 @@ export function readLocalJson(key, fallback, storage = globalThis.localStorage) 
 }
 
 export async function syncAllIosStorageToPreferences(win = globalThis.window, doc = globalThis.document) {
-  if (!isNativeIos(doc, win)) return false
-  const prefs = capPlugins(win)?.Preferences
+  if (!isNativeIos(doc, win)) {
+    return { ok: false, lastConfirmedAt: null, incompleteKeys: [], categories: {} }
+  }
+  const plugins = capPlugins(win)
+  const prefs = plugins?.Preferences
+  const fs = plugins?.Filesystem
   const ls = win?.localStorage
-  if (!prefs?.set || !ls) return false
+  if (!prefs?.set || !ls) {
+    return { ok: false, lastConfirmedAt: null, incompleteKeys: [...IOS_MIRROR_KEYS], categories: {} }
+  }
   const fullyHydrated = isIosFullyHydrated(ls)
   const hydratedCats = readHydratedIosCategories(ls)
+  const prevStatus = getIosMirrorProtectionStatus(ls)
+  const now = Date.now()
+  const categories = {}
+  const incompleteKeys = []
+  let anyConfirmed = false
+
   for (const key of IOS_MIRROR_KEYS) {
     const keyHydrated = fullyHydrated || hydratedCats.has(key)
     try {
       const val = ls.getItem(key)
       if (val == null) {
-        // F04/F05: Never delete an unhydrated category from Preferences on background sync.
+        // F04/F05: Never delete an unhydrated category from Preferences/Filesystem on background sync.
         if (keyHydrated) {
           await prefs.remove?.({ key })?.catch?.(() => {})
+          await deleteLargeMirror(fs, key)
+          categories[key] = { ok: true, backend: 'empty', bytes: 0, confirmedAt: now }
+        } else {
+          categories[key] = { ok: false, reason: 'unhydrated', bytes: 0 }
+          incompleteKeys.push(key)
         }
-      } else if (keyHydrated && val.length <= MAX_PREF_MIRROR_BYTES) {
-        await prefs.set({ key, value: val })?.catch?.(() => {})
+        continue
       }
-    } catch {}
+
+      const bytes = utf8ByteLength(val)
+      if (bytes > MAX_PREF_MIRROR_BYTES) {
+        // F07: Never write >512 KiB UTF-8 into Preferences. Store in Filesystem Directory.Data with read-back check.
+        const savedFs = await writeVerifiedLargeMirror(fs, key, val)
+        if (savedFs) {
+          if (keyHydrated) {
+            await prefs.remove?.({ key })?.catch?.(() => {})
+          }
+          categories[key] = { ok: true, backend: 'filesystem', bytes, confirmedAt: now }
+          anyConfirmed = true
+        } else {
+          categories[key] = { ok: false, reason: 'oversize_unbacked', bytes, staleFallback: true }
+          incompleteKeys.push(key)
+        }
+        continue
+      }
+
+      if (!keyHydrated) {
+        categories[key] = { ok: false, reason: 'unhydrated', bytes }
+        incompleteKeys.push(key)
+        continue
+      }
+
+      const savedPref = await verifiedPrefSet(prefs, key, val)
+      if (savedPref) {
+        await deleteLargeMirror(fs, key)
+        categories[key] = { ok: true, backend: 'preferences', bytes, confirmedAt: now }
+        anyConfirmed = true
+      } else {
+        categories[key] = { ok: false, reason: 'write_failed', bytes }
+        incompleteKeys.push(key)
+      }
+    } catch {
+      categories[key] = { ok: false, reason: 'error', bytes: 0 }
+      incompleteKeys.push(key)
+    }
   }
-  return true
+
+  const ok = incompleteKeys.length === 0
+  const lastConfirmedAt = ok ? now : (anyConfirmed ? now : (prevStatus?.lastConfirmedAt ?? null))
+  const status = { ok, updatedAt: now, lastConfirmedAt, incompleteKeys, categories }
+  try {
+    ls.setItem(IOS_MIRROR_STATUS_KEY, JSON.stringify(status))
+  } catch {}
+  return status
 }
 
 /**
@@ -355,7 +519,9 @@ export async function restoreIosMirroredStorage(doc = globalThis.document, win =
 
     let nativeVal = null
     try {
-      nativeVal = (await prefs.get({ key }))?.value ?? null
+      // F07: Check Filesystem large mirror first (confirmed oversize backup) before falling back to Preferences.
+      const largeVal = await readLargeMirror(capPlugins(win)?.Filesystem, key)
+      nativeVal = largeVal != null ? largeVal : ((await prefs.get({ key }))?.value ?? null)
     } catch {
       failedKeys.push(key)
       continue

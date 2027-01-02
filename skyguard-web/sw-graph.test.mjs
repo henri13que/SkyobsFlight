@@ -218,3 +218,43 @@ test('E03: single-module fetch failure aborts SW install cleanly, does not skipW
   assert.equal(sw.store.has('skyobs-shell-v1.4.4'), true, 'Previous working SkyObs cache must remain intact')
   assert.equal(sw.store.has('unrelated-cache'), true, 'Unrelated cache must remain intact')
 })
+
+test('Wave F (F03): sw.js covers HTML + local static assets, rejects failed /app.mjs install without deleting caches, and app.mjs skips Capacitor & Telegram Mini App', async () => {
+  const swSrc = readFileSync(join(webDir, 'sw.js'), 'utf8')
+  const coreSet = new Set(parseCoreAssets(swSrc))
+
+  // Verify every local static asset referenced by index.html & track.html is precached
+  for (const htmlFile of ['index.html', 'track.html']) {
+    assert.ok(coreSet.has('/' + htmlFile), `Missing /${htmlFile} in CORE_ASSETS`)
+    const html = readFileSync(join(webDir, htmlFile), 'utf8')
+    for (const m of html.matchAll(/(?:src|href)=["'](\/[^"'?#]+)/g)) {
+      const ref = m[1]
+      if (ref.startsWith('/api/')) continue
+      if (existsSync(join(webDir, ref.slice(1)))) {
+        assert.ok(coreSet.has(ref), `Static asset ${ref} referenced by ${htmlFile} missing from sw.js CORE_ASSETS`)
+      }
+    }
+  }
+
+  // Registration guard in app.mjs excludes Capacitor and active Telegram Mini App
+  const appSrc = readFileSync(join(webDir, 'app.mjs'), 'utf8')
+  assert.match(appSrc, /!window\.Telegram\?\.WebApp\?\.initData&&!window\.Capacitor&&\/\^https\?:\$\/\.test\(location\.protocol\)/)
+
+  // Failing /app.mjs precache aborts install cleanly: no skipWaiting, no /app.mjs cached, old & foreign caches intact
+  const makeResp = body => ({ ok: true, status: 200, type: 'basic', body, clone() { return makeResp(body) } })
+  const sw = runSwSandbox({
+    fetchImpl: async url => {
+      if (String(url).includes('/app.mjs')) throw new Error('offline')
+      return makeResp(`asset:${url}`)
+    },
+    initialCaches: {
+      'skyobs-shell-old': { '/index.html': makeResp('prev-ok') },
+      'unrelated-cache': { '/other': makeResp('foreign') },
+    },
+  })
+  await assert.rejects(() => sw.dispatchLifecycle('install'), /offline/)
+  assert.equal(sw.skipWaitingCalled, false)
+  assert.equal(sw.store.has('skyobs-shell-v1.4.5-full'), false)
+  assert.equal(sw.store.has('skyobs-shell-old'), true)
+  assert.equal(sw.store.has('unrelated-cache'), true)
+})
