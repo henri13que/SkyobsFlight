@@ -36,28 +36,66 @@ internal object SecretValueCipher {
     internal fun isEncrypted(value: String): Boolean = value.startsWith(PREFIX)
 }
 
-internal class ApiSecretStorage(private val preferences: SharedPreferences) {
+internal sealed class SecretReadResult {
+    data object Absent : SecretReadResult()
+    data class Present(val value: String) : SecretReadResult()
+    data object ReadError : SecretReadResult()
+}
+
+internal class ApiSecretStorage(
+    private val preferences: SharedPreferences,
+    private val keyProvider: (() -> SecretKey)? = null,
+) {
     private var cachedSecretKey: SecretKey? = null
     // Never cache failures. A new ciphertext (including edits by a worker) invalidates the entry.
     private val decoded = mutableMapOf<String, Pair<String, String>>()
 
+    /**
+     * Reads a secret while distinguishing genuine absence ([SecretReadResult.Absent]) from a
+     * transient Keystore/decryption/persistence failure ([SecretReadResult.ReadError]).
+     * Never logs secret contents and never changes encryption format.
+     */
     @Synchronized
-    fun get(key: String): String {
+    fun read(key: String): SecretReadResult {
         val stored = preferences.getString(key, null).orEmpty()
         if (stored.isBlank()) {
             decoded.remove(key)
-            return ""
+            return SecretReadResult.Absent
         }
-        decoded[key]?.takeIf { it.first == stored }?.let { return it.second }
-        val secretKey = secretKey()
+        decoded[key]?.takeIf { it.first == stored }?.let { return SecretReadResult.Present(it.second) }
+        val secretKey = runCatching { secretKey() }.getOrNull() ?: return SecretReadResult.ReadError
         if (SecretValueCipher.isEncrypted(stored)) {
-            val value = runCatching { SecretValueCipher.decrypt(stored, secretKey) }.getOrNull() ?: return ""
+            val value = runCatching { SecretValueCipher.decrypt(stored, secretKey) }.getOrNull()
+                ?: return SecretReadResult.ReadError
             decoded[key] = stored to value
-            return value
+            return SecretReadResult.Present(value)
         }
-        val encrypted = SecretValueCipher.encrypt(stored, secretKey)
-        check(preferences.edit().putString(key, encrypted).commit())
-        return stored
+        val encrypted = runCatching { SecretValueCipher.encrypt(stored, secretKey) }.getOrNull()
+            ?: return SecretReadResult.ReadError
+        if (!runCatching { preferences.edit().putString(key, encrypted).commit() }.getOrDefault(false)) {
+            return SecretReadResult.ReadError
+        }
+        decoded[key] = encrypted to stored
+        return SecretReadResult.Present(stored)
+    }
+
+    @Synchronized
+    fun get(key: String): String = when (val res = read(key)) {
+        is SecretReadResult.Present -> res.value
+        SecretReadResult.Absent, SecretReadResult.ReadError -> ""
+    }
+
+    @Synchronized
+    fun putSafe(editor: SharedPreferences.Editor, key: String, value: String): Boolean {
+        decoded.remove(key)
+        val clean = value.trim()
+        if (clean.isBlank()) {
+            editor.putString(key, "")
+            return true
+        }
+        val encrypted = runCatching { SecretValueCipher.encrypt(clean, secretKey()) }.getOrNull() ?: return false
+        editor.putString(key, encrypted)
+        return true
     }
 
     @Synchronized
@@ -68,6 +106,7 @@ internal class ApiSecretStorage(private val preferences: SharedPreferences) {
     }
 
     private fun secretKey(): SecretKey {
+        keyProvider?.let { return it.invoke() }
         cachedSecretKey?.let { return it }
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let {
