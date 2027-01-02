@@ -125,14 +125,52 @@ internal fun isValidIsoCancelDeadline(raw: String?): Boolean {
     return true
 }
 
+internal data class TripEventDateValidation(
+    val startError: String? = null,
+    val endError: String? = null,
+    val cancelError: String? = null,
+) {
+    val isValid: Boolean get() = startError == null && endError == null && cancelError == null
+}
+
+internal fun validateTripEventDates(
+    startDate: String?,
+    endDate: String?,
+    freeCancelUntil: String?,
+): TripEventDateValidation {
+    val s = startDate?.trim().orEmpty()
+    val e = endDate?.trim().orEmpty()
+    val c = freeCancelUntil?.trim().orEmpty()
+    val startOk = isValidIsoCalendarDate(s)
+    val startErr = if (!startOk) tr("Укажите существующую дату (ГГГГ-ММ-ДД).", "Enter a valid date (YYYY-MM-DD).") else null
+    val endErr = when {
+        e.isEmpty() -> null
+        !isValidIsoCalendarDate(e) -> tr("Укажите существующую дату (ГГГГ-ММ-ДД).", "Enter a valid date (YYYY-MM-DD).")
+        startOk && LocalDate.parse(e).isBefore(LocalDate.parse(s)) ->
+            tr("Дата выезда не может быть раньше даты заезда.", "Check-out date cannot be earlier than check-in.")
+        else -> null
+    }
+    val cancelErr = when {
+        c.isEmpty() -> null
+        !isValidIsoCancelDeadline(c) ->
+            tr("Укажите корректную дату отмены (ГГГГ-ММ-ДД).", "Enter a valid cancellation deadline (YYYY-MM-DD).")
+        else -> null
+    }
+    return TripEventDateValidation(startErr, endErr, cancelErr)
+}
+
 internal fun TripEvent.sanitized(): TripEvent {
     val cleanStatus = bookingStatus?.trim()?.takeIf(String::isNotBlank)?.let { TripBookingStatus.fromWire(it).wire }
     val cleanCcy = currency?.trim()?.uppercase()?.takeIf { it.matches(Regex("[A-Z]{3}")) }
-    val cleanEnd = endDate?.trim()?.take(10)?.takeIf(::isValidIsoCalendarDate)
+    val cleanStart = startDate.trim().take(10)
+    val startOk = isValidIsoCalendarDate(cleanStart)
+    val cleanEnd = endDate?.trim()?.take(10)?.takeIf { end ->
+        isValidIsoCalendarDate(end) && (!startOk || !LocalDate.parse(end).isBefore(LocalDate.parse(cleanStart)))
+    }
     val cleanCancel = freeCancelUntil?.trim()?.take(32)?.takeIf(::isValidIsoCancelDeadline)
     return copy(
         title = title.trim().take(120),
-        startDate = startDate.trim().take(10),
+        startDate = cleanStart,
         endDate = cleanEnd,
         bookingStatus = cleanStatus,
         currency = cleanCcy,
@@ -383,11 +421,17 @@ internal object TripEventStore {
         return ok
     }
 
-    fun upsert(context: Context, event: TripEvent): List<TripEvent> {
+    fun upsertChecked(context: Context, event: TripEvent): Boolean {
         val clean = event.sanitized()
-        if (clean.title.isBlank() || !isValidIsoCalendarDate(clean.startDate)) return load(context)
+        if (clean.title.isBlank() || !validateTripEventDates(clean.startDate, clean.endDate, clean.freeCancelUntil).isValid) {
+            return false
+        }
         val current = load(context).filterNot { it.id == clean.id } + clean
-        saveAll(context, current)
+        return saveAllCommitted(context, current)
+    }
+
+    fun upsert(context: Context, event: TripEvent): List<TripEvent> {
+        upsertChecked(context, event)
         return state.value
     }
 
