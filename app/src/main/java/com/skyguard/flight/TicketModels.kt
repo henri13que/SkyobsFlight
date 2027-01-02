@@ -83,7 +83,7 @@ internal object TicketStore {
         }.sortedByDescending { it.addedAt }
     }.getOrDefault(emptyList())
 
-    fun save(context: Context, list: List<TicketRecord>) {
+    internal fun serialize(list: List<TicketRecord>): String {
         val arr = JSONArray()
         list.forEach { t ->
             arr.put(
@@ -100,7 +100,15 @@ internal object TicketStore {
                     .put("flightNumber", t.flightNumber),
             )
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+        return arr.toString()
+    }
+
+    fun save(context: Context, list: List<TicketRecord>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, serialize(list)).apply()
+        _revision.value++
+    }
+
+    internal fun notifyChanged() {
         _revision.value++
     }
 

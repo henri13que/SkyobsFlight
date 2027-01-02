@@ -306,6 +306,17 @@ export function mirrorIosStorage(key, value, win = globalThis.window) {
   }
 }
 
+export function mirrorIosIfHydrated(key, value, storage = globalThis.localStorage, win = globalThis.window) {
+  try {
+    if (isNativeIos(globalThis.document, win) && key !== IOS_HYDRATED_SENTINEL && key !== IOS_HYDRATED_CATEGORIES_KEY) {
+      if (isIosFullyHydrated(storage) || readHydratedIosCategories(storage).has(key)) {
+        return mirrorIosStorage(key, value, win)
+      }
+    }
+  } catch {}
+  return false
+}
+
 export function writeLocalItem(key, value, storage = globalThis.localStorage, win = globalThis.window) {
   if (!storage || typeof storage.setItem !== 'function') {
     return { ok: false, reason: 'unavailable', error: Error('Storage unavailable') }
@@ -316,15 +327,9 @@ export function writeLocalItem(key, value, storage = globalThis.localStorage, wi
   } catch (err) {
     return { ok: false, reason: classifyStorageError(err), error: err }
   }
-  try {
-    // F05: Never mark hydration complete from an ordinary or early writeLocalItem call.
-    // Only mirror back to Preferences once the app (or this specific category) is hydrated.
-    if (isNativeIos(globalThis.document, win) && key !== IOS_HYDRATED_SENTINEL && key !== IOS_HYDRATED_CATEGORIES_KEY) {
-      if (isIosFullyHydrated(storage) || readHydratedIosCategories(storage).has(key)) {
-        mirrorIosStorage(key, text, win)
-      }
-    }
-  } catch {}
+  // F05: Never mark hydration complete from an ordinary or early writeLocalItem call.
+  // Only mirror back to Preferences once the app (or this specific category) is hydrated.
+  mirrorIosIfHydrated(key, text, storage, win)
   return { ok: true, reason: null, error: null }
 }
 
@@ -337,14 +342,8 @@ export function removeLocalItem(key, storage = globalThis.localStorage, win = gl
   } catch (err) {
     return { ok: false, reason: classifyStorageError(err), error: err }
   }
-  try {
-    // F05: Never mark hydration complete and never remove unhydrated native Preferences copies.
-    if (isNativeIos(globalThis.document, win) && key !== IOS_HYDRATED_SENTINEL && key !== IOS_HYDRATED_CATEGORIES_KEY) {
-      if (isIosFullyHydrated(storage) || readHydratedIosCategories(storage).has(key)) {
-        mirrorIosStorage(key, null, win)
-      }
-    }
-  } catch {}
+  // F05: Never mark hydration complete and never remove unhydrated native Preferences copies.
+  mirrorIosIfHydrated(key, null, storage, win)
   return { ok: true, reason: null, error: null }
 }
 

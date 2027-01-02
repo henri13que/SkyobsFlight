@@ -27,4 +27,8 @@ internal object GuestPassStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet(KEY, ids).apply()
         _revision.value++
     }
+
+    internal fun notifyChanged() {
+        _revision.value++
+    }
 }

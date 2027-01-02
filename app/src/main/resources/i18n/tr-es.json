@@ -1559,5 +1559,12 @@
   "More than 50 unreadable records were found. Overwriting was paused to keep the rest safe — export a local backup in Settings.": "Se encontraron más de 50 registros ilegibles. Se pausó la sobrescritura para proteger el resto — exporta una copia local en Ajustes.",
   "Local iPhone backup protection is incomplete (%1$d). Last confirmed copy: %2$s. Export a manual backup.": "La protección de copia local en iPhone está incompleta (%1$d). Última copia confirmada: %2$s. Exporta una copia manual.",
   "Local iPhone backup protection is incomplete (%1$d). Export a manual backup.": "La protección de copia local en iPhone está incompleta (%1$d). Exporta una copia manual.",
-  "Last confirmed local iPhone backup: %1$s.": "Última copia local confirmada en iPhone: %1$s."
+  "Last confirmed local iPhone backup: %1$s.": "Última copia local confirmada en iPhone: %1$s.",
+  "Restore was interrupted and rollback was incomplete. Categories needing recovery: %1$s. Your pre-import copy was kept — retry rollback after freeing space.": "La restauración se interrumpió y la reversión quedó incompleta. Secciones que requieren revisión: %1$s. Se conservó la copia previa a la importación — reintente la reversión tras liberar espacio.",
+  "Restore was interrupted and rollback was incomplete. Categories needing recovery: %1$s. Not enough space remained to save a rollback snapshot — export your data manually.": "La restauración se interrumpió y la reversión quedó incompleta. Secciones que requieren revisión: %1$s. No quedó espacio suficiente para guardar la copia de reversión — exporte sus datos manualmente.",
+  "Restore stopped before writing. Previous data was not modified.": "Restauración detenida antes de escribir. Los datos anteriores no se modificaron.",
+  "Restore failed. Previous data was rolled back and verified.": "No se pudo restaurar la copia. Los datos anteriores se revirtieron y verificaron.",
+  "Retry wallet rollback": "Reintentar reversión de la cartera",
+  "Previous wallet data was fully recovered from the rollback snapshot.": "Los datos anteriores de la cartera se recuperaron por completo desde la copia de reversión.",
+  "Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.": "La reversión siguió incompleta. Secciones que requieren revisión: %1$s. Se conservó la copia previa a la importación."
 }

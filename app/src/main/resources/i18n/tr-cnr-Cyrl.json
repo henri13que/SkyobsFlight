@@ -1567,5 +1567,12 @@
   "More than 50 unreadable records were found. Overwriting was paused to keep the rest safe — export a local backup in Settings.": "Пронађено је више од 50 нечитљивих записа. Преписивање је паузирано да се сачува остатак — извезите локалну копију у Подешавањима.",
   "Local iPhone backup protection is incomplete (%1$d). Last confirmed copy: %2$s. Export a manual backup.": "Локална заштита копије на iPhone-у је непотпуна (%1$d). Посљедња потврђена копија: %2$s. Извезите ручну копију.",
   "Local iPhone backup protection is incomplete (%1$d). Export a manual backup.": "Локална заштита копије на iPhone-у је непотпуна (%1$d). Извезите ручну копију.",
-  "Last confirmed local iPhone backup: %1$s.": "Посљедња потврђена локална копија на iPhone-у: %1$s."
+  "Last confirmed local iPhone backup: %1$s.": "Посљедња потврђена локална копија на iPhone-у: %1$s.",
+  "Restore was interrupted and rollback was incomplete. Categories needing recovery: %1$s. Your pre-import copy was kept — retry rollback after freeing space.": "Враћање је прекинуто и повраћај није завршен у потпуности. Одјељци које треба провјерити: %1$s. Изворна копија прије увоза је сачувана — поновите повраћај након ослобађања простора.",
+  "Restore was interrupted and rollback was incomplete. Categories needing recovery: %1$s. Not enough space remained to save a rollback snapshot — export your data manually.": "Враћање је прекинуто и повраћај није завршен у потпуности. Одјељци које треба провјерити: %1$s. Није било довољно слободног простора ни за снимак повраћаја — ручно извезите тренутне податке.",
+  "Restore stopped before writing. Previous data was not modified.": "Враћање је заустављено прије уписа. Претходни подаци нијесу измијењени.",
+  "Restore failed. Previous data was rolled back and verified.": "Враћање копије није успјело. Претходни подаци су враћени и провјерени.",
+  "Retry wallet rollback": "Понови повраћај новчаника",
+  "Previous wallet data was fully recovered from the rollback snapshot.": "Претходни подаци новчаника су у потпуности враћени из снимка повраћаја.",
+  "Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.": "Повраћај поново није завршен у потпуности. Одјељци које треба провјерити: %1$s. Снимак прије увоза је сачуван."
 }

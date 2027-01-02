@@ -59,6 +59,27 @@ internal data class WalletBackupBundle(
 
 internal enum class WalletRestoreMode { MERGE, REPLACE }
 
+internal enum class WalletRollbackState { NONE, COMPLETE, PARTIAL }
+
+internal data class WalletRestoreResult(
+    val ok: Boolean,
+    val rollbackState: WalletRollbackState,
+    val failedCategory: String? = null,
+    val failedRollbackCategories: List<String> = emptyList(),
+    val recoverySnapshotSaved: Boolean = false,
+    val abortedBeforeWrite: Boolean = false,
+)
+
+internal interface WalletCategoryStorage {
+    fun canSafelyOverwrite(): String? = null
+    fun readRaw(category: String): String?
+    fun writeRaw(category: String, value: String): Boolean
+    fun removeRaw(category: String): Boolean
+    fun readPreRestoreSnapshot(): String?
+    fun writePreRestoreSnapshot(value: String): Boolean
+    fun clearPreRestoreSnapshot(): Boolean
+}
+
 internal data class WalletRestorePlan(
     val incoming: WalletBackupBundle,
     val merged: WalletBackupBundle,
@@ -758,43 +779,352 @@ internal object WalletBackup {
         )
     }
 
+    private data class PreRestoreSnapshot(
+        val savedAt: Long = 0L,
+        val mode: String = "merge",
+        val present: Map<String, String> = emptyMap(),
+        val absent: List<String> = emptyList(),
+    )
+
+    internal val CATEGORY_ORDER: List<String> = listOf(
+        "baggageItems",
+        "loungeCards",
+        "travelWalletItems",
+        "boardingPasses",
+        "tickets",
+        "guestPassIds",
+        "tripEvents",
+    )
+
+    private fun parsePreRestoreSnapshot(raw: String?): PreRestoreSnapshot? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching {
+            val snap = gson.fromJson(raw, PreRestoreSnapshot::class.java) ?: return null
+            if (snap.present.isEmpty() && snap.absent.isEmpty()) null else snap
+        }.getOrNull()
+    }
+
+    internal fun serializePayloads(
+        target: WalletBackupBundle,
+        ticketSerializer: (List<TicketRecord>) -> String = { list -> gson.toJson(list) },
+    ): LinkedHashMap<String, String> {
+        val cleanBags = target.baggageItems
+            .filter { it.id.isNotBlank() && it.passId.isNotBlank() }
+            .distinctBy(BaggageItem::id)
+            .map(BaggageItem::normalized)
+        val cleanTravel = target.travelWalletItems
+            .mapNotNull(TravelWalletStore::sanitize)
+            .sortedByDescending { it.addedAt }
+        val cleanEvents = target.tripEvents
+            .map(TripEvent::sanitized)
+            .filter { it.title.isNotBlank() && isValidIsoCalendarDate(it.startDate) }
+            .distinctBy { it.id }
+            .sortedBy(TripEvent::sortKey)
+        return linkedMapOf(
+            "baggageItems" to gson.toJson(cleanBags),
+            "loungeCards" to gson.toJson(target.loungeCards),
+            "travelWalletItems" to gson.toJson(cleanTravel),
+            "boardingPasses" to gson.toJson(target.boardingPasses),
+            "tickets" to ticketSerializer(target.tickets),
+            "guestPassIds" to gson.toJson(target.guestPassIds.sorted()),
+            "tripEvents" to gson.toJson(cleanEvents),
+        )
+    }
+
+    internal fun applyWithStorage(
+        storage: WalletCategoryStorage,
+        payloads: Map<String, String>,
+        mode: WalletRestoreMode = WalletRestoreMode.MERGE,
+    ): WalletRestoreResult {
+        val blocked = runCatching { storage.canSafelyOverwrite() }.getOrElse { "storage" }
+        if (blocked != null) {
+            return WalletRestoreResult(
+                ok = false,
+                rollbackState = WalletRollbackState.NONE,
+                failedCategory = blocked,
+                recoverySnapshotSaved = parsePreRestoreSnapshot(runCatching { storage.readPreRestoreSnapshot() }.getOrNull()) != null,
+                abortedBeforeWrite = true,
+            )
+        }
+
+        val present = linkedMapOf<String, String>()
+        val absent = mutableListOf<String>()
+        for (cat in CATEGORY_ORDER) {
+            val raw = try {
+                storage.readRaw(cat)
+            } catch (_: Throwable) {
+                return WalletRestoreResult(
+                    ok = false,
+                    rollbackState = WalletRollbackState.NONE,
+                    failedCategory = cat,
+                    recoverySnapshotSaved = false,
+                    abortedBeforeWrite = true,
+                )
+            }
+            if (raw == null) absent += cat else present[cat] = raw
+        }
+
+        val existingSnap = parsePreRestoreSnapshot(runCatching { storage.readPreRestoreSnapshot() }.getOrNull())
+        val createdNewSnap = if (existingSnap != null) {
+            false
+        } else {
+            val snapJson = gson.toJson(
+                PreRestoreSnapshot(
+                    savedAt = System.currentTimeMillis(),
+                    mode = if (mode == WalletRestoreMode.REPLACE) "replace" else "merge",
+                    present = present,
+                    absent = absent,
+                ),
+            )
+            runCatching {
+                storage.writePreRestoreSnapshot(snapJson) && storage.readPreRestoreSnapshot() == snapJson
+            }.getOrDefault(false)
+        }
+
+        val written = mutableListOf<String>()
+        for (cat in CATEGORY_ORDER) {
+            val value = payloads[cat] ?: continue
+            val wroteAndVerified = runCatching {
+                storage.writeRaw(cat, value) && storage.readRaw(cat) == value
+            }.getOrDefault(false)
+            if (!wroteAndVerified) {
+                if (written.isEmpty()) {
+                    if (createdNewSnap) runCatching { storage.clearPreRestoreSnapshot() }
+                    val hasSnap = parsePreRestoreSnapshot(runCatching { storage.readPreRestoreSnapshot() }.getOrNull()) != null
+                    return WalletRestoreResult(
+                        ok = false,
+                        rollbackState = WalletRollbackState.NONE,
+                        failedCategory = cat,
+                        recoverySnapshotSaved = hasSnap,
+                        abortedBeforeWrite = true,
+                    )
+                }
+                val failedRollback = mutableListOf<String>()
+                for (prevCat in written.asReversed()) {
+                    val restored = runCatching {
+                        if (prevCat in absent) {
+                            storage.removeRaw(prevCat) && storage.readRaw(prevCat) == null
+                        } else {
+                            val prevVal = present[prevCat]!!
+                            storage.writeRaw(prevCat, prevVal) && storage.readRaw(prevCat) == prevVal
+                        }
+                    }.getOrDefault(false)
+                    if (!restored) failedRollback += prevCat
+                }
+                if (failedRollback.isEmpty()) {
+                    if (createdNewSnap) runCatching { storage.clearPreRestoreSnapshot() }
+                    val hasSnap = parsePreRestoreSnapshot(runCatching { storage.readPreRestoreSnapshot() }.getOrNull()) != null
+                    return WalletRestoreResult(
+                        ok = false,
+                        rollbackState = WalletRollbackState.COMPLETE,
+                        failedCategory = cat,
+                        recoverySnapshotSaved = hasSnap,
+                    )
+                }
+                val hasSnap = parsePreRestoreSnapshot(runCatching { storage.readPreRestoreSnapshot() }.getOrNull()) != null
+                return WalletRestoreResult(
+                    ok = false,
+                    rollbackState = WalletRollbackState.PARTIAL,
+                    failedCategory = cat,
+                    failedRollbackCategories = failedRollback,
+                    recoverySnapshotSaved = hasSnap,
+                )
+            }
+            written += cat
+        }
+
+        runCatching { storage.clearPreRestoreSnapshot() }
+        return WalletRestoreResult(ok = true, rollbackState = WalletRollbackState.NONE)
+    }
+
+    internal fun recoverFromPreRestoreSnapshot(storage: WalletCategoryStorage): WalletRestoreResult {
+        val snap = parsePreRestoreSnapshot(runCatching { storage.readPreRestoreSnapshot() }.getOrNull())
+            ?: return WalletRestoreResult(ok = false, rollbackState = WalletRollbackState.NONE)
+        val failed = mutableListOf<String>()
+        for (cat in CATEGORY_ORDER) {
+            when {
+                cat in snap.present -> {
+                    val prevVal = snap.present[cat]!!
+                    val ok = runCatching {
+                        storage.writeRaw(cat, prevVal) && storage.readRaw(cat) == prevVal
+                    }.getOrDefault(false)
+                    if (!ok) failed += cat
+                }
+                cat in snap.absent -> {
+                    val ok = runCatching {
+                        storage.removeRaw(cat) && storage.readRaw(cat) == null
+                    }.getOrDefault(false)
+                    if (!ok) failed += cat
+                }
+            }
+        }
+        if (failed.isEmpty()) {
+            runCatching { storage.clearPreRestoreSnapshot() }
+            return WalletRestoreResult(ok = true, rollbackState = WalletRollbackState.COMPLETE)
+        }
+        val hasSnap = parsePreRestoreSnapshot(runCatching { storage.readPreRestoreSnapshot() }.getOrNull()) != null
+        return WalletRestoreResult(
+            ok = false,
+            rollbackState = WalletRollbackState.PARTIAL,
+            failedRollbackCategories = failed,
+            recoverySnapshotSaved = hasSnap,
+        )
+    }
+
+    private class SharedPreferencesWalletStorage(private val context: android.content.Context) : WalletCategoryStorage {
+        private val appContext = context.applicationContext
+        private val baggagePrefs = context.getSharedPreferences("skyobs_baggage_v1", android.content.Context.MODE_PRIVATE)
+        private val travelPrefs = context.getSharedPreferences("skyobs_travel_wallet_v1", android.content.Context.MODE_PRIVATE)
+        private val mainPrefs = context.getSharedPreferences("skyguard_prefs", android.content.Context.MODE_PRIVATE)
+        private val ticketPrefs = context.getSharedPreferences("skyobs_tickets_v1", android.content.Context.MODE_PRIVATE)
+        private val guestPrefs = context.getSharedPreferences("skyobs_guest_passes_v1", android.content.Context.MODE_PRIVATE)
+        private val tripPrefs = appContext.getSharedPreferences("skyobs_trip_events_v1", android.content.Context.MODE_PRIVATE)
+        private val recoveryPrefs = appContext.getSharedPreferences("skyobs_wallet_recovery_v1", android.content.Context.MODE_PRIVATE)
+
+        override fun canSafelyOverwrite(): String? {
+            val rawBag = baggagePrefs.getString("items_json", null)
+            if (rawBag != null) {
+                val stored = decodeStored(rawBag, BaggageItem::class.java, gson) { item ->
+                    item.takeIf { it.id.isNotBlank() && it.passId.isNotBlank() }?.normalized()
+                }
+                if (!DamagedRecords.keep(baggagePrefs, "baggage", stored.damaged, rawOriginal = rawBag).kept) {
+                    return "baggageItems"
+                }
+            }
+            val rawTravel = travelPrefs.getString("items_json", null)
+            if (rawTravel != null) {
+                val stored = decodeStored(rawTravel, TravelWalletItem::class.java, gson) { item ->
+                    item.takeIf { it.id.isNotBlank() && it.title.isNotBlank() }
+                }
+                if (!DamagedRecords.keep(travelPrefs, "travel_wallet", stored.damaged, rawOriginal = rawTravel).kept) {
+                    return "travelWalletItems"
+                }
+            }
+            return null
+        }
+
+        override fun readRaw(category: String): String? = when (category) {
+            "baggageItems" -> baggagePrefs.getString("items_json", null)
+            "loungeCards" -> mainPrefs.getString("profile_lounge_codes_v1", null)
+            "travelWalletItems" -> travelPrefs.getString("items_json", null)
+            "boardingPasses" -> mainPrefs.getString("boarding_passes_v1", null)
+            "tickets" -> ticketPrefs.getString("items", null)
+            "guestPassIds" -> guestPrefs.getStringSet("ids", null)?.let { gson.toJson(it.sorted()) }
+            "tripEvents" -> tripPrefs.getString("events_json", null)
+            else -> null
+        }
+
+        override fun writeRaw(category: String, value: String): Boolean = when (category) {
+            "baggageItems" -> baggagePrefs.edit().putString("items_json", value).commit()
+            "loungeCards" -> mainPrefs.edit().putString("profile_lounge_codes_v1", value).commit()
+            "travelWalletItems" -> travelPrefs.edit().putString("items_json", value).commit()
+            "boardingPasses" -> mainPrefs.edit().putString("boarding_passes_v1", value).commit()
+            "tickets" -> ticketPrefs.edit().putString("items", value).commit()
+            "guestPassIds" -> {
+                val parsed = gson.fromJson(value, Array<String>::class.java)?.toSet().orEmpty()
+                guestPrefs.edit().putStringSet("ids", parsed).commit()
+            }
+            "tripEvents" -> tripPrefs.edit().putString("events_json", value).commit()
+            else -> false
+        }
+
+        override fun removeRaw(category: String): Boolean = when (category) {
+            "baggageItems" -> baggagePrefs.edit().remove("items_json").commit()
+            "loungeCards" -> mainPrefs.edit().remove("profile_lounge_codes_v1").commit()
+            "travelWalletItems" -> travelPrefs.edit().remove("items_json").commit()
+            "boardingPasses" -> mainPrefs.edit().remove("boarding_passes_v1").commit()
+            "tickets" -> ticketPrefs.edit().remove("items").commit()
+            "guestPassIds" -> guestPrefs.edit().remove("ids").commit()
+            "tripEvents" -> tripPrefs.edit().remove("events_json").commit()
+            else -> false
+        }
+
+        override fun readPreRestoreSnapshot(): String? = recoveryPrefs.getString("pre_restore_snapshot_v1", null)
+
+        override fun writePreRestoreSnapshot(value: String): Boolean =
+            recoveryPrefs.edit().putString("pre_restore_snapshot_v1", value).commit()
+
+        override fun clearPreRestoreSnapshot(): Boolean =
+            recoveryPrefs.edit().remove("pre_restore_snapshot_v1").commit()
+    }
+
+    fun hasPreRestoreSnapshot(context: android.content.Context): Boolean {
+        val raw = context.applicationContext
+            .getSharedPreferences("skyobs_wallet_recovery_v1", android.content.Context.MODE_PRIVATE)
+            .getString("pre_restore_snapshot_v1", null)
+        return parsePreRestoreSnapshot(raw) != null
+    }
+
+    fun recoverPreRestoreSnapshot(context: android.content.Context): WalletRestoreResult {
+        val res = recoverFromPreRestoreSnapshot(SharedPreferencesWalletStorage(context))
+        if (res.ok) {
+            TripEventStore.load(context)
+            GuestPassStore.notifyChanged()
+            TicketStore.notifyChanged()
+        }
+        return res
+    }
+
+    fun applyToDeviceDetailed(
+        context: android.content.Context,
+        bundle: WalletBackupBundle,
+        mode: WalletRestoreMode = WalletRestoreMode.MERGE,
+    ): WalletRestoreResult {
+        val current = collectFromDevice(context)
+        val plan = planRestore(bundle, current)
+        val target = if (mode == WalletRestoreMode.REPLACE) plan.incoming else plan.merged
+        val payloads = serializePayloads(target, TicketStore::serialize)
+        val res = applyWithStorage(SharedPreferencesWalletStorage(context), payloads, mode)
+        if (res.ok) {
+            TripEventStore.load(context)
+            GuestPassStore.notifyChanged()
+            TicketStore.notifyChanged()
+        }
+        return res
+    }
+
     fun applyToDevice(
         context: android.content.Context,
         bundle: WalletBackupBundle,
         mode: WalletRestoreMode = WalletRestoreMode.MERGE,
-    ): Boolean {
-        val current = collectFromDevice(context)
-        val plan = planRestore(bundle, current)
-        val target = if (mode == WalletRestoreMode.REPLACE) plan.incoming else plan.merged
-        return try {
-            BaggageStore.saveAll(context, target.baggageItems)
-            TravelWalletStore.replaceAll(context, target.travelWalletItems)
-            TripEventStore.saveAll(context, target.tripEvents)
-            TicketStore.save(context, target.tickets)
-            GuestPassStore.replaceAll(context, target.guestPassIds)
-            val committed = context.getSharedPreferences("skyguard_prefs", android.content.Context.MODE_PRIVATE)
-                .edit()
-                .putString("profile_lounge_codes_v1", gson.toJson(target.loungeCards))
-                .putString("boarding_passes_v1", gson.toJson(target.boardingPasses))
-                .commit()
-            if (!committed) throw java.io.IOException("Failed to commit wallet preferences")
-            true
-        } catch (_: Throwable) {
-            // Roll back all stores to previous snapshot on partial failure.
-            runCatching { BaggageStore.saveAll(context, current.baggageItems) }
-            runCatching { TravelWalletStore.replaceAll(context, current.travelWalletItems) }
-            runCatching { TripEventStore.saveAll(context, current.tripEvents) }
-            runCatching { TicketStore.save(context, current.tickets) }
-            runCatching { GuestPassStore.replaceAll(context, current.guestPassIds) }
-            runCatching {
-                context.getSharedPreferences("skyguard_prefs", android.content.Context.MODE_PRIVATE)
-                    .edit()
-                    .putString("profile_lounge_codes_v1", gson.toJson(current.loungeCards))
-                    .putString("boarding_passes_v1", gson.toJson(current.boardingPasses))
-                    .commit()
+    ): Boolean = applyToDeviceDetailed(context, bundle, mode).ok
+
+    internal fun formatRestoreFailureMessage(result: WalletRestoreResult): String = when (result.rollbackState) {
+        WalletRollbackState.PARTIAL -> {
+            val cats = result.failedRollbackCategories.joinToString(", ", transform = ::walletCategoryLabel)
+            if (result.recoverySnapshotSaved) {
+                tr(
+                    "Восстановление прервано, откат завершён не полностью. Требуют проверки разделы: %1\$s. Исходная копия до импорта сохранена — повторите откат после освобождения места.",
+                    "Restore was interrupted and rollback was incomplete. Categories needing recovery: %1\$s. Your pre-import copy was kept — retry rollback after freeing space.",
+                ).format(java.util.Locale.ROOT, cats)
+            } else {
+                tr(
+                    "Восстановление прервано, откат завершён не полностью. Требуют проверки разделы: %1\$s. Свободного места не хватило даже для снимка отката — экспортируйте текущие данные вручную.",
+                    "Restore was interrupted and rollback was incomplete. Categories needing recovery: %1\$s. Not enough space remained to save a rollback snapshot — export your data manually.",
+                ).format(java.util.Locale.ROOT, cats)
             }
-            false
         }
+        WalletRollbackState.NONE -> tr(
+            "Восстановление отменено до записи. Предыдущие данные не затронуты.",
+            "Restore stopped before writing. Previous data was not modified.",
+        )
+        WalletRollbackState.COMPLETE -> tr(
+            "Не удалось восстановить копию. Предыдущие данные возвращены и проверены.",
+            "Restore failed. Previous data was rolled back and verified.",
+        )
+    }
+
+    internal fun formatRollbackRetryMessage(result: WalletRestoreResult): String = if (result.ok) {
+        tr(
+            "Предыдущие данные кошелька полностью восстановлены из снимка отката.",
+            "Previous wallet data was fully recovered from the rollback snapshot.",
+        )
+    } else {
+        val cats = result.failedRollbackCategories.joinToString(", ", transform = ::walletCategoryLabel)
+        tr(
+            "Откат снова выполнен не полностью. Требуют проверки разделы: %1\$s. Снимок до импорта сохранён.",
+            "Rollback was still incomplete. Categories needing recovery: %1\$s. The pre-import snapshot was kept.",
+        ).format(java.util.Locale.ROOT, cats)
     }
 }
 
@@ -824,6 +1154,7 @@ internal fun WalletBackupPanel(
     var statusText by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<WalletRestorePlan?>(null) }
     var confirmFullReplace by remember { mutableStateOf(false) }
+    var hasRecoverySnapshot by remember { mutableStateOf(WalletBackup.hasPreRestoreSnapshot(context)) }
 
     val msgSaved = stringResource(R.string.wb_saved)
     val msgError = stringResource(R.string.wb_error)
@@ -885,6 +1216,20 @@ internal fun WalletBackupPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(enabled = !working, onClick = { writing = true }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.wb_export)) }
             TextButton(enabled = !working, onClick = { writing = false }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.wb_import)) }
+        }
+        if (hasRecoverySnapshot) {
+            TextButton(
+                enabled = !working,
+                onClick = {
+                    val rec = WalletBackup.recoverPreRestoreSnapshot(context)
+                    hasRecoverySnapshot = WalletBackup.hasPreRestoreSnapshot(context)
+                    if (rec.ok) onRestored()
+                    statusText = WalletBackup.formatRollbackRetryMessage(rec)
+                },
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Text(tr("Повторить откат кошелька", "Retry wallet rollback"), color = MaterialTheme.colorScheme.error)
+            }
         }
         statusText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     }
@@ -1031,9 +1376,10 @@ internal fun WalletBackupPanel(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (!confirmFullReplace) {
                         TextButton(onClick = {
-                            val ok = WalletBackup.applyToDevice(context, bundle, WalletRestoreMode.MERGE)
+                            val res = WalletBackup.applyToDeviceDetailed(context, bundle, WalletRestoreMode.MERGE)
                             pending = null
-                            if (ok) {
+                            hasRecoverySnapshot = WalletBackup.hasPreRestoreSnapshot(context)
+                            if (res.ok) {
                                 onRestored()
                                 statusText = if (plan.missingAttachmentsCount > 0) {
                                     "\u2713 $msgRestored\n" + tr(
@@ -1042,10 +1388,7 @@ internal fun WalletBackupPanel(
                                     ).format(java.util.Locale.ROOT, plan.missingAttachmentsCount)
                                 } else "\u2713 $msgRestored"
                             } else {
-                                statusText = tr(
-                                    "Не удалось восстановить копию. Предыдущие данные сохранены.",
-                                    "Restore failed. Previous data was preserved.",
-                                )
+                                statusText = WalletBackup.formatRestoreFailureMessage(res)
                             }
                         }, shape = MaterialTheme.shapes.small) {
                             Text(tr("Объединить данные", "Merge data"))
@@ -1055,17 +1398,15 @@ internal fun WalletBackupPanel(
                         }
                     } else {
                         TextButton(onClick = {
-                            val ok = WalletBackup.applyToDevice(context, bundle, WalletRestoreMode.REPLACE)
+                            val res = WalletBackup.applyToDeviceDetailed(context, bundle, WalletRestoreMode.REPLACE)
                             pending = null
                             confirmFullReplace = false
-                            if (ok) {
+                            hasRecoverySnapshot = WalletBackup.hasPreRestoreSnapshot(context)
+                            if (res.ok) {
                                 onRestored()
                                 statusText = "\u2713 $msgRestored"
                             } else {
-                                statusText = tr(
-                                    "Не удалось восстановить копию. Предыдущие данные сохранены.",
-                                    "Restore failed. Previous data was preserved.",
-                                )
+                                statusText = WalletBackup.formatRestoreFailureMessage(res)
                             }
                         }, shape = MaterialTheme.shapes.small) {
                             Text(tr("Подтвердить полную замену", "Confirm full replacement"), color = MaterialTheme.colorScheme.error)

@@ -49,8 +49,12 @@ import {
   decodeAndPlanWalletBackup,
   openWalletRestorePreviewDialog,
   applyWalletBackupRestore,
+  loadWalletPreRestoreSnapshot,
+  recoverWalletFromPreRestoreSnapshot,
   formatWalletExportSummary,
   formatWalletRestoreSummary,
+  formatWalletRestoreFailureMessage,
+  formatWalletRollbackRetryMessage,
 } from './wallet-backup-flow.mjs'
 export { formatBaggageRu }
 
@@ -2544,12 +2548,29 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     const wbExp = el(wbRow, 'button', tr('Экспортировать кошелёк', 'Export wallet', lang), 'quiet miniBtn'); wbExp.type = 'button'
     const wbImpLbl = el(wbRow, 'label', tr('Импортировать кошелёк', 'Import wallet', lang), 'quiet miniBtn')
     const wbImp = el(wbImpLbl, 'input'); wbImp.type = 'file'; wbImp.accept = '.skyobs-wallet,application/octet-stream,*/*'; wbImp.hidden = true
+    const wbRetry = el(wbRow, 'button', tr('Повторить откат кошелька', 'Retry wallet rollback', lang), 'quiet miniBtn'); wbRetry.type = 'button'
+    let pendingPreRestoreSnap = loadWalletPreRestoreSnapshot()
+    wbRetry.hidden = !pendingPreRestoreSnap
     const wbStatus = el(wbFold, 'p', '', 'passHintLine'); wbStatus.setAttribute('role', 'status')
     const showWb = (msg, kind) => {
       const display = msg && kind === 'ok' && !String(msg).startsWith('✓') ? `✓ ${msg}` : msg
       wbStatus.textContent = display
       wbStatus.style.color = kind === 'error' ? 'var(--err)' : kind === 'ok' ? 'var(--ok)' : ''
       report(display, kind)
+    }
+    wbRetry.onclick = () => {
+      const rec = recoverWalletFromPreRestoreSnapshot(globalThis.localStorage, globalThis.window, pendingPreRestoreSnap)
+      if (rec.ok) {
+        pendingPreRestoreSnap = null
+        wbRetry.hidden = true
+        passes = loadPasses()
+        showWb(formatWalletRollbackRetryMessage(rec, lang), 'ok')
+        paint()
+      } else {
+        pendingPreRestoreSnap = loadWalletPreRestoreSnapshot() || pendingPreRestoreSnap
+        wbRetry.hidden = !pendingPreRestoreSnap
+        showWb(formatWalletRollbackRetryMessage(rec, lang), 'error')
+      }
     }
     wbExp.onclick = async () => {
       try {
@@ -2582,9 +2603,13 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
         if (!mode) return
         const res = applyWalletBackupRestore(decoded, { mode })
         if (!res.ok) {
-          showWb(storageErrorMessage(res.reason, lang) + ' ' + tr('Не удалось восстановить копию. Предыдущие данные сохранены.', 'Restore failed. Previous data was preserved.', lang), 'error')
+          pendingPreRestoreSnap = loadWalletPreRestoreSnapshot() || (res.rollbackState === 'partial' ? res.preRestoreSnapshot : null)
+          wbRetry.hidden = !pendingPreRestoreSnap
+          showWb(formatWalletRestoreFailureMessage(res, lang), 'error')
           return
         }
+        pendingPreRestoreSnap = null
+        wbRetry.hidden = true
         passes = loadPasses()
         showWb(formatWalletRestoreSummary(res.plan, missingAttachments, lang), 'ok')
         paint()

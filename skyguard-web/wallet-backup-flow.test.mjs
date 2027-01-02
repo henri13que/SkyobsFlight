@@ -3,15 +3,21 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { STORAGE_KEYS } from './storage-io.mjs'
 import {
+  WALLET_PRE_RESTORE_SNAPSHOT_KEY,
   buildWalletBackupBundle,
   exportEncryptedWalletBackup,
   decodeAndPlanWalletBackup,
   planWalletBackupRestore,
   applyWalletBackupRestore,
+  loadWalletPreRestoreSnapshot,
+  recoverWalletFromPreRestoreSnapshot,
   formatWalletExportSummary,
   formatWalletRestoreSummary,
+  formatWalletRestoreFailureMessage,
+  formatWalletRollbackRetryMessage,
   walletCategoryLabel,
 } from './wallet-backup-flow.mjs'
+import { IOS_HYDRATED_SENTINEL } from './storage-io.mjs'
 
 const ALL_10_LOCALES = ['ru', 'en', 'de', 'es', 'hr', 'bs', 'sr', 'sr-Latn', 'cnr-Latn', 'cnr-Cyrl']
 
@@ -41,6 +47,8 @@ test('both Wallet tab and Settings Data Hub use the single canonical wallet-back
     assert.ok(src.includes('decodeAndPlanWalletBackup'), `${name} must use decodeAndPlanWalletBackup`)
     assert.ok(src.includes('openWalletRestorePreviewDialog'), `${name} must use openWalletRestorePreviewDialog`)
     assert.ok(src.includes('applyWalletBackupRestore'), `${name} must use applyWalletBackupRestore`)
+    assert.ok(src.includes('formatWalletRestoreFailureMessage'), `${name} must use honest formatWalletRestoreFailureMessage`)
+    assert.ok(src.includes('recoverWalletFromPreRestoreSnapshot'), `${name} must support retrying rollback from pre-restore snapshot`)
   }
 })
 
@@ -251,5 +259,178 @@ test('wallet backup export/restore summaries and category labels localize cleanl
       const lbl = walletCategoryLabel(cat, lang)
       assert.ok(lbl && lbl !== cat, `Missing category label ${cat} in ${lang}`)
     }
+  }
+})
+
+test('H02: honest wallet restore rollback distinguishes pre-write abort, verified full rollback, and partial double-failure rollback with recovery snapshot & iOS Preferences integrity', () => {
+  const incoming = {
+    boardingPasses: [{ id: 'p-new', number: 'TK2', from: 'JFK', to: 'IST', raw: 'M1DOE/JOHN            EABC123 JFKISTTK 0002 365Y012A0001 100' }],
+    loungeCards: [{ id: 'lc-new', service: 'Priority Pass', payload: 'PP-NEW', format: 'qr' }],
+  }
+  const beforeBag = JSON.stringify([{ id: 'bag-orig', passId: 'p-orig', kind: 'checked', status: 'dropped', label: 'Original Bag' }])
+
+  // 1. Pre-write abort (first key fails): rollbackState === 'none', rolledBack === false, original untouched, temp snapshot cleaned up
+  {
+    const data = new Map([[STORAGE_KEYS.BAGGAGE, beforeBag]])
+    const storage = {
+      getItem: k => data.get(k) ?? null,
+      removeItem: k => data.delete(k),
+      setItem: (k, v) => {
+        if (k === STORAGE_KEYS.BAGGAGE) {
+          const e = Error('quota'); e.name = 'QuotaExceededError'; throw e
+        }
+        data.set(k, v)
+      },
+    }
+    const res = applyWalletBackupRestore(incoming, { mode: 'replace', storage, win: {} })
+    assert.equal(res.ok, false)
+    assert.equal(res.rolledBack, false)
+    assert.equal(res.rollbackState, 'none')
+    assert.deepEqual(res.failedRollbackKeys, [])
+    assert.equal(data.get(STORAGE_KEYS.BAGGAGE), beforeBag)
+    assert.equal(data.has(WALLET_PRE_RESTORE_SNAPSHOT_KEY), false)
+  }
+
+  // 2. Single mid-batch failure (write #2 fails, rollback of #1 succeeds & verifies): rollbackState === 'complete', rolledBack === true
+  {
+    const data = new Map([[STORAGE_KEYS.BAGGAGE, beforeBag]])
+    const storage = {
+      getItem: k => data.get(k) ?? null,
+      removeItem: k => data.delete(k),
+      setItem: (k, v) => {
+        if (k === STORAGE_KEYS.LOUNGE_CARDS) {
+          const e = Error('quota'); e.name = 'QuotaExceededError'; throw e
+        }
+        data.set(k, v)
+      },
+    }
+    const res = applyWalletBackupRestore(incoming, { mode: 'replace', storage, win: {} })
+    assert.equal(res.ok, false)
+    assert.equal(res.rolledBack, true)
+    assert.equal(res.rollbackState, 'complete')
+    assert.deepEqual(res.failedRollbackKeys, [])
+    assert.equal(data.get(STORAGE_KEYS.BAGGAGE), beforeBag)
+    assert.equal(data.has(WALLET_PRE_RESTORE_SNAPSHOT_KEY), false)
+  }
+
+  // 3. Double failure (write #2 fails AND rollback of #1 fails) in BOTH replace and merge modes + iOS Preferences untouched!
+  for (const mode of ['replace', 'merge']) {
+    const data = new Map([
+      [STORAGE_KEYS.BAGGAGE, beforeBag],
+      [IOS_HYDRATED_SENTINEL, '1'],
+    ])
+    const iosPrefs = new Map([[STORAGE_KEYS.BAGGAGE, beforeBag]])
+    const iosWin = {
+      Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: {
+          Preferences: {
+            async set({ key, value }) { iosPrefs.set(key, String(value)) },
+            async remove({ key }) { iosPrefs.delete(key) },
+            async get({ key }) { return { value: iosPrefs.get(key) ?? null } },
+          },
+        },
+      },
+    }
+    let failWrites = true
+    const storage = {
+      getItem: k => data.get(k) ?? null,
+      removeItem: k => data.delete(k),
+      setItem: (k, v) => {
+        if (failWrites && (k === STORAGE_KEYS.LOUNGE_CARDS || (k === STORAGE_KEYS.BAGGAGE && v === beforeBag))) {
+          const e = Error('quota'); e.name = 'QuotaExceededError'; throw e
+        }
+        data.set(k, v)
+      },
+    }
+    const res = applyWalletBackupRestore(
+      {
+        ...incoming,
+        baggageItems: mode === 'merge' ? [{ id: 'bag-new', passId: 'p-new', kind: 'cabin', status: 'home', label: 'New Bag' }] : [],
+      },
+      { mode, storage, win: iosWin },
+    )
+    assert.equal(res.ok, false, `mode=${mode}`)
+    assert.equal(res.rolledBack, false, `double failure MUST NOT claim rolledBack=true (mode=${mode})`)
+    assert.equal(res.rollbackState, 'partial', `mode=${mode}`)
+    assert.deepEqual(res.failedRollbackKeys, [STORAGE_KEYS.BAGGAGE])
+    assert.deepEqual(res.failedRollbackCategories, ['baggageItems'])
+    assert.equal(res.recoverySnapshotSaved, true)
+    assert.notEqual(data.get(STORAGE_KEYS.BAGGAGE), beforeBag)
+    // Native iOS Preferences MUST NOT have been overwritten mid-transaction!
+    assert.equal(iosPrefs.get(STORAGE_KEYS.BAGGAGE), beforeBag)
+
+    // A second failing restore MUST NOT overwrite the original last-good pre-restore snapshot!
+    const snapBeforeSecond = loadWalletPreRestoreSnapshot(storage)
+    assert.equal(snapBeforeSecond.entries[STORAGE_KEYS.BAGGAGE], beforeBag)
+    const secondFail = applyWalletBackupRestore(incoming, { mode, storage, win: iosWin })
+    assert.equal(secondFail.ok, false)
+    assert.equal(loadWalletPreRestoreSnapshot(storage).entries[STORAGE_KEYS.BAGGAGE], beforeBag)
+
+    // Free space and retry rollback from pre-restore snapshot -> full verified recovery!
+    failWrites = false
+    const recovered = recoverWalletFromPreRestoreSnapshot(storage, iosWin)
+    assert.equal(recovered.ok, true)
+    assert.equal(recovered.rollbackState, 'complete')
+    assert.equal(data.get(STORAGE_KEYS.BAGGAGE), beforeBag)
+    assert.equal(data.has(WALLET_PRE_RESTORE_SNAPSHOT_KEY), false)
+  }
+
+  // 4. Originally-empty category whose removeItem fails during rollback -> partial rollback + recovery removes it
+  {
+    const data = new Map() // BAGGAGE originally absent!
+    let failRemove = true
+    const storage = {
+      getItem: k => data.get(k) ?? null,
+      setItem: (k, v) => {
+        if (k === STORAGE_KEYS.LOUNGE_CARDS) {
+          const e = Error('quota'); e.name = 'QuotaExceededError'; throw e
+        }
+        data.set(k, v)
+      },
+      removeItem: k => {
+        if (failRemove && k === STORAGE_KEYS.BAGGAGE) {
+          const e = Error('io'); e.name = 'SecurityError'; throw e
+        }
+        data.delete(k)
+      },
+    }
+    const res = applyWalletBackupRestore(incoming, { mode: 'replace', storage, win: {} })
+    assert.equal(res.ok, false)
+    assert.equal(res.rolledBack, false)
+    assert.equal(res.rollbackState, 'partial')
+    assert.deepEqual(res.failedRollbackKeys, [STORAGE_KEYS.BAGGAGE])
+    assert.equal(res.recoverySnapshotSaved, true)
+
+    failRemove = false
+    const rec = recoverWalletFromPreRestoreSnapshot(storage, {})
+    assert.equal(rec.ok, true)
+    assert.equal(data.get(STORAGE_KEYS.BAGGAGE), undefined)
+    assert.equal(data.has(WALLET_PRE_RESTORE_SNAPSHOT_KEY), false)
+  }
+
+  // 5. All 10 languages produce distinct, honest, placeholder-free failure & recovery messages (never claiming data preserved on partial rollback)
+  const enNone = formatWalletRestoreFailureMessage({ reason: 'quota', rollbackState: 'none' }, 'en')
+  const enComplete = formatWalletRestoreFailureMessage({ reason: 'quota', rollbackState: 'complete' }, 'en')
+  const enPartialSnap = formatWalletRestoreFailureMessage({ reason: 'quota', rollbackState: 'partial', failedRollbackCategories: ['baggageItems'], recoverySnapshotSaved: true }, 'en')
+  const enPartialNoSnap = formatWalletRestoreFailureMessage({ reason: 'quota', rollbackState: 'partial', failedRollbackCategories: ['baggageItems'], recoverySnapshotSaved: false }, 'en')
+  const enRetryOk = formatWalletRollbackRetryMessage({ ok: true }, 'en')
+  const enRetryPartial = formatWalletRollbackRetryMessage({ ok: false, failedCategories: ['baggageItems'] }, 'en')
+
+  for (const lang of ALL_10_LOCALES) {
+    const msgs = [
+      [formatWalletRestoreFailureMessage({ reason: 'quota', rollbackState: 'none' }, lang), enNone],
+      [formatWalletRestoreFailureMessage({ reason: 'quota', rollbackState: 'complete' }, lang), enComplete],
+      [formatWalletRestoreFailureMessage({ reason: 'quota', rollbackState: 'partial', failedRollbackCategories: ['baggageItems'], recoverySnapshotSaved: true }, lang), enPartialSnap],
+      [formatWalletRestoreFailureMessage({ reason: 'quota', rollbackState: 'partial', failedRollbackCategories: ['baggageItems'], recoverySnapshotSaved: false }, lang), enPartialNoSnap],
+      [formatWalletRollbackRetryMessage({ ok: true }, lang), enRetryOk],
+      [formatWalletRollbackRetryMessage({ ok: false, failedCategories: ['baggageItems'] }, lang), enRetryPartial],
+    ]
+    for (const [m, enRef] of msgs) {
+      assert.ok(m && !/%[0-9]\$[ds]/.test(m), `Unresolved placeholder in ${lang}: ${m}`)
+      if (lang !== 'en') assert.notEqual(m, enRef, `Fell back to English in ${lang}: ${m}`)
+    }
+    assert.notEqual(msgs[1][0], msgs[2][0], `Partial rollback message must differ from complete rollback in ${lang}`)
+    assert.ok(msgs[2][0].includes(walletCategoryLabel('baggageItems', lang)), `Partial message must name affected category in ${lang}: ${msgs[2][0]}`)
   }
 })

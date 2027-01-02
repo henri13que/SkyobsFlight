@@ -1561,5 +1561,12 @@
   "More than 50 unreadable records were found. Overwriting was paused to keep the rest safe — export a local backup in Settings.": "Mehr als 50 unlesbare Einträge wurden gefunden. Das Überschreiben wurde pausiert, um den Rest zu schützen — exportiere eine lokale Sicherung in den Einstellungen.",
   "Local iPhone backup protection is incomplete (%1$d). Last confirmed copy: %2$s. Export a manual backup.": "Der lokale iPhone-Sicherungsschutz ist unvollständig (%1$d). Letzte bestätigte Kopie: %2$s. Erstelle eine manuelle Sicherung.",
   "Local iPhone backup protection is incomplete (%1$d). Export a manual backup.": "Der lokale iPhone-Sicherungsschutz ist unvollständig (%1$d). Erstelle eine manuelle Sicherung.",
-  "Last confirmed local iPhone backup: %1$s.": "Letzte bestätigte lokale iPhone-Sicherung: %1$s."
+  "Last confirmed local iPhone backup: %1$s.": "Letzte bestätigte lokale iPhone-Sicherung: %1$s.",
+  "Restore was interrupted and rollback was incomplete. Categories needing recovery: %1$s. Your pre-import copy was kept — retry rollback after freeing space.": "Die Wiederherstellung wurde unterbrochen und der Rollback war unvollständig. Bereiche mit Prüfbedarf: %1$s. Ihre Sicherung vor dem Import blieb erhalten — wiederholen Sie den Rollback nach dem Freigeben von Speicherplatz.",
+  "Restore was interrupted and rollback was incomplete. Categories needing recovery: %1$s. Not enough space remained to save a rollback snapshot — export your data manually.": "Die Wiederherstellung wurde unterbrochen und der Rollback war unvollständig. Bereiche mit Prüfbedarf: %1$s. Der freie Speicher reichte nicht für einen Rollback-Schnappschuss — exportieren Sie Ihre Daten manuell.",
+  "Restore stopped before writing. Previous data was not modified.": "Wiederherstellung vor dem Schreiben abgebrochen. Bisherige Daten wurden nicht verändert.",
+  "Restore failed. Previous data was rolled back and verified.": "Wiederherstellung fehlgeschlagen. Bisherige Daten wurden zurückgesetzt und geprüft.",
+  "Retry wallet rollback": "Wallet-Rollback wiederholen",
+  "Previous wallet data was fully recovered from the rollback snapshot.": "Die vorherigen Wallet-Daten wurden vollständig aus dem Rollback-Schnappschuss wiederhergestellt.",
+  "Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.": "Der Rollback war weiterhin unvollständig. Bereiche mit Prüfbedarf: %1$s. Der Schnappschuss vor dem Import blieb erhalten."
 }

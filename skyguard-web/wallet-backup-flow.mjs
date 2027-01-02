@@ -2,7 +2,7 @@
 // preview planning, atomic rollback on partial write failure, and attachment honesty.
 // Used identically by BOTH Wallet tab (wallet.mjs) and Settings -> Data & backups (app.mjs #dataHub).
 import { tr, uiFormat, getWebLang } from './i18n.mjs'
-import { STORAGE_KEYS, writeLocalItem, removeLocalItem, storageErrorMessage } from './storage-io.mjs'
+import { STORAGE_KEYS, writeLocalItem, removeLocalItem, mirrorIosIfHydrated, storageErrorMessage } from './storage-io.mjs'
 import { canSafelyOverwriteStored } from './model.mjs'
 import { encodeWalletBackup, decodeWalletBackup } from './skyobs-backup.mjs'
 import { loadBaggageItems, normalizeBaggageItem } from './baggage.mjs'
@@ -386,10 +386,137 @@ export async function countMissingImportedAttachments(tripEvents = []) {
   return missing
 }
 
+export const WALLET_PRE_RESTORE_SNAPSHOT_KEY = 'skyobs.wallet.preRestore.v1'
+
+const WALLET_STORAGE_KEY_TO_CATEGORY = Object.freeze({
+  [STORAGE_KEYS.BAGGAGE]: 'baggageItems',
+  [STORAGE_KEYS.LOUNGE_CARDS]: 'loungeCards',
+  [STORAGE_KEYS.TRAVEL_WALLET]: 'travelWalletItems',
+  [STORAGE_KEYS.PASSES]: 'boardingPasses',
+  [STORAGE_KEYS.TICKETS]: 'tickets',
+  [STORAGE_KEYS.GUEST_PASSES]: 'guestPassIds',
+  [STORAGE_KEYS.TRIP_EVENTS]: 'tripEvents',
+})
+
+function readBackMatches(storage, key, expectedVal) {
+  try {
+    const actual = storage?.getItem?.(key) ?? null
+    return expectedVal == null ? actual === null : actual === expectedVal
+  } catch {
+    return false
+  }
+}
+
+export function loadWalletPreRestoreSnapshot(storage = globalThis.localStorage) {
+  try {
+    const raw = storage?.getItem?.(WALLET_PRE_RESTORE_SNAPSHOT_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || !parsed.entries || typeof parsed.entries !== 'object') return null
+    const validEntries = {}
+    let count = 0
+    for (const k of Object.keys(WALLET_STORAGE_KEY_TO_CATEGORY)) {
+      if (Object.prototype.hasOwnProperty.call(parsed.entries, k)) {
+        const v = parsed.entries[k]
+        validEntries[k] = v == null ? null : String(v)
+        count++
+      }
+    }
+    if (!count) return null
+    return {
+      savedAt: Number(parsed.savedAt) || 0,
+      mode: parsed.mode === 'replace' ? 'replace' : 'merge',
+      entries: validEntries,
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveWalletPreRestoreSnapshot(entries, mode, storage) {
+  // Never overwrite an already-saved unresolved pre-restore snapshot from an earlier partial rollback.
+  if (loadWalletPreRestoreSnapshot(storage)) {
+    return { saved: true, createdNew: false, preservedExisting: true }
+  }
+  const payload = JSON.stringify({ savedAt: Date.now(), mode, entries })
+  const res = writeLocalItem(WALLET_PRE_RESTORE_SNAPSHOT_KEY, payload, storage, null)
+  const verified = res.ok && readBackMatches(storage, WALLET_PRE_RESTORE_SNAPSHOT_KEY, payload)
+  return { saved: verified, createdNew: verified, preservedExisting: false }
+}
+
+export function clearWalletPreRestoreSnapshot(storage = globalThis.localStorage) {
+  const res = removeLocalItem(WALLET_PRE_RESTORE_SNAPSHOT_KEY, storage, null)
+  return res.ok && readBackMatches(storage, WALLET_PRE_RESTORE_SNAPSHOT_KEY, null)
+}
+
 /**
- * Atomic restore of all 7 wallet categories with rollback on partial write failure.
+ * Retries restoring all wallet categories from a saved (or in-memory) pre-restore snapshot.
+ * Verifies every write/delete with read-back; clears the snapshot ONLY when every key is verified restored.
+ */
+export function recoverWalletFromPreRestoreSnapshot(
+  storage = globalThis.localStorage,
+  win = globalThis.window,
+  snapshotOverride = null,
+) {
+  const snap = snapshotOverride?.entries ? snapshotOverride : loadWalletPreRestoreSnapshot(storage)
+  if (!snap?.entries) {
+    return {
+      ok: false,
+      reason: 'missing',
+      rollbackState: 'none',
+      restoredKeys: [],
+      failedKeys: [],
+      failedCategories: [],
+      recoverySnapshotSaved: false,
+    }
+  }
+  const restoredKeys = []
+  const failedKeys = []
+  for (const [k, prevVal] of Object.entries(snap.entries)) {
+    if (!Object.prototype.hasOwnProperty.call(WALLET_STORAGE_KEY_TO_CATEGORY, k)) continue
+    const rb = prevVal == null
+      ? removeLocalItem(k, storage, null)
+      : writeLocalItem(k, prevVal, storage, null)
+    const verified = rb.ok && readBackMatches(storage, k, prevVal)
+    if (verified) restoredKeys.push(k)
+    else failedKeys.push(k)
+  }
+  if (failedKeys.length === 0) {
+    clearWalletPreRestoreSnapshot(storage)
+    for (const [k, prevVal] of Object.entries(snap.entries)) {
+      if (!Object.prototype.hasOwnProperty.call(WALLET_STORAGE_KEY_TO_CATEGORY, k)) continue
+      mirrorIosIfHydrated(k, prevVal, storage, win)
+    }
+    try {
+      const evs = readJsonArray(STORAGE_KEYS.TRIP_EVENTS, storage)
+      win?.dispatchEvent?.(new CustomEvent('skyobs-trip-events-changed', { detail: { count: evs.length } }))
+    } catch {}
+    return {
+      ok: true,
+      reason: null,
+      rollbackState: 'complete',
+      restoredKeys,
+      failedKeys: [],
+      failedCategories: [],
+      recoverySnapshotSaved: false,
+    }
+  }
+  return {
+    ok: false,
+    reason: 'partial',
+    rollbackState: 'partial',
+    restoredKeys,
+    failedKeys,
+    failedCategories: failedKeys.map(k => WALLET_STORAGE_KEY_TO_CATEGORY[k] || k),
+    recoverySnapshotSaved: Boolean(loadWalletPreRestoreSnapshot(storage)),
+  }
+}
+
+/**
+ * Atomic restore of all 7 wallet categories with verified rollback & pre-restore recovery snapshot.
  * Default mode is `'merge'` (empty categories NEVER delete existing records).
  * Full replacement requires explicit `mode: 'replace'`.
+ * iOS native Preferences mirroring is deferred until ALL 7 local writes succeed and verify.
  */
 export function applyWalletBackupRestore(
   rawIncoming,
@@ -419,6 +546,10 @@ export function applyWalletBackupRestore(
         blockedKey: k,
         error: Error(guard.reason),
         rolledBack: false,
+        rollbackState: 'none',
+        failedRollbackKeys: [],
+        failedRollbackCategories: [],
+        recoverySnapshotSaved: Boolean(loadWalletPreRestoreSnapshot(storage)),
         plan,
       }
     }
@@ -434,29 +565,105 @@ export function applyWalletBackupRestore(
     [STORAGE_KEYS.TRIP_EVENTS, JSON.stringify(target.tripEvents)],
   ]
 
-  // Capture exact pre-restore raw values so partial failure rolls back cleanly.
+  // Capture exact pre-restore raw values so partial failure rolls back cleanly and can be retried.
   const snapshot = new Map()
   for (const [k] of writes) {
     try {
       snapshot.set(k, storage?.getItem?.(k) ?? null)
     } catch (err) {
-      return { ok: false, mode: safeMode, reason: 'security', error: err, rolledBack: false, plan }
+      return {
+        ok: false,
+        mode: safeMode,
+        reason: 'security',
+        error: err,
+        rolledBack: false,
+        rollbackState: 'none',
+        failedRollbackKeys: [],
+        failedRollbackCategories: [],
+        recoverySnapshotSaved: false,
+        plan,
+      }
     }
   }
 
+  const snapshotEntries = Object.fromEntries(snapshot.entries())
+  const snapRecord = { savedAt: Date.now(), mode: safeMode, entries: snapshotEntries }
+  const snapSave = saveWalletPreRestoreSnapshot(snapshotEntries, safeMode, storage)
+
   const writtenKeys = []
   for (const [k, val] of writes) {
-    const res = writeLocalItem(k, val, storage, win)
-    if (!res.ok) {
-      // Roll back every key already modified in this batch.
-      for (const prevKey of writtenKeys.reverse()) {
-        const prevVal = snapshot.get(prevKey)
-        if (prevVal == null) removeLocalItem(prevKey, storage, win)
-        else writeLocalItem(prevKey, prevVal, storage, win)
+    // Write locally first (win=null) so iOS Preferences is NOT mutated before all 7 keys succeed.
+    const res = writeLocalItem(k, val, storage, null)
+    const verified = res.ok && readBackMatches(storage, k, val)
+    if (!verified) {
+      if (writtenKeys.length === 0) {
+        if (snapSave.createdNew) clearWalletPreRestoreSnapshot(storage)
+        return {
+          ok: false,
+          mode: safeMode,
+          reason: res.ok ? 'write' : res.reason,
+          failedKey: k,
+          error: res.error || Error('write_verification_failed'),
+          rolledBack: false,
+          rollbackState: 'none',
+          failedRollbackKeys: [],
+          failedRollbackCategories: [],
+          recoverySnapshotSaved: Boolean(loadWalletPreRestoreSnapshot(storage)),
+          preRestoreSnapshot: snapRecord,
+          plan,
+        }
       }
-      return { ok: false, mode: safeMode, reason: res.reason, error: res.error, rolledBack: true, plan }
+      // Roll back every key already modified in this batch and verify each key via read-back.
+      const failedRollbackKeys = []
+      for (const prevKey of [...writtenKeys].reverse()) {
+        const prevVal = snapshot.get(prevKey)
+        const rb = prevVal == null
+          ? removeLocalItem(prevKey, storage, null)
+          : writeLocalItem(prevKey, prevVal, storage, null)
+        const rbVerified = rb.ok && readBackMatches(storage, prevKey, prevVal)
+        if (!rbVerified) failedRollbackKeys.push(prevKey)
+      }
+      if (failedRollbackKeys.length === 0) {
+        if (snapSave.createdNew) clearWalletPreRestoreSnapshot(storage)
+        return {
+          ok: false,
+          mode: safeMode,
+          reason: res.ok ? 'write' : res.reason,
+          failedKey: k,
+          error: res.error || Error('write_verification_failed'),
+          rolledBack: true,
+          rollbackState: 'complete',
+          failedRollbackKeys: [],
+          failedRollbackCategories: [],
+          recoverySnapshotSaved: Boolean(loadWalletPreRestoreSnapshot(storage)),
+          preRestoreSnapshot: snapRecord,
+          plan,
+        }
+      }
+      // Partial rollback: NEVER claim rolledBack=true and NEVER delete the pre-restore snapshot.
+      const failedRollbackCategories = failedRollbackKeys.map(fk => WALLET_STORAGE_KEY_TO_CATEGORY[fk] || fk)
+      return {
+        ok: false,
+        mode: safeMode,
+        reason: res.ok ? 'write' : res.reason,
+        failedKey: k,
+        error: res.error || Error('write_verification_failed'),
+        rolledBack: false,
+        rollbackState: 'partial',
+        failedRollbackKeys,
+        failedRollbackCategories,
+        recoverySnapshotSaved: Boolean(loadWalletPreRestoreSnapshot(storage)),
+        preRestoreSnapshot: snapRecord,
+        plan,
+      }
     }
     writtenKeys.push(k)
+  }
+
+  // All 7 writes succeeded and verified: clear temporary recovery snapshot and mirror atomically to iOS.
+  clearWalletPreRestoreSnapshot(storage)
+  for (const [k, val] of writes) {
+    mirrorIosIfHydrated(k, val, storage, win)
   }
 
   try {
@@ -469,9 +676,72 @@ export function applyWalletBackupRestore(
     reason: null,
     error: null,
     rolledBack: false,
+    rollbackState: 'none',
+    failedRollbackKeys: [],
+    failedRollbackCategories: [],
+    recoverySnapshotSaved: false,
     plan,
     counts: plan.counts,
   }
+}
+
+export function formatWalletRestoreFailureMessage(result, lang = getWebLang()) {
+  if (result?.reason === 'damaged_unprotected' || result?.reason === 'damaged_overflow') {
+    return storageErrorMessage(result.reason, lang)
+  }
+  const base = storageErrorMessage(result?.reason, lang)
+  if (result?.rollbackState === 'partial') {
+    const cats = (result.failedRollbackCategories || []).map(c => walletCategoryLabel(c, lang)).join(', ')
+    if (result.recoverySnapshotSaved) {
+      return base + ' ' + uiFormat(
+        tr(
+          'Восстановление прервано, откат завершён не полностью. Требуют проверки разделы: %1$s. Исходная копия до импорта сохранена — повторите откат после освобождения места.',
+          'Restore was interrupted and rollback was incomplete. Categories needing recovery: %1$s. Your pre-import copy was kept — retry rollback after freeing space.',
+          lang,
+        ),
+        cats,
+      )
+    }
+    return base + ' ' + uiFormat(
+      tr(
+        'Восстановление прервано, откат завершён не полностью. Требуют проверки разделы: %1$s. Свободного места не хватило даже для снимка отката — экспортируйте текущие данные вручную.',
+        'Restore was interrupted and rollback was incomplete. Categories needing recovery: %1$s. Not enough space remained to save a rollback snapshot — export your data manually.',
+        lang,
+      ),
+      cats,
+    )
+  }
+  if (result?.rollbackState === 'none') {
+    return base + ' ' + tr(
+      'Восстановление отменено до записи. Предыдущие данные не затронуты.',
+      'Restore stopped before writing. Previous data was not modified.',
+      lang,
+    )
+  }
+  return base + ' ' + tr(
+    'Не удалось восстановить копию. Предыдущие данные возвращены и проверены.',
+    'Restore failed. Previous data was rolled back and verified.',
+    lang,
+  )
+}
+
+export function formatWalletRollbackRetryMessage(result, lang = getWebLang()) {
+  if (result?.ok) {
+    return tr(
+      'Предыдущие данные кошелька полностью восстановлены из снимка отката.',
+      'Previous wallet data was fully recovered from the rollback snapshot.',
+      lang,
+    )
+  }
+  const cats = (result?.failedCategories || []).map(c => walletCategoryLabel(c, lang)).join(', ')
+  return uiFormat(
+    tr(
+      'Откат снова выполнен не полностью. Требуют проверки разделы: %1$s. Снимок до импорта сохранён.',
+      'Rollback was still incomplete. Categories needing recovery: %1$s. The pre-import snapshot was kept.',
+      lang,
+    ),
+    cats,
+  )
 }
 
 export function walletCategoryLabel(key, lang = getWebLang()) {
