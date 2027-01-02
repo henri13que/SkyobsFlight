@@ -53,18 +53,101 @@ export function statusToStage(status){
   return Object.prototype.hasOwnProperty.call(RAW_STAGE_MAP,key)?RAW_STAGE_MAP[key]:'UNKNOWN'
 }
 const RADAR_FRESHNESS_MS=30*60000
-function radarCallsignConflicts(callsign,number){
-  const cs=String(callsign||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
-  const fn=String(number||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
-  const csD=cs.match(/(\d+)/)?.[1]?.replace(/^0+/,'')||''
-  const fnD=fn.match(/(\d+)/)?.[1]?.replace(/^0+/,'')||''
-  return Boolean(csD&&fnD&&csD!==fnD)
+export const IATA_TO_ICAO_SHARED=Object.freeze({
+  SU:'AFL',TK:'THY',LH:'DLH',AF:'AFR',KL:'KLM',BA:'BAW',LX:'SWR',OS:'AUA',
+  AZ:'ITY',IB:'IBE',AY:'FIN',SK:'SAS',LO:'LOT',EK:'UAE',QR:'QTR',EY:'ETD',
+  FZ:'FDB',PC:'PGT',DP:'PBD',S7:'SBI',U6:'SVR',FV:'SDM',UT:'UTA',W6:'WZZ',
+  FR:'RYR',U2:'EZY',UA:'UAL',DL:'DAL',AA:'AAL',AS:'ASA',B6:'JBU',VS:'VIR',
+  FJ:'FJI',SQ:'SIA',CX:'CPA',NH:'ANA',JL:'JAL',KE:'KAL',OZ:'AAR',TG:'THA',
+  QF:'QFA',NZ:'ANZ',AC:'ACA',AI:'AIC',JU:'ASL',A3:'AEE',J2:'AHY',KC:'KZR',
+  RK:'RUK',W9:'WUK',W4:'WMT',HY:'UZB',B2:'BRU','2S':'STW',N4:'NWS',WZ:'RWZ',
+  YC:'LLM',A4:'AZO','5N':'AUL','7R':'RLU',I8:'IZA',R3:'SYL','6R':'DRU',
+})
+const ICAO_TO_IATA_SHARED=Object.freeze(Object.fromEntries(Object.entries(IATA_TO_ICAO_SHARED).map(([k,v])=>[v,k])))
+
+export function rossiyaSeriesDigits(raw){
+  const s=String(raw||'').trim().toUpperCase().replace(/[\s\p{Pd}\u2212]+/gu,'')
+  const m=/^(?:SU|AFL|FV|SDM)0?(6\d{3}[A-Z]?)$/.exec(s)
+  return m?m[1]:null
+}
+
+export function parseFlightDesignator(raw){
+  const clean=String(raw||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
+  if(!clean)return null
+  const icaoMatch=/^([A-Z]{3})(\d{1,4})([A-Z]?)$/.exec(clean)
+  if(icaoMatch){
+    const icao=icaoMatch[1]
+    const digits=icaoMatch[2].replace(/^0+(?=\d)/,'')||'0'
+    return {carrier:icao,kind:'icao',iata:ICAO_TO_IATA_SHARED[icao]||null,icao,digits,suffix:icaoMatch[3]}
+  }
+  const iataMatch=/^([A-Z][A-Z0-9]|[0-9][A-Z])(\d{1,4})([A-Z]?)$/.exec(clean)
+  if(iataMatch){
+    const iata=iataMatch[1]
+    const digits=iataMatch[2].replace(/^0+(?=\d)/,'')||'0'
+    return {carrier:iata,kind:'iata',iata,icao:IATA_TO_ICAO_SHARED[iata]||null,digits,suffix:iataMatch[3]}
+  }
+  return null
+}
+
+export function parseOperationalCallsign(raw){
+  const clean=String(raw||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
+  const m=/^([A-Z]{3})([A-Z0-9]{1,5})$/.exec(clean)
+  if(!m||!/\d/.test(m[2]))return null
+  return {icao:m[1],iata:ICAO_TO_IATA_SHARED[m[1]]||null,tail:m[2],clean}
+}
+
+export function radarCallsignsCompatible(callsign,number,{operatingCarrier,operationalCallsign}={}){
+  const csClean=String(callsign||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
+  const fnClean=String(number||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
+  if(!csClean||!fnClean)return true
+  const opClean=String(operationalCallsign||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
+  if(opClean&&csClean===opClean)return true
+  const cs=parseFlightDesignator(csClean)
+  const fn=parseFlightDesignator(fnClean)
+  const allowedIata=new Set()
+  const allowedIcao=new Set()
+  const addCarrier=code=>{
+    const c=String(code||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'')
+    if(!c)return
+    if(c.length===2){allowedIata.add(c);if(IATA_TO_ICAO_SHARED[c])allowedIcao.add(IATA_TO_ICAO_SHARED[c])}
+    else if(c.length===3){allowedIcao.add(c);if(ICAO_TO_IATA_SHARED[c])allowedIata.add(ICAO_TO_IATA_SHARED[c])}
+  }
+  if(fn){addCarrier(fn.iata);addCarrier(fn.icao)}
+  if(operatingCarrier)addCarrier(operatingCarrier)
+  if(rossiyaSeriesDigits(fnClean)){addCarrier('FV');addCarrier('SDM');addCarrier('SU');addCarrier('AFL')}
+  if(cs&&fn){
+    if(cs.digits!==fn.digits)return false
+    if(fn.suffix&&cs.suffix&&cs.suffix!==fn.suffix)return false
+    if(cs.icao&&allowedIcao.has(cs.icao))return true
+    if(cs.iata&&allowedIata.has(cs.iata))return true
+    if(cs.carrier===fn.carrier)return true
+    // If callsign uses an unknown 3-letter ICAO not in our map, only reject when flight's ICAO IS known and differs.
+    if(cs.kind==='icao'&&!cs.iata&&allowedIcao.size>0)return false
+    if(cs.kind==='iata'&&allowedIata.size>0)return false
+    return !cs.icao&&!cs.iata
+  }
+  const csOp=parseOperationalCallsign(csClean)
+  if(csOp&&fn){
+    if(allowedIcao.size>0)return allowedIcao.has(csOp.icao)
+    return false
+  }
+  return csClean===fnClean
+}
+
+function radarCallsignConflicts(callsign,number,opts){
+  const cs=String(callsign||'').trim()
+  const fn=String(number||'').trim()
+  if(!cs||!fn)return false
+  return !radarCallsignsCompatible(cs,fn,opts)
 }
 export function hasConfirmedAirborneRadar(f,refNow=Date.now()){
   if(!f||statusToStage(f.status)==='CANCELED'||f.approx)return false
   if(f.onGround!==false)return false
   if(!(f.airborne===true||Number(f.altitudeM||0)>=150))return false
-  if(radarCallsignConflicts(f.callsign||f.liveCallsign,f.number))return false
+  if(radarCallsignConflicts(f.callsign||f.liveCallsign,f.number,{
+    operatingCarrier:f.operatingCarrier||f.operatingCarrierIata,
+    operationalCallsign:f.operationalCallsign,
+  }))return false
   if(Number.isFinite(f.signal)){
     if(Number.isFinite(refNow)&&refNow-f.signal>RADAR_FRESHNESS_MS)return false
     if(Number.isFinite(f.departure)&&f.signal<f.departure-60*60000)return false

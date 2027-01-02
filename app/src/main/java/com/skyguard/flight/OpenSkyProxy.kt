@@ -350,8 +350,15 @@ internal fun TrackedFlight.candidateSkyCallsigns(): List<String> = buildList {
     cleanManualCallsign(manualCallsign)?.let(::add)
     FlightIdentity.callsign(operationalCallsign)?.let(::add)
     FlightIdentity.callsign(callsign)?.let(::add)
-    if (!operatingCarrierIata.isNullOrBlank()) {
-        FlightIdentity.withCarrier(flightNumber, operatingCarrierIata)?.let(FlightIdentity::icaoCallsign)?.let(::add)
+    val op = operatingCarrierIata?.trim()?.uppercase().orEmpty()
+    if (op.isNotEmpty()) {
+        FlightIdentity.withCarrier(flightNumber, op)?.let(FlightIdentity::icaoCallsign)?.let(::add)
+    }
+    // A-06: Rossiya SU6xxx series prioritizes SDM over AFL when operating carrier is not explicitly another airline.
+    val rossiyaDigits = FlightIdentity.rossiyaLeg(flightNumber)
+    if (rossiyaDigits != null && (op.isEmpty() || op in setOf("SU", "AFL", "FV", "SDM"))) {
+        add("SDM$rossiyaDigits")
+        add("AFL$rossiyaDigits")
     }
     FlightIdentity.icaoCallsign(flightNumber)?.let(::add)
     if (isEmpty()) FlightIdentity.normalize(flightNumber).takeIf { it.isNotEmpty() }?.let(::add)
@@ -411,6 +418,7 @@ internal fun TrackedFlight.acceptsSkyCallsign(raw: String?): Boolean {
     if (raw.isNullOrBlank()) return true
     val reg = aircraftReg?.let { SkyGuardRepository.normalizeRegKey(it) }
     if (reg != null && reg.length in 4..10 && SkyGuardRepository.normalizeRegKey(raw) == reg) return true
+    val rossiyaDigits = FlightIdentity.rossiyaLeg(flightNumber)
     val expected = listOfNotNull(
         cleanManualCallsign(manualCallsign),
         FlightIdentity.callsign(operationalCallsign),
@@ -418,6 +426,8 @@ internal fun TrackedFlight.acceptsSkyCallsign(raw: String?): Boolean {
         if (!operatingCarrierIata.isNullOrBlank()) {
             FlightIdentity.withCarrier(flightNumber, operatingCarrierIata)?.let(FlightIdentity::icaoCallsign)
         } else null,
+        rossiyaDigits?.let { "SDM$it" },
+        rossiyaDigits?.let { "AFL$it" },
         FlightIdentity.icaoCallsign(flightNumber),
         FlightIdentity.normalize(flightNumber).takeIf { it.isNotEmpty() }
     )

@@ -262,16 +262,45 @@ internal object FlightPolling {
         val attempt = flight.skyAttempt
         val misses = attempt?.misses ?: 0
         val live = flight.live?.takeUnless { it.receiverArea }
+        val arrivalMs = flight.arrival?.expectedInstant?.toEpochMilli()
+        val approaching = arrivalMs != null && arrivalMs - now in -TimeUnit.MINUTES.toMillis(15)..TimeUnit.HOURS.toMillis(1)
         if (misses == 0 && live != null && now - live.fetchedAt in 0..POSITION_WINDOW_MS) return normal
         val departedAt = (flight.departure?.actualInstant ?: flight.departure?.expectedInstant)?.toEpochMilli()
-        if (departedAt != null && now - departedAt in 0 until 300_000L && live?.openSky == null) return 30_000L
-        if (live == null) return normal
-        return minOf(normal, when (misses) {
-            1 -> 30_000L
-            2 -> 60_000L
-            3 -> 120_000L
-            else -> normal
-        })
+        if (departedAt != null && now - departedAt in 0 until 300_000L && live?.openSky == null) {
+            return when {
+                misses <= 2 -> 30_000L
+                misses == 3 -> 60_000L
+                else -> OPEN_SKY_INTERVAL
+            }
+        }
+        if (live == null) {
+            if (approaching) return if (misses <= 2) normal else minOf(OPEN_SKY_INTERVAL, normal * 2)
+            return when {
+                misses <= 1 -> normal
+                misses <= 3 -> 300_000L
+                misses <= 5 -> 600_000L
+                else -> 900_000L
+            }
+        }
+        if (approaching) {
+            return if (misses <= 3) {
+                minOf(normal, when (misses) {
+                    1 -> 30_000L
+                    2 -> 60_000L
+                    3 -> 120_000L
+                    else -> normal
+                })
+            } else minOf(OPEN_SKY_INTERVAL, maxOf(normal, APPROACH_SKY_INTERVAL))
+        }
+        return when (misses) {
+            1 -> minOf(normal, 30_000L)
+            2 -> minOf(normal, 60_000L)
+            3 -> minOf(normal, 120_000L)
+            4 -> minOf(normal, OPEN_SKY_INTERVAL)
+            5 -> 300_000L
+            6 -> 600_000L
+            else -> if (misses <= 0) normal else 900_000L
+        }
     }
 
     fun nextSkyWake(flight: TrackedFlight, state: FlightPollState, now: Long): Long? {

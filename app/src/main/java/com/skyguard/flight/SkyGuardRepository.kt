@@ -1120,12 +1120,61 @@ class SkyGuardRepository(context: Context) {
         var receiver: SkyFix? = null
         var unverified: SkyFix? = null
         val queries = flight.skyQueries(knownHex)
-        for (q in queries) {
-            for (fi in listOf(true, false)) {
+        val misses = (flight.skyAttempt?.misses ?: 0).coerceAtLeast(0)
+        val hexQ = queries.firstOrNull { it.kind == "hex" }
+        val regQ = queries.firstOrNull { it.kind == "reg" }
+        val csQs = queries.filter { it.kind == "callsign" }
+        val enabledProviders = listOf(true, false).filter { (if (it) Feed.FI else Feed.ADSB).enabled }
+        val plan: List<Pair<SkyQuery, List<Boolean>>> = when {
+            enabledProviders.isEmpty() || queries.isEmpty() -> emptyList()
+            flight.hasManualTracker -> queries.map { it to enabledProviders }
+            misses == 0 -> buildList {
+                val capped = buildList {
+                    add(queries.first())
+                    var csCount = if (queries.first().kind == "callsign") 1 else 0
+                    for (q in queries.drop(1)) {
+                        if (q.kind == "callsign") {
+                            if (csCount >= 2) continue
+                            csCount++
+                        }
+                        add(q)
+                        if (size >= 4) break
+                    }
+                }
+                capped.forEachIndexed { idx, q ->
+                    add(q to if (idx == 0) enabledProviders else listOf(enabledProviders.first()))
+                }
+            }
+            hexQ != null -> if (misses == 1) {
+                listOf(hexQ to enabledProviders)
+            } else {
+                val pick = listOf(enabledProviders[misses % enabledProviders.size])
+                buildList {
+                    add(hexQ to pick)
+                    if (misses % 4 == 0 && csQs.isNotEmpty()) add(csQs.first() to pick)
+                }
+            }
+            regQ != null -> if (misses == 1) {
+                listOf(regQ to enabledProviders)
+            } else {
+                val pick = listOf(enabledProviders[misses % enabledProviders.size])
+                listOf((if (misses % 3 == 0 && csQs.isNotEmpty()) csQs.first() else regQ) to pick)
+            }
+            else -> {
+                val pick = listOf(enabledProviders[misses % enabledProviders.size])
+                buildList {
+                    csQs.firstOrNull()?.let { add(it to pick) }
+                    if (misses % 3 == 0 && csQs.size > 1) add(csQs[1] to pick)
+                }
+            }
+        }
+        for ((q, stepProviders) in plan) {
+            val allowFallback = stepProviders.size == 1 && enabledProviders.size > 1
+            val candidates = if (allowFallback) stepProviders + enabledProviders.filter { it !in stepProviders } else stepProviders
+            var attemptedOk = false
+            for (fi in candidates) {
+                if (allowFallback && attemptedOk) break
                 if (fi in blocked || !(if (fi) Feed.FI else Feed.ADSB).enabled) continue
-                // During a dropout spend the reserve on the confirmed HEX only.
-                if (!fi && flight.live?.openSky?.icao24.openSkyHex() == knownHex && knownHex != null &&
-                    q.kind != "hex" && !flight.hasManualTracker) continue
                 val name = if (fi) "adsb.fi" else "adsb.lol"
                 val result = call("$name (${q.kind})") {
                     when (q.kind) {
@@ -1141,6 +1190,7 @@ class SkyGuardRepository(context: Context) {
                     continue
                 }
                 success = true
+                attemptedOk = true
                 val fix = flight.selectSkyFix(q, data, fi, System.currentTimeMillis()) ?: continue
                 if (fix.point.receiverArea) {
                     if (fix.point.fetchedAt > (receiver?.point?.fetchedAt ?: 0)) receiver = fix
@@ -1227,7 +1277,7 @@ class SkyGuardRepository(context: Context) {
             skyAttempt = SkyAttempt(time, openSkyReason ?: "empty", hex, openSkyPoint),
         )
         val attempt = result.skyAttempt ?: return result
-        val misses = if (attempt.result == "ok") 0 else ((previous?.misses ?: 0) + 1).coerceIn(1, 4)
+        val misses = if (attempt.result == "ok") 0 else ((previous?.misses ?: 0) + 1).coerceIn(1, 10)
         val updated = result.copy(skyAttempt = attempt.copy(misses = misses, openSkyAt = openSkyAt,
             recovered = misses == 0 && previous != null && previous.misses > 0 && flight.live != null))
         return updated.copy(skyRetryAt = if (misses == 0) null else time + FlightPolling.trackingInterval(updated, time))

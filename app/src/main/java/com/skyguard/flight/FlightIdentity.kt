@@ -44,6 +44,12 @@ internal object FlightIdentity {
         "TK" to "THY", "EK" to "UAE", "QR" to "QTR", "LH" to "DLH", "AF" to "AFR",
         "BA" to "BAW", "AA" to "AAL", "DL" to "DAL", "UA" to "UAL", "FZ" to "FDB",
         "HY" to "UZB", "KC" to "KZR", "PC" to "PGT", "J2" to "AHY", "B2" to "BRU",
+        "W6" to "WZZ", "W9" to "WUK", "W4" to "WMT", "FR" to "RYR", "U2" to "EZY",
+        "RK" to "RUK", "JU" to "ASL", "LO" to "LOT", "OS" to "AUA", "LX" to "SWR",
+        "KL" to "KLM", "IB" to "IBE", "AY" to "FIN", "SK" to "SAS", "AZ" to "ITY",
+        "EY" to "ETD", "SQ" to "SIA", "CX" to "CPA", "NH" to "ANA", "JL" to "JAL",
+        "KE" to "KAL", "OZ" to "AAR", "TG" to "THA", "QF" to "QFA", "NZ" to "ANZ",
+        "AC" to "ACA", "AI" to "AIC", "A3" to "AEE", "2S" to "STW",
     )
     private val fallbackIcaoToIata = fallbackIataToIcao.entries.associate { (iata, icao) -> icao to iata }
 
@@ -137,6 +143,69 @@ internal object FlightIdentity {
         } else {
             firstClean == secondClean
         }
+    }
+
+    /**
+     * Unified flight/callsign compatibility check (A-05).
+     * Properly parses alphanumeric carrier prefixes (S7, W6, W9, 2S, etc.), validates allowed
+     * operating carriers (including Rossiya SU6xxx <-> SDM6xxx), and never uses naive first-digits regex.
+     */
+    fun radarCallsignsCompatible(
+        callsign: String?,
+        flightNumber: String?,
+        operatingCarrierIata: String? = null,
+        operationalCallsign: String? = null,
+    ): Boolean {
+        val csClean = cleanCallsign(callsign)
+        val fnClean = cleanCallsign(flightNumber)
+        if (csClean.isEmpty() || fnClean.isEmpty()) return true
+        val opClean = cleanCallsign(operationalCallsign)
+        if (opClean.isNotEmpty() && csClean == opClean) return true
+
+        val csParts = parse(csClean)
+        val fnParts = parse(fnClean)
+        val allowedIata = mutableSetOf<String>()
+        val allowedIcao = mutableSetOf<String>()
+        fun addCarrier(code: String?) {
+            val c = cleanCallsign(code)
+            if (c.isEmpty()) return
+            val airline = AviationRegistry.findAirline(c)
+            if (c.length == 2) {
+                allowedIata += c
+                (airline?.callsignPrefix?.uppercase() ?: airline?.icao?.uppercase() ?: fallbackIataToIcao[c])?.let { allowedIcao += it }
+            } else if (c.length == 3) {
+                allowedIcao += c
+                (airline?.iata?.uppercase() ?: fallbackIcaoToIata[c])?.let { allowedIata += it }
+            }
+        }
+        fnParts?.let {
+            addCarrier(it.iataCarrier)
+            it.icaoCallsign?.take(3)?.let(::addCarrier)
+        }
+        addCarrier(operatingCarrierIata)
+        if (rossiyaLeg(fnClean) != null) {
+            addCarrier("FV")
+            addCarrier("SDM")
+            addCarrier("SU")
+            addCarrier("AFL")
+        }
+
+        if (csParts != null && fnParts != null) {
+            val csDigits = csParts.digits.trimStart('0').ifEmpty { "0" }
+            val fnDigits = fnParts.digits.trimStart('0').ifEmpty { "0" }
+            if (csDigits != fnDigits) return false
+            if (fnParts.suffix.isNotEmpty() && csParts.suffix.isNotEmpty() && csParts.suffix != fnParts.suffix) return false
+            val csIcao = csParts.icaoCallsign?.take(3)
+            if (csIcao != null && csIcao in allowedIcao) return true
+            if (csParts.iataCarrier in allowedIata) return true
+            return false
+        }
+        val csOp = operational(csClean)
+        if (csOp != null && fnParts != null) {
+            val prefix = csOp.take(3)
+            return prefix in allowedIcao
+        }
+        return csClean == fnClean
     }
 
     fun withCarrier(rawFlightIdentifier: String?, carrier: String?): String? {

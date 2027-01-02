@@ -63,7 +63,7 @@ import {setupSources,boardText,attribution} from './sources.mjs'
 import {insightText,insightStatusLabel,formatPlanBClientMessage,skyLinkFeedback,createPersonalClient,explain,providerLabels,skyLinkStage,skyLinkAvailable,skyLinkAttempt} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
 import {identifyLegs,applyAsyncFlightPatch,buildPassFlightRow,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
-import {parseFlights as parseOag,canonical,mergeFacts,matchFlightCandidate} from './normalize.mjs'
+import {parseFlights as parseOag,canonical,mergeFacts,matchFlightCandidate,hasConfirmedDeparture} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 import {isNativeIos,initIosNative,iosHaptic,iosShare,canNativeShare,publicAppOrigin,publicAppUrl,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission,downloadOrShareFile} from './ios-bridge.mjs'
 import {STORAGE_KEYS,writeLocalItem,storageErrorMessage} from './storage-io.mjs'
@@ -3008,7 +3008,7 @@ async function pollApproachingFlights(){
     const state=lastSkyPoll.get(key)||{misses:0}
     if(state.running)continue
     const identity=skyIdentity(row)
-    const departed=Boolean(row.dep?.actual||row.airborne||/в полёте|вылетел|на подлёте|in flight|departed|approaching/i.test(row.status||''))
+    const departed=hasConfirmedDeparture(row,now)
     const changed=identity!==state.identity || departed&&!state.departed
     if(changed){
       state.misses=0
@@ -3020,7 +3020,7 @@ async function pollApproachingFlights(){
     Object.assign(state,{identity,departed,running:true,at:now})
     lastSkyPoll.set(key,state)
     try{
-      const {position,error}=await locateAircraft(row,fetch,now,port(row.from))
+      const {position,error}=await locateAircraft(row,fetch,now,port(row.from),{misses:state.misses||0,arrivalPort:port(row.to)})
       const current=rows.find(r=>skyIdentity(r)===identity)
       if(!current || skyInterval(current,state,Date.now())===null)continue
       const prevMisses=state.misses||0
