@@ -1,6 +1,6 @@
 // Shared baggage decoding, carrier policy lookup and local baggage tag storage for Web Wallet.
 import { airlineByNumericCode } from './pass-enrich.mjs'
-import { readStored } from './model.mjs'
+import { readStored, canSafelyOverwriteStored } from './model.mjs'
 import { STORAGE_KEYS, writeLocalItem } from './storage-io.mjs'
 
 export const BAGGAGE_STORAGE_KEY = STORAGE_KEYS.BAGGAGE
@@ -105,16 +105,20 @@ export function normalizeBaggageItem(raw) {
   }
 }
 
-export function loadBaggageItems() {
-  return readStored(BAGGAGE_STORAGE_KEY, normalizeBaggageItem).rows
+export function loadBaggageItems(storage = globalThis.localStorage) {
+  return readStored(BAGGAGE_STORAGE_KEY, normalizeBaggageItem, storage).rows
 }
 
-export function saveBaggageItemsResult(items) {
+export function saveBaggageItemsResult(items, storage = globalThis.localStorage, win = globalThis.window) {
+  const guard = canSafelyOverwriteStored(BAGGAGE_STORAGE_KEY, normalizeBaggageItem, storage)
+  if (!guard.ok) {
+    return { ok: false, items: loadBaggageItems(storage), reason: guard.reason, error: Error(guard.reason) }
+  }
   const clean = (Array.isArray(items) ? items : []).map(normalizeBaggageItem).filter(Boolean)
-  const res = writeLocalItem(BAGGAGE_STORAGE_KEY, JSON.stringify(clean))
-  return { ok: res.ok, items: res.ok ? clean : loadBaggageItems(), reason: res.reason, error: res.error }
+  const res = writeLocalItem(BAGGAGE_STORAGE_KEY, JSON.stringify(clean), storage, win)
+  return { ok: res.ok, items: res.ok ? clean : loadBaggageItems(storage), reason: res.reason, error: res.error }
 }
 
-export function saveBaggageItems(items) {
-  return saveBaggageItemsResult(items).items
+export function saveBaggageItems(items, storage = globalThis.localStorage, win = globalThis.window) {
+  return saveBaggageItemsResult(items, storage, win).items
 }

@@ -3,6 +3,7 @@
 // Used identically by BOTH Wallet tab (wallet.mjs) and Settings -> Data & backups (app.mjs #dataHub).
 import { tr, uiFormat, getWebLang } from './i18n.mjs'
 import { STORAGE_KEYS, writeLocalItem, removeLocalItem, storageErrorMessage } from './storage-io.mjs'
+import { canSafelyOverwriteStored } from './model.mjs'
 import { encodeWalletBackup, decodeWalletBackup } from './skyobs-backup.mjs'
 import { loadBaggageItems, normalizeBaggageItem } from './baggage.mjs'
 import { loadTripEvents, sanitizeTripEvent, getTripDoc } from './trip-events.mjs'
@@ -398,6 +399,30 @@ export function applyWalletBackupRestore(
   const current = loadCurrentWalletSnapshot(storage)
   const plan = planWalletBackupRestore(rawIncoming, current)
   const target = safeMode === 'replace' ? plan.incoming : plan.merged
+
+  // F08/F09: Never overwrite any wallet category whose existing damaged records could not be safely backed up.
+  const guardedCategories = [
+    [STORAGE_KEYS.BAGGAGE, normalizeBaggageItem],
+    [STORAGE_KEYS.LOUNGE_CARDS, normalizeLoungeCard],
+    [STORAGE_KEYS.TRAVEL_WALLET, normalizeTravelCard],
+    [STORAGE_KEYS.PASSES, normalizeWirePassForBackup],
+    [STORAGE_KEYS.TICKETS, normalizeTicket],
+    [STORAGE_KEYS.TRIP_EVENTS, sanitizeTripEvent],
+  ]
+  for (const [k, acceptFn] of guardedCategories) {
+    const guard = canSafelyOverwriteStored(k, acceptFn, storage)
+    if (!guard.ok) {
+      return {
+        ok: false,
+        mode: safeMode,
+        reason: guard.reason,
+        blockedKey: k,
+        error: Error(guard.reason),
+        rolledBack: false,
+        plan,
+      }
+    }
+  }
 
   const writes = [
     [STORAGE_KEYS.BAGGAGE, JSON.stringify(target.baggageItems)],

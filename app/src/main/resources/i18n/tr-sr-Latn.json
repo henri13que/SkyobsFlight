@@ -1554,5 +1554,7 @@
   "Confirm and add": "Potvrdi i dodaj",
   "Diverted to %1$s (scheduled: %2$s)": "Preusmeren u %1$s (po planu: %2$s)",
   "Diverted to %1$s (scheduled destination kept: %2$s)": "Preusmeren u %1$s (zadržano planirano odredište: %2$s)",
-  "Count landing at diversion airport %1$s instead of %2$s": "Računaj sletanje na alternativni aerodrom %1$s umesto %2$s"
+  "Count landing at diversion airport %1$s instead of %2$s": "Računaj sletanje na alternativni aerodrom %1$s umesto %2$s",
+  "Could not save a backup copy of unreadable records. Saving was paused to prevent data loss — export a local backup in Settings.": "Nije uspelo čuvanje rezervne kopije nečitljivih zapisa. Čuvanje je pauzirano da se ne izgube podaci — izvezite lokalnu kopiju u Podešavanjima.",
+  "More than 50 unreadable records were found. Overwriting was paused to keep the rest safe — export a local backup in Settings.": "Pronađeno je više od 50 nečitljivih zapisa. Prepisivanje je pauzirano da se sačuva ostatak — izvezite lokalnu kopiju u Podešavanjima."
 }

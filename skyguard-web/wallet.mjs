@@ -29,7 +29,7 @@ import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
 import { computeBoardingDeadlines, extractEmbeddedJpegsFromPdf, groupPassesByFlight, haversineKm } from './boarding-rules.mjs'
 import { formatBaggageI18n, getWebLang, tr, translateText } from './i18n.mjs'
 import { codeFormat, codeFormatLabel, formatMismatchNotice, placeCode } from './pass-code.mjs'
-import { readStored } from './model.mjs'
+import { readStored, canSafelyOverwriteStored } from './model.mjs'
 import { decodeBarcodeFromFile } from './barcode-scan.mjs'
 import {
   BAGGAGE_KINDS,
@@ -642,16 +642,20 @@ export function matchTicketForFlight(tickets, row, depDateIso = '') {
   }
   return null
 }
-export function loadPasses() {
-  return readStored(PASS_STORE, normalizePass).rows
+export function loadPasses(storage = globalThis.localStorage) {
+  return readStored(PASS_STORE, normalizePass, storage).rows
 }
 
-export function savePassesResult(list) {
-  return writeLocalItem(PASS_STORE, JSON.stringify(list))
+export function savePassesResult(list, storage = globalThis.localStorage, win = globalThis.window) {
+  const guard = canSafelyOverwriteStored(PASS_STORE, normalizePass, storage)
+  if (!guard.ok) {
+    return { ok: false, reason: guard.reason, error: Error(guard.reason) }
+  }
+  return writeLocalItem(PASS_STORE, JSON.stringify(list), storage, win)
 }
 
-export function savePasses(list) {
-  return savePassesResult(list).ok
+export function savePasses(list, storage = globalThis.localStorage, win = globalThis.window) {
+  return savePassesResult(list, storage, win).ok
 }
 
 export function serializePassForBackup(p) {

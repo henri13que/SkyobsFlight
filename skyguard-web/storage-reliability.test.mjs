@@ -42,6 +42,8 @@ import {
   saveBaggageItemsResult,
 } from './baggage.mjs'
 import { initIosNative } from './ios-bridge.mjs'
+import { readStored, damagedRecords, damagedRawSnapshots, canSafelyOverwriteStored } from './model.mjs'
+import { applyWalletBackupRestore } from './wallet-backup-flow.mjs'
 import { tr } from './i18n.mjs'
 
 const ALL_10_LOCALES = ['ru', 'en', 'de', 'es', 'hr', 'bs', 'sr', 'sr-Latn', 'cnr-Latn', 'cnr-Cyrl']
@@ -514,6 +516,119 @@ test('Wave F (F04 + F05 + F06 + F11): iOS restore protects native backups across
     }
     assert.equal(typeof IOS_HYDRATED_CATEGORIES_KEY, 'string')
   } finally {
+    globalThis.document = prevDoc
+  }
+})
+
+// =========================================================================
+// Wave F — F08 + F09: Block destructive overwrite when damaged records fail
+// to persist or overflow 50-item UI cap; preserve full raw snapshot locally
+// =========================================================================
+
+test('Wave F (F08 + F09): blocks destructive writes for passes, baggage, tripEvents & wallet restore when -damaged fails or overflows >50 while keeping readable rows accessible', () => {
+  const prevLs = globalThis.localStorage
+  const prevWin = globalThis.window
+  const prevDoc = globalThis.document
+  try {
+    globalThis.window = undefined
+    globalThis.document = undefined
+
+    // 1. F08: Baggage — -damaged write fails, main key is writable -> read succeeds, save REFUSES overwrite and keeps original intact!
+    const bagLs = makeMemoryStorage({
+      failSet: k => { if (k === BAGGAGE_STORAGE_KEY + '-damaged') throw new Error('quota') },
+    })
+    bagLs._map.set(BAGGAGE_STORAGE_KEY, JSON.stringify([{ id: 'b-ok', passId: 'p1', label: 'Good' }, { invalid: true }]))
+    globalThis.localStorage = bagLs
+    assert.equal(loadBaggageItems().length, 1, 'Readable baggage record must remain accessible')
+    const bagSave = saveBaggageItemsResult([{ id: 'b-ok', passId: 'p1', label: 'Good' }, { id: 'b2', passId: 'p1', label: 'New' }])
+    assert.equal(bagSave.ok, false)
+    assert.equal(bagSave.reason, 'damaged_unprotected')
+    assert.ok(bagLs._map.get(BAGGAGE_STORAGE_KEY).includes('invalid'), 'Original baggage JSON must stay intact')
+    assert.equal(bagLs._map.has(BAGGAGE_STORAGE_KEY + '-damaged'), false)
+
+    // 2. F08: Boarding passes — -damaged write fails -> loadPasses returns readable pass, savePasses REFUSES overwrite!
+    const passLs = makeMemoryStorage({
+      failSet: k => { if (k === PASS_STORE + '-damaged') throw new Error('quota') },
+    })
+    passLs._map.set(PASS_STORE, JSON.stringify([{ id: 'p-ok', number: 'TK2', from: 'JFK', to: 'IST' }, { invalid: true }]))
+    globalThis.localStorage = passLs
+    assert.equal(loadPasses().length, 1, 'Readable pass must remain accessible')
+    assert.equal(savePasses([{ id: 'p-ok', number: 'TK2', from: 'JFK', to: 'IST' }, { number: 'TK4', from: 'JFK', to: 'IST' }]), false)
+    assert.ok(passLs._map.get(PASS_STORE).includes('invalid'), 'Original passes JSON must stay intact')
+    assert.equal(passLs._map.has(PASS_STORE + '-damaged'), false)
+
+    // 3. F08: Wallet backup merge AND replace BOTH refuse overwrite when any category has unprotected damaged records
+    for (const mode of ['merge', 'replace']) {
+      const wRes = applyWalletBackupRestore({
+        baggageItems: [{ id: 'b-new', passId: 'p-ok', label: 'Restored' }],
+        boardingPasses: [{ id: 'p-new', number: 'TK6', from: 'JFK', to: 'IST', raw: 'M1DOE/JOHN            EABC123 JFKISTTK 0006 001Y010A0001 100' }],
+      }, { mode, storage: passLs })
+      assert.equal(wRes.ok, false, `Wallet ${mode} must refuse overwrite when PASSES damaged copy failed`)
+      assert.equal(wRes.reason, 'damaged_unprotected')
+      assert.equal(wRes.blockedKey, PASS_STORE)
+      assert.ok(passLs._map.get(PASS_STORE).includes('invalid'))
+      assert.equal(passLs._map.has(BAGGAGE_STORAGE_KEY), false, 'Must abort BEFORE touching any other category')
+    }
+
+    // 4. F08: Trip events — -damaged write fails -> upsertTripEventResult refuses overwrite!
+    const evLs = makeMemoryStorage({
+      failSet: k => { if (k === TRIP_EVENTS_STORAGE_KEY + '-damaged') throw new Error('quota') },
+    })
+    evLs._map.set(TRIP_EVENTS_STORAGE_KEY, JSON.stringify([{ id: 'e-ok', kind: 'hotel', title: 'Stay', startDate: '2027-02-01' }, { bad: true }]))
+    globalThis.localStorage = evLs
+    assert.equal(loadTripEvents().length, 1)
+    const evSave = upsertTripEventResult({ id: 'e2', kind: 'hotel', title: 'New', startDate: '2027-02-05' })
+    assert.equal(evSave.ok, false)
+    assert.equal(evSave.reason, 'damaged_unprotected')
+    assert.ok(evLs._map.get(TRIP_EVENTS_STORAGE_KEY).includes('"bad":true'))
+
+    // 5. F09: 51 unique damaged records -> UI preview capped at 50, full raw snapshot preserved, kept === false (blocks destructive overwrite!)
+    const fKey = STORAGE_KEYS.FLIGHTS
+    const fiftyOne = Array.from({ length: 51 }, (_, i) => ({ badIdx: i }))
+    const ovLs = makeMemoryStorage()
+    ovLs._map.set(fKey, JSON.stringify(fiftyOne))
+    const r51 = readStored(fKey, () => null, ovLs)
+    assert.equal(r51.damaged.length, 51)
+    assert.equal(damagedRecords(fKey, ovLs).length, 50, 'UI damaged preview stays capped at 50')
+    assert.equal(r51.overflow, true)
+    assert.equal(r51.kept, false, 'Overflow beyond 50 MUST set kept=false to halt destructive overwrite')
+    assert.equal(r51.rawPreserved, true)
+    assert.equal(damagedRawSnapshots(fKey, ovLs).length, 1)
+    assert.equal(JSON.parse(damagedRawSnapshots(fKey, ovLs)[0]).length, 51, 'Full raw snapshot retains all 51 damaged items')
+    assert.equal(canSafelyOverwriteStored(fKey, () => null, ovLs).reason, 'damaged_overflow')
+
+    // 6. F09: Pre-filled 50 damaged items + 1 NEW damaged item triggers overflow, whereas repeating an already-saved subset does NOT!
+    const preLs = makeMemoryStorage()
+    const fifty = Array.from({ length: 50 }, (_, i) => JSON.stringify({ pre: i }))
+    preLs._map.set(fKey + '-damaged', JSON.stringify(fifty))
+    // Repeat of already-saved item #0 -> NOT overflow, kept === true
+    preLs._map.set(fKey, JSON.stringify([{ pre: 0 }]))
+    const rRepeat = readStored(fKey, () => null, preLs)
+    assert.equal(rRepeat.overflow, false)
+    assert.equal(rRepeat.kept, true)
+    // Add 1 brand-new item #50 -> total unique = 51 -> overflow === true, kept === false!
+    preLs._map.set(fKey, JSON.stringify([{ pre: 50 }]))
+    const rPlusOne = readStored(fKey, () => null, preLs)
+    assert.equal(rPlusOne.overflow, true)
+    assert.equal(rPlusOne.kept, false)
+    assert.equal(rPlusOne.totalDamaged, 51)
+    assert.equal(damagedRawSnapshots(fKey, preLs).length, 1)
+
+    // 7. Localized messages for damaged_unprotected & damaged_overflow across all 10 locales
+    for (const reason of ['damaged_unprotected', 'damaged_overflow']) {
+      const en = storageErrorMessage(reason, 'en')
+      const ru = storageErrorMessage(reason, 'ru')
+      assert.notEqual(en, ru)
+      for (const lang of ALL_10_LOCALES) {
+        const val = storageErrorMessage(reason, lang)
+        assert.ok(val && val.length > 15, `Empty message for ${reason}/${lang}`)
+        if (lang !== 'en') assert.notEqual(val, en, `Untranslated English fallback for ${reason}/${lang}`)
+        if (lang !== 'ru') assert.notEqual(val, ru, `Untranslated Russian fallback for ${reason}/${lang}`)
+      }
+    }
+  } finally {
+    globalThis.localStorage = prevLs
+    globalThis.window = prevWin
     globalThis.document = prevDoc
   }
 })

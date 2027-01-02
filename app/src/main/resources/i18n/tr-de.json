@@ -1556,5 +1556,7 @@
   "Confirm and add": "Bestätigen und hinzufügen",
   "Diverted to %1$s (scheduled: %2$s)": "Umgeleitet nach %1$s (geplant: %2$s)",
   "Diverted to %1$s (scheduled destination kept: %2$s)": "Umgeleitet nach %1$s (geplantes Ziel beibehalten: %2$s)",
-  "Count landing at diversion airport %1$s instead of %2$s": "Landung am Ausweichflughafen %1$s statt %2$s zählen"
+  "Count landing at diversion airport %1$s instead of %2$s": "Landung am Ausweichflughafen %1$s statt %2$s zählen",
+  "Could not save a backup copy of unreadable records. Saving was paused to prevent data loss — export a local backup in Settings.": "Sicherungskopie unlesbarer Einträge konnte nicht gespeichert werden. Das Speichern wurde pausiert, um Datenverlust zu verhindern — exportiere eine lokale Sicherung in den Einstellungen.",
+  "More than 50 unreadable records were found. Overwriting was paused to keep the rest safe — export a local backup in Settings.": "Mehr als 50 unlesbare Einträge wurden gefunden. Das Überschreiben wurde pausiert, um den Rest zu schützen — exportiere eine lokale Sicherung in den Einstellungen."
 }
