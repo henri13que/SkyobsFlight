@@ -14,7 +14,17 @@ import {
   startViewer,
   showTracking,
 } from './agent.mjs'
-import { publicFlight, agentGateway, agentDigest, linkExpiry, runAutoPoll } from './agent-api.mjs'
+import {
+  publicFlight,
+  agentGateway,
+  agentDigest,
+  linkExpiry,
+  runAutoPoll,
+  autoPollIntervalForLeg,
+  formatPre5hBriefText,
+  AUTO_POLL_CANCELLED_MS,
+  AUTO_POLL_CANCELLED_MAX_RECHECKS,
+} from './agent-api.mjs'
 import { SUPPORTED_LANGS, tr } from './i18n.mjs'
 
 const catalog = {
@@ -871,5 +881,250 @@ test('C08 & C10 & C02(multi-leg): /track stops polling after 410, recovers from 
     globalThis.localStorage = prevLs
     if (prevOpt === undefined) delete globalThis.Option; else globalThis.Option = prevOpt
     if (prevImg === undefined) delete globalThis.Image; else globalThis.Image = prevImg
+  }
+})
+
+// =========================================================================
+// Wave C: C06 (P1) — Quota-independent Telegram T-5h brief + stale notice
+// =========================================================================
+
+test('C06: T-5h Telegram brief fires with 0 provider calls when daily/monthly quota is exhausted, deduplicates, preserves guards, and localizes stale marker on all 10 languages', async () => {
+  const makeFixture = async extraEnv => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys = ON')
+    const code = await agentDigest('c06-secret')
+    const env = {
+      AGENT_HASH: await agentDigest(code),
+      BOT_TOKEN: '123456:fake',
+      HOOK_SECRET: 'hook-secret',
+      BOT_USERNAME: 'SkyObsTestBot',
+      ...extraEnv,
+      AGENT_DB: {
+        prepare(q) {
+          let args = []
+          return {
+            bind(...a) { args = a; return this },
+            first() { return db.prepare(q).get(...args) },
+            all() { return { results: db.prepare(q).all(...args) } },
+            run() { return { meta: db.prepare(q).run(...args) } },
+          }
+        },
+        batch(list) { return list.map(x => x.run()) },
+      },
+    }
+    const call = async (body, t) => {
+      const raw = JSON.stringify(body)
+      const res = await agentGateway(new Request('https://skyobs.fly/api/v1/agent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(raw)) },
+        body: raw,
+      }), env, t)
+      return { status: res.status, ...await res.json() }
+    }
+    return { db, env, code, call }
+  }
+
+  const dep = Date.UTC(2027, 0, 20, 15, 0, 0)
+  const arr = dep + 4 * 3600000
+  const baseCard = {
+    number: 'TK414', from: 'VKO', to: 'IST',
+    zone: 'Europe/Moscow', destinationZone: 'Europe/Istanbul',
+    departure: dep, arrival: arr, status: 'По расписанию', gate: 'A5',
+    updated: dep - 6 * 3600000,
+  }
+
+  // 1) Codex exact repro: daily cap = 1 spent at T-5h30m -> at T-4h daily_cap gives 0 provider calls + 1 T-5h brief with stale marker + 0 duplicates!
+  {
+    const { db, env, code, call } = await makeFixture({ OAG_KEY: 'oag-test', AUTO_POLL_DAILY_CAP: '1' })
+    const owner = 'a'.repeat(64), tok = 'b'.repeat(64)
+    assert.equal((await call({ op: 'create', owner, token: tok, code, card: baseCard, boardingBoost: true }, dep - 6 * 3600000)).status, 200)
+    db.prepare('INSERT INTO notes(viewer,chat,lang) VALUES(?,?,?)').run(await agentDigest(tok), '777', 'ru')
+    let oagCalls = 0
+    const sent = []
+    const oagOk = async () => { oagCalls++; return Response.json({ data: [] }) }
+    const fakeSend = async (_e, chat, text) => { sent.push({ chat, text }); return true }
+
+    // Spend the only daily slot at T-5h30m (outside T-5h..T-3h window)
+    const rEarly = await runAutoPoll(env.AGENT_DB, env, dep - 5.5 * 3600000, oagOk, fakeSend)
+    assert.equal(rEarly.polled, 1)
+    assert.equal(oagCalls, 1)
+    assert.equal(sent.length, 0)
+
+    // At T-4h: daily cap is exhausted -> 0 provider calls, 1 brief sent with saved-data timestamp!
+    const rDue = await runAutoPoll(env.AGENT_DB, env, dep - 4 * 3600000, oagOk, fakeSend)
+    assert.equal(rDue.reason, 'daily_cap')
+    assert.equal(rDue.polled, 0)
+    assert.equal(oagCalls, 1, 'Must make 0 additional provider calls under daily_cap')
+    assert.equal(rDue.notified, 1)
+    assert.equal(sent.length, 1)
+    assert.match(sent[0].text, /Сохранённые данные на/)
+    // Source timestamp in saved card must NOT be mutated
+    const view = await call({ op: 'read', token: tok }, dep - 4 * 3600000)
+    assert.equal(view.card.updated, baseCard.updated)
+
+    // Next tick at T-3h55m -> 0 duplicates, 0 provider calls!
+    const rAgain = await runAutoPoll(env.AGENT_DB, env, dep - 3.9 * 3600000, oagOk, fakeSend)
+    assert.equal(rAgain.notified, 0)
+    assert.equal(oagCalls, 1)
+    assert.equal(sent.length, 1)
+  }
+
+  // 2) Monthly cap = 0 -> still sends 1 T-5h brief with 0 provider calls
+  {
+    const { db, env, code, call } = await makeFixture({ OAG_KEY: 'oag-test', AUTO_POLL_MONTHLY_CAP: '0' })
+    const owner = 'c'.repeat(64), tok = 'd'.repeat(64)
+    await call({ op: 'create', owner, token: tok, code, card: baseCard, boardingBoost: true }, dep - 6 * 3600000)
+    db.prepare('INSERT INTO notes(viewer,chat,lang) VALUES(?,?,?)').run(await agentDigest(tok), '888', 'en')
+    let oagCalls = 0
+    const sent = []
+    const r = await runAutoPoll(env.AGENT_DB, env, dep - 4 * 3600000, async () => { oagCalls++; return Response.json({ data: [] }) }, async (_e, chat, text) => { sent.push({ chat, text }); return true })
+    assert.equal(r.reason, 'monthly_cap')
+    assert.equal(oagCalls, 0)
+    assert.equal(r.notified, 1)
+    assert.match(sent[0].text, /Saved data as of/)
+  }
+
+  // 3) Guards preserved under daily_cap=0: disabled boost, 0 subscribers, revoked link, and cancelled flight all send 0 briefs
+  {
+    const { db, env, code, call } = await makeFixture({ OAG_KEY: 'oag-test', AUTO_POLL_DAILY_CAP: '0' })
+    const sent = []
+    const sendMock = async (_e, chat, text) => { sent.push({ chat, text }); return true }
+    // (a) boardingBoost = false
+    await call({ op: 'create', owner: '1'.repeat(64), token: '2'.repeat(64), code, card: baseCard, boardingBoost: false }, dep - 6 * 3600000)
+    db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest('2'.repeat(64)), '101')
+    // (b) 0 subscribers
+    await call({ op: 'create', owner: '3'.repeat(64), token: '4'.repeat(64), code, card: baseCard, boardingBoost: true }, dep - 6 * 3600000)
+    // (c) cancelled flight with subscriber
+    await call({ op: 'create', owner: '5'.repeat(64), token: '6'.repeat(64), code, card: { ...baseCard, status: 'Отменён' }, boardingBoost: true }, dep - 6 * 3600000)
+    db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest('6'.repeat(64)), '103')
+    // (d) revoked link
+    await call({ op: 'create', owner: '7'.repeat(64), token: '8'.repeat(64), code, card: baseCard, boardingBoost: true }, dep - 6 * 3600000)
+    db.prepare('INSERT INTO notes(viewer,chat) VALUES(?,?)').run(await agentDigest('8'.repeat(64)), '104')
+    await call({ op: 'revoke', owner: '7'.repeat(64), token: '8'.repeat(64) }, dep - 5 * 3600000)
+
+    const r = await runAutoPoll(env.AGENT_DB, env, dep - 4 * 3600000, async () => { throw new Error('must not poll') }, sendMock)
+    assert.equal(r.polled, 0)
+    assert.equal(r.notified, 0)
+    assert.equal(sent.length, 0)
+  }
+
+  // 4) Stale-data marker in formatPre5hBriefText localized across ALL 10 languages
+  for (const lang of SUPPORTED_LANGS) {
+    const txt = formatPre5hBriefText(baseCard, lang, dep - 4 * 3600000)
+    assert.ok(txt.includes('ℹ️ '), `Missing stale notice icon for ${lang}`)
+    const infoLine = txt.split('\n').find(l => l.startsWith('ℹ️ '))
+    if (!['ru', 'sr', 'cnr-Cyrl'].includes(lang)) {
+      assert.ok(!/[А-Яа-яЁё]/.test(infoLine), `Cyrillic leaked in stale brief line for ${lang}: ${infoLine}`)
+    }
+    if (lang !== 'en') {
+      assert.ok(!infoLine.includes('Saved data as of'), `English fallback in stale brief line for ${lang}: ${infoLine}`)
+    }
+  }
+})
+
+// =========================================================================
+// Wave C: C09 (P2) — Conservative sparse OAG re-check for cancelled flights
+//         with bounded cap and automatic return to active cadence on reinstate
+// =========================================================================
+
+test('C09: cancelled flights use sparse 3h interval capped at 2 re-checks (0 after departure) and immediately resume active 7m cadence on reinstatement', async () => {
+  const dep = Date.UTC(2027, 0, 22, 15, 0, 0)
+  const arr = dep + 4 * 3600000
+  const activeLeg = { number: 'TK414', from: 'VKO', to: 'IST', zone: 'Europe/Moscow', destinationZone: 'Europe/Istanbul', departure: dep, arrival: arr, status: 'По расписанию', updated: dep - 15 * 3600000 }
+  const cancelledRu = { ...activeLeg, status: 'Отменён' }
+  const cancelledEn = { ...activeLeg, status: 'Cancelled' }
+
+  // 1) Interval check at T-30m: active = 7m, cancelled = 3h (NOT 7m), capped at 2 re-checks, null after departure
+  assert.equal(autoPollIntervalForLeg(activeLeg, dep - 30 * 60000), 7 * 60000)
+  assert.equal(autoPollIntervalForLeg(cancelledRu, dep - 30 * 60000, 0), AUTO_POLL_CANCELLED_MS)
+  assert.equal(autoPollIntervalForLeg(cancelledEn, dep - 30 * 60000, 1), AUTO_POLL_CANCELLED_MS)
+  assert.equal(autoPollIntervalForLeg(cancelledEn, dep - 30 * 60000, AUTO_POLL_CANCELLED_MAX_RECHECKS), null)
+  assert.equal(autoPollIntervalForLeg(cancelledRu, dep + 60000, 0), null, 'Never poll cancelled flight after planned departure')
+
+  // Helper DB + env
+  const makeEnv = async () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys = ON')
+    const code = await agentDigest('c09-secret')
+    const env = {
+      AGENT_HASH: await agentDigest(code),
+      OAG_KEY: 'oag-test-key',
+      BOT_TOKEN: '123456:fake',
+      HOOK_SECRET: 'hook-secret',
+      BOT_USERNAME: 'SkyObsTestBot',
+      AUTO_POLL_DAILY_CAP: '50',
+      AGENT_DB: {
+        prepare(q) {
+          let args = []
+          return {
+            bind(...a) { args = a; return this },
+            first() { return db.prepare(q).get(...args) },
+            all() { return { results: db.prepare(q).all(...args) } },
+            run() { return { meta: db.prepare(q).run(...args) } },
+          }
+        },
+        batch(list) { return list.map(x => x.run()) },
+      },
+    }
+    const call = async (body, t) => {
+      const raw = JSON.stringify(body)
+      const res = await agentGateway(new Request('https://skyobs.fly/api/v1/agent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(raw)) },
+        body: raw,
+      }), env, t)
+      return { status: res.status, ...await res.json() }
+    }
+    return { db, env, code, call }
+  }
+
+  const oagReply = state => async () => Response.json({
+    data: [{
+      carrier: { iata: 'TK' }, flightNumber: 414,
+      departure: { airport: { iata: 'VKO' }, scheduledTime: { utc: '2027-01-22T15:00:00Z', local: '2027-01-22T18:00:00' } },
+      arrival: { airport: { iata: 'IST' }, scheduledTime: { utc: '2027-01-22T19:00:00Z', local: '2027-01-22T22:00:00' } },
+      statusDetails: [{ state }],
+    }],
+  })
+
+  // 2) Full multi-tick simulation while flight stays Cancelled: at most 2 OAG calls total (vs 30+ before), 0 after departure
+  {
+    const { db, env, code, call } = await makeEnv()
+    const owner = 'a'.repeat(64), tok = 'b'.repeat(64)
+    assert.equal((await call({ op: 'create', owner, token: tok, code, card: cancelledRu, boardingBoost: true }, dep - 14 * 3600000)).status, 200)
+    db.prepare('INSERT INTO notes(viewer,chat,lang) VALUES(?,?,?)').run(await agentDigest(tok), '555', 'ru')
+    let calls = 0
+    const fetcher = async () => { calls++; return oagReply('Cancelled')() }
+    const sent = []
+    const sendFn = async (_e, _c, txt) => { sent.push(txt); return true }
+
+    // T-12h (re-check #1), T-10h (blocked by 4h), T-7h (re-check #2 -> cap hit!), T-2h, T-1h, T-30m, T-15m, T-5m, T+10m (all 0!)
+    for (const hBefore of [12, 10, 7, 2, 1, 0.5, 0.25, 0.1, -0.2]) {
+      await runAutoPoll(env.AGENT_DB, env, dep - hBefore * 3600000, fetcher, sendFn)
+    }
+    assert.equal(calls, AUTO_POLL_CANCELLED_MAX_RECHECKS, 'Cancelled flight must never exceed 2 sparse re-checks')
+    assert.equal(sent.length, 0, 'Repeated Cancelled responses must not send duplicate alerts')
+  }
+
+  // 3) Reinstatement recovery: Cancelled -> Scheduled on re-check #1 sends alert and restores normal 7m cadence at T-30m!
+  {
+    const { db, env, code, call } = await makeEnv()
+    const owner = 'c'.repeat(64), tok = 'd'.repeat(64)
+    assert.equal((await call({ op: 'create', owner, token: tok, code, card: cancelledRu, boardingBoost: true }, dep - 12 * 3600000)).status, 200)
+    db.prepare('INSERT INTO notes(viewer,chat,lang) VALUES(?,?,?)').run(await agentDigest(tok), '666', 'ru')
+    const sent = []
+    const sendFn = async (_e, _c, txt) => { sent.push(txt); return true }
+
+    // T-2h: airline withdraws cancellation -> reinstated!
+    const rReinstate = await runAutoPoll(env.AGENT_DB, env, dep - 2 * 3600000, oagReply('Scheduled'), sendFn)
+    assert.equal(rReinstate.polled, 1)
+    assert.equal(rReinstate.notified, 1)
+    assert.match(sent[0], /снова выполняется/)
+
+    // T-30m: active 7-minute cadence works normally (T-30m polls, T-22m polls again!)
+    const r30 = await runAutoPoll(env.AGENT_DB, env, dep - 30 * 60000, oagReply('Boarding'), sendFn)
+    assert.equal(r30.polled, 1)
+    const r22 = await runAutoPoll(env.AGENT_DB, env, dep - 22 * 60000, oagReply('Boarding'), sendFn)
+    assert.equal(r22.polled, 1, 'Normal 7m active cadence must be restored immediately after reinstatement')
   }
 })
