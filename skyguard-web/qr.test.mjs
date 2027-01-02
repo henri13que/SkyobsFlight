@@ -1,6 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { encodeQrMatrix } from './qr.mjs'
+
+const ZXing = createRequire(import.meta.url)('./zxing.js')
+
+function decodeQrPure(qr) {
+  const scale = 3
+  const pad = 4 * scale
+  const n = qr.size
+  const W = n * scale + pad * 2
+  const lum = new Uint8ClampedArray(W * W).fill(255)
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (qr.modules[y][x] === 1) {
+        for (let dy = 0; dy < scale; dy++) {
+          const yy = pad + y * scale + dy
+          for (let dx = 0; dx < scale; dx++) lum[yy * W + pad + x * scale + dx] = 0
+        }
+      }
+    }
+  }
+  const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.RGBLuminanceSource(lum, W, W)))
+  const hints = new Map([[ZXing.DecodeHintType.PURE_BARCODE, true]])
+  return new ZXing.QRCodeReader().decode(bmp, hints).getText()
+}
+
+function samplePayload(len) {
+  const alpha = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789/ '
+  let s = 'M1IVANOV/IVAN         EABC123 SVOISTTK 0414 356Y014A0042 100'
+  if (len <= s.length) return s.slice(0, len)
+  let x = (len * 2654435761) >>> 0
+  while (s.length < len - 2) {
+    x = (Math.imul(x, 1664525) + 1013904223) >>> 0
+    s += alpha[(x >>> 16) % alpha.length]
+  }
+  return (s + '  ').slice(0, len)
+}
 
 test('encodeQrMatrix encodes IATA BCBP string into valid QR matrix with finder patterns', () => {
   const bcbp = 'M1IVANOV/IVAN         EABC123 SVOISTTK 0414 356Y014A0042 100'
@@ -18,9 +54,23 @@ test('encodeQrMatrix encodes IATA BCBP string into valid QR matrix with finder p
   assert.equal(qr.modules[qr.size - 1][0], 1)
   // Dark module
   assert.equal(qr.modules[qr.size - 8][8], 1)
+  assert.equal(decodeQrPure(qr), bcbp)
 })
 
-test('encodeQrMatrix rejects empty or oversized input cleanly', () => {
+test('D04: encodeQrMatrix supports ISO/IEC 18004 Versions 1..40 up to 2,331 bytes with exact ZXing round-trip decode', () => {
+  // Cover every version jump including D04 critical sizes 213, 214, 519, 520, 521, 577, 614, 1000, 1500, 2331
+  const sizes = [14, 213, 214, 252, 330, 519, 520, 521, 577, 614, 811, 1000, 1500, 2000, 2331]
+  for (const len of sizes) {
+    const payload = samplePayload(len)
+    const qr = encodeQrMatrix(payload)
+    assert.ok(qr, `Expected QR matrix for ${len} bytes`)
+    assert.equal(qr.size, qr.version * 4 + 17)
+    assert.equal(decodeQrPure(qr), payload, `ZXing decode mismatch for ${len} bytes (V${qr.version})`)
+  }
+  assert.equal(encodeQrMatrix(samplePayload(2331)).version, 40)
+})
+
+test('encodeQrMatrix rejects empty or oversized (>2331 bytes) input cleanly', () => {
   assert.equal(encodeQrMatrix(''), null)
-  assert.equal(encodeQrMatrix('X'.repeat(500)), null)
+  assert.equal(encodeQrMatrix('X'.repeat(2332)), null)
 })

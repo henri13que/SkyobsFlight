@@ -1,5 +1,5 @@
-// Minimal zero-dependency QR Code SVG generator (ISO/IEC 18004, Byte mode, ECC level M, Versions 1..10).
-// Supports up to 213 bytes — enough for IATA BCBP boarding passes (M1/M2).
+// Zero-dependency QR Code SVG generator (ISO/IEC 18004, Byte mode, ECC level M, Versions 1..40).
+// Supports up to 2,331 bytes — covers M1/M2/M3/M4 IATA BCBP boarding passes without truncation.
 // Runs 100% locally in the browser; never contacts any CDN or server.
 
 // [version, dataCodewords, ecPerBlock, numBlocksGroup1, dataPerBlock1, numBlocksGroup2, dataPerBlock2, alignmentCoords]
@@ -15,14 +15,48 @@ const VERSION_SPEC_M = [
   [8, 154, 22, 2, 38, 2, 39, [6, 24, 42]],
   [9, 182, 22, 3, 36, 2, 37, [6, 26, 46]],
   [10, 216, 26, 4, 43, 1, 44, [6, 28, 50]],
+  [11, 254, 30, 1, 50, 4, 51, [6, 30, 54]],
+  [12, 290, 22, 6, 36, 2, 37, [6, 32, 58]],
+  [13, 334, 22, 8, 37, 1, 38, [6, 34, 62]],
+  [14, 365, 24, 4, 40, 5, 41, [6, 26, 46, 66]],
+  [15, 415, 24, 5, 41, 5, 42, [6, 26, 48, 70]],
+  [16, 453, 28, 7, 45, 3, 46, [6, 26, 50, 74]],
+  [17, 507, 28, 10, 46, 1, 47, [6, 30, 54, 78]],
+  [18, 563, 26, 9, 43, 4, 44, [6, 30, 56, 82]],
+  [19, 627, 26, 3, 44, 11, 45, [6, 30, 58, 86]],
+  [20, 669, 26, 3, 41, 13, 42, [6, 34, 62, 90]],
+  [21, 714, 26, 17, 42, 0, 0, [6, 28, 50, 72, 94]],
+  [22, 782, 28, 17, 46, 0, 0, [6, 26, 50, 74, 98]],
+  [23, 860, 28, 4, 47, 14, 48, [6, 30, 54, 78, 102]],
+  [24, 914, 28, 6, 45, 14, 46, [6, 28, 54, 80, 106]],
+  [25, 1000, 28, 8, 47, 13, 48, [6, 32, 58, 84, 110]],
+  [26, 1062, 28, 19, 46, 4, 47, [6, 30, 58, 86, 114]],
+  [27, 1128, 28, 22, 45, 3, 46, [6, 34, 62, 90, 118]],
+  [28, 1193, 28, 3, 45, 23, 46, [6, 26, 50, 74, 98, 122]],
+  [29, 1267, 28, 21, 45, 7, 46, [6, 30, 54, 78, 102, 126]],
+  [30, 1373, 28, 19, 47, 10, 48, [6, 26, 52, 78, 104, 130]],
+  [31, 1455, 28, 2, 46, 29, 47, [6, 30, 56, 82, 108, 134]],
+  [32, 1541, 28, 10, 46, 23, 47, [6, 34, 60, 86, 112, 138]],
+  [33, 1631, 28, 14, 46, 21, 47, [6, 30, 58, 86, 114, 142]],
+  [34, 1725, 28, 14, 46, 23, 47, [6, 34, 62, 90, 118, 146]],
+  [35, 1812, 28, 12, 47, 26, 48, [6, 30, 54, 78, 102, 126, 150]],
+  [36, 1914, 28, 6, 47, 34, 48, [6, 24, 50, 76, 102, 128, 154]],
+  [37, 1992, 28, 29, 46, 14, 47, [6, 28, 54, 80, 106, 132, 158]],
+  [38, 2102, 28, 13, 46, 32, 47, [6, 32, 58, 84, 110, 136, 162]],
+  [39, 2216, 28, 40, 47, 7, 48, [6, 26, 54, 82, 110, 138, 166]],
+  [40, 2334, 28, 18, 47, 31, 48, [6, 30, 58, 86, 114, 142, 170]],
 ]
 
-const VERSION_INFO_BITS = {
-  7: 0x07C94,
-  8: 0x085BC,
-  9: 0x09A99,
-  10: 0x0A4D3,
+// ISO/IEC 18004 BCH(18, 6) version information bits for versions 7..40 (generator 0x1F25).
+function versionInfoBits(ver) {
+  let d = ver << 12
+  for (let i = 17; i >= 12; i--) {
+    if ((d >>> i) & 1) d ^= 0x1f25 << (i - 12)
+  }
+  return (ver << 12) | d
 }
+
+const RS_GEN_CACHE = new Map()
 
 // Precomputed GF(256) log/exp tables with primitive polynomial 0x11d.
 const GF_EXP = new Uint8Array(512)
@@ -43,6 +77,7 @@ function gfMul(a, b) {
 }
 
 function rsGenerator(degree) {
+  if (RS_GEN_CACHE.has(degree)) return RS_GEN_CACHE.get(degree)
   let poly = [1]
   for (let i = 0; i < degree; i++) {
     const next = new Array(poly.length + 1).fill(0)
@@ -52,6 +87,7 @@ function rsGenerator(degree) {
     }
     poly = next
   }
+  RS_GEN_CACHE.set(degree, poly)
   return poly
 }
 
@@ -180,7 +216,7 @@ function reserveFormatAndVersion(m, func, ver, mask) {
   setFunc(m, func, size - 8, 8, 1) // dark module
 
   if (ver >= 7) {
-    const vBits = VERSION_INFO_BITS[ver]
+    const vBits = versionInfoBits(ver)
     for (let i = 0; i < 18; i++) {
       const bit = (vBits >>> i) & 1
       const a = size - 11 + (i % 3)
@@ -235,8 +271,26 @@ function penaltyScore(m) {
   return score
 }
 
-export function encodeQrMatrix(text) {
-  const bytes = new TextEncoder().encode(String(text || ''))
+export function encodeQrPayloadBytes(text, encoding = '') {
+  const str = String(text ?? '')
+  if (!str) return new Uint8Array(0)
+  const enc = String(encoding || '').trim().toLowerCase()
+  if (/^(iso-?8859-?1|latin-?1|windows-?1252|us-?ascii|ascii)$/.test(enc)) {
+    let allLatin1 = true
+    for (let i = 0; i < str.length; i++) {
+      if (str.charCodeAt(i) > 255) { allLatin1 = false; break }
+    }
+    if (allLatin1) {
+      const out = new Uint8Array(str.length)
+      for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 0xff
+      return out
+    }
+  }
+  return new TextEncoder().encode(str)
+}
+
+export function encodeQrMatrix(text, opts = {}) {
+  const bytes = encodeQrPayloadBytes(text, opts?.encoding)
   if (!bytes.length) return null
   const spec = VERSION_SPEC_M.find((s, i) => {
     if (!s) return false
@@ -295,8 +349,8 @@ export function encodeQrMatrix(text) {
   return { version: ver, size, modules: best }
 }
 
-export function qrSvgElement(text, pxSize = 220) {
-  const qr = encodeQrMatrix(text)
+export function qrSvgElement(text, pxSize = 220, opts = {}) {
+  const qr = encodeQrMatrix(text, opts)
   if (!qr) return null
   const quiet = 4
   const total = qr.size + quiet * 2

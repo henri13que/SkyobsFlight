@@ -28,7 +28,7 @@ import {
 import { decodeWalletBackup, encodeWalletBackup } from './skyobs-backup.mjs'
 import { computeBoardingDeadlines, extractEmbeddedJpegsFromPdf, groupPassesByFlight, haversineKm } from './boarding-rules.mjs'
 import { formatBaggageI18n, getWebLang, tr, translateText } from './i18n.mjs'
-import { placeCode } from './pass-code.mjs'
+import { codeFormat, codeFormatLabel, formatMismatchNotice, placeCode } from './pass-code.mjs'
 import { readStored } from './model.mjs'
 import { decodeBarcodeFromFile } from './barcode-scan.mjs'
 import {
@@ -1408,20 +1408,44 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
       if (pass.raw) {
         const qrWrap = el(body, 'div', '', 'passQrFrame')
         qrWrap.title = t('Нажмите, чтобы открыть талон для сканера на весь экран', 'Tap to open full-screen pass for scanner')
-        if (placeCode(qrWrap, pass.raw, pass.displayFormat || pass.barcodeFormat, 160, { lang })) {
-          qrWrap.onclick = () => onOpenPassViewer?.(view)
-          qrWrap.ondblclick = (ev) => {
-            ev.stopPropagation()
-            const order = ['qr', 'pdf417', 'aztec']
-            const cur = pass.displayFormat || pass.barcodeFormat || 'qr'
-            const nextFmt = order[(order.indexOf(cur) + 1) % order.length]
-            const next = passes.map(p => p.id === pass.id ? { ...p, displayFormat: nextFmt } : p)
-            if (savePasses(next)) { passes = next; paint() }
-          }
-          const curCodeLabel = String(pass.displayFormat || pass.barcodeFormat || 'qr').replace(/^pkbarcodeformat/i, '').toUpperCase()
-          el(body, 'small', t('Открыть код на весь экран', 'Open code full screen'), 'passQrHint')
-          el(body, 'small', `${curCodeLabel} · ${t('Дважды нажмите на код для смены формата (QR / PDF417 / Aztec)', 'Double-tap code to switch format (QR / PDF417 / Aztec)')}`, 'passQrSubHint')
-        } else qrWrap.remove()
+        const activeFormat = codeFormat(pass.displayFormat || pass.barcodeFormat)
+        const origFormat = codeFormat(pass.barcodeFormat || pass.displayFormat)
+        const switchPassFormat = nextFmt => {
+          const next = passes.map(p => p.id === pass.id ? { ...p, displayFormat: nextFmt } : p)
+          if (savePasses(next)) { passes = next; paint() }
+        }
+        el(body, 'small', t('Открыть код на весь экран', 'Open code full screen'), 'passQrHint')
+        const subHintEl = el(
+          body,
+          'small',
+          `${codeFormatLabel(activeFormat)} · ${t('Дважды нажмите на код для смены формата (QR / PDF417 / Aztec)', 'Double-tap code to switch format (QR / PDF417 / Aztec)')}`,
+          'passQrSubHint',
+        )
+        const mismatchEl = el(body, 'small', '', 'passQrSubHint')
+        mismatchEl.hidden = true
+        qrWrap.onclick = () => onOpenPassViewer?.(view)
+        qrWrap.ondblclick = (ev) => {
+          ev.stopPropagation()
+          const order = ['qr', 'pdf417', 'aztec']
+          const nextFmt = order[(order.indexOf(activeFormat) + 1) % order.length]
+          switchPassFormat(nextFmt)
+        }
+        placeCode(qrWrap, pass.raw, activeFormat, 160, {
+          lang,
+          encoding: pass.messageEncoding || pass.pkPassEncoding || '',
+          onSwitchFormat: switchPassFormat,
+          onStatus: (res) => {
+            if (res?.actualFormat) {
+              subHintEl.textContent = `${codeFormatLabel(res.actualFormat)} · ${t('Дважды нажмите на код для смены формата (QR / PDF417 / Aztec)', 'Double-tap code to switch format (QR / PDF417 / Aztec)')}`
+              const mismatch = formatMismatchNotice(res.actualFormat, origFormat, lang)
+              mismatchEl.textContent = mismatch
+              mismatchEl.hidden = !mismatch
+            } else {
+              subHintEl.textContent = `${codeFormatLabel(activeFormat)} · ${t('Формат недоступен для этого кода', 'Format unavailable for this payload')}`
+              mismatchEl.hidden = true
+            }
+          },
+        })
       }
 
       // --- 2. Separate clean details card below the pass (1:1 with Android WalletTab) ---

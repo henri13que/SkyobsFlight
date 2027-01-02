@@ -18,8 +18,10 @@ import {
   encodeAztecMatrix,
   encodeQrZxingMatrix,
   codeRenderNotice,
+  formatMismatchNotice,
   renderCodeWithStatus,
 } from './pass-code.mjs'
+import { encodeQrMatrix } from './qr.mjs'
 import { encodePdf417Matrix, setPdf417TablesFromSource } from './pdf417.mjs'
 import {
   isValidCalendarDate,
@@ -617,5 +619,75 @@ test('Wave D (D05): strict BCBP completeness rejects truncated strings and PDF t
       localized.add(val)
     }
     assert.ok(localized.size >= 7, `Insufficient distinct translations for "${en}"`)
+  }
+})
+
+// =========================================================================
+// Wave D — D04 (P1): Full QR V1..V40 without 213B cap, NO silent format
+// substitution, honest gate-compatibility warning & 10-language notices
+// =========================================================================
+
+test('Wave D (D04): native encodeQrMatrix handles 214..2331 bytes without ZXing and renderCodeWithStatus NEVER silently substitutes another format', async () => {
+  const prevZxing = globalThis.ZXing
+  globalThis.ZXing = ZXing
+  try {
+    // 1. Native qr.mjs encodeQrMatrix handles 214, 520, 577, 614 bytes directly & decodes verbatim
+    for (const len of [213, 214, 519, 520, 521, 577, 614]) {
+      const alpha = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789/ '
+      let s = 'M1IVANOV/IVAN         EABC123 JFKISTTK 0002 365Y014A0023 100'
+      let x = (len * 2654435761) >>> 0
+      while (s.length < len - 2) {
+        x = (Math.imul(x, 1664525) + 1013904223) >>> 0
+        s += alpha[(x >>> 16) % alpha.length]
+      }
+      const payload = (s + '  ').slice(0, len)
+      const qr = encodeQrMatrix(payload)
+      assert.ok(qr, `Native encodeQrMatrix returned null at ${len} bytes`)
+      assert.equal(decodeSquareMatrix(qr.modules, ZXing.QRCodeReader), payload, `Native QR mismatch at ${len} bytes`)
+    }
+
+    // 2. When Aztec cannot encode a Cyrillic payload, renderCodeWithStatus MUST NOT silently return QR!
+    const cyrillicPayload = 'БОРДИНГ-ТАЛОН-ИВАНОВ-123456'
+    const azRes = await renderCodeWithStatus(cyrillicPayload, 'aztec', 220)
+    assert.equal(azRes.svg, null, 'Must never silently substitute QR under Aztec request')
+    assert.equal(azRes.actualFormat, null)
+    assert.equal(azRes.requestedFormat, 'aztec')
+    assert.equal(azRes.fallbackUsed, false)
+    assert.equal(azRes.unsupported, true)
+    assert.ok(azRes.availableAlternatives.includes('qr'), 'Should report qr as manual alternative')
+
+    // 3. Explicit 10-language notices for format unavailability, format mismatch gate warning, and original payload controls
+    for (const lang of ALL_10_LOCALES) {
+      const unavail = codeRenderNotice(azRes, lang)
+      assert.ok(unavail.includes('Aztec'), `Missing format name in unavailable notice for ${lang}`)
+      assert.ok(!unavail.includes('%1$s'), `Unexpanded placeholder in unavailable notice for ${lang}`)
+
+      const mismatch = formatMismatchNotice('qr', 'pdf417', lang)
+      assert.ok(mismatch.includes('QR') && mismatch.includes('PDF417'), `Missing formats in mismatch notice for ${lang}`)
+      assert.ok(!mismatch.includes('%1$s') && !mismatch.includes('%2$s'), `Unexpanded placeholders in mismatch notice for ${lang}`)
+      assert.equal(formatMismatchNotice('pdf417', 'PKBarcodeFormatPDF417', lang), '', 'Same canonical format must not warn')
+    }
+
+    const pr105Pairs = [
+      ['Показать оригинал кода', 'Show original payload'],
+      ['Скрыть оригинал кода', 'Hide original payload'],
+      ['Скопировать оригинал', 'Copy original'],
+      ['Скопировано', 'Copied'],
+      ['Формат недоступен для этого кода', 'Format unavailable for this payload'],
+      ['Попробовать %1$s', 'Try %1$s'],
+    ]
+    for (const [ru, en] of pr105Pairs) {
+      const seen = new Set()
+      for (const lang of ALL_10_LOCALES) {
+        const val = tr(ru, en, lang)
+        assert.ok(val && val.length >= 4, `Empty translation for "${en}" in ${lang}`)
+        if (lang !== 'en') assert.notEqual(val, en, `Untranslated English fallback for "${en}" in ${lang}`)
+        if (lang !== 'ru') assert.notEqual(val, ru, `Untranslated Russian fallback for "${en}" in ${lang}`)
+        seen.add(val)
+      }
+      assert.ok(seen.size >= 5, `Insufficient distinct translations for "${en}"`)
+    }
+  } finally {
+    globalThis.ZXing = prevZxing
   }
 })
