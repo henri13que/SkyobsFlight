@@ -1,7 +1,7 @@
 import {feedOn,trackRequest,aeroStatusDue,guideCopy} from './feed-settings.mjs'
 import {uiFormat} from './i18n.mjs'
 import {calendarDate,cityLabel,intlLocale} from './i18n.mjs'
-import {flightBrandCode,flightBrandName,airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate,listActiveStreams,inspectStreamLink} from './agent.mjs'
+import {flightBrandCode,flightBrandName,airlineBrand,createCarrierLogo,dashboard,agentDialog,syncPublication,forClient,showTracking,hasActiveStream,pushStreamUpdate,listActiveStreams,inspectStreamLink,findRowForStream} from './agent.mjs'
 document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-dialog]');if(b)b.closest('dialog')?.close()})
 // Native Telegram Mini App integration (safe no-op outside Telegram WebView).
 ;(function initTgMiniApp(){
@@ -860,7 +860,11 @@ function show(row,passes=[]){
     },'')
     if(canPublish&&hasActiveStream(row))btnTo(gPrimary,tr('Передать изменения','Send changes'),async()=>{
       const state=await pushStreamUpdate(clientRow(row),catalog,rows.map(clientRow))
-      notice(state==='sent'?tr('Данные переданы клиенту.','Data sent to the client.'):state==='same'?tr('У клиента уже актуальные данные.','The client already has the latest data.'):tr('Не удалось передать изменения.','Could not send the changes.'))
+      notice(state==='sent'?tr('Данные переданы клиенту.','Data sent to the client.')
+        :state==='sent_partial'?tr('Изменения переданы, но расписание другого участка изменилось — перевыпустите ссылку.',"Changes sent, but another leg's schedule changed — reissue the link.")
+        :state==='same'?tr('У клиента уже актуальные данные.','The client already has the latest data.')
+        :state==='mismatch'?tr('Расписание или маршрут изменились — данные не отправлены. Перевыпустите ссылку.','The schedule or route has changed — data was not sent. Reissue the link.')
+        :tr('Не удалось передать изменения.','Could not send the changes.'))
     },'tonal')
   }
   if(!viewKey){
@@ -1157,7 +1161,7 @@ function render(){
           livePills.append(op)
         }).catch(()=>{})
       }
-      const matchedRow=rows.find(r=>('skyobs-stream-1/'+[r.number,r.from,r.to,r.departure].join('/'))===key)
+      const matchedRow=findRowForStream(rows,key,saved)
       const acts=document.createElement('div');acts.className='actions'
       if(primaryToken){
         const url=publicBase+'/track#'+primaryToken
@@ -1176,7 +1180,11 @@ function render(){
           pushBtn.disabled=true
           try{
             const state=await pushStreamUpdate(clientRow(matchedRow),catalog,rows.map(clientRow))
-            notice(state==='sent'?tr('Данные переданы клиенту.','Data sent to the client.'):state==='same'?tr('У клиента уже актуальные данные.','The client already has the latest data.'):tr('Не удалось передать изменения.','Could not send the changes.'))
+            notice(state==='sent'?tr('Данные переданы клиенту.','Data sent to the client.')
+              :state==='sent_partial'?tr('Изменения переданы, но расписание другого участка изменилось — перевыпустите ссылку.',"Changes sent, but another leg's schedule changed — reissue the link.")
+              :state==='same'?tr('У клиента уже актуальные данные.','The client already has the latest data.')
+              :state==='mismatch'?tr('Расписание или маршрут изменились — данные не отправлены. Перевыпустите ссылку.','The schedule or route has changed — data was not sent. Reissue the link.')
+              :tr('Не удалось передать изменения.','Could not send the changes.'))
           }finally{pushBtn.disabled=false}
         }
         acts.append(pushBtn)

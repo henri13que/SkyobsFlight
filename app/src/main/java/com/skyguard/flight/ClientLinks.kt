@@ -178,9 +178,52 @@ internal fun TrackedFlight.clientFields(now:Long, all: Collection<TrackedFlight>
 }
 
 private const val base="https://skyobs.fly"
-internal data class Stream(val owner:String,val identity:String,val signature:String,val links:List<String>,
-    val revision:Int,val expires:Long,val published:Long,val previous:String,val following:List<String>?=null,
-    val boardingBoost:Boolean=false)
+private const val AGENT_DAY_MS = 86_400_000L
+private const val LINK_MAX_MS = 31L * AGENT_DAY_MS
+private const val LINK_MAX_DELAY_MS = 7L * AGENT_DAY_MS
+
+internal enum class ClientPublishStatus {
+    SENT,
+    SENT_WITH_STALE_LEG,
+    UP_TO_DATE,
+    SCHEDULE_OR_ROUTE_CHANGED,
+    MISSING_LEG,
+}
+
+internal data class ClientRouteBuild(
+    val card: Map<String, Any?>?,
+    val status: ClientPublishStatus? = null,
+    val staleLegCount: Int = 0,
+    val shiftedLegLabels: List<String> = emptyList(),
+    val missingLegLabels: List<String> = emptyList(),
+)
+
+/** Matches server agent-api.mjs linkExpiry(last, now) down to the exact millisecond. */
+internal fun previewLinkExpiry(last: TrackedFlight, now: Long = System.currentTimeMillis()): Long {
+    val depPlan = last.departure?.scheduledInstant?.toEpochMilli() ?: return now + AGENT_DAY_MS
+    val arrPlan = last.arrival?.scheduledInstant?.toEpochMilli() ?: return now + AGENT_DAY_MS
+    val departs = last.departure.actualInstant?.toEpochMilli()
+        ?: last.departure.revisedInstant?.toEpochMilli()
+        ?: depPlan
+    val arrActual = last.arrival.actualInstant?.toEpochMilli()
+    val arrEst = last.arrival.revisedInstant?.toEpochMilli() ?: arrPlan
+    val expArr = arrActual ?: maxOf(arrEst, departs + (arrPlan - depPlan))
+    return minOf(now + LINK_MAX_MS, arrPlan + LINK_MAX_DELAY_MS, expArr + AGENT_DAY_MS)
+}
+
+internal data class Stream(
+    val owner: String,
+    val identity: String,
+    val signature: String,
+    val links: List<String>,
+    val revision: Int,
+    val expires: Long,
+    val published: Long,
+    val previous: String,
+    val following: List<String>? = null,
+    val boardingBoost: Boolean = false,
+    val followingIds: List<String>? = null,
+)
 private val streamGson=Gson()
 private val secretPattern=Regex("[a-f0-9]{64}")
 /** Finds the access key in a pasted client link. */
@@ -204,7 +247,153 @@ internal suspend fun restoreClientLinks(c:Context,saved:Map<String,String?>?):Un
     validClientLinks(saved).filter { (id,s) -> id !in present && s.owner !in owners }.forEach { (id,s) -> ClientStreams.save(c,id,s) }
 }
 private fun token()=ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-private fun identity(f:TrackedFlight)=listOf(f.flightNumber,f.departure?.iata,f.arrival?.iata,f.departure?.scheduledInstant).joinToString("/")
+internal fun streamIdentity(f:TrackedFlight)=listOf(f.flightNumber,f.departure?.iata,f.arrival?.iata,f.departure?.scheduledInstant).joinToString("/")
+private fun identity(f:TrackedFlight)=streamIdentity(f)
+
+internal data class PublishReceipt(
+    val revision: Int,
+    val expires: Long,
+    val published: Long,
+)
+
+private fun normalizeJsonValue(v: Any?): Any? = when (v) {
+    is Double -> if (v.isFinite() && v == kotlin.math.floor(v) && v >= -9_007_199_254_740_991.0 && v <= 9_007_199_254_740_991.0) v.toLong() else v
+    is Map<*, *> -> v.entries.associate { (k, item) -> k.toString() to normalizeJsonValue(item) }
+    is List<*> -> v.map(::normalizeJsonValue)
+    else -> v
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun parsePreviousLegs(previousJson: String): List<Map<String, Any?>> {
+    val parsed = runCatching { streamGson.fromJson(previousJson, Map::class.java) as? Map<String, Any?> }.getOrNull()
+        ?: return emptyList()
+    val rawLegs = parsed["legs"] as? List<*> ?: return emptyList()
+    return rawLegs.mapNotNull { item ->
+        (item as? Map<*, *>)?.entries?.associate { (k, v) -> k.toString() to normalizeJsonValue(v) }
+    }
+}
+
+private fun isPreviousLegFinished(leg: Map<String, Any?>, now: Long): Boolean {
+    val arrActual = (leg["arrActual"] as? Number)?.toLong()
+    if (arrActual != null && arrActual > 0L) return true
+    val arrPlan = (leg["arrival"] as? Number)?.toLong()
+    return arrPlan != null && arrPlan < now
+}
+
+internal fun buildClientRoute(
+    root: TrackedFlight,
+    stream: Stream,
+    all: Collection<TrackedFlight>,
+    now: Long = System.currentTimeMillis(),
+): ClientRouteBuild {
+    if (identity(root) != stream.identity) {
+        return ClientRouteBuild(
+            card = null,
+            status = ClientPublishStatus.SCHEDULE_OR_ROUTE_CHANGED,
+            shiftedLegLabels = listOf(root.flightNumber),
+        )
+    }
+    val baseCard = root.clientFields(now, all)
+    val following = stream.following.orEmpty()
+    if (following.isEmpty()) {
+        return ClientRouteBuild(card = baseCard)
+    }
+    val prevLegs = parsePreviousLegs(stream.previous)
+    val followingIds = stream.followingIds.orEmpty()
+    val shiftedLabels = mutableListOf<String>()
+    val missingLabels = mutableListOf<String>()
+    var staleCount = 0
+    val legsOut = mutableListOf<Map<String, Any?>>()
+    following.forEachIndexed { index, expectedKey ->
+        val live = all.firstOrNull { identity(it) == expectedKey }
+        if (live != null) {
+            legsOut += live.clientFields(now, all)
+            return@forEachIndexed
+        }
+        val expectedId = followingIds.getOrNull(index)
+        val shifted = expectedId?.let { id -> all.firstOrNull { it.id == id } }
+        val prevLeg = prevLegs.getOrNull(index)
+        if (shifted != null) {
+            shiftedLabels += shifted.flightNumber
+            if (prevLeg == null) {
+                return ClientRouteBuild(
+                    card = null,
+                    status = ClientPublishStatus.SCHEDULE_OR_ROUTE_CHANGED,
+                    shiftedLegLabels = shiftedLabels,
+                )
+            }
+            legsOut += prevLeg + ("staleBinding" to true)
+            staleCount++
+        } else if (prevLeg != null) {
+            if (isPreviousLegFinished(prevLeg, now)) {
+                legsOut += prevLeg
+            } else {
+                missingLabels += (prevLeg["number"]?.toString() ?: expectedKey.substringBefore("/"))
+                legsOut += prevLeg + ("staleBinding" to true)
+                staleCount++
+            }
+        } else {
+            missingLabels += expectedKey.substringBefore("/")
+            return ClientRouteBuild(
+                card = null,
+                status = ClientPublishStatus.MISSING_LEG,
+                missingLegLabels = missingLabels,
+            )
+        }
+    }
+    return ClientRouteBuild(
+        card = baseCard + ("legs" to legsOut),
+        staleLegCount = staleCount,
+        shiftedLegLabels = shiftedLabels,
+        missingLegLabels = missingLabels,
+    )
+}
+
+internal fun evaluateClientPublish(
+    root: TrackedFlight,
+    stream: Stream,
+    all: Collection<TrackedFlight>,
+    clickedFlight: TrackedFlight = root,
+    now: Long = System.currentTimeMillis(),
+    sendPublish: (card: Map<String, Any?>, revision: Int) -> PublishReceipt,
+): Pair<ClientPublishStatus, Pair<PublishReceipt, String>?> {
+    if (clickedFlight.id != root.id && identity(clickedFlight) !in stream.following.orEmpty()) {
+        return ClientPublishStatus.SCHEDULE_OR_ROUTE_CHANGED to null
+    }
+    val built = buildClientRoute(root, stream, all, now)
+    if (built.status != null || built.card == null) {
+        return (built.status ?: ClientPublishStatus.MISSING_LEG) to null
+    }
+    val value = streamGson.toJson(built.card)
+    if (value == stream.previous) {
+        return when {
+            built.shiftedLegLabels.isNotEmpty() -> ClientPublishStatus.SCHEDULE_OR_ROUTE_CHANGED to null
+            built.missingLegLabels.isNotEmpty() -> ClientPublishStatus.MISSING_LEG to null
+            else -> ClientPublishStatus.UP_TO_DATE to null
+        }
+    }
+    val response = sendPublish(built.card, stream.revision)
+    val status = if (built.staleLegCount > 0) ClientPublishStatus.SENT_WITH_STALE_LEG else ClientPublishStatus.SENT
+    return status to (response to value)
+}
+
+internal fun clientPublishMessage(status: ClientPublishStatus): String = when (status) {
+    ClientPublishStatus.SENT -> tr("Данные переданы клиенту", "Data sent to the client")
+    ClientPublishStatus.SENT_WITH_STALE_LEG -> tr(
+        "Изменения переданы, но расписание другого участка изменилось — перевыпустите ссылку.",
+        "Changes sent, but another leg's schedule changed — reissue the link.",
+    )
+    ClientPublishStatus.UP_TO_DATE -> tr("У клиента уже актуальные данные", "The client already has the latest data")
+    ClientPublishStatus.SCHEDULE_OR_ROUTE_CHANGED -> tr(
+        "Расписание или маршрут изменились — данные не отправлены. Отзовите и создайте ссылку заново.",
+        "The schedule or route has changed — data was not sent. Revoke and create the link again.",
+    )
+    ClientPublishStatus.MISSING_LEG -> tr(
+        "Участок недоступен. Проверьте маршрут и создайте ссылку заново.",
+        "This leg is unavailable. Check the route and create the link again.",
+    )
+}
+
 // A personal SkyLink account must not be used to power a client feed.
 internal fun hasSkyLinkClientStream(context: Context, flight: TrackedFlight) =
     runCatching { ClientStreams.findForFlight(context, flight) != null }.getOrDefault(true)
@@ -224,7 +413,9 @@ private object ClientStreams {
         get(c,f.id)?.takeIf { it.expires>now }?.let { return f.id to it }
         val key=identity(f)
         return prefs(c).all.keys.firstNotNullOfOrNull { id ->
-            get(c,id)?.takeIf { it.expires>now && (it.identity==key || key in it.following.orEmpty()) }?.let { id to it }
+            get(c,id)?.takeIf {
+                it.expires>now && (it.identity==key || key in it.following.orEmpty() || f.id in it.followingIds.orEmpty())
+            }?.let { id to it }
         }
     }
     fun save(c:Context,id:String,s:Stream?) {
@@ -253,19 +444,47 @@ private object ClientStreams {
             leg.clientFields(now, all)
         })
     }
-    fun publish(c:Context,f:TrackedFlight,s:Stream,all:Collection<TrackedFlight>,storeKey:String=f.id):Boolean {
-        if(identity(f)!=s.identity)return false
-        val card=route(f,s.following.orEmpty(),all)
-        val value=gson.toJson(card)
-        if(value==s.previous)return false
-        val response=try { send("publish",s.owner,card=card,revision=s.revision) }
-        catch (e:RevisionChanged) {
-            // The server may have committed a previous request before a network interruption.
-            send("publish",s.owner,card=card,revision=e.latest)
+    fun publish(
+        c: Context,
+        f: TrackedFlight,
+        s: Stream,
+        all: Collection<TrackedFlight>,
+        storeKey: String = f.id,
+        clickedFlight: TrackedFlight = f,
+    ): ClientPublishStatus {
+        val (status, result) = evaluateClientPublish(
+            root = f,
+            stream = s,
+            all = all,
+            clickedFlight = clickedFlight,
+            sendPublish = { card, rev ->
+                val raw = try {
+                    send("publish", s.owner, card = card, revision = rev)
+                } catch (e: RevisionChanged) {
+                    // The server may have committed a previous request before a network interruption.
+                    send("publish", s.owner, card = card, revision = e.latest)
+                }
+                PublishReceipt(
+                    revision = raw.getInt("revision"),
+                    expires = raw.getLong("expires"),
+                    published = raw.getLong("published"),
+                )
+            },
+        )
+        if (result != null) {
+            val (response, value) = result
+            save(
+                c,
+                storeKey,
+                s.copy(
+                    revision = response.revision,
+                    expires = response.expires,
+                    published = response.published,
+                    previous = value,
+                ),
+            )
         }
-        save(c,storeKey,s.copy(revision=response.getInt("revision"),expires=response.getLong("expires"),
-            published=response.getLong("published"),previous=value))
-        return true
+        return status
     }
 }
 
@@ -511,7 +730,7 @@ internal fun ClientLinks(
         busy=true
         scope.launch {
             try {
-                var pushed:Boolean?=null
+                var publishStatus: ClientPublishStatus? = null
                 found=withContext(Dispatchers.IO) {
                     ClientStreams.lock.withLock {
                         val existing=ClientStreams.findForFlight(c,f)
@@ -525,7 +744,7 @@ internal fun ClientLinks(
                             val repo=SkyGuardRepository(c)
                             val all=repo.getSavedFlights()+repo.getArchivedFlights()
                             val root=all.firstOrNull { it.id==sKey || identity(it)==s.identity } ?: throw java.io.IOException("missing")
-                            pushed=ClientStreams.publish(c,root,s,all,sKey)
+                            publishStatus=ClientStreams.publish(c,root,s,all,sKey,clickedFlight=f)
                         }
                         else if(remove==null && !update){
                             val link=token()
@@ -536,10 +755,11 @@ internal fun ClientLinks(
                                     throw java.io.IOException("overlap")
                                 }
                                 val following=ordered.map(::identity)
+                                val followingIds=ordered.map { it.id }
                                 val fields=ClientStreams.route(f,following,choices)
                                 val response=ClientStreams.send("create",owner,link,fields,signature=name,code=code.trim(),boardingBoost=boardingBoost)
                                 Stream(owner,identity(f),name,listOf(link),1,response.getLong("expires"),
-                                    response.getLong("published"),ClientStreams.gson.toJson(fields),following,boardingBoost)
+                                    response.getLong("published"),ClientStreams.gson.toJson(fields),following,boardingBoost,followingIds)
                             }else{
                                 require(identity(f)==s.identity || identity(f) in s.following.orEmpty())
                                 ClientStreams.send("add",s.owner,link)
@@ -553,8 +773,7 @@ internal fun ClientLinks(
                 code=""
                 msg=when{
                     remove!=null->tr("Доступ отозван", "Access revoked")
-                    update && pushed==true->tr("Данные переданы клиенту", "Data sent to the client")
-                    update && pushed==false->tr("У клиента уже актуальные данные", "The client already has the latest data")
+                    update && publishStatus!=null->clientPublishMessage(publishStatus!!)
                     else->tr("Сохранено", "Saved")
                 }
             }catch(e:CancellationException){throw e}
@@ -754,6 +973,15 @@ internal fun ClientLinks(
                             onClick={runBoost()},
                             modifier=Modifier.fillMaxWidth(),
                         ){Text(stringResource(R.string.agent_boost_data),fontWeight=FontWeight.SemiBold)}
+                        val previewLastLeg = choices.filter { identity(it) in selected }.lastOrNull() ?: f
+                        Text(
+                            tr("Доступ до %1\$s", "Available until %1\$s").format(
+                                java.util.Locale.ROOT,
+                                date(previewLinkExpiry(previewLastLeg)),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SkyTheme.colors.muted,
+                        )
                         Button(
                             enabled=!busy&&consent&&code.isNotBlank(),
                             shape=androidx.compose.material3.MaterialTheme.shapes.small,
@@ -1145,13 +1373,12 @@ internal fun ClientLinksHubCard(
                             feedback = ""
                             scope.launch {
                                 try {
-                                    val pushed = withContext(Dispatchers.IO) {
+                                    val status = withContext(Dispatchers.IO) {
                                         ClientStreams.lock.withLock {
                                             ClientStreams.publish(c, matchedFlight, stream, allFlights, streamId)
                                         }
                                     }
-                                    feedback = if (pushed) tr("Данные переданы клиенту", "Data sent to the client")
-                                    else tr("У клиента уже актуальные данные", "The client already has the latest data")
+                                    feedback = clientPublishMessage(status)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (_: Exception) {

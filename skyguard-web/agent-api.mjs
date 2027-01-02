@@ -198,6 +198,7 @@ export function publicFlight(raw,now){
   if(out.signal&&raw.airborne===true)out.airborne=true
   if(out.signal&&raw.approx===true)out.approx=true
   if(out.signal&&Number.isFinite(raw.heading)&&raw.heading>=0&&raw.heading<360)out.heading=raw.heading
+  if(raw.staleBinding===true)out.staleBinding=true
   if(out.registration&&/^https:\/\/(?:cdn\.planespotters\.net|t\.planespotters\.net|airport-data\.com|thumb\.wikimedia\.org|upload\.wikimedia\.org)\/[A-Za-z0-9._/%(),:-]+$/i.test(raw.photo)&&/^https:\/\/(?:www\.planespotters\.net|airport-data\.com|commons\.wikimedia\.org)\/[A-Za-z0-9._/%(),:-]+$/i.test(raw.photoPage)&&typeof raw.credit==='string'&&raw.credit.trim()){
     out.photo=raw.photo;out.photoPage=raw.photoPage;out.credit=raw.credit.trim().slice(0,90)
     if(typeof raw.license==='string'&&raw.license.trim())out.license=raw.license.trim().slice(0,40)
@@ -238,7 +239,17 @@ export async function agentGateway(request,env,now=Date.now()){
         }
         return reply(200,{url:'https://t.me/'+env.BOT_USERNAME.trim()+'?start='+ticket,command:'/start '+ticket})
       }
-      if(x.open===true)await sql('INSERT INTO notes(viewer,opens) VALUES(?,1) ON CONFLICT(viewer) DO UPDATE SET opens=opens+1',token).run()
+      if(x.open===true){
+        const openId=typeof x.openId==='string'&&/^[a-f0-9]{16,32}$/.test(x.openId)?x.openId:null
+        if(openId){
+          const claim=await sql('INSERT OR IGNORE INTO open_seen(viewer,open_id,at) VALUES(?,?,?)',token,openId,now).run()
+          if(Number(claim?.meta?.changes??claim?.changes??0)>0){
+            await sql('INSERT INTO notes(viewer,opens) VALUES(?,1) ON CONFLICT(viewer) DO UPDATE SET opens=opens+1',token).run()
+          }
+        }else{
+          await sql('INSERT INTO notes(viewer,opens) VALUES(?,1) ON CONFLICT(viewer) DO UPDATE SET opens=opens+1',token).run()
+        }
+      }
       if(x.revision===row.revision&&(x.edited||0)===row.edited)return reply(200,{same:true,expires:row.expires})
       return reply(200,{...row,telegram:botReady(env),whatsapp:whatsappReady(env),card:JSON.parse(row.card)})
     }
@@ -335,6 +346,7 @@ export async function agentGateway(request,env,now=Date.now()){
       const boost=x.boardingBoost===false?0:1
       await db.batch([sql('DELETE FROM streams WHERE expires<=?',now),
         sql('DELETE FROM favt_sent WHERE sent_at<?',now-LINK_MAX_MS),
+        sql('DELETE FROM open_seen WHERE at<?',now-agentDay),
         sql('INSERT INTO streams(id,identity,signature,card,revision,expires,published,boarding_boost) VALUES (?,?,?,?,1,?,?,?)',owner,identity,name,JSON.stringify(card),expires,now,boost),
         sql('INSERT INTO viewers VALUES (?,?)',token,owner)])
       return reply(200,{expires,revision:1,published:now,boardingBoost:Boolean(boost)})
@@ -385,7 +397,8 @@ async function viewerSchema(db){
     db.prepare('CREATE TABLE IF NOT EXISTS favt_sent(stream TEXT,airport TEXT,fingerprint TEXT,sent_at INTEGER,PRIMARY KEY(stream,airport,fingerprint))'),
     db.prepare('CREATE TABLE IF NOT EXISTS pre5_sent(stream TEXT,leg_idx INTEGER,sent_at INTEGER,PRIMARY KEY(stream,leg_idx))'),
     db.prepare('CREATE TABLE IF NOT EXISTS auto_poll(stream TEXT,leg_idx INTEGER,last_poll INTEGER DEFAULT 0,last_err INTEGER DEFAULT 0,polls INTEGER DEFAULT 0,vf_polls INTEGER DEFAULT 0,PRIMARY KEY(stream,leg_idx))'),
-    db.prepare('CREATE TABLE IF NOT EXISTS auto_poll_quota(day TEXT PRIMARY KEY,count INTEGER DEFAULT 0)')])
+    db.prepare('CREATE TABLE IF NOT EXISTS auto_poll_quota(day TEXT PRIMARY KEY,count INTEGER DEFAULT 0)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS open_seen(viewer TEXT REFERENCES viewers(id) ON DELETE CASCADE,open_id TEXT,at INTEGER,PRIMARY KEY(viewer,open_id))')])
   // Upgrade existing D1 databases created before these columns existed.
   for(const column of ['link_enc','ticket_lang','lang','wa_phone'])await Promise.resolve().then(()=>db.prepare('ALTER TABLE notes ADD COLUMN '+column+' TEXT').run()).catch(()=>{})
   await Promise.resolve().then(()=>db.prepare('ALTER TABLE notes ADD COLUMN live_msg_id INTEGER').run()).catch(()=>{})

@@ -1514,5 +1514,15 @@
   "Your own OpenSky access is needed": "Potreban je vlastiti pristup za OpenSky",
   "Your profile lists a suitable visa. Double-check its validity, the number of entries and the passport type.": "U vašem profilu navedena je odgovarajuća viza. Svakako provjerite njezinu valjanost, broj ulazaka i vrstu putovnice.",
   "Your profile lists a suitable visa. Double-check its validity, the number of entries and whether it must have been used before.": "U vašem profilu navedena je odgovarajuća viza. Svakako provjerite njezinu valjanost, broj ulazaka i mora li već biti korištena.",
-  "YYYY-MM-DD": "GGGG-MM-DD"
+  "YYYY-MM-DD": "GGGG-MM-DD",
+  "Showing last known data — this leg's schedule may have changed; confirm with the airline or agent.": "Prikazani su posljednji poznati podaci — raspored ovog dijela leta možda se promijenio; provjerite kod prijevoznika ili agenta.",
+  "The schedule or route has changed — data was not sent. Reissue the link.": "Raspored ili ruta su se promijenili — podaci nisu poslani. Ponovno izdajte poveznicu.",
+  "The schedule or route has changed — data was not sent. Revoke and create the link again.": "Raspored ili ruta su se promijenili — podaci nisu poslani. Opozovite i ponovno izradite poveznicu.",
+  "Changes sent, but another leg's schedule changed — reissue the link.": "Promjene su poslane, ali se raspored drugog dijela leta promijenio — ponovno izdajte poveznicu.",
+  "Leg schedule changed: %1$s. The old link cannot send the new schedule — reissue it and revoke the old one.": "Raspored dijela leta je promijenjen: %1$s. Stara poveznica ne može poslati novi raspored — izdajte novu i opozovite staru.",
+  "Leg not found in your flight list: %1$s. Check the route or reissue the link.": "Dio leta nije pronađen na popisu letova: %1$s. Provjerite rutu ili ponovno izdajte poveznicu.",
+  "Reissue link (revoke old)": "Ponovno izdaj poveznicu (opozovi staru)",
+  "Reissue link with updated schedule": "Ponovno izdavanje poveznice s novim rasporedom",
+  "A new link has been created and the old links were revoked.": "Nova poveznica je izrađena, a stare su opozvane.",
+  "Available until %1$s": "Dostupno do %1$s"
 }

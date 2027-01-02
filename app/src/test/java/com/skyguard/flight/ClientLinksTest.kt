@@ -1,8 +1,12 @@
 package com.skyguard.flight
 
+import com.google.gson.Gson
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClientLinksTest {
@@ -150,5 +154,177 @@ class ClientLinksTest {
         assertEquals("AF187", attached?.get("inboundNumber"))
         assertEquals("rain", attached?.get("arrivalTip"))
         assertFalse(fields.containsKey("pnr"))
+    }
+
+    @Test
+    fun c05RootScheduleShiftWithSameIdNeverReportsUpToDateWhileForecastDelaySends() {
+        val gson = Gson()
+        val leg1 = baseFlight()
+        val prevCard = leg1.clientFields(now, listOf(leg1))
+        val stream = Stream(
+            owner = "a".repeat(64),
+            identity = streamIdentity(leg1),
+            signature = "Agent",
+            links = listOf("b".repeat(64)),
+            revision = 1,
+            expires = now + 86_400_000L,
+            published = now - 60_000L,
+            previous = gson.toJson(prevCard),
+        )
+
+        // 1) Identical card -> truly UP_TO_DATE, 0 network calls
+        var calls = 0
+        val (upStatus, upRes) = evaluateClientPublish(leg1, stream, listOf(leg1), now = now) { _, _ ->
+            calls++
+            PublishReceipt(2, stream.expires, now)
+        }
+        assertEquals(ClientPublishStatus.UP_TO_DATE, upStatus)
+        assertNull(upRes)
+        assertEquals(0, calls)
+
+        // 2) Same flight id, scheduledInstant shifted +15 min -> SCHEDULE_OR_ROUTE_CHANGED (NEVER UP_TO_DATE!)
+        val shiftedRoot = leg1.copy(
+            departure = leg1.departure!!.copy(scheduledUtc = "2026-10-09T12:15:00Z", gate = "E45"),
+        )
+        assertEquals(leg1.id, shiftedRoot.id)
+        val (shiftStatus, shiftRes) = evaluateClientPublish(shiftedRoot, stream, listOf(shiftedRoot), now = now) { _, _ ->
+            calls++
+            PublishReceipt(2, stream.expires, now)
+        }
+        assertEquals(ClientPublishStatus.SCHEDULE_OR_ROUTE_CHANGED, shiftStatus)
+        assertNull(shiftRes)
+        assertEquals(0, calls)
+
+        // 3) Same flight id, only revisedInstant (depEstimate) shifted +40 min -> SENT normally
+        val delayedForecast = leg1.copy(
+            departure = leg1.departure!!.copy(revisedUtc = "2026-10-09T12:40:00Z"),
+        )
+        val (delayStatus, delayRes) = evaluateClientPublish(delayedForecast, stream, listOf(delayedForecast), now = now) { _, rev ->
+            calls++
+            assertEquals(1, rev)
+            PublishReceipt(2, stream.expires + 40 * 60_000L, now)
+        }
+        assertEquals(ClientPublishStatus.SENT, delayStatus)
+        assertEquals(1, calls)
+        assertEquals(2, delayRes?.first?.revision)
+    }
+
+    @Test
+    fun c05MultiLegScheduleShiftBlocksShiftedLegAndFlagsStaleBindingOnUrgentRootUpdate() {
+        val gson = Gson()
+        val leg1 = baseFlight()
+        val leg2 = TrackedFlight(
+            id = "f2",
+            flightNumber = "CX100",
+            departure = FlightEndpoint(
+                iata = "HKG",
+                timeZoneId = "Asia/Hong_Kong",
+                scheduledUtc = "2026-10-10T03:00:00Z",
+                gate = "D9",
+            ),
+            arrival = FlightEndpoint(
+                iata = "SYD",
+                timeZoneId = "Australia/Sydney",
+                scheduledUtc = "2026-10-10T12:00:00Z",
+            ),
+            status = FlightStatus.EXPECTED,
+            lastUpdated = now - 60_000L,
+        )
+        val prevCard = leg1.clientFields(now, listOf(leg1, leg2)) + ("legs" to listOf(leg2.clientFields(now, listOf(leg1, leg2))))
+        val stream = Stream(
+            owner = "a".repeat(64),
+            identity = streamIdentity(leg1),
+            signature = "Agent",
+            links = listOf("b".repeat(64)),
+            revision = 1,
+            expires = now + 2 * 86_400_000L,
+            published = now - 60_000L,
+            previous = gson.toJson(prevCard),
+            following = listOf(streamIdentity(leg2)),
+            followingIds = listOf(leg2.id),
+        )
+
+        // Leg 2 scheduled departure shifts +10m and gate changes D9 -> E1
+        val leg2Shifted = leg2.copy(
+            departure = leg2.departure!!.copy(scheduledUtc = "2026-10-10T03:10:00Z", gate = "E1"),
+        )
+        // Clicking Send from shifted leg 2 -> SCHEDULE_OR_ROUTE_CHANGED (0 network calls)
+        var calls = 0
+        val (s2, _) = evaluateClientPublish(leg1, stream, listOf(leg1, leg2Shifted), clickedFlight = leg2Shifted, now = now) { _, _ ->
+            calls++
+            PublishReceipt(2, stream.expires, now)
+        }
+        assertEquals(ClientPublishStatus.SCHEDULE_OR_ROUTE_CHANGED, s2)
+        assertEquals(0, calls)
+
+        // Urgent gate update on leg 1 (E42 -> E99) still sends while flagging leg 2 with staleBinding=true
+        val leg1Gate = leg1.copy(departure = leg1.departure!!.copy(gate = "E99"))
+        var sentCard: Map<String, Any?>? = null
+        val (s1, _) = evaluateClientPublish(leg1Gate, stream, listOf(leg1Gate, leg2Shifted), clickedFlight = leg1Gate, now = now) { card, _ ->
+            calls++
+            sentCard = card
+            PublishReceipt(2, stream.expires, now)
+        }
+        assertEquals(ClientPublishStatus.SENT_WITH_STALE_LEG, s1)
+        assertEquals(1, calls)
+        assertEquals("E99", sentCard?.get("gate"))
+        @Suppress("UNCHECKED_CAST")
+        val sentLegs = sentCard?.get("legs") as List<Map<String, Any?>>
+        assertEquals("D9", sentLegs[0]["gate"])
+        assertEquals(true, sentLegs[0]["staleBinding"])
+    }
+
+    @Test
+    fun c07PreviewLinkExpiryMatchesServerFormula() {
+        val depPlan = java.time.Instant.parse("2026-10-09T12:00:00Z").toEpochMilli()
+        val arrPlan = java.time.Instant.parse("2026-10-10T00:00:00Z").toEpochMilli()
+        val refNow = depPlan - 3 * 3_600_000L
+
+        // +120m departure delay without arrival estimate shifts expiry by +120m
+        val delayed = baseFlight().copy(
+            departure = baseFlight().departure!!.copy(revisedUtc = "2026-10-09T14:00:00Z"),
+        )
+        assertEquals(arrPlan + 120 * 60_000L + 86_400_000L, previewLinkExpiry(delayed, refNow))
+
+        // Actual arrival takes precedence
+        val landed = delayed.copy(
+            arrival = delayed.arrival!!.copy(actualUtc = "2026-10-10T00:30:00Z"),
+        )
+        assertEquals(arrPlan + 30 * 60_000L + 86_400_000L, previewLinkExpiry(landed, refNow))
+
+        // Delay beyond 7 days clamps to arrPlan + 7 days
+        val hugeDelay = baseFlight().copy(
+            departure = baseFlight().departure!!.copy(revisedUtc = "2026-10-20T12:00:00Z"),
+        )
+        assertEquals(arrPlan + 7L * 86_400_000L, previewLinkExpiry(hugeDelay, refNow))
+
+        // Far-future flight clamps to now + 31 days
+        val farNow = depPlan - 40L * 86_400_000L
+        assertEquals(farNow + 31L * 86_400_000L, previewLinkExpiry(baseFlight(), farNow))
+    }
+
+    @Test
+    fun c05ClientPublishMessagesLocalizedAcrossAll10Languages() {
+        val prevLocale = appLanguageLocale
+        val tags = listOf("ru", "en", "de", "es", "hr", "bs", "sr-Latn", "sr", "bs-ME", "sr-ME")
+        try {
+            for (status in ClientPublishStatus.values()) {
+                appLanguageLocale = Locale.forLanguageTag("en")
+                val enMsg = clientPublishMessage(status)
+                for (tag in tags) {
+                    appLanguageLocale = Locale.forLanguageTag(tag)
+                    val localized = clientPublishMessage(status)
+                    assertTrue("Empty message for $status/$tag", localized.isNotBlank())
+                    if (tag !in setOf("ru", "sr", "sr-ME")) {
+                        assertFalse("Cyrillic leaked in $status/$tag: $localized", Regex("[А-Яа-яЁё]").containsMatchIn(localized))
+                    }
+                    if (tag != "en") {
+                        assertNotEquals("EN fallback in $status/$tag", enMsg, localized)
+                    }
+                }
+            }
+        } finally {
+            appLanguageLocale = prevLocale
+        }
     }
 }
