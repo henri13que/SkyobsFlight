@@ -65,7 +65,7 @@ import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './mo
 import {identifyLegs,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
-import {isNativeIos,initIosNative,iosHaptic,iosShare,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission} from './ios-bridge.mjs'
+import {isNativeIos,initIosNative,iosHaptic,iosShare,canNativeShare,publicAppOrigin,publicAppUrl,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission} from './ios-bridge.mjs'
 import {STORAGE_KEYS,writeLocalItem,storageErrorMessage} from './storage-io.mjs'
 import {exportEncryptedWalletBackup,decodeAndPlanWalletBackup,openWalletRestorePreviewDialog,applyWalletBackupRestore,formatWalletExportSummary,formatWalletRestoreSummary} from './wallet-backup-flow.mjs'
 const $=s=>document.querySelector(s)
@@ -300,14 +300,14 @@ function preview(row){
   $('#copied').textContent=''
   const tg=fragment.has('tgWebAppData') && window.Telegram?.WebApp
   const telegram=standalone && tg && typeof tg.openTelegramLink==='function'
-  if(telegram)$('#summary').textContent=location.origin+'/\n'+text
+  if(telegram)$('#summary').textContent=publicAppUrl('/')+'\n'+text
   const send=$('#send')
-  send.hidden=!telegram && !navigator.share && !isNativeIos()
+  send.hidden=!telegram && !canNativeShare()
   send.textContent=telegram?tr('Выбрать чат…','Choose a chat…'):tr('Поделиться…','Share…')
   send.onclick=async()=>{
     try{
       if(telegram){
-        const query=new URLSearchParams({url:location.origin+'/',text})
+        const query=new URLSearchParams({url:publicAppUrl('/'),text})
         tg.openTelegramLink('https://t.me/share/url?'+query)
       }else{
         const shared=await iosShare({title:'SkyObs',text})
@@ -881,7 +881,7 @@ function show(row,passes=[]){
   if(viewKey){
     put('meta',tr('Создан ','Created ')+format(row.updated)+tr(' · доступ до ',' · available until ')+format(row.expires))
   }else if(!standalone && row.grant?.expires>Date.now()){
-    const url=location.origin+'/#flight='+row.grant.key
+    const url=publicAppUrl('/#flight='+row.grant.key)
     put('meta',tr('Снимок доступен до ','Snapshot available until ')+format(row.grant.expires)+tr('. Для правки отзовите ссылку.','. Revoke the link to edit.'))
     btnTo(gShare,tr('Копировать ссылку','Copy link'),async()=>{
       try{await navigator.clipboard.writeText(url);notice(tr('Ссылка скопирована.','Link copied.'))}
@@ -1106,7 +1106,7 @@ function render(){
       host.append(empty)
       return
     }
-    const publicBase=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)?'https://skyobs.fly':location.origin
+    const publicBase=publicAppOrigin()
     for(const {key,saved,card} of activeStreams){
       const item=document.createElement('article');item.className='clientHubCard'
       const legs=card?[card,...(Array.isArray(card.legs)?card.legs:[])]:[]
@@ -1152,9 +1152,9 @@ function render(){
         const cp=document.createElement('button');cp.type='button';cp.className='tonal miniBtn';cp.textContent=tr('Копировать','Copy')
         cp.onclick=async()=>{try{await navigator.clipboard.writeText(url);notice(tr('Ссылка скопирована.','Link copied.'))}catch{prompt(tr('Скопируйте ссылку','Copy the link'),url)}}
         acts.append(cp)
-        if(navigator.share){
+        if(canNativeShare()){
           const sh=document.createElement('button');sh.type='button';sh.className='quiet miniBtn';sh.textContent=tr('Поделиться','Share')
-          sh.onclick=()=>navigator.share({url}).catch(()=>{})
+          sh.onclick=()=>{iosShare({title:'SkyObs',url})}
           acts.append(sh)
         }
       }
@@ -1849,9 +1849,13 @@ function weatherText(row){
   if(dep?.until>now)parts.push(tr('Вылет · ','Departure · ')+weatherLabel(dep.text))
   return parts.length?parts.join('  |  '):''
 }
-function guest(row){
+async function guest(row){
   if(!confirm(tr('В ссылке будут номер, маршрут, время и терминал. Сайт показывает копию сутки. Данные можно прочитать из ссылки и позже, отозвать её нельзя. Продолжить?','The link will contain the number, route, times and terminal. The site shows the copy for 24 hours. The data can still be read from the link later, and the link cannot be revoked. Continue?')))return
-  const url=location.origin+'/#snapshot='+encodeURIComponent(btoa(JSON.stringify({...flight(row),updated:Date.now()})))
+  const url=publicAppUrl('/#snapshot='+encodeURIComponent(btoa(JSON.stringify({...flight(row),updated:Date.now()}))))
+  if(isNativeIos()&&canNativeShare()){
+    const shared=await iosShare({title:'SkyObs',url})
+    if(shared)return
+  }
   return navigator.clipboard?.writeText(url).then(()=>notice(tr('Ссылка для встречи скопирована.','Pickup link copied.'))).catch(()=>prompt(tr('Скопируйте ссылку','Copy the link'),url))||prompt(tr('Скопируйте ссылку','Copy the link'),url)
 }
 const finder=$('#finder'),file=$('#file'),selectProvider=$('#findProvider')

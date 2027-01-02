@@ -3,12 +3,12 @@ import {uiFormat} from './i18n.mjs'
 import {personalRequest,personalVersion,requestFor,validKey,endpointNames,MCP_CATALOG_GROUPS} from './personal-api.mjs'
 import {flight} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
-import {defaultTransportMode} from './ios-bridge.mjs'
+import {defaultTransportMode,isNativeIos,resolveTransportMode} from './ios-bridge.mjs'
 import {mirrorIosStorage} from './storage-io.mjs'
 
 export const providerLabels={skylink:'SkyLink',oag:'OAG Flight Info',rapid:'AeroDataBox',get yandex(){return tr('Яндекс Расписания','Yandex Schedules')},sky:'OpenSky',adsb:'ADSB.lol',variflight:'VariFlight API',variflight_mcp:'VariFlight MCP'}
 const viaLabel=mode=>mode==='direct'?tr('напрямую','directly'):tr('через SkyObs','via SkyObs')
-const session=()=>({key:'',mode:defaultTransportMode(),items:new Map(),last:null,calls:[],retry:0})
+const session=()=>({key:'',mode:resolveTransportMode(defaultTransportMode()),items:new Map(),last:null,calls:[],retry:0})
 const unavailable=(status,error)=>({status,error})
 const measured=(data,t)=>({...data,checkedAt:t})
 
@@ -45,6 +45,7 @@ function validateResult(provider,payload,args){
   }catch{return false}
 }
 async function requestGateway(provider,args,key,fetcher){
+  if(isNativeIos())return unavailable(503,'ios_direct_only')
   const headers={'Content-Type':'application/json'}
   if(key)headers.Authorization='Bearer '+key
   const ctrl=new AbortController()
@@ -242,12 +243,13 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
   function replace(provider,key,mode){
     const old=accounts.get(provider)
     if(!old||!['gateway','direct'].includes(mode)||key&&!validKey(provider,key))throw Error('credential')
-    if(old.key===key&&old.mode===mode)return
+    const effectiveMode=resolveTransportMode(mode)
+    if(old.key===key&&old.mode===effectiveMode)return
     const fresh=session()
     if(old.key===key){fresh.calls=old.calls;fresh.retry=old.retry}
     old.items.clear()
     if(provider==='variflight_mcp')insightMemo.clear()
-    accounts.set(provider,{...fresh,key,mode})
+    accounts.set(provider,{...fresh,key,mode:effectiveMode})
   }
   async function run(provider,args){
     const s=accounts.get(provider)
@@ -285,7 +287,8 @@ export function createPersonalClient(fetcher=fetch,clock=Date.now,budgetStore){
         return measured(!feedOn(provider)?unavailable(403,'disabled'):unavailable(409,'changed'),clock())
       }
       s.calls.push(t)
-      const send=()=>!trackRequest(provider)?unavailable(403,'disabled'):s.mode==='direct'?personalRequest(provider,reqArgs,s.key,fetcher):requestGateway(provider,reqArgs,s.key,fetcher)
+      const useDirect=isNativeIos()||s.mode==='direct'
+      const send=()=>!trackRequest(provider)?unavailable(403,'disabled'):useDirect?personalRequest(provider,reqArgs,s.key,fetcher):requestGateway(provider,reqArgs,s.key,fetcher)
       const raw=await (provider==='skylink'?countedSkyLink(send,clock,budgetStore):send())
       const value=measured(raw,clock())
       if(vfReserved&&(value.status===401||value.error==='disabled'||value.error==='local_limit')){
@@ -412,9 +415,12 @@ export function explain(provider,result,mode='gateway',lang=getWebLang()){
     changed:tr('Настройки изменились. Результат предыдущего запроса отброшен.','The settings changed. The previous result was discarded.'),
     gateway_network:tr('Нет связи с сайтом SkyObs. Проверьте интернет.','Cannot reach the SkyObs site. Check your internet connection.'),
     gateway_response:tr('Обработчик SkyObs не ответил в ожидаемом формате. Обновите страницу.','The SkyObs gateway replied in an unexpected format. Reload the page.'),
-    gateway_timeout:tr('Сайт не получил ответ вовремя. Проверьте соединение.','The site did not get a response in time. Check your connection.'),
-    network:mode==='direct'?uiFormat(tr('Браузер не смог прочитать ответ %1$s. Выберите «Через SkyObs» в «Мои API».','The browser could not read the response from %1$s. Choose the connection via SkyObs in My APIs.'),p):
-      uiFormat(tr('Сайт доступен, но подключиться к %1$s не удалось.','The site is available, but it could not connect to %1$s.'),p),
+    gateway_timeout:tr('Сайт не получил ответ вовремя. Проверьте соединение.','The site did not get a response in time. Check your connection.',lang),
+    ios_direct_only:tr('На iPhone используется только прямое подключение к поставщику.','On iPhone, only direct connection to the provider is supported.',lang),
+    network:isNativeIos()
+      ?uiFormat(tr('Не удалось подключиться к %1$s. Проверьте интернет и ключ в «Мои API».','Could not connect to %1$s. Check your internet connection and key in My APIs.',lang),p)
+      :mode==='direct'?uiFormat(tr('Браузер не смог прочитать ответ %1$s. Выберите «Через SkyObs» в «Мои API».','The browser could not read the response from %1$s. Choose the connection via SkyObs in My APIs.',lang),p):
+      uiFormat(tr('Сайт доступен, но подключиться к %1$s не удалось.','The site is available, but it could not connect to %1$s.',lang),p),
     timeout:provider==='sky'?tr('OpenSky не ответил вовремя. В «Источник» выберите ADSB.lol, чтобы проверить этот HEX без токена.','OpenSky did not respond in time. Choose ADSB.lol as the source to check this hex code without a token.'):
       tr(p+' не ответил вовремя. Автоповтора нет.',p+' did not respond in time. There is no automatic retry.'),
     origin:tr('Этот домен не разрешён. Откройте skyobs.fly.','This domain is not allowed. Open skyobs.fly.'),

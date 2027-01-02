@@ -7,6 +7,7 @@ import {wall,instant,km,connectionDuration} from './routes.mjs'
 import {flight,readStored} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
 import {mirrorIosStorage} from './storage-io.mjs'
+import {canNativeShare,iosShare} from './ios-bridge.mjs'
 const route=r=>[r.day,r.from,r.to].join('/')
 const num=n=>n.replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
 export function same(a,b){
@@ -609,7 +610,7 @@ export function setupJournal(catalog,flights,save,zone){
         share.onclick=async()=>{
           const text=profile(selected,data).join('\n')
           try{
-            if(navigator.share)await navigator.share({text})
+            if(canNativeShare()){const shared=await iosShare({title:'SkyObs',text});if(!shared){await navigator.clipboard.writeText(text);status.textContent=tr('Сводка скопирована','Summary copied')}}
             else {await navigator.clipboard.writeText(text);status.textContent=tr('Сводка скопирована','Summary copied')}
           }catch(e){if(e.name!=='AbortError'){status.style.whiteSpace='pre-line';status.textContent=text}}
         }
