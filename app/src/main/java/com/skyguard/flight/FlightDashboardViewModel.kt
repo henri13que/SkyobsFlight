@@ -457,17 +457,24 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         foreground = visible
         monitorJob?.cancel()
         if (visible) {
-            viewModelScope.launch {
-                FlightLiveNotifications.sync(app, repo)
-            }
             monitorJob = viewModelScope.launch {
+                FlightLiveNotifications.sync(app, repo)
                 while (isActive && foreground) {
-                    val tab = _ui.value.tab
-                    if (tab == AppTab.AIRPORTS) refreshVisibleAirports()
-                    if (tab == AppTab.FLIGHTS || tab == AppTab.AIRPORTS) launch { refreshAirspace() }
-                    delay(if (_ui.value.flights.any { it.transitionWindow(System.currentTimeMillis()) }) 30_000L else 60_000L)
+                    val online = app.hasFlightInternet()
+                    val powerSave = runCatching {
+                        app.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
+                    }.getOrDefault(false)
+                    if (online) {
+                        val tab = _ui.value.tab
+                        if (tab == AppTab.AIRPORTS) refreshVisibleAirports()
+                        if (tab == AppTab.FLIGHTS || tab == AppTab.AIRPORTS) launch { refreshAirspace() }
+                    }
+                    val baseDelay = if (_ui.value.flights.any { it.transitionWindow(System.currentTimeMillis()) }) 30_000L else 60_000L
+                    delay(if (powerSave) baseDelay * 2 else baseDelay)
                     FlightLiveNotifications.sync(app, repo)
-                    refresh(force = false)
+                    if (app.hasFlightInternet() && _ui.value.flights.any { !it.isDemo }) {
+                        refresh(force = false)
+                    }
                 }
             }
         }
@@ -486,11 +493,20 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
         if (!foreground) return
         radarJob = viewModelScope.launch {
             while (isActive && foreground && liveMapFlightId == flightId) {
-                if (!_ui.value.isRefreshing) {
+                val now = System.currentTimeMillis()
+                val activeTarget = _ui.value.flights.firstOrNull { it.id == flightId }
+                if (activeTarget == null || activeTarget.status == FlightStatus.CANCELED || activeTarget.hasLandedAtDestination(now)) {
+                    break
+                }
+                if (!_ui.value.isRefreshing && app.hasFlightInternet()) {
                     val flights = repo.refreshRadarOnly(flightId)
                     _ui.update { it.copy(flights = sort(flights)) }
                 }
-                delay(if (_ui.value.flights.any { it.id == flightId && it.transitionWindow(System.currentTimeMillis()) }) 30_000L else 60_000L)
+                val powerSave = runCatching {
+                    app.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
+                }.getOrDefault(false)
+                val baseDelay = if (activeTarget.transitionWindow(now)) 30_000L else 60_000L
+                delay(if (powerSave) baseDelay * 2 else baseDelay)
             }
         }
     }

@@ -48,12 +48,16 @@ internal fun TrackedFlight.preDepartureLiveState(now: Long): PreDepartureLiveSta
         ?: return PreDepartureLiveState(PreDepartureLivePhase.AWAITING_DEPARTURE, null)
     val boardingStart = expected - TimeUnit.MINUTES.toMillis(40)
     val boardingEnd = expected - TimeUnit.MINUTES.toMillis(20)
+    val freshLiveStatus = statusUpdatedAt == null || (now - statusUpdatedAt) in 0L..TimeUnit.HOURS.toMillis(3)
     return when {
         now >= expected -> PreDepartureLiveState(PreDepartureLivePhase.AWAITING_DEPARTURE, null)
-        status == FlightStatus.GATE_CLOSED || now >= boardingEnd ->
+        // B-09: Confirmed live status takes priority over estimated -20m / -40m schedule cutoffs.
+        freshLiveStatus && status == FlightStatus.GATE_CLOSED ->
             PreDepartureLiveState(PreDepartureLivePhase.BEFORE_DEPARTURE, expected)
-        status == FlightStatus.BOARDING || now >= boardingStart ->
+        freshLiveStatus && status == FlightStatus.BOARDING ->
             PreDepartureLiveState(PreDepartureLivePhase.BOARDING, expected)
+        now >= boardingEnd -> PreDepartureLiveState(PreDepartureLivePhase.BEFORE_DEPARTURE, expected)
+        now >= boardingStart -> PreDepartureLiveState(PreDepartureLivePhase.BOARDING, expected)
         else -> PreDepartureLiveState(PreDepartureLivePhase.BEFORE_BOARDING, boardingStart)
     }
 }
@@ -280,13 +284,32 @@ internal data class NextConnectionInfo(
     val gapMinutes: Long,
     val isTight: Boolean,
     val nextGate: String? = null,
+    val nextTerminal: String? = null,
+    val nextStatus: FlightStatus? = null,
+    val flightId: String? = null,
 )
 
-internal fun findNextConnection(flight: TrackedFlight, allFlights: List<TrackedFlight>): NextConnectionInfo? {
+internal fun liveConnectionSignature(nextConn: NextConnectionInfo?): String =
+    if (nextConn == null) "" else listOf(
+        nextConn.flightId.orEmpty(),
+        nextConn.flightNumber,
+        nextConn.gapMinutes.toString(),
+        nextConn.isTight.toString(),
+        nextConn.nextGate.orEmpty(),
+        nextConn.nextTerminal.orEmpty(),
+        nextConn.nextStatus?.name.orEmpty(),
+    ).joinToString(":")
+
+internal fun findNextConnection(
+    flight: TrackedFlight,
+    allFlights: List<TrackedFlight>,
+    detachedIds: Set<String> = emptySet(),
+): NextConnectionInfo? {
+    if (flight.id in detachedIds) return null
     val arrCode = flight.arrival.airportKey() ?: return null
     val arrMs = flight.arrival?.expectedInstant?.toEpochMilli() ?: return null
     val next = allFlights.asSequence()
-        .filter { it.id != flight.id && !it.isDemo && it.status != FlightStatus.CANCELED }
+        .filter { it.id != flight.id && it.id !in detachedIds && !it.isDemo && it.status != FlightStatus.CANCELED }
         .filter { it.departure.airportKey() == arrCode }
         .mapNotNull { candidate ->
             val depMs = candidate.departure?.expectedInstant?.toEpochMilli() ?: return@mapNotNull null
@@ -299,6 +322,9 @@ internal fun findNextConnection(flight: TrackedFlight, allFlights: List<TrackedF
         gapMinutes = next.second,
         isTight = next.second < 60L,
         nextGate = next.first.departure?.displayGate?.takeIf(String::isNotBlank),
+        nextTerminal = next.first.departure?.displayTerminal?.takeIf(String::isNotBlank),
+        nextStatus = next.first.status,
+        flightId = next.first.id,
     )
 }
 
@@ -346,9 +372,15 @@ internal object FlightLiveNotifications {
     private val syncMutex = Mutex()
     private val lastSignatureByTag = mutableMapOf<String, String>()
 
-    internal fun syncLiveWorkerSchedule(context: Context, flights: List<TrackedFlight>, now: Long = System.currentTimeMillis()) {
+    internal fun syncLiveWorkerSchedule(
+        context: Context,
+        flights: List<TrackedFlight>,
+        now: Long = System.currentTimeMillis(),
+        liveEnabled: Boolean = true,
+        notificationsAllowed: Boolean = canPostNotifications(context),
+    ) {
         val wm = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
-        if (hasNearTermLiveFlight(flights, now)) {
+        if (liveEnabled && notificationsAllowed && hasNearTermLiveFlight(flights, now)) {
             wm.enqueueUniquePeriodicWork(
                 LIVE_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
@@ -356,6 +388,7 @@ internal object FlightLiveNotifications {
             )
         } else {
             wm.cancelUniqueWork(LIVE_WORK_NAME)
+            schedulePhaseBoundaryAlarm(context, null)
         }
     }
 
@@ -366,10 +399,17 @@ internal object FlightLiveNotifications {
             val online = context.hasFlightInternet()
             val weatherEnabled = AppModule.WEATHER in AppModules.observe(context).value
             val liveEnabled = repository.getLiveStatusBarEnabled()
+            val notificationsAllowed = canPostNotifications(context)
             val savedFlights = if (liveEnabled) repository.getSavedFlights() else emptyList()
-            syncLiveWorkerSchedule(context, savedFlights, now)
+            syncLiveWorkerSchedule(context, savedFlights, now, liveEnabled, notificationsAllowed)
             val manager = context.getSystemService(NotificationManager::class.java) ?: return@withLock
-            if (!canPostNotifications(context)) { LiveConnectivity.watch(context, false); LiveChipRotation.clear(); return@withLock }
+            if (!notificationsAllowed) {
+                LiveConnectivity.watch(context, false)
+                LiveChipRotation.clear()
+                lastSignatureByTag.clear()
+                schedulePhaseBoundaryAlarm(context, null)
+                return@withLock
+            }
             val windows = if (liveEnabled) savedFlights.mapNotNull { flight -> flight.liveWindow(now)?.let { flight to it } } else emptyList()
             LiveConnectivity.watch(context, windows.isNotEmpty())
             val activeTags = manager.activeNotifications.mapNotNull { it.tag?.takeIf { tag -> tag.startsWith(TAG_PREFIX) } }.toSet()
@@ -382,7 +422,14 @@ internal object FlightLiveNotifications {
             manager.createNotificationChannel(NotificationChannel(
                 CHANNEL, context.getString(R.string.live_channel_name), NotificationManager.IMPORTANCE_LOW,
             ).apply { description = context.getString(R.string.live_channel_description) })
-            if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) { LiveConnectivity.watch(context, false); LiveChipRotation.clear(); return@withLock }
+            if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
+                LiveConnectivity.watch(context, false)
+                LiveChipRotation.clear()
+                lastSignatureByTag.clear()
+                syncLiveWorkerSchedule(context, emptyList(), now, liveEnabled = false, notificationsAllowed = false)
+                return@withLock
+            }
+            val detachedIds = runCatching { ManualTripGroupStore.load(context).detachedIds }.getOrDefault(emptySet())
             val passes = if (windows.any { it.second.offerPass }) repository.getSavedBoardingPasses() else emptyList()
             val useMetricStyle = repository.getLiveMetricStyle()
             val desired = windows.mapTo(mutableSetOf()) { (flight, _) -> TAG_PREFIX + flight.id }
@@ -405,7 +452,7 @@ internal object FlightLiveNotifications {
                 val timeline = computeLiveTimeline(flight, now)
                 val progressBucket = timeline.progress / 10
                 val prePhase = if (flight.hasDeparted(now)) null else flight.preDepartureLiveState(now).phase
-                val nextConn = if (flight.hasDeparted(now)) findNextConnection(flight, savedFlights) else null
+                val nextConn = if (flight.hasDeparted(now)) findNextConnection(flight, savedFlights, detachedIds) else null
                 val depFavt = if (!flight.hasDeparted(now)) repository.cachedFavtRestriction(flight.departure.airportKey()) else null
                 val gateClose = if (!flight.hasDeparted(now)) gateCloseClock(flight, now) else null
                 val incomingDelay = if (!flight.hasDeparted(now)) {
@@ -422,7 +469,7 @@ internal object FlightLiveNotifications {
                     flight.departure?.departureClock(), flight.departure?.delayMinutes,
                     flight.arrival?.departureClock(), flight.arrival?.displayTerminal, flight.arrival?.baggageBelt,
                     flight.arrWeather?.tempC, flight.effectiveAircraftModel,
-                    nextConn?.flightNumber, nextConn?.gapMinutes, depFavt?.name, gateClose, incomingDelay,
+                    liveConnectionSignature(nextConn), depFavt?.name, gateClose, incomingDelay,
                     flight.departure?.expectedInstant?.epochSecond, flight.arrival?.expectedInstant?.epochSecond,
                     window.offerPass, window.promote, shortcut?.passId, shortcut?.segment, passSeat, useMetricStyle,
                 ).joinToString("|")
@@ -518,8 +565,12 @@ internal object FlightLiveNotifications {
             else -> null
         }
         val connText = nextConn?.let {
-            val gatePart = it.nextGate?.let { g -> " · $g" }.orEmpty()
-            tr("Пересадка ", "Connection ") + context.durationText(it.gapMinutes.toInt()) + " → " + it.flightNumber + gatePart
+            val locParts = listOfNotNull(
+                it.nextTerminal?.let { t -> context.getString(R.string.widget_terminal, t) },
+                it.nextGate,
+            ).joinToString(" · ")
+            val locPart = if (locParts.isNotEmpty()) " · $locParts" else ""
+            tr("Пересадка ", "Connection ") + context.durationText(it.gapMinutes.toInt()) + " → " + it.flightNumber + locPart
         }
         val favtText = depFavt?.let {
             val code = flight.departure.airportKey().orEmpty()
@@ -629,10 +680,14 @@ internal object FlightLiveNotifications {
                 ).build(),
             )
         }
+        val refreshBroadcast = Intent(context, LiveRefreshReceiver::class.java)
+            .setAction(ACTION_REFRESH_LIVE)
+            .setIdentifier("live-refresh:${flight.id}")
+            .putExtra(SkyGuardNotifications.EXTRA_FLIGHT_ID, flight.id)
         val refreshIntent = PendingIntent.getBroadcast(
             context,
-            0,
-            Intent(context, LiveRefreshReceiver::class.java).setAction(ACTION_REFRESH_LIVE),
+            ("refresh:" + flight.id).hashCode(),
+            refreshBroadcast,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         builder.addAction(
@@ -782,7 +837,10 @@ internal object FlightLiveNotifications {
 class LiveRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            FlightLiveNotifications.ACTION_REFRESH_LIVE -> enqueueQuickFlightRefresh(context)
+            FlightLiveNotifications.ACTION_REFRESH_LIVE -> {
+                val flightId = intent.getStringExtra(SkyGuardNotifications.EXTRA_FLIGHT_ID)?.takeIf(String::isNotBlank)
+                enqueueQuickFlightRefresh(context, flightId)
+            }
             FlightLiveNotifications.ACTION_PHASE_TICK -> enqueueLiveNotificationRebuild(context)
         }
     }
@@ -793,14 +851,21 @@ internal fun enqueueLiveNotificationRebuild(context: Context) {
     WorkManager.getInstance(context).enqueueUniqueWork("SkyGuardLivePhaseRebuild", ExistingWorkPolicy.REPLACE, live)
 }
 
-internal fun enqueueQuickFlightRefresh(context: Context) {
+internal fun enqueueQuickFlightRefresh(context: Context, flightId: String? = null) {
     val wm = WorkManager.getInstance(context)
+    val cleanId = flightId?.trim()?.takeIf(String::isNotEmpty)
+    val workName = if (cleanId != null) "SkyGuardQuickRefresh:$cleanId" else "SkyGuardQuickRefresh"
+    val input = if (cleanId != null) {
+        workDataOf(SkyGuardWorker.KEY_FORCE to true, SkyGuardWorker.KEY_FLIGHT_ID to cleanId)
+    } else {
+        workDataOf(SkyGuardWorker.KEY_FORCE to true)
+    }
     val monitor = OneTimeWorkRequestBuilder<SkyGuardWorker>()
-        .setInputData(workDataOf(SkyGuardWorker.KEY_FORCE to true))
+        .setInputData(input)
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .build()
     val live = OneTimeWorkRequestBuilder<FlightLiveWorker>().build()
-    wm.beginUniqueWork("SkyGuardQuickRefresh", ExistingWorkPolicy.KEEP, monitor)
+    wm.beginUniqueWork(workName, ExistingWorkPolicy.KEEP, monitor)
         .then(live)
         .enqueue()
 }

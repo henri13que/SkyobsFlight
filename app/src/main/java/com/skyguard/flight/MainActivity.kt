@@ -72,13 +72,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
-            "SkyGuardMonitorWork",
-            ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<SkyGuardWorker>(15, TimeUnit.MINUTES)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .build(),
-        )
+        SkyGuardWorker.syncMonitorSchedule(applicationContext, SkyGuardRepository(applicationContext))
         if (savedInstanceState == null) handleIntent(intent)
 
         setContent {

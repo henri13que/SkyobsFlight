@@ -206,4 +206,123 @@ class FlightLiveNotificationsTest {
         )
         assertNull("Late ARRIVED without actualUtc must not resurrect expired bar", lateArrived.liveWindow(arrMs + TimeUnit.HOURS.toMillis(3) + 60_000L))
     }
+
+    @Test
+    fun targetedRefreshSelectsOnlyRequestedFlightAcrossListSizes_B02() {
+        val depMs = 1_800_000_000_000L
+        for (count in listOf(1, 5, 20, 50)) {
+            val flights = (1..count).map { i ->
+                sampleFlight(depMs + i * TimeUnit.HOURS.toMillis(2)).copy(id = "f-$i", flightNumber = "TK${100 + i}")
+            }
+            val midId = "f-${(count + 1) / 2}"
+            val single = SkyGuardRepository.selectTrackedRefreshTargets(flights, midId)
+            assertEquals("Expected strictly 1 target for list size $count", 1, single.size)
+            assertEquals(midId, single.single().id)
+            assertEquals(count, SkyGuardRepository.selectTrackedRefreshTargets(flights, null).size)
+            assertEquals(0, SkyGuardRepository.selectTrackedRefreshTargets(flights, "deleted-id").size)
+        }
+    }
+
+    @Test
+    fun connectionSignatureTracksGateTerminalGapStatusCancelAndManualSplit_B08() {
+        val dep1 = 1_800_000_000_000L
+        val arr1 = dep1 + TimeUnit.MINUTES.toMillis(95)
+        val leg1 = sampleFlight(dep1, FlightStatus.EN_ROUTE).copy(id = "leg1")
+        val leg2Base = TrackedFlight(
+            id = "leg2", flightNumber = "TK1825", status = FlightStatus.EXPECTED,
+            departure = FlightEndpoint(
+                iata = "IST", terminal = "1", gate = "D12",
+                scheduledUtc = Instant.ofEpochMilli(arr1 + TimeUnit.MINUTES.toMillis(50)).toString(),
+            ),
+            arrival = FlightEndpoint(
+                iata = "CDG",
+                scheduledUtc = Instant.ofEpochMilli(arr1 + TimeUnit.MINUTES.toMillis(230)).toString(),
+            ),
+        )
+        val c1 = findNextConnection(leg1, listOf(leg1, leg2Base))
+        assertNotNull(c1)
+        val sig1 = liveConnectionSignature(c1)
+
+        // Gate-only change must change redraw signature
+        val cGate = findNextConnection(leg1, listOf(leg1, leg2Base.copy(departure = leg2Base.departure?.copy(gate = "F4"))))
+        assertTrue("Gate change must change signature", sig1 != liveConnectionSignature(cGate))
+
+        // Terminal-only change must change redraw signature
+        val cTerm = findNextConnection(leg1, listOf(leg1, leg2Base.copy(departure = leg2Base.departure?.copy(terminal = "2"))))
+        assertTrue("Terminal change must change signature", sig1 != liveConnectionSignature(cTerm))
+
+        // Duration/gap change must change redraw signature
+        val cGap = findNextConnection(leg1, listOf(leg1, leg2Base.copy(
+            departure = leg2Base.departure?.copy(revisedUtc = Instant.ofEpochMilli(arr1 + TimeUnit.MINUTES.toMillis(85)).toString()),
+        )))
+        assertTrue("Gap change must change signature", sig1 != liveConnectionSignature(cGap))
+
+        // Next-leg status change must change redraw signature
+        val cStatus = findNextConnection(leg1, listOf(leg1, leg2Base.copy(status = FlightStatus.DELAYED)))
+        assertTrue("Status change must change signature", sig1 != liveConnectionSignature(cStatus))
+
+        // Next-leg cancellation removes connection
+        assertNull(findNextConnection(leg1, listOf(leg1, leg2Base.copy(status = FlightStatus.CANCELED))))
+
+        // Manual split / detach removes connection cleanly
+        assertNull(findNextConnection(leg1, listOf(leg1, leg2Base), detachedIds = setOf("leg2")))
+        assertNull(findNextConnection(leg1, listOf(leg1, leg2Base), detachedIds = setOf("leg1")))
+
+        // Unrelated airport or gap outside 20..720m never creates false transfer
+        val unrelatedAirport = leg2Base.copy(departure = leg2Base.departure?.copy(iata = "SAW"))
+        assertNull(findNextConnection(leg1, listOf(leg1, unrelatedAirport)))
+        val tooLongGap = leg2Base.copy(departure = leg2Base.departure?.copy(
+            scheduledUtc = Instant.ofEpochMilli(arr1 + TimeUnit.HOURS.toMillis(15)).toString(),
+        ))
+        assertNull(findNextConnection(leg1, listOf(leg1, tooLongGap)))
+    }
+
+    @Test
+    fun preDepartureLiveStatePrioritizesConfirmedBoardingOverMinus20MinCutoff_B09() {
+        val depMs = 1_800_000_000_000L
+        val atMinus15 = depMs - TimeUnit.MINUTES.toMillis(15)
+        val atMinus30 = depMs - TimeUnit.MINUTES.toMillis(30)
+
+        // Fresh confirmed BOARDING at -15 min MUST stay BOARDING (not switch to BEFORE_DEPARTURE at -20m)
+        val confirmedBoarding = sampleFlight(depMs, FlightStatus.BOARDING).copy(statusUpdatedAt = depMs - TimeUnit.MINUTES.toMillis(25))
+        assertEquals(PreDepartureLivePhase.BOARDING, confirmedBoarding.preDepartureLiveState(atMinus15).phase)
+        assertEquals(depMs, confirmedBoarding.preDepartureLiveState(atMinus15).countdownTargetMs)
+
+        // Fresh confirmed GATE_CLOSED at -30 min immediately transitions to BEFORE_DEPARTURE
+        val gateClosed = sampleFlight(depMs, FlightStatus.GATE_CLOSED).copy(statusUpdatedAt = depMs - TimeUnit.MINUTES.toMillis(32))
+        assertEquals(PreDepartureLivePhase.BEFORE_DEPARTURE, gateClosed.preDepartureLiveState(atMinus30).phase)
+
+        // Unconfirmed EXPECTED still falls back to calculated -40m/-20m windows
+        val expectedFlight = sampleFlight(depMs, FlightStatus.EXPECTED)
+        assertEquals(PreDepartureLivePhase.BOARDING, expectedFlight.preDepartureLiveState(atMinus30).phase)
+        assertEquals(PreDepartureLivePhase.BEFORE_DEPARTURE, expectedFlight.preDepartureLiveState(atMinus15).phase)
+    }
+
+    @Test
+    fun backgroundMonitorCancelsWhenIdleOrDisabledOrDenied_B10() {
+        val now = 1_800_000_000_000L
+        val activeFlight = sampleFlight(now + TimeUnit.HOURS.toMillis(2), FlightStatus.EXPECTED)
+        val demoFlight = activeFlight.copy(id = "demo_1")
+        val canceledFlight = activeFlight.copy(status = FlightStatus.CANCELED)
+        val landedOld = activeFlight.copy(
+            status = FlightStatus.ARRIVED,
+            statusSource = "OAG Flight Info",
+            statusUpdatedAt = now - TimeUnit.HOURS.toMillis(2),
+            arrival = FlightEndpoint(iata = "IST", actualUtc = Instant.ofEpochMilli(now - TimeUnit.HOURS.toMillis(2)).toString()),
+        )
+
+        // 0 flights & 0 subscribed airports -> false (cancels worker)
+        assertTrue(!SkyGuardWorker.shouldRunBackgroundMonitor(emptyList(), notifyAirports = true, subscribedAirports = emptySet(), now = now))
+        // Demo-only -> false
+        assertTrue(!SkyGuardWorker.shouldRunBackgroundMonitor(listOf(demoFlight), notifyAirports = true, subscribedAirports = emptySet(), now = now))
+        // Canceled / old landed -> false
+        assertTrue(!SkyGuardWorker.shouldRunBackgroundMonitor(listOf(canceledFlight, landedOld), notifyAirports = true, subscribedAirports = emptySet(), now = now))
+        // Notifications denied -> false
+        assertTrue(!SkyGuardWorker.shouldRunBackgroundMonitor(listOf(activeFlight), notifyAirports = true, subscribedAirports = setOf("SVO"), now = now, notificationsAllowed = false))
+        // Active real flight -> true
+        assertTrue(SkyGuardWorker.shouldRunBackgroundMonitor(listOf(activeFlight), notifyAirports = false, subscribedAirports = emptySet(), now = now))
+        // Subscribed airport with airport alerts enabled -> true; disabled -> false
+        assertTrue(SkyGuardWorker.shouldRunBackgroundMonitor(emptyList(), notifyAirports = true, subscribedAirports = setOf("SVO"), now = now))
+        assertTrue(!SkyGuardWorker.shouldRunBackgroundMonitor(emptyList(), notifyAirports = false, subscribedAirports = setOf("SVO"), now = now))
+    }
 }
