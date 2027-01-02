@@ -24,11 +24,14 @@ export const STORAGE_KEYS = Object.freeze({
   SKYLINK_BUDGET: 'skyobs.skylink.budget.v1',
   VFMCP_BUDGET: 'skyobs.vfmcp.budget.v1',
   IOS_REMINDERS: 'skyobs.ios.reminders.v1',
-  // API keys remain temporarily in Preferences mirror until PR 7 migrates them to Apple Keychain.
+  // API keys are stored in Apple Keychain on iOS (never mirrored in plaintext Preferences).
   API_KEYS: 'skyobs_keys_v1',
 })
 
-export const IOS_MIRROR_KEYS = Object.freeze(Object.values(STORAGE_KEYS))
+// API_KEYS is intentionally excluded: secrets NEVER mirror into plaintext Capacitor Preferences.
+export const IOS_MIRROR_KEYS = Object.freeze(
+  Object.values(STORAGE_KEYS).filter(k => k !== STORAGE_KEYS.API_KEYS),
+)
 export const IOS_LEGACY_KEY_MAP = Object.freeze({
   skyobs_trip_events_v1: STORAGE_KEYS.TRIP_EVENTS,
 })
@@ -377,4 +380,44 @@ export async function deleteIosTripDoc(id, win = globalThis.window) {
   try { await fs.deleteFile({ path: `${IOS_DOCS_DIR}/${sid}.bin`, directory }) } catch {}
   try { await fs.deleteFile({ path: `${IOS_DOCS_DIR}/${sid}.meta.json`, directory }) } catch {}
   return true
+}
+
+/**
+ * Cross-platform file export & offline PDF viewer helper.
+ * On native iOS WKWebView (where <a download> and window.open(blob:) fail),
+ * writes to Capacitor Filesystem Directory.Cache and opens the native iOS Share / QuickLook sheet.
+ */
+export async function downloadOrShareFile(data, filename, mime = 'application/octet-stream', win = globalThis.window, doc = globalThis.document) {
+  const safeName = String(filename || 'skyobs-file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'skyobs-file'
+  const blob = data instanceof Blob
+    ? data
+    : new Blob([data instanceof Uint8Array || data instanceof ArrayBuffer ? data : String(data ?? '')], { type: mime })
+  if (isNativeIos(doc, win)) {
+    const fs = capPlugins(win)?.Filesystem
+    const share = capPlugins(win)?.Share
+    if (fs?.writeFile && fs?.getUri && share?.share) {
+      try {
+        const bytes = data instanceof Uint8Array ? data : new Uint8Array(await blob.arrayBuffer())
+        const path = `skyobs-export/${safeName}`
+        await fs.writeFile({ path, data: bytesToBase64(bytes), directory: 'CACHE', recursive: true })
+        const uriRes = await fs.getUri({ path, directory: 'CACHE' })
+        if (uriRes?.uri) {
+          await share.share({ title: safeName, url: uriRes.uri })
+          return true
+        }
+      } catch {}
+    }
+  }
+  if (typeof URL?.createObjectURL === 'function' && doc?.createElement) {
+    const url = URL.createObjectURL(blob)
+    const link = doc.createElement('a')
+    link.href = url
+    link.download = safeName
+    doc.body?.append?.(link)
+    link.click()
+    link.remove?.()
+    setTimeout(() => { try { URL.revokeObjectURL(url) } catch {} }, 30000)
+    return true
+  }
+  return false
 }

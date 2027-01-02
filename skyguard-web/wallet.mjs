@@ -43,7 +43,7 @@ import {
   saveBaggageItemsResult,
   totalBaggageWeightKg,
 } from './baggage.mjs'
-import { STORAGE_KEYS, writeLocalItem, storageErrorMessage } from './storage-io.mjs'
+import { STORAGE_KEYS, writeLocalItem, storageErrorMessage, downloadOrShareFile } from './storage-io.mjs'
 import {
   exportEncryptedWalletBackup,
   decodeAndPlanWalletBackup,
@@ -2402,9 +2402,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     wbExp.onclick = async () => {
       try {
         const { bundle, bytes } = await exportEncryptedWalletBackup(wbPwd.value)
-        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
-        const a = document.createElement('a'); a.href = url; a.download = 'skyobs-wallet.skyobs-wallet'; a.click()
-        setTimeout(() => URL.revokeObjectURL(url), 1000)
+        await downloadOrShareFile(bytes, 'skyobs-wallet.skyobs-wallet', 'application/octet-stream')
         showWb(formatWalletExportSummary(bundle, lang), 'ok')
       } catch (e) {
         showWb(

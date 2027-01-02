@@ -1,13 +1,27 @@
 # SkyObs · состояние и план следующих шагов
 
-Обновлено **01.01.2027 (23:45 CET)**.
+Обновлено **02.01.2027**.
 
-| Платформа | Актуальная версия | Статус на 01.01.2027 |
+| Платформа | Актуальная версия | Статус на 02.01.2027 |
 |---|---|---|
-| **Android Pro** (`com.skyguard.flight`) | **`4.0.52`** | В `main`, опубликован в GitHub Releases ([`v4.0.52`](https://github.com/henri13que/SkyobsFlight/releases/tag/v4.0.52)), загружен на Google Диск. |
-| **Android Google Play** (`com.skyobs.flight`) | **`4.0.52 (452)`** | Подписанный `.aab` собран и проверен (`jar verified`), release notes (7 языков), тексты витрины и 6 пакетов графики (на все 10 языков) готовы к загрузке в Play Console. |
-| **Web / Telegram Mini App / Бот** | **`1.4.4`** | Развёрнут в продакшен на `https://skyobs.fly`, опубликован в GitHub Releases ([`web-v1.4.4`](https://github.com/henri13que/SkyobsFlight/releases/tag/web-v1.4.4)), 297/297 тестов и аудит 10 языков PASS. |
-| **iOS** (`com.skyobs.flight`, App ID `6855140441`) | **`1.0.0 (6)`** | Собрано в облаке без Mac (`macos-26` / Xcode 26), **отправлено на Apple Beta App Review** (подтверждено `Отменить проверку`), группа `SkyObs Public Beta` (лимит 100, `https://testflight.apple.com/join/5cNUrmJ4`), метаданные и 60 скриншотов App Store (iPhone + iPad 13") загружены на 5 локалях. |
+| **Android Pro** (`com.skyguard.flight`) | **`4.0.53`** | Стабилизационные PR #85–#92 в `main`, все проверки CI (`web`, `android`, `proxy`, `backend`) зелёные; готов к сборке релизного APK и публикации. |
+| **Android Google Play** (`com.skyobs.flight`) | **`4.0.53 (453)`** | Готов к сборке подписанного `.aab` и загрузке в Play Console после подтверждения пользователя (Play-компиляция зелёная в CI). |
+| **Web / Telegram Mini App / Бот** | **`1.4.5`** | Код в `main`, пакеты `skyobs-pages.zip` и `SkyObs-Web-1.4.5-local.zip` проверены (`verify-packages.py` + Playwright E2E + 10 языков); готов к выкладке на `https://skyobs.fly` по команде пользователя. |
+| **iOS** (`com.skyobs.flight`, App ID `6855140441`) | **`1.0.1` (подготовка Build #7)** | Завершены все исправления независимых аудитов (Apple Keychain `SkyobsKeychain`, `PrivacyInfo.xcprivacy`, уведомления об отмене, хронологическая очередь, зеркало `Directory.Data`, публичные ссылки `https://skyobs.fly/`, принудительный `direct`-транспорт, нативный Share/QuickLook экспорт, Safe Area); готов к запуску `.github/workflows/ios-testflight.yml` (Build #7) по команде пользователя. |
+
+---
+
+## Что сделано 02.01.2027 (Стабилизация `4.0.53` / `Web 1.4.5` / `iOS 1.0.1`, PR #85–#92)
+
+| Блок | PR | Итог |
+|---|---|---|
+| **Уведомления iOS, дедлайны отмены и приоритет очереди** | PR #86 | Унифицирован контракт `freeCancelUntil` / `bookingStatus` на Android, Web и iOS; хронологическая сортировка до лимита 48, сериализация `syncIosReminders`, перепланирование по всем событиям, 10 языков. |
+| **Контроль бюджета VariFlight MCP (Web + Android + Play)** | PR #87 | Fail-closed счётчик MCP на Web (кросс-вкладочная блокировка, честный возврат резерва), атомарное резервирование `RequestBudgetInterceptor` под `counterLock` для всех путей `VariFlightDirectClient` без обхода по `force`, единая доступность базового MCP в Play при сохранении границ Pro. |
+| **Хранение iOS, честные ошибки записи Web, атомарные вложения Android** | PR #88 | `storage-io.mjs` (`skyobs.tripEvents.v1`, 20 non-secret ключей, sentinel `skyobs.ios.hydrated.v1`, `Directory.Data` для вложений), устранены ложные успехи при `QuotaExceededError`/`SecurityError`, атомарная запись `.tmp` + `fd.sync()` в `TripEvents.kt`. |
+| **Единый `.skyobs-wallet`, безопасное слияние и честность вложений** | PR #89 | `wallet-backup-flow.mjs` + симметрия `WalletBackup.kt`: все 7 категорий во всех точках входа, предпросмотр + `merge` по умолчанию + двойное подтверждение `replace` + откат при ошибке, починен `uiFormat` `%1$d`, 10 языков. |
+| **Публичные ссылки iPhone и принудительный `direct`-транспорт** | PR #90 | `publicAppOrigin` / `publicAppUrl` (`https://skyobs.fly/` вместо `capacitor://skyobs.local`), `resolveTransportMode` без перезапуска после импорта `.skyobs-keys`, адаптация UI и ошибок под iOS на 10 языках. |
+| **Календарные даты бронирований и `DatePickerDialog`** | PR #91 | Строгая валидация дат и диапазона (`endDate < startDate`), Material 3 `DatePickerDialog` на Android, inline-подсказки без очистки ввода на 10 языках. |
+| **Apple Keychain, `PrivacyInfo.xcprivacy`, iPhone UX и релиз `4.0.53` / `1.4.5` / `1.0.1`** | PR #92 | Первый собственный плагин `SkyobsKeychain` (`Security.framework`), безопасная миграция с проверкой чтения, `PrivacyInfo.xcprivacy`, `downloadOrShareFile` для экспорта и офлайн-PDF, Safe Area, [`docs/STORAGE_AND_RECOVERY.md`](STORAGE_AND_RECOVERY.md) и поднятие версий. |
 
 ---
 

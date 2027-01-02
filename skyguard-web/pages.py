@@ -10,7 +10,7 @@ assets = ("index.html","track.html","agent.mjs","liveries-205.mjs","track.mjs", 
 binary_assets = ('pdf.min.mjs', 'pdf.worker.min.mjs', 'ocr.mjs', 'ocr-worker.js', 'ocr-core.js', 'eng.traineddata.gz', 'rus.traineddata.gz', 'document-reader.mjs', "apple-touch-icon.png", "mulish_regular.ttf", "mulish_semibold.ttf", "mulish_bold.ttf", "source_serif_semibold.ttf")
 assert (web / 'normalize.mjs').read_bytes() == (web.parent / 'backend/flight/normalize.mjs').read_bytes()
 assert (web / 'visa-rules.json').read_bytes() == (web.parent / 'data/visa-rules.json').read_bytes()
-assert '1.4.4' in (web / 'index.html').read_text('utf8')
+assert '1.4.5' in (web / 'index.html').read_text('utf8')
 # Pages Direct Upload accepts a single Worker module. Bundle only local pure source files.
 def bundle(name):
     text = (web / name).read_text(encoding="utf8")
@@ -20,7 +20,7 @@ def bundle(name):
 
 worker = "\n".join(bundle(n) for n in ("normalize.mjs","airport-zones.mjs","personal-api.mjs","country-info.mjs","terms.mjs","bot-i18n.mjs","agent-api.mjs","favt.mjs","gateway.mjs"))
 assert worker.count('export default') == 1
-assert "siteVersion='1.4.4'" in worker
+assert "siteVersion='1.4.5'" in worker
 assert "personalVersion='0.7.5'" in worker
 asset_ver = hashlib.sha256(b"".join((web / n).read_bytes() for n in ("style.css", "theme.js", "app.mjs", "wallet.mjs", "agent.mjs", "track.mjs"))).hexdigest()[:8]
 with ZipFile(output, "w", ZIP_DEFLATED) as archive:
@@ -52,7 +52,7 @@ print(output)
 
 # Portable BYOK site for users preferring a gateway on the same computer.
 # Keep the file list explicit. Neither provider secrets nor bot configuration are included.
-portable = output.with_name("SkyObs-Web-1.4.4-local.zip")
+portable = output.with_name("SkyObs-Web-1.4.5-local.zip")
 with ZipFile(output) as site, ZipFile(portable, "w", ZIP_DEFLATED) as archive:
     for name in assets + binary_assets:
         archive.writestr(name, site.read(name))

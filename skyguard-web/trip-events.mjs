@@ -6,11 +6,13 @@
 import { getWebLang, tr, uiFormat, calendarDate, intlLocale } from './i18n.mjs'
 import {
   STORAGE_KEYS,
+  isNativeIos,
   writeLocalItem,
   storageErrorMessage,
   mirrorIosTripDoc,
   restoreIosTripDoc,
   deleteIosTripDoc,
+  downloadOrShareFile,
 } from './storage-io.mjs'
 
 export const TRIP_EVENTS_STORAGE_KEY = STORAGE_KEYS.TRIP_EVENTS
@@ -847,6 +849,9 @@ export async function openOfflineTripDoc(ev) {
   }
   const isPdf = /pdf/i.test(doc.mime || '') || /\.pdf$/i.test(doc.name || '')
   if (isPdf) {
+    if (isNativeIos()) {
+      return downloadOrShareFile(doc.blob, doc.name || 'document.pdf', 'application/pdf')
+    }
     const url = URL.createObjectURL(doc.blob)
     window.open(url, '_blank', 'noopener,noreferrer')
     setTimeout(() => URL.revokeObjectURL(url), 60000)

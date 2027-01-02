@@ -6,7 +6,7 @@ export {world} from './stats.mjs'
 import {wall,instant,km,connectionDuration} from './routes.mjs'
 import {flight,readStored} from './model.mjs'
 import {getWebLang,tr} from './i18n.mjs'
-import {mirrorIosStorage} from './storage-io.mjs'
+import {mirrorIosStorage,downloadOrShareFile} from './storage-io.mjs'
 import {canNativeShare,iosShare} from './ios-bridge.mjs'
 const route=r=>[r.day,r.from,r.to].join('/')
 const num=n=>n.replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
@@ -627,12 +627,9 @@ export function setupJournal(catalog,flights,save,zone){
       }
       const download=line(panel,'button',tr('Экспорт выбранного периода · CSV','Export the selected period · CSV'))
       download.className='quiet'
-      download.onclick=()=>{
+      download.onclick=async()=>{
         if(selected.some(r=>r.note||r.seatNumber)&&!confirm(tr('CSV содержит личные заметки или номера мест. Сохранить без шифрования?','The CSV contains personal notes or seat numbers. Save it without encryption?')))return
-        const link=document.createElement('a')
-        link.download='SkyObs-'+(future?'plans':'history')+'-'+(period.value||'all')+'.csv'
-        link.href=URL.createObjectURL(new Blob([exportCsv(selected)],{type:'text/csv;charset=utf-8'}))
-        document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+        await downloadOrShareFile(exportCsv(selected),'SkyObs-'+(future?'plans':'history')+'-'+(period.value||'all')+'.csv','text/csv;charset=utf-8')
       }
     }
     const available=candidates.filter(r=>r.day.startsWith(period.value))
@@ -778,11 +775,7 @@ export function setupJournal(catalog,flights,save,zone){
     try{
       msg(tr('Шифрование журнала…','Encrypting the logbook…'))
       const bytes=await encodeSkyobs(saved,pass)
-      const link=document.createElement('a')
-      link.download='SkyObs-journal-'+today()+'.skyobs'
-      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
-      link.click()
-      setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+      await downloadOrShareFile(bytes,'SkyObs-journal-'+today()+'.skyobs','application/octet-stream')
       msg(tr('✓ Зашифрованная копия .skyobs сохранена (','✓ Encrypted .skyobs copy saved (flights: ')+saved.length+tr(' перелётов).',').'))
     }catch{msg(tr('Не удалось зашифровать файл .skyobs.','Could not encrypt the .skyobs file.'))}
   }

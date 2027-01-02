@@ -1,6 +1,6 @@
-# SkyObs — функциональный обзор и сравнение платформ (Android 4.0.52 · iOS 1.0 · Web 1.4.4)
+# SkyObs — функциональный обзор и сравнение платформ (Android 4.0.53 · iOS 1.0.1 · Web 1.4.5)
 
-*Актуально на 1 января 2027 г. Репозиторий: [SkyobsFlight](https://github.com/henri13que/SkyobsFlight), сайт: [skyobs.fly](https://skyobs.fly/).*
+*Актуально на 2 января 2027 г. Репозиторий: [SkyobsFlight](https://github.com/henri13que/SkyobsFlight), сайт: [skyobs.fly](https://skyobs.fly/).*
 
 SkyObs — приватная экосистема сопровождения перелётов и сложных поездок без обязательной регистрации, рекламы и подписок. Все данные поездки и личные API-ключи (модель BYOK) хранятся у пользователя и переносятся между **Android**, **iPhone/iPad** и **Web** через единые зашифрованные файлы `.skyobs`, `.skyobs-wallet` и `.skyobs-keys`.
 
@@ -52,7 +52,7 @@ SkyObs — приватная экосистема сопровождения п
 
 ## 2. Подробное сравнение платформ (Android ↔ iOS ↔ Web ↔ Клиентская ссылка)
 
-| Возможность | Android Pro (`4.0.52` APK) | Android Play (`4.0.52` AAB) | iOS (`1.0.0` TestFlight / App Store) | Web / TG Mini App (`1.4.4` `skyobs.fly`) | Клиентская ссылка (`/track` + `@SkyObsBot`) |
+| Возможность | Android Pro (`4.0.53` APK) | Android Play (`4.0.53` AAB) | iOS (`1.0.1` TestFlight / App Store) | Web / TG Mini App (`1.4.5` `skyobs.fly`) | Клиентская ссылка (`/track` + `@SkyObsBot`) |
 |---|:---:|:---:|:---:|:---:|:---:|
 | **Установка** | APK (GitHub / Obtainium) | Google Play | TestFlight / App Store (iPhone + iPad) | Не нужна (браузер / PWA / TG) | **Не нужна** |
 | **Нужны ли API-ключи** | По желанию (BYOK) | По желанию (BYOK) | По желанию (BYOK) | По желанию (BYOK) | **Нет** |
@@ -67,7 +67,7 @@ SkyObs — приватная экосистема сопровождения п
 | **Фоновое автообновление в приложении** | ✅ `WorkManager` | ✅ `WorkManager` | При открытии + локальные триггеры (`1.0`) | Пока открыта вкладка | ✅ **24/7 на сервере (Cloudflare Cron)** |
 | **Карта маршрута, ADS-B радар, 5-дн. погода** | ✅ | ✅ | ✅ | ✅ | ✅ Карта + погода прилёта |
 | **Паспорт полётов, статистика, myFR24 / `.ics`** | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Зашифрованные бэкапы `.skyobs` / `-wallet` / `-keys`** | ✅ | ✅ | ✅ (полный обмен с Android и Web) | ✅ (полный обмен с Android и iOS) | ❌ |
+| **Зашифрованные бэкапы `.skyobs` / `-wallet` / `-keys` (единый merge-контракт)** | ✅ + Android Keystore | ✅ + Android Keystore | ✅ + **Apple Keychain** & Share Sheet | ✅ + предпросмотр слияния | ❌ |
 | **Системное «Поделиться» и виброотклик** | ✅ Нативно | ✅ Нативно | ✅ Нативный Share Sheet + Haptics | Web Share / буфер обмена | Кнопка «Поделиться» |
 | **Хаб «Ссылки клиентов» (`/track`)** | ✅ | ❌ *(скрыто по политике Play)* | ❌ *(персональная BYOK-версия)* | ✅ | Просмотр + подписка |
 | **VariFlight MCP Power Pack (План Б, ротация, трек)** | ✅ | ❌ *(скрыто по политике Play)* | По базовой квоте / Web | ✅ | Готовый Pro-консьерж |

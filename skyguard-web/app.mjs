@@ -65,7 +65,7 @@ import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './mo
 import {identifyLegs,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
-import {isNativeIos,initIosNative,iosHaptic,iosShare,canNativeShare,publicAppOrigin,publicAppUrl,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission} from './ios-bridge.mjs'
+import {isNativeIos,initIosNative,iosHaptic,iosShare,canNativeShare,publicAppOrigin,publicAppUrl,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission,downloadOrShareFile} from './ios-bridge.mjs'
 import {STORAGE_KEYS,writeLocalItem,storageErrorMessage} from './storage-io.mjs'
 import {exportEncryptedWalletBackup,decodeAndPlanWalletBackup,openWalletRestorePreviewDialog,applyWalletBackupRestore,formatWalletExportSummary,formatWalletRestoreSummary} from './wallet-backup-flow.mjs'
 const $=s=>document.querySelector(s)
@@ -332,15 +332,8 @@ function preview(row){
   }
   $('#share').showModal()
 }
-function exportCalendar(items){
-  const url=URL.createObjectURL(new Blob([calendar(items)],{type:'text/calendar;charset=utf-8'}))
-  const link=document.createElement('a')
-  link.href=url
-  link.download='SkyObs-'+items[0].number+(items.length>1?'-trip':'')+'.ics'
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(()=>URL.revokeObjectURL(url),60000)
+async function exportCalendar(items){
+  await downloadOrShareFile(calendar(items),'SkyObs-'+items[0].number+(items.length>1?'-trip':'')+'.ics','text/calendar;charset=utf-8')
   notice(tr('Файл ICS подготовлен · плановое время без автоматических обновлений.','ICS file ready · scheduled times without automatic updates.'))
 }
 function buildInsightTrackSvg(track){
@@ -3112,10 +3105,8 @@ function setupSettingsHub(){
     card.hidden=!count
     $('#dhDamagedCount').textContent=tr('Не удалось прочитать записей: ','Records that could not be read: ')+count
     $('#dhDamagedSave').textContent=tr('Скачать файл','Download file')
-    $('#dhDamagedSave').onclick=()=>{
-      const url=URL.createObjectURL(new Blob([JSON.stringify(lost,null,2)],{type:'application/json'}))
-      const a=document.createElement('a');a.href=url;a.download='skyobs-damaged.json';a.click()
-      setTimeout(()=>URL.revokeObjectURL(url),1000)
+    $('#dhDamagedSave').onclick=async()=>{
+      await downloadOrShareFile(JSON.stringify(lost,null,2),'skyobs-damaged.json','application/json')
     }
   }
   const refreshHubCounts=()=>{
@@ -3158,9 +3149,7 @@ function setupSettingsHub(){
   if($('#dhExportWallet'))$('#dhExportWallet').onclick=async()=>{
     try{
       const {bundle,bytes}=await exportEncryptedWalletBackup(pwd?.value||'')
-      const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
-      const a=document.createElement('a');a.href=url;a.download='skyobs-wallet.skyobs-wallet';a.click()
-      setTimeout(()=>URL.revokeObjectURL(url),1000)
+      await downloadOrShareFile(bytes,'skyobs-wallet.skyobs-wallet','application/octet-stream')
       showHubStatus('✓ '+formatWalletExportSummary(bundle,getWebLang()),'ok')
     }catch(e){
       showHubStatus(e?.message==='password'?tr('Пароль должен быть не короче 12 символов.','Password must be at least 12 characters.'):tr('Не удалось создать копию кошелька.','Could not create wallet backup.'),'error')

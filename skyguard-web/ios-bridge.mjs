@@ -12,9 +12,10 @@ import {
   writeLocalItem,
   syncAllIosStorageToPreferences,
   restoreIosMirroredStorage,
+  downloadOrShareFile,
 } from './storage-io.mjs'
 
-export {STORAGE_KEYS,IOS_MIRROR_KEYS,IOS_LEGACY_KEY_MAP,IOS_HYDRATED_SENTINEL,isNativeIos,mirrorIosStorage,syncAllIosStorageToPreferences,restoreIosMirroredStorage}
+export {STORAGE_KEYS,IOS_MIRROR_KEYS,IOS_LEGACY_KEY_MAP,IOS_HYDRATED_SENTINEL,isNativeIos,mirrorIosStorage,syncAllIosStorageToPreferences,restoreIosMirroredStorage,downloadOrShareFile}
 export const IOS_REMINDERS_PREF_KEY=STORAGE_KEYS.IOS_REMINDERS
 const REMINDER_MIN_ID=10000
 const REMINDER_MAX_ID=19999
@@ -74,6 +75,168 @@ function capPlugins(win=globalThis.window){
   return win?.Capacitor?.Plugins||null
 }
 
+export function hasIosKeychain(doc=globalThis.document,win=globalThis.window){
+  if(!isNativeIos(doc,win))return false
+  const kc=capPlugins(win)?.SkyObsKeychain
+  return Boolean(kc&&typeof kc.get==='function'&&typeof kc.set==='function'&&typeof kc.remove==='function')
+}
+
+const keychainStates=new WeakMap()
+function getKeychainState(win=globalThis.window){
+  const key=win&&typeof win==='object'?win:globalThis
+  let st=keychainStates.get(key)
+  if(!st){st={hydrated:false,keys:{},chain:Promise.resolve()};keychainStates.set(key,st)}
+  return st
+}
+
+function parseKeysBlob(raw){
+  if(!raw||typeof raw!=='string')return {}
+  try{
+    const obj=JSON.parse(raw)
+    if(!obj||typeof obj!=='object'||Array.isArray(obj))return {}
+    const out={}
+    for(const [k,v] of Object.entries(obj)){
+      if(v&&typeof v==='object'&&typeof v.key==='string'&&v.key.trim()){
+        out[k]={key:v.key,mode:'direct'}
+      }
+    }
+    return out
+  }catch{return {}}
+}
+
+export function getIosKeychainCache(win=globalThis.window){
+  const st=getKeychainState(win)
+  const copy={}
+  for(const [k,v] of Object.entries(st.keys))copy[k]={...v}
+  return copy
+}
+
+export function setIosKeychainCache(keysMap,win=globalThis.window){
+  const st=getKeychainState(win)
+  const next={}
+  for(const [k,v] of Object.entries(keysMap||{})){
+    if(v&&typeof v==='object'&&typeof v.key==='string'&&v.key.trim()){
+      next[k]={key:v.key,mode:'direct'}
+    }
+  }
+  st.keys=next
+  st.hydrated=true
+  return next
+}
+
+export function flushIosKeychainWrites(win=globalThis.window){
+  return getKeychainState(win).chain
+}
+
+async function scrubLegacyPlaintextKeys(win){
+  try{win?.localStorage?.removeItem?.(STORAGE_KEYS.API_KEYS)}catch{}
+  try{await capPlugins(win)?.Preferences?.remove?.({key:STORAGE_KEYS.API_KEYS})?.catch?.(()=>{})}catch{}
+}
+
+export function writeIosKeychainKeys(keysMap,win=globalThis.window,doc=globalThis.document){
+  const st=getKeychainState(win)
+  const snapshot=setIosKeychainCache(keysMap,win)
+  if(!hasIosKeychain(doc,win))return Promise.resolve({ok:false,reason:'unavailable'})
+  const kc=capPlugins(win).SkyObsKeychain
+  const run=async()=>{
+    const names=Object.keys(snapshot)
+    if(!names.length){
+      try{
+        await kc.remove({key:STORAGE_KEYS.API_KEYS})
+        const verify=await kc.get({key:STORAGE_KEYS.API_KEYS})
+        if(verify?.value)return {ok:false,reason:'keychain_delete'}
+        await scrubLegacyPlaintextKeys(win)
+        return {ok:true,removed:true}
+      }catch{return {ok:false,reason:'keychain_delete'}}
+    }
+    const json=JSON.stringify(snapshot)
+    try{
+      await kc.set({key:STORAGE_KEYS.API_KEYS,value:json})
+      const verify=await kc.get({key:STORAGE_KEYS.API_KEYS})
+      if(verify?.value!==json)return {ok:false,reason:'keychain_verify'}
+      await scrubLegacyPlaintextKeys(win)
+      return {ok:true,verified:true}
+    }catch{return {ok:false,reason:'keychain_write'}}
+  }
+  const next=st.chain.then(run,run)
+  st.chain=next.catch(()=>{})
+  return next
+}
+
+export function removeIosKeychainKeys(win=globalThis.window,doc=globalThis.document){
+  return writeIosKeychainKeys({},win,doc)
+}
+
+/**
+ * Migrates legacy plaintext API keys (from localStorage or Capacitor Preferences) into Apple Keychain.
+ * Guarantees:
+ * - Never deletes old copies until Keychain write + read-back verification succeed.
+ * - Never overwrites newer Keychain values with stale legacy copies.
+ * - After verified migration, zero plaintext API keys remain in localStorage or Preferences.
+ */
+export function migrateIosKeysToKeychain(doc=globalThis.document,win=globalThis.window){
+  if(!hasIosKeychain(doc,win))return Promise.resolve({active:false,migrated:false,verified:false,keys:{}})
+  const st=getKeychainState(win)
+  const kc=capPlugins(win).SkyObsKeychain
+  const prefs=capPlugins(win)?.Preferences
+  const run=async()=>{
+    let kcRaw=null
+    try{
+      const res=await kc.get({key:STORAGE_KEYS.API_KEYS})
+      if(typeof res?.value==='string'&&res.value.trim())kcRaw=res.value
+    }catch{
+      return {active:true,migrated:false,verified:false,keys:getIosKeychainCache(win)}
+    }
+    const kcMap=parseKeysBlob(kcRaw)
+
+    let lsRaw=null
+    try{lsRaw=win?.localStorage?.getItem?.(STORAGE_KEYS.API_KEYS)||null}catch{}
+    let prefRaw=null
+    try{
+      const pr=await prefs?.get?.({key:STORAGE_KEYS.API_KEYS})
+      if(typeof pr?.value==='string'&&pr.value.trim())prefRaw=pr.value
+    }catch{}
+
+    const legacyMap={...parseKeysBlob(prefRaw),...parseKeysBlob(lsRaw)}
+    const merged={...legacyMap,...kcMap}
+    const hasLegacyPlaintext=Boolean(lsRaw||prefRaw)
+    const needsWrite=Object.keys(merged).some(k=>!kcMap[k]||kcMap[k].key!==merged[k].key)
+
+    if(needsWrite&&Object.keys(merged).length>0){
+      const json=JSON.stringify(merged)
+      try{
+        await kc.set({key:STORAGE_KEYS.API_KEYS,value:json})
+        const check=await kc.get({key:STORAGE_KEYS.API_KEYS})
+        if(check?.value!==json){
+          setIosKeychainCache(merged,win)
+          return {active:true,migrated:false,verified:false,keys:getIosKeychainCache(win)}
+        }
+        await scrubLegacyPlaintextKeys(win)
+        setIosKeychainCache(merged,win)
+        try{win?.dispatchEvent?.(new CustomEvent('skyobs-ios-keys-ready',{detail:{keys:getIosKeychainCache(win)}}))}catch{}
+        return {active:true,migrated:true,verified:true,keys:getIosKeychainCache(win)}
+      }catch{
+        // Keep legacy plaintext intact on failure so zero keys are lost.
+        setIosKeychainCache(merged,win)
+        return {active:true,migrated:false,verified:false,keys:getIosKeychainCache(win)}
+      }
+    }
+
+    // Keychain already has authoritative keys (or both are empty). Scrub any leftover plaintext.
+    if(hasLegacyPlaintext){
+      if(Object.keys(kcMap).length>0||Object.keys(legacyMap).length===0){
+        await scrubLegacyPlaintextKeys(win)
+      }
+    }
+    setIosKeychainCache(merged,win)
+    try{win?.dispatchEvent?.(new CustomEvent('skyobs-ios-keys-ready',{detail:{keys:getIosKeychainCache(win)}}))}catch{}
+    return {active:true,migrated:false,verified:true,keys:getIosKeychainCache(win)}
+  }
+  const next=st.chain.then(run,run)
+  st.chain=next.catch(()=>{})
+  return next
+}
+
 export function iosHaptic(kind='light',win=globalThis.window){
   if(!isNativeIos(globalThis.document,win))return
   const h=capPlugins(win)?.Haptics
@@ -113,7 +276,7 @@ function syncStatusBarTheme(doc=globalThis.document,win=globalThis.window){
   try{sb.setStyle({style:dark?'DARK':'LIGHT'})?.catch?.(()=>{})}catch{}
 }
 
-export async function initIosNative({onResume,onRestored}={},doc=globalThis.document,win=globalThis.window){
+export async function initIosNative({onResume,onRestored,onKeysLoaded}={},doc=globalThis.document,win=globalThis.window){
   if(!isNativeIos(doc,win))return false
   const plugins=capPlugins(win)
   syncStatusBarTheme(doc,win)
@@ -143,6 +306,9 @@ export async function initIosNative({onResume,onRestored}={},doc=globalThis.docu
   }
   // Restore mirrored UserDefaults keys ONLY when iOS WebKit cleared localStorage (or migrating legacy keys).
   const rec=await restoreIosMirroredStorage(doc,win)
+  // Migrate & hydrate API keys in Apple Keychain (scrubbing plaintext copies ONLY after verified read-back).
+  const kcRes=await migrateIosKeysToKeychain(doc,win)
+  if(kcRes.active&&Object.keys(kcRes.keys).length>0&&typeof onKeysLoaded==='function')onKeysLoaded(kcRes.keys)
   if(rec.restored&&typeof onRestored==='function')onRestored(rec)
   return true
 }
