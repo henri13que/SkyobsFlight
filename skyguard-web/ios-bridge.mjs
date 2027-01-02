@@ -31,8 +31,43 @@ export function setIosRemindersEnabled(enabled,storage=globalThis.localStorage){
   return Boolean(enabled)
 }
 
+export const PUBLIC_APP_ORIGIN='https://skyobs.fly'
+
 export function defaultTransportMode(doc=globalThis.document,win=globalThis.window){
   return isNativeIos(doc,win)?'direct':'gateway'
+}
+
+/**
+ * Centralized transport resolver: native iOS Capacitor ALWAYS uses direct transport
+ * (CapacitorHttp), even when importing Web backups or saved keys marked 'gateway'.
+ */
+export function resolveTransportMode(requested,doc=globalThis.document,win=globalThis.window){
+  if(isNativeIos(doc,win))return 'direct'
+  return requested==='direct'?'direct':'gateway'
+}
+
+/**
+ * Canonical public web origin for external shareable links (pickup, /track, #flight, /privacy).
+ * Never emits internal WKWebView schemes such as capacitor://skyobs.local or file://.
+ */
+export function publicAppOrigin(loc=globalThis.location,doc=globalThis.document,win=globalThis.window){
+  if(isNativeIos(doc,win))return PUBLIC_APP_ORIGIN
+  const proto=String(loc?.protocol||'')
+  const origin=String(loc?.origin||'')
+  if(!origin||origin==='null'||!/^https?:$/.test(proto))return PUBLIC_APP_ORIGIN
+  if(['https://skyobs.fly','https://skyobs.pages.dev'].includes(origin))return PUBLIC_APP_ORIGIN
+  return origin
+}
+
+export function publicAppUrl(path='/',loc=globalThis.location,doc=globalThis.document,win=globalThis.window){
+  const base=publicAppOrigin(loc,doc,win).replace(/\/+$/,'')
+  const tail=String(path||'/')
+  if(!tail||tail==='/')return base+'/'
+  return tail.startsWith('/')?base+tail:base+'/'+tail
+}
+
+export function canNativeShare(doc=globalThis.document,win=globalThis.window){
+  return Boolean((isNativeIos(doc,win)&&capPlugins(win)?.Share?.share)||win?.navigator?.share)
 }
 
 function capPlugins(win=globalThis.window){
