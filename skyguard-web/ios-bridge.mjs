@@ -322,11 +322,32 @@ function reminderId(seed){
   return REMINDER_MIN_ID+(Math.abs(h)%(REMINDER_MAX_ID-REMINDER_MIN_ID))
 }
 
-export function buildIosReminderPlan(flights=[],tripEvents=[],now=Date.now(),lang=getWebLang()){
+function pendingFireMs(n){
+  const raw=n?.schedule?.at
+  if(raw instanceof Date)return raw.getTime()
+  if(typeof raw==='number'&&Number.isFinite(raw))return raw
+  if(typeof raw==='string'){const ms=Date.parse(raw);if(Number.isFinite(ms))return ms}
+  return NaN
+}
+
+function sameReminderSlot(a,b){
+  if(!a||!b||a.id!==b.id)return false
+  if(String(a.title||'')!==String(b.title||''))return false
+  if(String(a.body||'')!==String(b.body||''))return false
+  const atA=pendingFireMs(a),atB=pendingFireMs(b)
+  return Number.isFinite(atA)&&Number.isFinite(atB)&&Math.abs(atA-atB)<1000
+}
+
+export function buildIosReminderPlan(flights=[],tripEvents=[],now=Date.now(),lang=getWebLang(),opts={}){
+  const existingPending=Array.isArray(opts?.existingPending)?opts.existingPending:[]
+  const pendingById=new Map()
+  for(const n of existingPending){
+    if(n&&Number.isInteger(n.id)&&n.id>=REMINDER_MIN_ID&&n.id<=REMINDER_MAX_ID)pendingById.set(n.id,n)
+  }
   const candidates=[]
   const seenSeeds=new Set()
   const addCandidate=(seed,title,body,at)=>{
-    if(!Number.isFinite(at)||at<=now+60000||at>now+30*86400000)return
+    if(!Number.isFinite(at)||at<=now||at>now+30*86400000)return
     if(seenSeeds.has(seed))return
     seenSeeds.add(seed)
     candidates.push({seed,title,body,at})
@@ -376,14 +397,48 @@ export function buildIosReminderPlan(flights=[],tripEvents=[],now=Date.now(),lan
   }
   // Prioritize chronologically closest events before applying iOS pending-queue limit (48 <= 64).
   candidates.sort((a,b)=>a.at-b.at||a.seed.localeCompare(b.seed))
-  const top=candidates.slice(0,MAX_IOS_REMINDERS)
   const usedIds=new Set()
-  return top.map(item=>{
+  const out=[]
+  for(const item of candidates){
     let id=reminderId(item.seed)
     while(usedIds.has(id))id=id+1>REMINDER_MAX_ID?REMINDER_MIN_ID:id+1
+    // B-03: Fresh reminders require >60s lead, while already-pending valid reminders due in 1..60s are preserved!
+    const imminent=item.at<=now+60000
+    if(imminent){
+      const existing=pendingById.get(id)
+      const existingAt=pendingFireMs(existing)
+      const validPending=Boolean(existing&&Number.isFinite(existingAt)&&existingAt>now&&Math.abs(existingAt-item.at)<60000)
+      if(!validPending)continue
+    }
     usedIds.add(id)
-    return {id,title:item.title,body:item.body,schedule:{at:new Date(item.at)}}
-  })
+    out.push({id,title:item.title,body:item.body,schedule:{at:new Date(item.at)}})
+    if(out.length>=MAX_IOS_REMINDERS)break
+  }
+  return out
+}
+
+/**
+ * Computes minimal diff between existing SkyObs pending notifications (10000..19999) and desired plan (B-04).
+ * Identical notifications are never cancelled or rescheduled; foreign IDs outside 10000..19999 are untouched.
+ */
+export function diffIosReminderQueue(pendingList=[],desiredPlan=[]){
+  const ownPending=(Array.isArray(pendingList)?pendingList:[])
+    .filter(n=>n&&Number.isInteger(n.id)&&n.id>=REMINDER_MIN_ID&&n.id<=REMINDER_MAX_ID)
+  const existingById=new Map(ownPending.map(n=>[n.id,n]))
+  const desiredById=new Map((Array.isArray(desiredPlan)?desiredPlan:[]).map(n=>[n.id,n]))
+  const kept=[],addedOnly=[],replaced=[],removedOnly=[]
+  for(const [id,desired] of desiredById.entries()){
+    const prev=existingById.get(id)
+    if(!prev)addedOnly.push(desired)
+    else if(sameReminderSlot(prev,desired))kept.push(prev)
+    else replaced.push({prev,next:desired})
+  }
+  for(const [id,prev] of existingById.entries()){
+    if(!desiredById.has(id))removedOnly.push(prev)
+  }
+  const toCancel=[...removedOnly,...replaced.map(r=>r.prev)]
+  const toSchedule=[...addedOnly,...replaced.map(r=>r.next)]
+  return {kept,addedOnly,replaced,removedOnly,toCancel,toSchedule}
 }
 
 const reminderSyncQueues=new WeakMap()
@@ -414,7 +469,6 @@ export function syncIosReminders(flights=[],tripEvents=[],lang=getWebLang(),now=
     // Coalesce superseded overlapping requests so stale queues never overwrite newer state.
     if(mySeq!==st.seq)return 0
     const enabled=getIosRemindersEnabled(win?.localStorage)
-    const plan=enabled?buildIosReminderPlan(snapFlights,snapEvents,now,lang):[]
     try{
       const permBefore=await ln.checkPermissions?.()
       let display=permBefore?.display||'prompt'
@@ -428,7 +482,8 @@ export function syncIosReminders(flights=[],tripEvents=[],lang=getWebLang(),now=
         return 0
       }
       if(display!=='granted'){
-        if(!requestPermission||!plan.length||display==='denied')return 0
+        const previewPlan=buildIosReminderPlan(snapFlights,snapEvents,now,lang)
+        if(!requestPermission||!previewPlan.length||display==='denied')return 0
         const req=await ln.requestPermissions?.()
         display=req?.display||display
         if(display!=='granted')return 0
@@ -436,10 +491,36 @@ export function syncIosReminders(flights=[],tripEvents=[],lang=getWebLang(),now=
       if(mySeq!==st.seq)return 0
       const pending=await ln.getPending()
       if(mySeq!==st.seq)return 0
-      const stale=(pending?.notifications||[]).filter(n=>n.id>=REMINDER_MIN_ID&&n.id<=REMINDER_MAX_ID)
-      if(stale.length)await ln.cancel?.({notifications:stale.map(n=>({id:n.id}))})
-      if(mySeq!==st.seq)return 0
-      if(plan.length)await ln.schedule({notifications:plan})
+      const pendingList=pending?.notifications||[]
+      const plan=buildIosReminderPlan(snapFlights,snapEvents,now,lang,{existingPending:pendingList})
+      const diff=diffIosReminderQueue(pendingList,plan)
+      // B-04: Unchanged queue requires zero cancel and zero schedule calls.
+      if(!diff.toCancel.length&&!diff.toSchedule.length)return plan.length
+
+      // 1) Schedule brand-new notifications first; on error the existing queue remains completely intact.
+      if(diff.addedOnly.length){
+        if(mySeq!==st.seq)return 0
+        await ln.schedule({notifications:diff.addedOnly})
+      }
+      // 2) Replace modified notifications with rollback if re-scheduling fails.
+      if(diff.replaced.length){
+        if(mySeq!==st.seq)return 0
+        await ln.cancel?.({notifications:diff.replaced.map(r=>({id:r.prev.id}))})
+        try{
+          await ln.schedule({notifications:diff.replaced.map(r=>r.next)})
+        }catch(err){
+          const restore=diff.replaced.map(r=>r.prev).filter(n=>pendingFireMs(n)>now)
+          if(restore.length){
+            try{await ln.schedule({notifications:restore})}catch{}
+          }
+          throw err
+        }
+      }
+      // 3) Cancel removed notifications only after new/updated schedules succeeded.
+      if(diff.removedOnly.length){
+        if(mySeq!==st.seq)return 0
+        await ln.cancel?.({notifications:diff.removedOnly.map(n=>({id:n.id}))})
+      }
       return plan.length
     }catch{return 0}
   }

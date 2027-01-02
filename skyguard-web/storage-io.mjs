@@ -421,3 +421,160 @@ export async function downloadOrShareFile(data, filename, mime = 'application/oc
   }
   return false
 }
+
+const TAB_LEADER_KEY = 'skyobs.tabLeader.v1'
+const TAB_SLOTS_KEY = 'skyobs.tabPollSlots.v1'
+
+/**
+ * Cross-tab Web background polling coordinator (B-07).
+ * - Deduplicates identical flight+provider status and ADS-B polls across open tabs.
+ * - Elects a leader with automatic lease failover on tab close or crash.
+ * - Shares updates via BroadcastChannel with localStorage + storage-event fallback (iOS Safari / Telegram WebView).
+ */
+export function createTabPollCoordinator({
+  channelName = 'skyobs-tab-sync-v1',
+  storage = globalThis.localStorage,
+  lockManager = globalThis.navigator?.locks,
+  BroadcastChannelCtor = globalThis.BroadcastChannel,
+  win = globalThis.window,
+  tabId = `tab_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`,
+  nowFn = Date.now,
+  leaseTtlMs = 25000,
+  onSync = null,
+} = {}) {
+  let closed = false
+  let channel = null
+  const inMemorySlots = new Map()
+
+  const withLock = (name, fn) => {
+    if (lockManager && typeof lockManager.request === 'function') {
+      try {
+        return lockManager.request(name, () => fn())
+      } catch {}
+    }
+    return Promise.resolve().then(fn)
+  }
+
+  const readJson = key => {
+    try {
+      const raw = storage?.getItem?.(key)
+      return raw ? JSON.parse(raw) : null
+    } catch {
+      return null
+    }
+  }
+  const writeJson = (key, val) => {
+    try {
+      storage?.setItem?.(key, JSON.stringify(val))
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const readLeader = () => {
+    const obj = readJson(TAB_LEADER_KEY)
+    return obj && typeof obj.tabId === 'string' && Number.isFinite(obj.expiresAt) ? obj : null
+  }
+
+  const claimLeadership = (now = nowFn()) => {
+    if (closed) return false
+    const cur = readLeader()
+    if (!cur || cur.tabId === tabId || cur.expiresAt <= now) {
+      const next = { tabId, expiresAt: now + leaseTtlMs }
+      writeJson(TAB_LEADER_KEY, next)
+      const verify = readLeader()
+      return !verify || verify.tabId === tabId
+    }
+    return false
+  }
+
+  const isLeader = (now = nowFn()) => {
+    if (closed) return false
+    const cur = readLeader()
+    if (!cur || cur.expiresAt <= now) return claimLeadership(now)
+    if (cur.tabId === tabId) {
+      writeJson(TAB_LEADER_KEY, { tabId, expiresAt: now + leaseTtlMs })
+      return true
+    }
+    return false
+  }
+
+  const tryAcquirePollSlot = (scopeKey, cooldownMs = 30000, now = nowFn()) => {
+    if (closed || !scopeKey) return Promise.resolve(false)
+    const minWait = Math.max(1000, Number(cooldownMs) || 30000)
+    return withLock(`skyobs-slot:${scopeKey}`, () => {
+      if (closed) return false
+      const slots = readJson(TAB_SLOTS_KEY)
+      const map = slots && typeof slots === 'object' && !Array.isArray(slots) ? { ...slots } : {}
+      // Prune stale slot records older than 1 hour
+      for (const [k, rec] of Object.entries(map)) {
+        if (!rec || !Number.isFinite(rec.at) || now - rec.at > 3600000) delete map[k]
+      }
+      const prev = map[scopeKey] || inMemorySlots.get(scopeKey)
+      if (prev && Number.isFinite(prev.at) && now >= prev.at && now - prev.at < minWait) {
+        return false
+      }
+      const entry = { tabId, at: now }
+      map[scopeKey] = entry
+      inMemorySlots.set(scopeKey, entry)
+      writeJson(TAB_SLOTS_KEY, map)
+      return true
+    })
+  }
+
+  const broadcastSync = (kind = 'flights', extra = {}) => {
+    if (closed) return
+    const msg = { tabId, kind, at: nowFn(), ...extra }
+    try { channel?.postMessage?.(msg) } catch {}
+  }
+
+  const handleExternal = msg => {
+    if (closed || !msg || msg.tabId === tabId) return
+    if (typeof onSync === 'function') {
+      try { onSync(msg) } catch {}
+    }
+  }
+
+  if (typeof BroadcastChannelCtor === 'function') {
+    try {
+      channel = new BroadcastChannelCtor(channelName)
+      channel.onmessage = ev => handleExternal(ev?.data)
+    } catch {
+      channel = null
+    }
+  }
+
+  const onStorage = ev => {
+    if (closed || !ev) return
+    if (ev.key === STORAGE_KEYS.FLIGHTS) {
+      handleExternal({ tabId: 'storage', kind: 'flights', at: nowFn() })
+    }
+  }
+  if (win && typeof win.addEventListener === 'function') {
+    try { win.addEventListener('storage', onStorage) } catch {}
+  }
+
+  const release = () => {
+    if (closed) return
+    closed = true
+    try {
+      const cur = readLeader()
+      if (cur?.tabId === tabId) storage?.removeItem?.(TAB_LEADER_KEY)
+    } catch {}
+    try { channel?.postMessage?.({ tabId, kind: 'leader-released', at: nowFn() }) } catch {}
+    try { channel?.close?.() } catch {}
+    if (win && typeof win.removeEventListener === 'function') {
+      try { win.removeEventListener('storage', onStorage) } catch {}
+    }
+  }
+
+  return {
+    tabId,
+    claimLeadership,
+    isLeader,
+    tryAcquirePollSlot,
+    broadcastSync,
+    release,
+  }
+}
