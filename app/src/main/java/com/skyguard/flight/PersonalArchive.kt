@@ -353,7 +353,7 @@ private fun JournalTotals(mine: List<JournalLeg>, revision: Any?, future: Boolea
         val visible=comparison.filterKeys{!expanded||selectedYears.isEmpty()||it in selectedYears}
         val peak=visible.values.maxOf { it.size }
         visible.entries.take(if(expanded)visible.size else 3).forEach { (year,rows) ->
-            val minutes=rows.mapNotNull { it.minutes }
+            val minutes=rows.mapNotNull { it.minutes?.takeIf { m -> m in 1..1440 } }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                 Text(year,color=SkyTheme.colors.accent)
                 Text(tr("Рейсов · ", "Flights · ")+rows.size)

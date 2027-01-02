@@ -22,7 +22,7 @@ import com.skyguard.flight.ui.theme.TextFamily
 @Composable
 internal fun JournalAnalytics(mine: List<JournalLeg>, registry: Map<String, AirportEntry?>, distances: List<Int>, future: Boolean, pictures: Map<String,TrackedFlight>) {
     val context = LocalContext.current
-    val records = remember(mine) { mine.filter { (it.minutes ?: 0) > 0 }.sortedBy { it.minutes } }
+    val records = remember(mine) { mine.filter { (it.minutes ?: 0) in 1..1440 }.sortedBy { it.minutes } }
     val regs = remember(mine) { mine.mapNotNull { registrationKey(it.registration) }.groupingBy { it }.eachCount() }
     val air = remember(mine, future) { if (future) emptyList() else mine.mapNotNull { it.airborne } }
     val observed = remember(mine, future) { if (future) emptyList() else mine.mapNotNull { it.observedKm } }
