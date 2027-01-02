@@ -1086,11 +1086,18 @@ class SkyGuardRepository(context: Context) {
         candidateSkyCallsigns().isNotEmpty()
 
     private fun scheduleAirborne(flights: List<TrackedFlight>) {
-        if (!skyTrackingEnabled()) return
+        if (!skyTrackingEnabled()) {
+            OpenSkyPollWorker.cancel(appContext)
+            return
+        }
         val now = System.currentTimeMillis()
         val next = flights.filter { it.canLocate() }.mapNotNull {
             FlightPolling.nextSkyWake(it, readFlightPollState(it), now)
-        }.minOrNull() ?: return
+        }.minOrNull()
+        if (next == null) {
+            OpenSkyPollWorker.cancel(appContext)
+            return
+        }
         OpenSkyPollWorker.schedule(appContext, next.coerceAtLeast(now + 1000L))
     }
 
@@ -1340,10 +1347,18 @@ class SkyGuardRepository(context: Context) {
         } }.getOrNull()
     }
 
-    suspend fun refreshTracked(force: Boolean): Pair<List<TrackedFlight>, List<FlightChange>> =
+    suspend fun refreshSingleTracked(
+        flightId: String,
+        force: Boolean = true,
+    ): Pair<List<TrackedFlight>, List<FlightChange>> = refreshTracked(force = force, targetFlightId = flightId)
+
+    suspend fun refreshTracked(
+        force: Boolean,
+        targetFlightId: String? = null,
+    ): Pair<List<TrackedFlight>, List<FlightChange>> =
         withContext(Dispatchers.IO) {
             val pending = mutableSetOf<String>()
-            val (published, changes) = refreshTrackedLocked(force, pending)
+            val (published, changes) = refreshTrackedLocked(force, pending, targetFlightId)
             scheduleAirborne(published)
             // Publish status and radar first. Weather must never block the radar lock.
             val work = published.filter { it.id in pending }
@@ -1366,12 +1381,18 @@ class SkyGuardRepository(context: Context) {
             latest to changes
         }
 
-    private suspend fun refreshTrackedLocked(force: Boolean, pending: MutableSet<String>): Pair<List<TrackedFlight>, List<FlightChange>> {
+    private suspend fun refreshTrackedLocked(
+        force: Boolean,
+        pending: MutableSet<String>,
+        targetFlightId: String? = null,
+    ): Pair<List<TrackedFlight>, List<FlightChange>> {
         refreshMutex.withLock {
             val snapshot = getSavedFlights()
             var queried = false
+            val targets = selectTrackedRefreshTargets(snapshot, targetFlightId)
+            val targetIds = targets.mapTo(mutableSetOf()) { it.id }
             val nearest = Economy.nearestFlight(snapshot, System.currentTimeMillis())
-            val refreshed = statusRefreshOrder(snapshot, System.currentTimeMillis()).map { flight ->
+            val refreshedTargets = statusRefreshOrder(targets, System.currentTimeMillis()).map { flight ->
                 val now = System.currentTimeMillis()
                 val quota = requestBudget.aeroDataBoxQuota(keys.rapidApi, now)
                 val state = readFlightPollState(flight)
@@ -1450,7 +1471,9 @@ class SkyGuardRepository(context: Context) {
                     cachedAircraft(updated.copy(live = freshLive(updated)))
                 }
             }
-            refreshNotice = if (force && !queried && snapshot.isNotEmpty()) {
+            val refreshedById = refreshedTargets.associateBy { it.id }
+            val refreshed = snapshot.map { item -> if (item.id in targetIds) (refreshedById[item.id] ?: item) else item }
+            refreshNotice = if (force && !queried && targets.isNotEmpty()) {
                 tr("Показаны сохранённые данные. Интервал ручного обновления — 2 минуты. Опрос завершённых рейсов остановлен.", "Showing saved data. You can refresh manually every 2 minutes. Finished flights are no longer checked.")
             } else null
             val unchanged = refreshed.associateBy(TrackedFlight::id) == snapshot.associateBy(TrackedFlight::id)
@@ -2992,13 +3015,19 @@ class SkyGuardRepository(context: Context) {
     }
 
     fun getNotifyAirports(): Boolean = prefs.getBoolean(KEY_NOTIFY_AIRPORTS, true)
-    fun setNotifyAirports(enabled: Boolean) = prefs.edit { putBoolean(KEY_NOTIFY_AIRPORTS, enabled) }
+    fun setNotifyAirports(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_NOTIFY_AIRPORTS, enabled) }
+        SkyGuardWorker.syncMonitorSchedule(appContext, this)
+    }
 
     fun getLiveMetricStyle(): Boolean = prefs.getBoolean(KEY_LIVE_METRIC_STYLE, false)
     fun setLiveMetricStyle(enabled: Boolean) = prefs.edit { putBoolean(KEY_LIVE_METRIC_STYLE, enabled) }
 
     fun getLiveStatusBarEnabled(): Boolean = prefs.getBoolean(SkyGuardNotifications.KEY_LIVE_STATUS_BAR, true)
-    fun setLiveStatusBarEnabled(enabled: Boolean) = prefs.edit { putBoolean(SkyGuardNotifications.KEY_LIVE_STATUS_BAR, enabled) }
+    fun setLiveStatusBarEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(SkyGuardNotifications.KEY_LIVE_STATUS_BAR, enabled) }
+        FlightLiveNotifications.syncLiveWorkerSchedule(appContext, if (enabled) getSavedFlights() else emptyList(), liveEnabled = enabled)
+    }
 
     fun getFlightAlertMode(): FlightAlertMode =
         FlightAlertMode.fromPref(prefs.getString(SkyGuardNotifications.KEY_FLIGHT_ALERT_MODE, null))
@@ -3249,7 +3278,10 @@ class SkyGuardRepository(context: Context) {
             }
             updateFlights { list -> upsertFlight(list, flight).map { saved ->
                 if (saved.journalOwner != null && saved.legKey == flight.legKey) saved.copy(journalOwner = null) else saved
-            } }.also { scheduleAirborne(it) }
+            } }.also {
+                scheduleAirborne(it)
+                SkyGuardWorker.syncMonitorSchedule(appContext, this@SkyGuardRepository)
+            }
         }
 
     suspend fun enrichDocumentFlight(targetIdOrKey: String, candidate: TrackedFlight): List<TrackedFlight> =
@@ -3290,7 +3322,13 @@ class SkyGuardRepository(context: Context) {
         }
     }
 
-    suspend fun deleteFlight(id: String): List<TrackedFlight> = updateFlights { list -> list.filterNot { it.id == id } }
+    suspend fun deleteFlight(id: String): List<TrackedFlight> = updateFlights { list ->
+        list.filterNot { it.id == id }
+    }.also { remaining ->
+        scheduleAirborne(remaining)
+        SkyGuardWorker.syncMonitorSchedule(appContext, this)
+        FlightLiveNotifications.syncLiveWorkerSchedule(appContext, remaining, liveEnabled = getLiveStatusBarEnabled())
+    }
 
     suspend fun togglePin(id: String): List<TrackedFlight> = updateFlights { list ->
         val pinNow = list.firstOrNull { it.id == id }?.isPinnedForWidget != true
@@ -4237,6 +4275,14 @@ class SkyGuardRepository(context: Context) {
                     pendingArrivalLookup = if (update.hasCompleteLeg) false else existing.pendingArrivalLookup,
                 ) else saved
             }
+        }
+
+        internal fun selectTrackedRefreshTargets(
+            snapshot: List<TrackedFlight>,
+            targetFlightId: String?,
+        ): List<TrackedFlight> {
+            val cleanId = targetFlightId?.trim()?.takeIf(String::isNotEmpty) ?: return snapshot
+            return snapshot.filter { it.id == cleanId }
         }
 
         internal fun mergeFresh(old: TrackedFlight, fresh: TrackedFlight): TrackedFlight {

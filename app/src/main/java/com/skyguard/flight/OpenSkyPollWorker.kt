@@ -7,6 +7,10 @@ import java.util.concurrent.TimeUnit
 class OpenSkyPollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val repo = SkyGuardRepository(applicationContext)
+        if (repo.getSavedFlights().none { !it.isDemo }) {
+            cancel(applicationContext)
+            return Result.success()
+        }
         return try {
             repo.loadCachedAirportRegistry()
             repo.pollAirborne()
@@ -19,12 +23,18 @@ class OpenSkyPollWorker(context: Context, params: WorkerParameters) : CoroutineW
     }
 
     companion object {
+        internal const val WORK_NAME = "opensky.poll.next"
+
         internal fun schedule(context: Context, at: Long) {
             val request = OneTimeWorkRequestBuilder<OpenSkyPollWorker>()
                 .setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("opensky.poll.next", ExistingWorkPolicy.REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+        }
+
+        internal fun cancel(context: Context) {
+            runCatching { WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME) }
         }
     }
 }
