@@ -64,6 +64,15 @@ with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.4.5
                 stack.append(imp)
         missing_in_sw = sorted(m for m in static_graph if '/' + m not in sw_assets)
         assert not missing_in_sw, f'Static ES modules missing from sw.js CORE_ASSETS: {missing_in_sw}'
+        # F03: Verify HTML pages and all local static resources referenced by index.html / track.html are precached.
+        for html_page in ('index.html', 'track.html'):
+            assert '/' + html_page in sw_assets, f'Missing HTML shell in sw.js CORE_ASSETS: /{html_page}'
+            html_src = archive.read(html_page).decode('utf8')
+            for ref in re.findall(r'(?:src|href)=["\'](/[^"\'?#]+)', html_src):
+                if ref.startswith('/api/'):
+                    continue
+                if ref.lstrip('/') in files:
+                    assert ref in sw_assets, f'Static resource {ref} from {html_page} missing in sw.js CORE_ASSETS'
     headers_text = pages.read('_headers').decode('utf8')
     assert 'https://opendata.adsb.fi' in headers_text, 'Missing opendata.adsb.fi in CSP connect-src'
     assert 'https://api.adsb.lol' in headers_text, 'Missing api.adsb.lol in CSP connect-src'

@@ -1556,5 +1556,8 @@
   "Diverted to %1$s (scheduled destination kept: %2$s)": "Preusmjeren u %1$s (zadržano planirano odredište: %2$s)",
   "Count landing at diversion airport %1$s instead of %2$s": "Uračunaj slijetanje na alternativni aerodrom %1$s umjesto %2$s",
   "Could not save a backup copy of unreadable records. Saving was paused to prevent data loss — export a local backup in Settings.": "Nije bilo moguće sačuvati rezervnu kopiju nečitljivih zapisa. Spremanje je pauzirano radi zaštite podataka — izvezite lokalnu kopiju u Postavkama.",
-  "More than 50 unreadable records were found. Overwriting was paused to keep the rest safe — export a local backup in Settings.": "Pronađeno je više od 50 nečitljivih zapisa. Prepisivanje je pauzirano radi zaštite ostatka — izvezite lokalnu kopiju u Postavkama."
+  "More than 50 unreadable records were found. Overwriting was paused to keep the rest safe — export a local backup in Settings.": "Pronađeno je više od 50 nečitljivih zapisa. Prepisivanje je pauzirano radi zaštite ostatka — izvezite lokalnu kopiju u Postavkama.",
+  "Local iPhone backup protection is incomplete (%1$d). Last confirmed copy: %2$s. Export a manual backup.": "Lokalna zaštita kopije na iPhoneu je nepotpuna (%1$d). Posljednja potvrđena kopija: %2$s. Izvezite ručnu kopiju.",
+  "Local iPhone backup protection is incomplete (%1$d). Export a manual backup.": "Lokalna zaštita kopije na iPhoneu je nepotpuna (%1$d). Izvezite ručnu kopiju.",
+  "Last confirmed local iPhone backup: %1$s.": "Posljednja potvrđena lokalna kopija na iPhoneu: %1$s."
 }

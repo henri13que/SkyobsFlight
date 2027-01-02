@@ -66,7 +66,7 @@ import {identifyLegs,applyAsyncFlightPatch,buildPassFlightRow,wall,instant,km,co
 import {parseFlights as parseOag,canonical,mergeFacts,matchFlightCandidate,hasConfirmedDeparture} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 import {isNativeIos,initIosNative,iosHaptic,iosShare,canNativeShare,publicAppOrigin,publicAppUrl,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission,downloadOrShareFile} from './ios-bridge.mjs'
-import {STORAGE_KEYS,writeLocalItem,storageErrorMessage,createTabPollCoordinator} from './storage-io.mjs'
+import {STORAGE_KEYS,writeLocalItem,storageErrorMessage,createTabPollCoordinator,getIosMirrorProtectionStatus,formatIosMirrorStatus} from './storage-io.mjs'
 import {exportEncryptedWalletBackup,decodeAndPlanWalletBackup,openWalletRestorePreviewDialog,applyWalletBackupRestore,formatWalletExportSummary,formatWalletRestoreSummary} from './wallet-backup-flow.mjs'
 const $=s=>document.querySelector(s)
 const fragment=new URLSearchParams(location.hash.slice(1))
@@ -3252,7 +3252,8 @@ function setupSettingsHub(){
   const openDataHub=()=>{
     if(!dlg)return
     refreshHubCounts()
-    showHubStatus('')
+    const iosStatus=isNativeIos()?formatIosMirrorStatus(getIosMirrorProtectionStatus()):''
+    showHubStatus(iosStatus,getIosMirrorProtectionStatus()?.incompleteKeys?.length?'warn':'info')
     dlg.showModal()
     dlg.scrollTop=0
   }

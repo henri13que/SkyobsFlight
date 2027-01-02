@@ -13,6 +13,7 @@ const CORE_ASSETS = [
   '/apple-touch-icon.png',
   '/catalog.json',
   '/visa-rules.json',
+  '/credits.txt',
   '/mulish_regular.ttf',
   '/mulish_semibold.ttf',
   '/mulish_bold.ttf',
@@ -106,8 +107,10 @@ self.addEventListener('fetch', event => {
         return response
       })
       .catch(() =>
-        caches.match(request, { ignoreSearch: true })
-          .then(cached => cached || (request.mode === 'navigate' ? caches.match('/index.html') : undefined))
+        caches.open(CACHE)
+          .then(cache => cache.match(request, { ignoreSearch: true })
+            .then(hit => hit || caches.match(request, { ignoreSearch: true }))
+            .then(hit => hit || (request.mode === 'navigate' ? cache.match('/index.html') : undefined)))
       )
   )
 })
