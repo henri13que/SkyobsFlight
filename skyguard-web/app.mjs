@@ -43,7 +43,7 @@ document.addEventListener('click',e=>{const b=e.target?.closest?.('[data-close-d
 const canPublish=['https://skyobs.fly','https://skyobs.pages.dev'].includes(location.origin)
 const checksByFlight=new Map()
 import {chains,estimateMct,loadTripGrouping,saveTripGrouping,createManualTripGroup,ungroupManualTrip,detachAutoTrip,buildTripGroups,findLongRoundTripPrompts,formatFreshnessState,updatedAgo,tripRouteHeaderLabel,isFlightArchived} from './routes.mjs'
-import {northernNight,fetchAuroraChance,windowEvent,underYear,fetchMetar,locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectTakeoffTrigger,skyIdentity,skyInterval,applySkyPosition,flightDataGaps,statusPauseMs,chooseBoardProvider,isUniversalVariFlightKey} from './live-extras.mjs'
+import {northernNight,fetchAuroraChance,windowEvent,underYear,fetchMetar,locateAircraft,fetchAircraftPhoto,normalizeHex,normalizeCallsign,normalizeReg,formatAircraftAge,curatedAircraftInfo,detectTakeoffTrigger,skyIdentity,skyInterval,applySkyPosition,flightDataGaps,statusPauseMs,chooseBoardProvider,isUniversalVariFlightKey,canExecutePollRequest,shouldTreatAsAppReturn} from './live-extras.mjs'
 import {openRichAirportDialog,OFFICIAL_BOARD_URLS} from './airport-card.mjs'
 import {isRuAirportCode} from './country-info.mjs'
 import {parseIcsFlights} from './ics.mjs'
@@ -60,13 +60,13 @@ import {visaAvailable,visaScope,VISA_OPTIONS,visaOptionLabel,loadDocsProfile,sav
 import {setupJournal} from './journal.mjs'
 import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
-import {insightText,insightStatusLabel,formatPlanBClientMessage,skyLinkFeedback,createPersonalClient,explain,providerLabels,skyLinkStage,skyLinkAvailable,skyLinkAttempt} from './api-client.mjs'
+import {insightText,insightStatusLabel,formatPlanBClientMessage,skyLinkFeedback,createPersonalClient,explain,providerLabels,skyLinkStage,skyLinkAvailable,skyLinkAttempt,vfMcpAvailable} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
 import {identifyLegs,applyAsyncFlightPatch,buildPassFlightRow,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
 import {parseFlights as parseOag,canonical,mergeFacts,matchFlightCandidate,hasConfirmedDeparture} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 import {isNativeIos,initIosNative,iosHaptic,iosShare,canNativeShare,publicAppOrigin,publicAppUrl,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission,downloadOrShareFile} from './ios-bridge.mjs'
-import {STORAGE_KEYS,writeLocalItem,storageErrorMessage} from './storage-io.mjs'
+import {STORAGE_KEYS,writeLocalItem,storageErrorMessage,createTabPollCoordinator} from './storage-io.mjs'
 import {exportEncryptedWalletBackup,decodeAndPlanWalletBackup,openWalletRestorePreviewDialog,applyWalletBackupRestore,formatWalletExportSummary,formatWalletRestoreSummary} from './wallet-backup-flow.mjs'
 const $=s=>document.querySelector(s)
 const fragment=new URLSearchParams(location.hash.slice(1))
@@ -153,14 +153,29 @@ rows=identifyLegs(storedFlights.rows)
 const saveBlocked=!storedFlights.kept
 if(saveBlocked)notice(tr('Не удалось прочитать локальный список. Изменения не сохраняются.','Could not read the local list. Changes are not saved.'))
 else if(storedFlights.damaged.length)notice(tr('Не удалось прочитать записей: ','Records that could not be read: ')+storedFlights.damaged.length+tr('. Остальные рейсы на месте. Скачать непрочитанное: «Настройки», «Данные и копии».','. Other flights are in place. To download the unread ones: Settings, Data and backups.'))
-function save(next,{requestPermission=true}={}){
+const tabCoordinator=createTabPollCoordinator({
+  onSync:msg=>{
+    if(viewKey||msg?.kind!=='flights')return
+    const reloaded=readStored(store,row=>({...row,...flight(row)}))
+    if(reloaded.kept){
+      rows=identifyLegs(reloaded.rows)
+      render()
+    }
+  },
+})
+if(typeof window!=='undefined'){
+  window.addEventListener('pagehide',()=>tabCoordinator.release())
+  window.addEventListener('beforeunload',()=>tabCoordinator.release())
+}
+function save(next,{requestPermission=true,syncReminders=true}={}){
   next=identifyLegs(next)
   if(saveBlocked){notice(storageErrorMessage('corrupt'));return false}
   const json=JSON.stringify(next)
   const res=writeLocalItem(store,json)
   if(!res.ok){notice(storageErrorMessage(res.reason));return false}
   rows=next
-  if(isNativeIos())syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission})
+  if(isNativeIos()&&syncReminders)syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission})
+  tabCoordinator.broadcastSync('flights')
   if(canPublish)for(const row of rows)syncPublication(clientRow(row),catalog,rows.map(clientRow))
   render()
   return true
@@ -2057,14 +2072,17 @@ async function crossCheckStatusConflict(row,conflictingKey,at){
   checksByFlight.set(key,()=>providerLabels[conflictingKey]+tr(' · проверка ',' · checked ')+format(at)+' · '+tr('Конфликт источников — сохранён подтверждённый этап, выполнена перепроверка.','Source conflict — confirmed stage kept, cross-check completed.'))
   return verified
 }
-async function autoRefreshStatuses(returned=false){
+let lastHiddenAt=0, lastReturnPollAt=0
+async function autoRefreshStatuses(returned=false,awayMs=null){
   const hasAutoSource=(enabled.has('skylink')&&client.has('skylink'))||(enabled.has('oag')&&(client.has('oag')||client.has('rapid')))||(enabled.has('variflight')&&client.has('variflight_mcp'))
   if(statusRunning||viewKey||document.hidden||navigator.onLine===false||!hasAutoSource)return
   const now=Date.now()
+  const returnOpts=awayMs!=null?{awayMs,lastReturnedAt:lastReturnPollAt}:{lastReturnedAt:lastReturnPollAt}
+  const effectiveReturned=Boolean(returned)&&(awayMs==null||shouldTreatAsAppReturn(awayMs,now,lastReturnPollAt))
   const due=rows.filter(r=>{
     if(r.demo)return false
     const gaps=flightDataGaps(r,now)
-    const pause=statusPauseMs(r,now,returned)
+    const pause=statusPauseMs(r,now,effectiveReturned,returnOpts)
     const elapsed=now-Math.max(r.updated||0,statusTried.get(checkKey(r))||0)
     if(pause===null)return gaps.needsBaggage&&elapsed>=300000
     if(!gaps.needsScheduleOrStatus)return false
@@ -2072,23 +2090,52 @@ async function autoRefreshStatuses(returned=false){
   }).sort((a,b)=>a.departure-b.departure)
   if(!due.length)return
   statusRunning=true
+  let dispatchedAny=false
   try{
-    for(const candidate of due){
-      const targetId=candidate.id
+    for(const initialCandidate of due){
+      // B-05: Re-verify visibility, connectivity, live flight existence, provider & budget right before each request.
+      if(document.hidden||viewKey||navigator.onLine===false)break
+      const targetId=initialCandidate.id
+      const candidate=rows.find(r=>r.id===targetId)
+      if(!candidate||candidate.demo)continue
+      const reqNow=Date.now()
+      const pauseNow=statusPauseMs(candidate,reqNow,effectiveReturned,returnOpts)
+      const gapsNow=flightDataGaps(candidate,reqNow)
+      if(pauseNow===null&&!gapsNow.needsBaggage)continue
       const {number,from,to,departure,source}=candidate
       const key=checkKey(candidate)
       const preferred=source==='VariFlight MCP'?'variflight_mcp':'oag'
       const order=[preferred,'oag','rapid','variflight_mcp'].filter((x,i,a)=>a.indexOf(x)===i&&active(x)&&feedOn(x)&&client.has(x)&&!statusBlock(x)&&
-        (x!=='rapid'||aeroStatusDue(candidate,now,aeroLastAttempt.get(key))))
-      const slot=skyLinkStage(candidate,now)
+        (x!=='rapid'||aeroStatusDue(candidate,reqNow,aeroLastAttempt.get(key)))&&
+        (x!=='variflight_mcp'||vfMcpAvailable(reqNow)))
+      const slot=skyLinkStage(candidate,reqNow)
       const attempt=slot&&'skylink/'+key+'/'+slot
       const record=attempt&&feedOn('skylink')&&active('skylink')&&!hasActiveStream(candidate)&&client.has('skylink')&&!statusBlock('skylink')&&skyLinkAvailable()&&
-        !statusTried.has(attempt)&&await skyLinkAttempt(attempt,now)
+        !statusTried.has(attempt)&&await skyLinkAttempt(attempt,reqNow)
       if(record)order.unshift('skylink')
-      else if(statusPauseMs(candidate,now,returned)===null&&!flightDataGaps(candidate,now).needsBaggage)continue
+      else if(pauseNow===null&&!gapsNow.needsBaggage)continue
       const k=order[0]
       if(!k)continue
+      const liveCheck=canExecutePollRequest({
+        hidden:document.hidden||Boolean(viewKey),
+        online:navigator.onLine!==false,
+        flight:rows.find(r=>r.id===targetId),
+        providerActive:active(k),
+        providerEnabled:feedOn(k),
+        hasKey:client.has(k),
+        blocked:statusBlock(k),
+        budgetOk:k==='skylink'?skyLinkAvailable():k==='variflight_mcp'?vfMcpAvailable():true,
+      })
+      if(!liveCheck.ok){
+        if(liveCheck.reason==='hidden'||liveCheck.reason==='offline')break
+        continue
+      }
+      // B-07: Deduplicate identical flight+provider requests across simultaneously open tabs.
+      const slotCooldown=Math.min(pauseNow||300000,120000)
+      const acquired=await tabCoordinator.tryAcquirePollSlot(`status:${targetId}:${k}`,slotCooldown,Date.now())
+      if(!acquired)continue
       const reqDate=candidate.localDate||wall(departure,tz(from)).slice(0,10)
+      dispatchedAny=true
       const data=await client.run(k,flightArgs(k,{number,from,to,date:reqDate}))
       // The client allows five requests a minute. The rest of the list waits for the next pass.
       if(data.error==='local_limit'||data.error==='skylink_budget')continue
@@ -2109,7 +2156,7 @@ async function autoRefreshStatuses(returned=false){
       const match=matchFlightCandidate(row,data.data?.rows||[],{localDateOf:(ms,code)=>wall(ms,tz(code)).slice(0,10)})
       if(!match)continue
       let merged=mergeFacts(row,{...match,imported:false})
-      if(merged.statusConflict&&merged.statusConflict.at!==row.statusConflict?.at){
+      if(merged.statusConflict&&merged.statusConflict.at!==row.statusConflict?.at&&!document.hidden&&navigator.onLine!==false){
         merged=await crossCheckStatusConflict(merged,k,at)
       }
       const patched=applyAsyncFlightPatch(rows,targetId,live=>{
@@ -2132,6 +2179,7 @@ async function autoRefreshStatuses(returned=false){
       })
       if(patched.found&&!save(patched.rows,{requestPermission:false}))break
     }
+    if(effectiveReturned&&dispatchedAny)lastReturnPollAt=Date.now()
   }finally{statusRunning=false}
   render()
 }
@@ -3002,7 +3050,11 @@ if($('#inlineFind'))$('#inlineFind').onsubmit=async e=>{
 const lastSkyPoll=new Map()
 async function pollApproachingFlights(){
   if(document.hidden||viewKey||navigator.onLine===false)return
-  for(const row of rows){
+  if(!tabCoordinator.isLeader())return
+  for(const initialRow of [...rows]){
+    if(document.hidden||viewKey||navigator.onLine===false)break
+    const row=rows.find(r=>r.id===initialRow.id)
+    if(!row)continue
     const now=Date.now()
     const key=row.id||checkKey(row)
     const state=lastSkyPoll.get(key)||{misses:0}
@@ -3017,6 +3069,9 @@ async function pollApproachingFlights(){
     const interval=skyInterval(row,state,now)
     if(interval===null){lastSkyPoll.delete(key);continue}
     if(!changed && now-state.at<interval)continue
+    const slotOk=await tabCoordinator.tryAcquirePollSlot(`sky:${key}`,Math.min(interval,60000),now)
+    if(!slotOk)continue
+    if(document.hidden||viewKey||navigator.onLine===false)break
     Object.assign(state,{identity,departed,running:true,at:now})
     lastSkyPoll.set(key,state)
     try{
@@ -3033,10 +3088,11 @@ async function pollApproachingFlights(){
       if(next===current)continue
       if(detectTakeoffTrigger(next,port(next.from),now))next.airborne=true
       // A telemetry observation never dispatches a paid status request.
-      // The normal status queue owns its deadlines and provider backoff.
+      // B-04: Pure coordinate updates do not reschedule iOS local reminders unless takeoff state transitioned.
+      const takeoffTransition=Boolean(next.airborne&&!current.airborne)
       state.identity=skyIdentity(next)
       state.departed=departed||Boolean(next.airborne)
-      save(rows.map(r=>r===current?next:r),{requestPermission:false})
+      save(rows.map(r=>r===current?next:r),{requestPermission:false,syncReminders:takeoffTransition})
     }finally{state.running=false}
   }
 }
@@ -3237,13 +3293,31 @@ if(!viewKey)applyWebLang(document,getWebLang()) // the settings tabs were just c
 configure()
 start()
 initIosNative({
-  onResume:()=>{pollApproachingFlights();if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();autoRefreshStatuses(true);syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission:false})},
+  onResume:()=>{
+    const awayMs=lastHiddenAt?Date.now()-lastHiddenAt:0
+    lastHiddenAt=0
+    pollApproachingFlights()
+    if(currentTab==='flights'&&rows.length)refresh()
+    loadFavtIfNeeded()
+    autoRefreshStatuses(true,awayMs)
+    syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission:false})
+  },
   onRestored:()=>{location.reload()},
 }).then(active=>{if(active)syncIosReminders(rows,loadTripEvents(),getWebLang(),Date.now(),window,{requestPermission:false})})
 pollApproachingFlights()
 setInterval(pollApproachingFlights,15000)
 setInterval(()=>{if(!document.hidden){if(currentTab==='flights'&&rows.length)refresh();loadFavtIfNeeded();autoRefreshStatuses()}},30000)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollApproachingFlights();if(currentTab==='flights'&&rows.length)refresh();autoRefreshStatuses(true)}})
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+    lastHiddenAt=Date.now()
+    return
+  }
+  const awayMs=lastHiddenAt?Date.now()-lastHiddenAt:0
+  lastHiddenAt=0
+  pollApproachingFlights()
+  if(currentTab==='flights'&&rows.length)refresh()
+  autoRefreshStatuses(true,awayMs)
+})
 window.addEventListener('online',()=>{render();pollApproachingFlights()})
 window.addEventListener('offline',()=>render())
 if(typeof navigator!=='undefined'&&'serviceWorker' in navigator&&!window.Telegram?.WebApp?.initData&&!window.Capacitor&&/^https?:$/.test(location.protocol)){

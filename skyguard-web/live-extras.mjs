@@ -501,20 +501,62 @@ export function flightDataGaps(row, now = Date.now()) {
   return { needsStatus, needsGate, needsAircraft, needsLive, needsBaggage: false, needsScheduleOrStatus, any: needsScheduleOrStatus || needsLive }
 }
 
-export function statusPauseMs(row, now = Date.now(), returned = false) {
+export const APP_RETURN_MIN_AWAY_MS = 10 * MIN
+export const APP_RETURN_COOLDOWN_MS = 30 * MIN
+
+export function shouldTreatAsAppReturn(awayMs, now = Date.now(), lastReturnAt = 0) {
+  if (!Number.isFinite(awayMs) || awayMs < APP_RETURN_MIN_AWAY_MS) return false
+  if (Number.isFinite(lastReturnAt) && lastReturnAt > 0 && now >= lastReturnAt && now - lastReturnAt < APP_RETURN_COOLDOWN_MS) {
+    return false
+  }
+  return true
+}
+
+export function canExecutePollRequest({
+  hidden = false,
+  online = true,
+  flight = null,
+  providerActive = true,
+  providerEnabled = true,
+  hasKey = true,
+  blocked = false,
+  budgetOk = true,
+} = {}) {
+  if (hidden) return { ok: false, reason: 'hidden' }
+  if (online === false) return { ok: false, reason: 'offline' }
+  if (!flight || flight.demo) return { ok: false, reason: 'missing_flight' }
+  if (!providerActive || !providerEnabled) return { ok: false, reason: 'disabled' }
+  if (!hasKey) return { ok: false, reason: 'no_key' }
+  if (blocked) return { ok: false, reason: 'blocked' }
+  if (!budgetOk) return { ok: false, reason: 'budget' }
+  return { ok: true, reason: null }
+}
+
+export function statusPauseMs(row, now = Date.now(), returned = false, opts = null) {
   if (!row || row.demo) return null
   const stage = flightStage(row, now)
   if (stage === 'CANCELED' || stage === 'ARRIVED' || hasConfirmedLanding(row, now)) return null
   if (stage === 'DIVERTED') {
     if (hasDivertedFlightCompleted(row, now)) return null
-    return returned ? 15 * MIN : 30 * MIN
+    const allowReturn = returned && (!opts || opts.awayMs == null || shouldTreatAsAppReturn(opts.awayMs, now, opts.lastReturnedAt || 0))
+    return allowReturn ? 15 * MIN : 30 * MIN
   }
   const dep = row.dep?.time ?? row.departure
   const arr = row.arr?.time ?? row.arrival
   if (!dep || !arr || dep - now > 1440 * MIN) return null
   const departed = hasConfirmedDeparture(row, now)
   if (now - arr > (departed ? 180 : 30) * MIN) return null
-  if (returned) return dep - now <= 120 * MIN ? 10 * MIN : 30 * MIN
+  // B-06: Brief app/tab switches (<10m away) or repeated returns inside cooldown never shrink paid polling intervals.
+  const effectiveReturn = Boolean(returned) && (
+    !opts || (
+      (opts.awayMs == null || opts.awayMs >= APP_RETURN_MIN_AWAY_MS) &&
+      (!opts.lastReturnedAt || now - opts.lastReturnedAt >= APP_RETURN_COOLDOWN_MS)
+    )
+  )
+  if (effectiveReturn) {
+    if (departed && arr - now > 60 * MIN) return 45 * MIN
+    return dep - now <= 120 * MIN ? 10 * MIN : 30 * MIN
+  }
   if (row.dep?.actual || departed) return arr - now > 30 * MIN ? 90 * MIN : 15 * MIN
   if (dep - now > 180 * MIN) return 240 * MIN
   return dep - now > 60 * MIN ? 30 * MIN : 15 * MIN
