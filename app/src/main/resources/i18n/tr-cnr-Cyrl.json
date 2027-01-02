@@ -1521,5 +1521,15 @@
   "Your own OpenSky access is needed": "Потребан је властити приступ за OpenSky",
   "Your profile lists a suitable visa. Double-check its validity, the number of entries and the passport type.": "У вашем профилу наведена је одговарајућа виза. Додатно провјерите њену валидност, број улазака и врсту пасоша.",
   "Your profile lists a suitable visa. Double-check its validity, the number of entries and whether it must have been used before.": "У вашем профилу наведена је одговарајућа виза. Додатно провјерите њену валидност, број улазака и да ли мора бити претходно кориштена.",
-  "YYYY-MM-DD": "ГГГГ-ММ-ДД"
+  "YYYY-MM-DD": "ГГГГ-ММ-ДД",
+  "Showing last known data — this leg's schedule may have changed; confirm with the airline or agent.": "Приказани су посљедњи познати подаци — распоред овог дијела лета се можда промијенио; провјерите код авио-компаније или агента.",
+  "The schedule or route has changed — data was not sent. Reissue the link.": "Распоред или рута су се промијенили — подаци нису послати. Поново издајте линк.",
+  "The schedule or route has changed — data was not sent. Revoke and create the link again.": "Распоред или рута су се промијенили — подаци нису послати. Опозовите и поново креирајте линк.",
+  "Changes sent, but another leg's schedule changed — reissue the link.": "Промјене су послате, али се распоред другог дијела лета промијенио — поново издајте линк.",
+  "Leg schedule changed: %1$s. The old link cannot send the new schedule — reissue it and revoke the old one.": "Распоред дијела лета је промијењен: %1$s. Стари линк не може послати нови распоред — издајте нови и опозовите стари.",
+  "Leg not found in your flight list: %1$s. Check the route or reissue the link.": "Дио лета није пронађен на листи летова: %1$s. Провјерите руту или поново издајте линк.",
+  "Reissue link (revoke old)": "Поново издај линк (опозови стари)",
+  "Reissue link with updated schedule": "Поновно издавање линка с новим распоредом",
+  "A new link has been created and the old links were revoked.": "Нови линк је креиран, а стари линкови су опозвани.",
+  "Available until %1$s": "Доступно до %1$s"
 }

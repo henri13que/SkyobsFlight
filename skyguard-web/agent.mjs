@@ -456,6 +456,7 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
     if(emblem)h.prepend(emblem)
   }
   if(gate&&r.gate===gate.to)element(card,'div',t('Изменён выход','Gate change')+' · '+gate.from+' → '+gate.to+' · '+stamp(gate.at),'gateNotice')
+  if(r.staleBinding===true)element(card,'div',t('Показаны последние известные данные — расписание этого участка могло измениться, уточните у перевозчика или агента.',"Showing last known data — this leg's schedule may have changed; confirm with the airline or agent."),'gateNotice staleBindingNotice')
   const planeLabel=departed?displayNumber(r.number):[t('Прилетающий борт','Inbound aircraft'),r.registration].filter(Boolean).join(' · ')
   const point=r.signal&&now>=r.signal-60000&&!r.arrActual&&Number.isFinite(r.lat)&&Number.isFinite(r.lon)?[null,null,null,r.lat,r.lon,r.heading,now-r.signal>300000,Boolean(r.approx),planeLabel]:null
   if(a&&b&&!preview&&opts.map!==false){
@@ -645,13 +646,24 @@ export function showTracking(parent,r,catalog,signature='',preview=false,opts={}
   if(r.originWeather||r.destinationWeather)element(foot,'small','Open-Meteo · CC BY 4.0 / METAR')
   element(foot,'small',r.updated?t('Данные на ','Updated ')+stamp(r.updated)+(now-r.updated>1800000?t(' · Нет свежих данных',' · Stale data'):''):t('Время обновления неизвестно','Update time unknown'))
 }
+export function previewLinkExpiry(leg,now=Date.now()){
+  if(!leg||!Number.isFinite(leg.departure)||!Number.isFinite(leg.arrival))return now+86400000
+  const depActual=leg.depActual||(leg.dep?.actual?leg.dep.time:null)
+  const depEstimate=leg.depEstimate||(!leg.dep?.actual?leg.dep?.time:null)
+  const arrActual=leg.arrActual||(leg.arr?.actual?leg.arr.time:null)
+  const arrEstimate=leg.arrEstimate||(!leg.arr?.actual?leg.arr?.time:null)
+  const departs=depActual||depEstimate||leg.departure
+  const expArr=arrActual||Math.max(arrEstimate||leg.arrival,departs+(leg.arrival-leg.departure))
+  return Math.min(now+31*86400000,leg.arrival+7*86400000,expArr+86400000)
+}
 function loadStreamByKey(key){
   try{const data=JSON.parse(localStorage.getItem(key));if(data?.expires>Date.now())return data}catch{}
 }
 function findStream(r){
+  if(!r)return null
   const own=storeKey(r)
   const direct=loadStreamByKey(own)
-  if(direct)return {key:own,saved:direct,secondary:false}
+  if(direct)return {key:own,saved:direct,secondary:false,scheduleMismatch:false}
   const now=Date.now()
   for(let i=0;i<localStorage.length;i++){
     const k=localStorage.key(i)
@@ -659,34 +671,123 @@ function findStream(r){
     try{
       const data=JSON.parse(localStorage.getItem(k))
       if(data?.expires>now&&Array.isArray(data.following)&&data.following.includes(own)){
-        return {key:k,saved:data,secondary:true}
+        return {key:k,saved:data,secondary:true,scheduleMismatch:false}
       }
     }catch{}
   }
+  // Stable flight id lookup when scheduled departure or route shifted on the SAME tracked flight.
+  // Never auto-match purely by flight number!
+  if(r.id){
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i)
+      if(!k?.startsWith('skyobs-stream-1/'))continue
+      try{
+        const data=JSON.parse(localStorage.getItem(k))
+        if(!data||!(data.expires>now))continue
+        if(data.rootId&&data.rootId===r.id){
+          return {key:k,saved:data,secondary:false,scheduleMismatch:true}
+        }
+        if(Array.isArray(data.followingIds)&&data.followingIds.includes(r.id)){
+          return {key:k,saved:data,secondary:true,scheduleMismatch:true}
+        }
+      }catch{}
+    }
+  }
   return null
+}
+export function findRowForStream(rows,key,saved){
+  if(!Array.isArray(rows))return null
+  return rows.find(r=>storeKey(r)===key)||(saved?.rootId?rows.find(r=>r?.id===saved.rootId):null)||null
 }
 function loadStream(r){
   return findStream(r)?.saved
 }
-function buildStreamCard(found,row,catalog,rows){
-  const {key,saved,secondary}=found
-  const rootRow=secondary?(rows.find(r=>storeKey(r)===key)||null):row
+function legFinishedSnapshot(snap,now=Date.now()){
+  return Boolean(snap&&(snap.arrActual||(Number.isFinite(snap.arrival)&&snap.arrival<now)))
+}
+export function inspectStreamBinding(found,row,catalog,rows=[],now=Date.now()){
+  if(!found)return {card:null,targetMismatch:false,hasIssues:false,shiftedLegs:[],missingLegs:[],reissueRows:null,staleCount:0}
+  const {key,saved,secondary,scheduleMismatch}=found
+  const prevCard=(()=>{try{return JSON.parse(saved.previous||'null')}catch{return null}})()
+  const prevRoot=prevCard?(()=>{const copy={...prevCard};delete copy.legs;delete copy.history;return copy})():null
+  const prevLegs=Array.isArray(prevCard?.legs)?prevCard.legs:[]
+  const allRows=Array.isArray(rows)?rows:[]
+  const shiftedLegs=[]
+  const missingLegs=[]
+  const reissueRows=[]
+  let staleCount=0
+  let targetMismatch=Boolean(scheduleMismatch)
+
+  const exactRoot=(!secondary&&row&&storeKey(row)===key)?row:(allRows.find(r=>storeKey(r)===key)||null)
+  const shiftedRoot=!exactRoot&&saved.rootId?(row?.id===saved.rootId?row:(allRows.find(r=>r?.id===saved.rootId)||null)):null
   let base=null
-  if(rootRow)base=forClient(rootRow,catalog)
-  else{
-    try{const prev=JSON.parse(saved.previous||'null');if(prev){const copy={...prev};delete copy.legs;delete copy.history;base=copy}}catch{}
+  if(exactRoot){
+    base=forClient(exactRoot,catalog)
+    reissueRows.push(exactRoot)
+  }else if(shiftedRoot){
+    shiftedLegs.push(`${shiftedRoot.number} (${shiftedRoot.from} → ${shiftedRoot.to})`)
+    reissueRows.push(shiftedRoot)
+    if(!secondary)targetMismatch=true
+    if(prevRoot){base={...prevRoot,staleBinding:true};staleCount++}
+  }else if(prevRoot){
+    if(legFinishedSnapshot(prevRoot,now)){
+      base={...prevRoot}
+    }else{
+      missingLegs.push(`${prevRoot.number} (${prevRoot.from} → ${prevRoot.to})`)
+      base={...prevRoot,staleBinding:true}
+      staleCount++
+    }
   }
-  if(!base)return null
+  if(!base)return {card:null,targetMismatch,hasIssues:true,shiftedLegs,missingLegs,reissueRows:null,staleCount}
+
   if(saved.following?.length){
-    const prevLegs=(()=>{try{return JSON.parse(saved.previous||'null')?.legs||[]}catch{return []}})()
-    const extra=saved.following.map((k,i)=>{
-      const live=rows.find(r=>storeKey(r)===k)
-      return live?forClient(live,catalog):prevLegs[i]||null
-    })
-    if(extra.some(r=>!r))return null
+    const followingIds=Array.isArray(saved.followingIds)?saved.followingIds:[]
+    const extra=[]
+    for(let i=0;i<saved.following.length;i++){
+      const k=saved.following[i]
+      const expId=followingIds[i]||null
+      const live=(secondary&&row&&storeKey(row)===k)?row:(allRows.find(r=>storeKey(r)===k)||null)
+      if(live){
+        extra.push(forClient(live,catalog))
+        reissueRows.push(live)
+        continue
+      }
+      const shifted=expId?(row?.id===expId?row:(allRows.find(r=>r?.id===expId)||null)):null
+      const prevLeg=prevLegs[i]||null
+      if(shifted){
+        shiftedLegs.push(`${shifted.number} (${shifted.from} → ${shifted.to})`)
+        reissueRows.push(shifted)
+        if(row&&shifted===row)targetMismatch=true
+        if(!prevLeg)return {card:null,targetMismatch,hasIssues:true,shiftedLegs,missingLegs,reissueRows:null,staleCount}
+        extra.push({...prevLeg,staleBinding:true})
+        staleCount++
+      }else if(prevLeg){
+        if(legFinishedSnapshot(prevLeg,now)){
+          extra.push({...prevLeg})
+        }else{
+          missingLegs.push(`${prevLeg.number} (${prevLeg.from} → ${prevLeg.to})`)
+          extra.push({...prevLeg,staleBinding:true})
+          staleCount++
+        }
+      }else{
+        return {card:null,targetMismatch,hasIssues:true,shiftedLegs,missingLegs,reissueRows:null,staleCount}
+      }
+    }
     base.legs=extra
   }
-  return base
+  const canReissue=reissueRows.length>0&&!missingLegs.length&&reissueRows.every((v,i)=>!i||v.departure>=reissueRows[i-1].arrival)
+  return {
+    card:base,
+    targetMismatch,
+    hasIssues:shiftedLegs.length>0||missingLegs.length>0,
+    shiftedLegs,
+    missingLegs,
+    reissueRows:canReissue?reissueRows:null,
+    staleCount,
+  }
+}
+function buildStreamCard(found,row,catalog,rows){
+  return inspectStreamBinding(found,row,catalog,rows).card
 }
 const publishing=new Set()
 const pendingPublish=new Map()
@@ -704,11 +805,20 @@ function bindOnlinePublicationFlush(){
   globalThis.window.addEventListener('online',()=>{flushPendingPublications()})
 }
 
+function resolveQueuedCard(key,actual,queued){
+  if(queued.row&&queued.catalog){
+    const rebuilt=buildStreamCard({key,saved:actual,secondary:Boolean(queued.secondary),scheduleMismatch:false},queued.row,queued.catalog,queued.rows||[])
+    if(rebuilt)return {card:rebuilt,serialized:JSON.stringify(rebuilt)}
+  }
+  return {card:queued.card,serialized:queued.serialized}
+}
+
 async function drainPublication(key,initialOwner,initialCard,initialSerialized){
   publishing.add(key)
   let nextOwner=initialOwner
   let nextCard=initialCard
   let nextSerialized=initialSerialized
+  let retried409=0
   try{
     while(nextCard){
       const actualBefore=loadStreamByKey(key)
@@ -720,9 +830,12 @@ async function drainPublication(key,initialOwner,initialCard,initialSerialized){
         const queued=pendingPublish.get(key)
         if(queued){
           pendingPublish.delete(key)
-          if(queued.owner===actualBefore.owner&&queued.serialized!==actualBefore.previous){
-            nextOwner=queued.owner;nextCard=queued.card;nextSerialized=queued.serialized
-            continue
+          if(queued.owner===actualBefore.owner){
+            const fresh=resolveQueuedCard(key,actualBefore,queued)
+            if(fresh.serialized!==actualBefore.previous){
+              nextOwner=queued.owner;nextCard=fresh.card;nextSerialized=fresh.serialized;retried409=0
+              continue
+            }
           }
         }
         break
@@ -740,14 +853,19 @@ async function drainPublication(key,initialOwner,initialCard,initialSerialized){
           clearStreamPublishQueues(key)
           break
         }
-        localStorage.setItem(key,JSON.stringify({...actual,...next,previous:nextSerialized}))
+        const savedAfter={...actual,...next,previous:nextSerialized}
+        localStorage.setItem(key,JSON.stringify(savedAfter))
         deferredOfflinePublish.delete(key)
+        retried409=0
         const queued=pendingPublish.get(key)
         if(queued){
           pendingPublish.delete(key)
-          if(queued.owner===actual.owner&&queued.serialized!==nextSerialized){
-            nextOwner=queued.owner;nextCard=queued.card;nextSerialized=queued.serialized
-            continue
+          if(queued.owner===savedAfter.owner){
+            const fresh=resolveQueuedCard(key,savedAfter,queued)
+            if(fresh.serialized!==nextSerialized){
+              nextOwner=queued.owner;nextCard=fresh.card;nextSerialized=fresh.serialized
+              continue
+            }
           }
         }
         break
@@ -762,22 +880,28 @@ async function drainPublication(key,initialOwner,initialCard,initialSerialized){
           clearStreamPublishQueues(key)
           break
         }
-        if(e.status===409&&e.revision>actualBefore.revision){
+        if(e.status===409&&e.revision>actualBefore.revision&&retried409<2){
+          retried409++
           const bumped={...actual,revision:Math.max(actual.revision,e.revision)}
           localStorage.setItem(key,JSON.stringify(bumped))
           const queued=pendingPublish.get(key)
           if(queued&&queued.owner===bumped.owner){
             pendingPublish.delete(key)
-            nextOwner=queued.owner;nextCard=queued.card;nextSerialized=queued.serialized
-            continue
+            const fresh=resolveQueuedCard(key,bumped,queued)
+            nextOwner=queued.owner;nextCard=fresh.card;nextSerialized=fresh.serialized
           }
+          continue
+        }
+        if(e.status===409||e.status===400||e.status===403){
+          clearStreamPublishQueues(key)
           break
         }
         // Transient network / offline error: preserve latest desired state for reconnect retry.
         const latest=pendingPublish.get(key)
         pendingPublish.delete(key)
         if(latest&&latest.owner===actual.owner){
-          deferredOfflinePublish.set(key,latest)
+          const fresh=resolveQueuedCard(key,actual,latest)
+          deferredOfflinePublish.set(key,{owner:latest.owner,card:fresh.card,serialized:fresh.serialized})
         }else{
           deferredOfflinePublish.set(key,{owner:nextOwner,card:nextCard,serialized:nextSerialized})
         }
@@ -791,8 +915,11 @@ async function drainPublication(key,initialOwner,initialCard,initialSerialized){
     if(late){
       pendingPublish.delete(key)
       const actual=loadStreamByKey(key)
-      if(actual&&actual.owner===late.owner&&actual.previous!==late.serialized){
-        await drainPublication(key,late.owner,late.card,late.serialized)
+      if(actual&&actual.owner===late.owner){
+        const fresh=resolveQueuedCard(key,actual,late)
+        if(actual.previous!==fresh.serialized){
+          await drainPublication(key,late.owner,fresh.card,fresh.serialized)
+        }
       }
     }
   }
@@ -817,11 +944,12 @@ export async function syncPublication(row,catalog,rows=[]){
   const found=findStream(row)
   if(!found)return
   const {key,saved}=found
-  const card=buildStreamCard(found,row,catalog,rows)
-  if(!card)return
+  const binding=inspectStreamBinding(found,row,catalog,rows)
+  if(binding.targetMismatch||!binding.card)return
+  const card=binding.card
   const current=JSON.stringify(card)
   if(publishing.has(key)){
-    pendingPublish.set(key,{owner:saved.owner,card,serialized:current})
+    pendingPublish.set(key,{owner:saved.owner,row,catalog,rows,secondary:found.secondary,card,serialized:current})
     return
   }
   if(saved.previous===current){
@@ -860,11 +988,18 @@ export async function pushStreamUpdate(row,catalog,rows=[]){
   const found=findStream(row)
   if(!found)return 'none'
   const {key,saved}=found
-  const card=buildStreamCard(found,row,catalog,rows)
-  if(!card)return 'missing'
-  if(saved.previous===JSON.stringify(card))return 'same'
+  const binding=inspectStreamBinding(found,row,catalog,rows)
+  if(binding.targetMismatch)return 'mismatch'
+  if(!binding.card)return 'missing'
+  const serialized=JSON.stringify(binding.card)
+  if(saved.previous===serialized){
+    if(binding.shiftedLegs.length)return 'mismatch'
+    if(binding.missingLegs.length)return 'missing'
+    return 'same'
+  }
   await syncPublication(row,catalog,rows)
-  return loadStreamByKey(key)?.previous===JSON.stringify(card)?'sent':'error'
+  if(loadStreamByKey(key)?.previous!==serialized)return 'error'
+  return binding.hasIssues?'sent_partial':'sent'
 }
 export function agentDialog(row,catalog,rows=[]){
   const modal=element(document.body,'dialog','','clientDialog')
@@ -877,18 +1012,25 @@ export function agentDialog(row,catalog,rows=[]){
     const found=findStream(row)
     const saved=found?.saved||null
     const targetKey=found?.key||storeKey(row)
-    const card=(found&&buildStreamCard(found,row,catalog,rows))||forClient(row,catalog)
+    const binding=found?inspectStreamBinding(found,row,catalog,rows):null
+    const card=(binding?.card)||forClient(row,catalog)
     showTracking(modal,card,catalog,saved?.signature,true,{lang:getWebLang()})
     if(found?.secondary){
       const nums=[card,...(card.legs||[])].map(l=>l.number).filter(Boolean).join(' → ')
       element(modal,'strong',nums?tr('Общая ссылка маршрута: ','Shared route link: ')+nums+tr(' (включает этот рейс)',' (includes this flight)'):tr('Общая ссылка маршрута включает этот рейс','The shared route link includes this flight'))
+    }
+    if(binding?.shiftedLegs?.length){
+      element(modal,'div',uiFormat(tr('Расписание участка изменилось: %1$s. Прежняя ссылка не передаст новое время — перевыпустите её с отзывом старой.','Leg schedule changed: %1$s. The old link cannot send the new schedule — reissue it and revoke the old one.'),binding.shiftedLegs.join(', ')),'gateNotice')
+    }
+    if(binding?.missingLegs?.length){
+      element(modal,'div',uiFormat(tr('Участок не найден в списке рейсов: %1$s. Проверьте маршрут или перевыпустите ссылку.','Leg not found in your flight list: %1$s. Check the route or reissue the link.'),binding.missingLegs.join(', ')),'gateNotice')
     }
     if(saved?.following?.length&&!card.legs)element(modal,'strong',tr('Участок недоступен. Пересоздайте маршрут.','This leg is unavailable. Recreate the route.'))
     for(const leg of card.legs||[])element(modal,'p',leg.number+' · '+leg.from+' → '+leg.to)
     element(modal,'p',tr('Любой получатель ссылки увидит данные рейса. Не отправляйте личный код. Обновления поступают при проверке статуса в этом браузере.','Anyone with the link can see the flight details. Never send your personal code. Updates are sent when the status is checked in this browser.'))
     const box=element(modal,'div','','agentControls')
     const error=element(modal,'p','','agentFeedback')
-    const persist=s=>{localStorage.setItem(targetKey,JSON.stringify(s));notifyStreamsChanged()}
+    const persist=(s,k=targetKey)=>{localStorage.setItem(k,JSON.stringify(s));notifyStreamsChanged()}
     const run=async fn=>{
       box.inert=true
       try{await fn();render()}catch(e){error.textContent=e.message;error.className='agentFeedback error';box.inert=false}
@@ -897,7 +1039,7 @@ export function agentDialog(row,catalog,rows=[]){
       const following=[]
       const options=rows.filter(r=>!r.demo&&r.departure>=row.arrival).sort((a,b)=>a.departure-b.departure)
       const until=element(box,'small','','agentSummaryMeta')
-      function expiration(){const last=following.at(-1)||row;until.textContent=tr('Доступ до ','Available until ')+label(Math.min(Date.now()+31*86400000,(last.arr?.time||last.arrival)+86400000))}
+      function expiration(){const last=following.at(-1)||row;until.textContent=tr('Доступ до ','Available until ')+label(previewLinkExpiry(last,Date.now()))}
       expiration()
       if(options.length){
         const routeFold=element(box,'details','','agentFold')
@@ -933,7 +1075,7 @@ export function agentDialog(row,catalog,rows=[]){
         const owner=secret(),token=secret(),signature=name.value.trim()
         const data=await exchange({op:'create',code:await codeProof(code.value),owner,token,signature,card,boardingBoost:boardingBoost.checked})
         code.value=''
-        persist({...data,owner,following:following.map(storeKey),links:[token],signature,boardingBoost:boardingBoost.checked,previous:JSON.stringify(card)})
+        persist({...data,owner,rootId:row.id||undefined,following:following.map(storeKey),followingIds:following.map(r=>r.id||null),links:[token],signature,boardingBoost:boardingBoost.checked,previous:JSON.stringify(card)})
       }),'agentPrimaryBtn')
     }else{
       const dirty=saved.previous!==JSON.stringify(card)
@@ -943,6 +1085,29 @@ export function agentDialog(row,catalog,rows=[]){
       element(metaCard,'span',tr('Опубликовано ','Published ')+label(saved.published),'agentPill muted')
       element(metaCard,'span',tr('до ','until ')+label(saved.expires),'agentPill muted')
       if(dirty)element(metaCard,'span',tr('Есть непереданные правки','Unsent changes'),'agentPill warn')
+      if(binding?.hasIssues&&binding.reissueRows?.length){
+        const reissueFold=element(box,'details','','agentFold')
+        reissueFold.open=true
+        element(reissueFold,'summary',tr('Перевыпуск ссылки с актуальным расписанием','Reissue link with updated schedule'))
+        const reissueCode=element(reissueFold,'input');reissueCode.type='password';reissueCode.autocomplete='off';reissueCode.placeholder=tr('Личный код агента (скрытый ввод)','Personal agent code (hidden input)')
+        button(reissueFold,tr('Перевыпустить ссылку (отозвать старую)','Reissue link (revoke old)'),()=>run(async()=>{
+          if(!reissueCode.value.trim())throw Error(tr('Введите код агента.','Enter the agent code.'))
+          const [newRoot,...newFollowing]=binding.reissueRows
+          const newCard=forClient(newRoot,catalog)
+          if(newFollowing.length)newCard.legs=newFollowing.map(r=>forClient(r,catalog))
+          const newOwner=secret(),newToken=secret(),sig=saved.signature||''
+          const created=await exchange({op:'create',code:await codeProof(reissueCode.value),owner:newOwner,token:newToken,signature:sig,card:newCard,boardingBoost:Boolean(saved.boardingBoost)})
+          reissueCode.value=''
+          const newKey=storeKey(newRoot)
+          clearStreamPublishQueues(targetKey)
+          persist({...created,owner:newOwner,rootId:newRoot.id||undefined,following:newFollowing.map(storeKey),followingIds:newFollowing.map(r=>r.id||null),links:[newToken],signature:sig,boardingBoost:Boolean(saved.boardingBoost),previous:JSON.stringify(newCard)},newKey)
+          if(newKey!==targetKey)localStorage.removeItem(targetKey)
+          await Promise.allSettled(saved.links.map(oldTok=>exchange({op:'revoke',owner:saved.owner,token:oldTok})))
+          notifyStreamsChanged()
+          error.textContent=tr('Новая ссылка создана, прежние ссылки отозваны.','A new link has been created and the old links were revoked.')
+          error.className='agentFeedback ok'
+        }),'agentPrimaryBtn')
+      }
       const boostToggleRow=element(box,'label',tr('Автоуведомления клиенту (VariFlight MCP / OAG · только если клиент подписался)','Automatic client alerts (VariFlight MCP / OAG · only if the client subscribes)'),'agentCheckRow')
       const boostToggle=element(boostToggleRow,'input');boostToggle.type='checkbox';boostToggle.checked=Boolean(saved.boardingBoost);boostToggleRow.prepend(boostToggle)
       boostToggle.onchange=()=>run(async()=>{
@@ -957,10 +1122,12 @@ export function agentDialog(row,catalog,rows=[]){
         const state=await pushStreamUpdate(row,catalog,rows)
         if(state==='same')error.textContent=tr('У клиента уже актуальные данные','The client already has the latest data')
         else if(state==='sent')error.textContent=tr('Данные переданы клиенту','Data sent to the client')
+        else if(state==='sent_partial')error.textContent=tr('Изменения переданы, но расписание другого участка изменилось — перевыпустите ссылку.',"Changes sent, but another leg's schedule changed — reissue the link.")
+        else if(state==='mismatch')throw Error(tr('Расписание или маршрут изменились — данные не отправлены. Перевыпустите ссылку.','The schedule or route has changed — data was not sent. Reissue the link.'))
         else if(state==='missing')throw Error(tr('Участок недоступен. Проверьте маршрут.','This leg is unavailable. Check the route.'))
         else throw Error(tr('Не удалось подтвердить передачу. Обновите рейс и повторите.','Could not confirm that the data was sent. Update the flight and try again.'))
         error.className='agentFeedback ok'
-      }),dirty?'agentPrimaryBtn':'quiet')
+      }),dirty&&!binding?.targetMismatch?'agentPrimaryBtn':'quiet')
       button(topActs,tr('+ Ещё одна ссылка','+ Another link'),()=>run(async()=>{
         const token=secret()
         const result=await exchange({op:'add',owner:saved.owner,token})
@@ -1054,7 +1221,7 @@ export function dashboard(rows,catalog){
       element(meta,'span',tr('Опубликовано ','Published ')+label(saved.published),'agentPill muted')
       element(meta,'span',tr('до ','until ')+label(saved.expires),'agentPill muted')
       if(isStale)element(meta,'span',tr('Проверьте актуальность данных','Check that the data is current'),'agentPill warn')
-      const row=rows.find(r=>storeKey(r)===key)
+      const row=findRowForStream(rows,key,saved)
       if(row)button(box,tr('Управление рейсом','Manage flight'),()=>{dialog.close();agentDialog(row,catalog,rows)},'agentPrimaryBtn miniBtn')
       const run=async fn=>{try{await fn();render()}catch(e){element(box,'p',e.message,'agentFeedback error')}}
       for(const [i,token] of saved.links.entries()){
@@ -1156,15 +1323,12 @@ export function nextViewerStalenessDelayMs(card,now=Date.now()){
   if(!card)return null
   const legs=[card,...(card.legs||[])]
   let soonest=null
+  const consider=ts=>{if(ts>now&&(soonest===null||ts<soonest))soonest=ts}
   for(const l of legs){
-    if(l.updated>0){
-      const staleAt=l.updated+1800001
-      if(staleAt>now&&(soonest===null||staleAt<soonest))soonest=staleAt
-    }
-    if(l.signal>0){
-      const sigStaleAt=l.signal+300001
-      if(sigStaleAt>now&&(soonest===null||sigStaleAt<soonest))soonest=sigStaleAt
-    }
+    if(l.updated>0)consider(l.updated+1800001)
+    if(l.signal>0)consider(l.signal+300001)
+    if(l.originWeatherAt>0)consider(l.originWeatherAt+3600001)
+    if(l.destinationWeatherAt>0)consider(l.destinationWeatherAt+3600001)
   }
   return soonest===null?null:Math.max(50,Math.min(2147483600,soonest-now))
 }
@@ -1172,7 +1336,9 @@ export function nextViewerStalenessDelayMs(card,now=Date.now()){
 export function startViewer(target){
   const token=location.hash.slice(1)
   const airportMatch=/^airport=([A-Za-z]{3})$/.exec(token)
-  let last,busy=false,expiration,stalenessTimer,opened=false,lang=detectInitialTrackLang(),zone='departure',stale=false,favtByAirport={},lastFreshSig=''
+  // Ephemeral in-memory nonce per page load for exact open-count deduplication (never persisted).
+  const pageOpenId=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,'0')).join('')
+  let last,busy=false,expiration=null,stalenessTimer=null,pollInterval=null,terminal=false,opened=false,lang=detectInitialTrackLang(),zone='departure',stale=false,favtByAirport={},lastFreshSig=''
   try{zone=localStorage.getItem('skyobs-zone')||zone}catch{}
   const t=(ru,eng)=>tr(ru,eng,lang)
   const catalog=fetch('/catalog.json').then(r=>r.json()).catch(()=>({airports:{},lines:[]}))
@@ -1207,14 +1373,35 @@ export function startViewer(target){
   let themeRow=null
   const themeBar=()=>{const next=globalThis.skyobsTheme?.picker(lang!=='ru',t);if(!next)return;themeRow?.remove();target.before(next);themeRow=next}
   themeBar()
-  const clear=()=>{clearTimeout(expiration);clearTimeout(stalenessTimer);last=null;stale=false;lastFreshSig='';target.textContent=t('Доступ завершён или ссылка недействительна.','Access expired or revoked')}
+  const onVisibility=()=>{
+    if(terminal)return
+    if(!document.hidden&&last?.card){
+      const freshSig=viewerFreshnessSignature(last.card,Date.now())
+      if(freshSig!==lastFreshSig)render()
+      else scheduleFreshnessTick()
+    }
+    refresh()
+  }
+  const stopPolling=()=>{
+    terminal=true
+    if(pollInterval!=null){clearInterval(pollInterval);pollInterval=null}
+    clearTimeout(expiration);expiration=null
+    clearTimeout(stalenessTimer);stalenessTimer=null
+    document.removeEventListener?.('visibilitychange',onVisibility)
+  }
+  const clear=(isTerminal=true)=>{
+    clearTimeout(expiration);clearTimeout(stalenessTimer)
+    last=null;stale=false;lastFreshSig=''
+    if(isTerminal)stopPolling()
+    target.textContent=t('Доступ завершён или ссылка недействительна.','Access expired or revoked')
+  }
   const scheduleFreshnessTick=()=>{
     clearTimeout(stalenessTimer)
-    if(!last?.card)return
+    if(terminal||!last?.card)return
     const delay=nextViewerStalenessDelayMs(last.card,Date.now())
     if(delay!==null){
       stalenessTimer=setTimeout(()=>{
-        if(!last?.card||document.hidden)return
+        if(terminal||!last?.card||document.hidden)return
         const sig=viewerFreshnessSignature(last.card,Date.now())
         if(sig!==lastFreshSig)render()
       },delay)
@@ -1294,38 +1481,35 @@ export function startViewer(target){
     element(target,'small',t('Доступ до ','Available until ')+new Date(last.expires).toLocaleString(loc)+t(' · время устройства',' · device time'))
   }
   async function refresh(){
-    if(document.hidden||busy)return
-    if(!/^[a-f0-9]{64}$/.test(token))return clear()
+    if(terminal||document.hidden||busy)return
+    if(!/^[a-f0-9]{64}$/.test(token))return clear(true)
     busy=true
     try{
-      const open=!opened;opened=true
-      const reply=await exchange({op:'read',token,revision:last?.revision,edited:last?.edited,open})
+      const wantOpen=!opened
+      const reply=await exchange({op:'read',token,revision:last?.revision,edited:last?.edited,open:wantOpen,...(wantOpen?{openId:pageOpenId}:{})})
+      opened=true
       const recovered=stale;stale=false
       if(!reply.same)last=reply
-      if(!last||Date.now()>=last.expires)return clear()
+      if(!last||Date.now()>=last.expires)return clear(true)
       clearTimeout(expiration)
-      expiration=setTimeout(()=>{if(last&&Date.now()>=last.expires)clear()},Math.min(2147483600,last.expires-Date.now()))
+      expiration=setTimeout(()=>{if(last&&Date.now()>=last.expires)clear(true)},Math.min(2147483600,last.expires-Date.now()))
       const freshSig=viewerFreshnessSignature(last.card,Date.now())
       if(recovered||!reply.same||freshSig!==lastFreshSig)await render()
     }catch(e){
-      if(e.status===410||!last||Date.now()>=last.expires){
-        clear()
-        if(e.status!==410)target.textContent=t('Не удалось получить обновление. Повторим автоматически.','Connection lost. Retrying…')
+      if(e.status===410||(last&&Date.now()>=last.expires)){
+        clear(true)
+      }else if(!last){
+        clear(false)
+        target.textContent=t('Не удалось получить обновление. Повторим автоматически.','Connection lost. Retrying…')
       }else{
         stale=true
         await render()
       }
     }finally{busy=false}
   }
-  const onVisibility=()=>{
-    if(!document.hidden&&last?.card){
-      const freshSig=viewerFreshnessSignature(last.card,Date.now())
-      if(freshSig!==lastFreshSig)render()
-      else scheduleFreshnessTick()
-    }
-    refresh()
-  }
-  document.addEventListener('visibilitychange',onVisibility)
   window.addEventListener('hashchange',()=>location.reload())
-  setInterval(refresh,45000);refresh()
+  if(!/^[a-f0-9]{64}$/.test(token)){clear(true);return}
+  document.addEventListener('visibilitychange',onVisibility)
+  pollInterval=setInterval(refresh,45000)
+  refresh()
 }

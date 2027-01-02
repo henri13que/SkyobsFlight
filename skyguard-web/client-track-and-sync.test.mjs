@@ -1,15 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
 import {
   forClient,
   syncPublication,
   flushPendingPublications,
+  pushStreamUpdate,
+  hasActiveStream,
+  inspectStreamBinding,
+  previewLinkExpiry,
   viewerFreshnessSignature,
   nextViewerStalenessDelayMs,
   startViewer,
   showTracking,
 } from './agent.mjs'
-import { publicFlight, agentGateway, agentDigest, runAutoPoll } from './agent-api.mjs'
+import { publicFlight, agentGateway, agentDigest, linkExpiry, runAutoPoll } from './agent-api.mjs'
+import { SUPPORTED_LANGS, tr } from './i18n.mjs'
 
 const catalog = {
   airports: {
@@ -422,4 +428,448 @@ test('V03: forClient and publicFlight strip top-level and nested PII (concierge/
   )
   assert.equal(providerCalls, 0)
   assert.equal(res.checked || 0, 0)
+})
+
+// =========================================================================
+// Wave C: C01 hardened (3 rapid changes, owner swap mid-flight, HTTP 409)
+// =========================================================================
+
+test('C01: 3 rapid changes coalesce to latest, owner change cancels old queue, and HTTP 409 retries with bumped revision', async () => {
+  const prevLs = globalThis.localStorage
+  const prevFetch = globalThis.fetch
+  const prevNav = globalThis.navigator
+  try {
+    const ls = makeMemoryLocalStorage()
+    globalThis.localStorage = ls
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
+
+    const dep = Date.now() + 3 * 3600000
+    const arr = dep + 10 * 3600000
+    const baseRow = { id: 'f-c01', number: 'TK2', from: 'JFK', to: 'IST', departure: dep, arrival: arr, status: 'Посадка', gate: 'A1', updated: Date.now() }
+    const key = `skyobs-stream-1/TK2/JFK/IST/${dep}`
+    const ownerA = 'a'.repeat(64)
+    const ownerB = 'b'.repeat(64)
+
+    // 1) Three rapid changes (A1 -> B8 -> C3 -> B12) while A1 is in-flight
+    ls.setItem(key, JSON.stringify({
+      owner: ownerA, rootId: 'f-c01', revision: 1, expires: arr + 86400000, links: ['1'.repeat(64)],
+      previous: JSON.stringify(forClient({ ...baseRow, gate: 'A0' }, catalog)),
+    }))
+    let startResolve, releaseFirst
+    const started = new Promise(r => { startResolve = r })
+    const sent = []
+    globalThis.fetch = async (_u, opts) => {
+      const b = JSON.parse(opts.body)
+      sent.push({ owner: b.owner, rev: b.revision, gate: b.card.gate })
+      if (sent.length === 1) {
+        startResolve()
+        await new Promise(r => { releaseFirst = r })
+      }
+      return new Response(JSON.stringify({ revision: b.revision + 1, published: Date.now(), expires: arr + 86400000 }), { status: 200 })
+    }
+    const p = syncPublication({ ...baseRow, gate: 'A1' }, catalog, [])
+    await started
+    await syncPublication({ ...baseRow, gate: 'B8' }, catalog, [])
+    await syncPublication({ ...baseRow, gate: 'C3' }, catalog, [])
+    await syncPublication({ ...baseRow, gate: 'B12' }, catalog, [])
+    releaseFirst()
+    await p
+    assert.deepEqual(sent.map(x => [x.rev, x.gate]), [[1, 'A1'], [2, 'B12']])
+
+    // 2) Owner swap mid-flight cancels queued update for ownerA and never touches ownerB
+    sent.length = 0
+    ls.setItem(key, JSON.stringify({
+      owner: ownerA, rootId: 'f-c01', revision: 1, expires: arr + 86400000, links: ['1'.repeat(64)],
+      previous: JSON.stringify(forClient({ ...baseRow, gate: 'A0' }, catalog)),
+    }))
+    let s2, rel2
+    const started2 = new Promise(r => { s2 = r })
+    globalThis.fetch = async (_u, opts) => {
+      const b = JSON.parse(opts.body)
+      sent.push({ owner: b.owner, rev: b.revision, gate: b.card.gate })
+      if (sent.length === 1) {
+        s2()
+        await new Promise(r => { rel2 = r })
+      }
+      return new Response(JSON.stringify({ revision: b.revision + 1, published: Date.now(), expires: arr + 86400000 }), { status: 200 })
+    }
+    const p2 = syncPublication({ ...baseRow, gate: 'A1' }, catalog, [])
+    await started2
+    await syncPublication({ ...baseRow, gate: 'B12' }, catalog, [])
+    // Owner changed mid-flight (link reissued)
+    ls.setItem(key, JSON.stringify({
+      owner: ownerB, rootId: 'f-c01', revision: 1, expires: arr + 86400000, links: ['2'.repeat(64)],
+      previous: JSON.stringify(forClient({ ...baseRow, gate: 'Z1' }, catalog)),
+    }))
+    rel2()
+    await p2
+    assert.equal(sent.length, 1, 'Queued ownerA update must be cancelled after owner swap')
+    assert.equal(JSON.parse(ls.getItem(key)).owner, ownerB)
+    assert.equal(JSON.parse(JSON.parse(ls.getItem(key)).previous).gate, 'Z1')
+
+    // 3) Single-request HTTP 409 revision bump retries once with latest server revision
+    sent.length = 0
+    ls.setItem(key, JSON.stringify({
+      owner: ownerB, rootId: 'f-c01', revision: 1, expires: arr + 86400000, links: ['2'.repeat(64)],
+      previous: JSON.stringify(forClient({ ...baseRow, gate: 'Z1' }, catalog)),
+    }))
+    globalThis.fetch = async (_u, opts) => {
+      const b = JSON.parse(opts.body)
+      sent.push({ rev: b.revision, gate: b.card.gate })
+      if (sent.length === 1) {
+        return new Response(JSON.stringify({ revision: 3 }), { status: 409 })
+      }
+      return new Response(JSON.stringify({ revision: b.revision + 1, published: Date.now(), expires: arr + 86400000 }), { status: 200 })
+    }
+    await syncPublication({ ...baseRow, gate: 'Z9' }, catalog, [])
+    assert.deepEqual(sent, [{ rev: 1, gate: 'Z9' }, { rev: 3, gate: 'Z9' }])
+    assert.equal(JSON.parse(ls.getItem(key)).revision, 4)
+    assert.equal(JSON.parse(JSON.parse(ls.getItem(key)).previous).gate, 'Z9')
+  } finally {
+    globalThis.localStorage = prevLs
+    globalThis.fetch = prevFetch
+    if (prevNav !== undefined) Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true })
+  }
+})
+
+// =========================================================================
+// Wave C: C04 (P1) — Schedule shift vs forecast shift on 2-leg & 4-leg routes
+// =========================================================================
+
+test('C04: leg-2 schedule shift is never silently published as confirmed, urgent leg-1 update marks leg-2 staleBinding, forecast depEstimate still publishes, and 10 locales localize warning', async () => {
+  const prevLs = globalThis.localStorage
+  const prevFetch = globalThis.fetch
+  const prevNav = globalThis.navigator
+  const prevDoc = globalThis.document
+  try {
+    const ls = makeMemoryLocalStorage()
+    globalThis.localStorage = ls
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
+
+    const now = Date.now()
+    const leg1 = { id: 'leg-1', number: 'TK2', from: 'JFK', to: 'IST', departure: now + 3 * 3600000, arrival: now + 13 * 3600000, status: 'По расписанию', gate: 'A1', updated: now }
+    const leg2 = { id: 'leg-2', number: 'TK1081', from: 'IST', to: 'BEG', departure: now + 15 * 3600000, arrival: now + 17 * 3600000, status: 'По расписанию', gate: 'C7', updated: now }
+    const k1 = `skyobs-stream-1/TK2/JFK/IST/${leg1.departure}`
+    const k2 = `skyobs-stream-1/TK1081/IST/BEG/${leg2.departure}`
+    const initialCard = { ...forClient(leg1, catalog), legs: [forClient(leg2, catalog)] }
+    ls.setItem(k1, JSON.stringify({
+      owner: '1'.repeat(64),
+      rootId: leg1.id,
+      following: [k2],
+      followingIds: [leg2.id],
+      revision: 1,
+      expires: leg2.arrival + 86400000,
+      links: ['2'.repeat(64)],
+      previous: JSON.stringify(initialCard),
+    }))
+
+    const published = []
+    globalThis.fetch = async (_u, opts) => {
+      const b = JSON.parse(opts.body)
+      published.push(b.card)
+      return new Response(JSON.stringify({ revision: b.revision + 1, published: now + 1000, expires: leg2.arrival + 86400000 }), { status: 200 })
+    }
+
+    // 1) Forecast delay (depEstimate) + gate C7 -> D9 does NOT break binding
+    const leg2Delay = { ...leg2, dep: { time: leg2.departure + 25 * 60000, actual: false }, gate: 'D9', updated: now + 5000 }
+    assert.equal(await pushStreamUpdate(leg2Delay, catalog, [leg1, leg2Delay]), 'sent')
+    assert.equal(published.at(-1).legs[0].gate, 'D9')
+    assert.equal(published.at(-1).legs[0].staleBinding, undefined)
+
+    // 2) Codex repro: scheduled departure of leg 2 shifts +10m and gate changes D9 -> E1
+    const leg2Shifted = { ...leg2Delay, departure: leg2.departure + 10 * 60000, arrival: leg2.arrival + 10 * 60000, gate: 'E1', updated: now + 10000 }
+    assert.equal(hasActiveStream(leg2Shifted), true, 'Shifted leg with same id must still detect its active stream')
+    assert.equal(await pushStreamUpdate(leg2Shifted, catalog, [leg1, leg2Shifted]), 'mismatch', 'Must report mismatch instead of none/same')
+
+    // 3) Urgent leg-1 gate update A1 -> B2 still publishes while explicitly marking leg-2 staleBinding: true
+    const leg1B2 = { ...leg1, gate: 'B2', updated: now + 15000 }
+    const res1 = await pushStreamUpdate(leg1B2, catalog, [leg1B2, leg2Shifted])
+    assert.equal(res1, 'sent_partial')
+    assert.equal(published.at(-1).gate, 'B2')
+    assert.equal(published.at(-1).legs[0].gate, 'D9')
+    assert.equal(published.at(-1).legs[0].staleBinding, true, 'Unconfirmed shifted leg must carry staleBinding: true')
+    assert.equal(published.at(-1).legs[0].updated, leg2Delay.updated, 'Old leg timestamp must not be falsified')
+
+    // 4) Unrelated flight with same flight number but DIFFERENT id is NEVER auto-matched
+    const unrelatedSameNum = { ...leg2Shifted, id: 'other-id-999' }
+    assert.equal(hasActiveStream(unrelatedSameNum), false, 'Must NEVER auto-match purely by flight number')
+
+    // 5) Server publicFlight preserves staleBinding: true and strips false/arbitrary values
+    const cleanServerLeg = publicFlight(published.at(-1).legs[0], now + 20000)
+    assert.equal(cleanServerLeg.staleBinding, true)
+    assert.equal(publicFlight({ ...forClient(leg1, catalog), staleBinding: 'yes' }, now + 20000).staleBinding, undefined)
+
+    // 6) /track showTracking renders staleBinding notice on ALL 10 languages with zero Cyrillic/EN leaks
+    for (const lang of SUPPORTED_LANGS) {
+      const texts = []
+      const node = () => ({ append(el) { if (typeof el === 'string') texts.push(el) }, prepend() {}, style: { setProperty() {} }, set textContent(v) { if (v) texts.push(String(v)) } })
+      globalThis.document = { createElement: node }
+      showTracking(node(), cleanServerLeg, catalog, 'Agent', true, { lang, map: false, logos: false })
+      const joined = texts.join(' ')
+      const expected = tr(
+        'Показаны последние известные данные — расписание этого участка могло измениться, уточните у перевозчика или агента.',
+        "Showing last known data — this leg's schedule may have changed; confirm with the airline or agent.",
+        lang,
+      )
+      assert.ok(joined.includes(expected), `Missing localized staleBinding notice for ${lang}`)
+      if (!['ru', 'sr', 'cnr-Cyrl'].includes(lang)) {
+        assert.ok(!/[А-Яа-яЁё]/.test(expected), `Cyrillic leaked in ${lang}: ${expected}`)
+      }
+      if (lang !== 'en') {
+        assert.notEqual(expected, "Showing last known data — this leg's schedule may have changed; confirm with the airline or agent.", `EN fallback in ${lang}`)
+      }
+    }
+
+    // 7) Legacy stream WITHOUT followingIds still detects missing upcoming leg and marks staleBinding
+    const leg3 = { id: 'leg-3', number: 'TK10', from: 'BEG', to: 'JFK', departure: now + 20 * 3600000, arrival: now + 30 * 3600000, status: 'По расписанию', gate: 'F1', updated: now }
+    const leg4 = { id: 'leg-4', number: 'TK11', from: 'JFK', to: 'IST', departure: now + 34 * 3600000, arrival: now + 44 * 3600000, status: 'По расписанию', gate: 'G1', updated: now }
+    const legacyKey = `skyobs-stream-1/TK2/JFK/IST/${leg1.departure + 86400000}`
+    const root4 = { ...leg1, id: 'r4', departure: leg1.departure + 86400000, arrival: leg1.arrival + 86400000 }
+    const k3 = `skyobs-stream-1/TK10/BEG/JFK/${leg3.departure}`
+    const k4 = `skyobs-stream-1/TK11/JFK/IST/${leg4.departure}`
+    ls.setItem(legacyKey, JSON.stringify({
+      owner: '3'.repeat(64),
+      following: [k2, k3, k4],
+      revision: 1,
+      expires: leg4.arrival + 86400000,
+      links: ['4'.repeat(64)],
+      previous: JSON.stringify({ ...forClient(root4, catalog), legs: [forClient(leg2, catalog), forClient(leg3, catalog), forClient(leg4, catalog)] }),
+    }))
+    // 4-leg itinerary where leg 3 was deleted: root4 urgent gate update still ships, leg 3 marked staleBinding
+    const res4 = await pushStreamUpdate({ ...root4, gate: 'H5', updated: now + 25000 }, catalog, [{ ...root4, gate: 'H5', updated: now + 25000 }, leg2, leg4])
+    assert.equal(res4, 'sent_partial')
+    assert.equal(published.at(-1).legs.length, 3)
+    assert.equal(published.at(-1).legs[0].staleBinding, undefined)
+    assert.equal(published.at(-1).legs[1].staleBinding, true)
+    assert.equal(published.at(-1).legs[2].staleBinding, undefined)
+  } finally {
+    globalThis.localStorage = prevLs
+    globalThis.fetch = prevFetch
+    globalThis.document = prevDoc
+    if (prevNav !== undefined) Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true })
+  }
+})
+
+// =========================================================================
+// Wave C: C07 (P2) — Exact parity between previewLinkExpiry and server linkExpiry
+// =========================================================================
+
+test('C07: previewLinkExpiry matches server linkExpiry across +120m delay without arrEstimate, actual arrival, 7d and 31d clamps', () => {
+  const now = Date.UTC(2027, 0, 10, 10, 0, 0)
+  const dep = now + 2 * 3600000
+  const arr = dep + 4 * 3600000
+  const cases = [
+    // +120 min departure delay with NO arrEstimate
+    { number: 'TK2', from: 'JFK', to: 'IST', departure: dep, arrival: arr, dep: { time: dep + 120 * 60000, actual: false } },
+    // Actual arrival earlier than delayed forecast
+    { number: 'TK2', from: 'JFK', to: 'IST', departure: dep, arrival: arr, dep: { time: dep + 120 * 60000, actual: true }, arr: { time: arr + 30 * 60000, actual: true } },
+    // Huge delay clamped to planned arrival + 7 days
+    { number: 'TK2', from: 'JFK', to: 'IST', departure: dep, arrival: arr, dep: { time: dep + 10 * 86400000, actual: false } },
+    // Far-future flight clamped to now + 31 days
+    { number: 'TK2', from: 'JFK', to: 'IST', departure: now + 40 * 86400000, arrival: now + 40 * 86400000 + 4 * 3600000 },
+  ]
+  for (const row of cases) {
+    const clientLeg = forClient(row, catalog)
+    const preview = previewLinkExpiry(row, now)
+    const server = linkExpiry(clientLeg, now)
+    assert.equal(preview, server, 'Preview expiration must match server linkExpiry to the exact millisecond')
+  }
+  // Explicitly verify +120m delay adds 120m to expiry
+  assert.equal(previewLinkExpiry(cases[0], now), arr + 120 * 60000 + 86400000)
+})
+
+// =========================================================================
+// Wave C: C08 (P2) & C10 (P3) & C02 multi-leg — /track stops polling on 410
+//         and deduplicates page-load open count across pre-DB & post-DB errors
+// =========================================================================
+
+test('C08 & C10 & C02(multi-leg): /track stops polling after 410, recovers from transient error, counts opens accurately without double-count, and refreshes multi-leg staleness without mutating updated', async () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec('PRAGMA foreign_keys = ON')
+  const owner = 'a'.repeat(64)
+  const tok1 = 'b'.repeat(64)
+  const tok2 = 'c'.repeat(64)
+  const code = await agentDigest('wave-c-secret')
+  const env = {
+    AGENT_HASH: await agentDigest(code),
+    AGENT_DB: {
+      prepare(q) {
+        let args = []
+        return {
+          bind(...a) { args = a; return this },
+          first() { return db.prepare(q).get(...args) },
+          all() { return { results: db.prepare(q).all(...args) } },
+          run() { return { meta: db.prepare(q).run(...args) } },
+        }
+      },
+      batch(list) { return list.map(x => x.run()) },
+    },
+  }
+  let fakeNow = Date.UTC(2027, 0, 15, 10, 0, 0)
+  const gw = async body => {
+    const raw = JSON.stringify(body)
+    const res = await agentGateway(
+      new Request('https://skyobs.fly/api/v1/agent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(raw)) },
+        body: raw,
+      }),
+      env,
+      fakeNow,
+    )
+    return { status: res.status, data: await res.json() }
+  }
+
+  const leg1 = { number: 'TK2', from: 'JFK', to: 'IST', departure: fakeNow + 3 * 3600000, arrival: fakeNow + 13 * 3600000, status: 'По расписанию', updated: fakeNow - 29 * 60000 }
+  const leg2 = { number: 'TK1081', from: 'IST', to: 'BEG', departure: fakeNow + 15 * 3600000, arrival: fakeNow + 17 * 3600000, status: 'По расписанию', updated: fakeNow - 29 * 60000 }
+  assert.equal((await gw({ op: 'create', owner, token: tok1, code, card: { ...leg1, legs: [leg2] } })).status, 200)
+  assert.equal((await gw({ op: 'add', owner, token: tok2 })).status, 200)
+
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevLoc = globalThis.location
+  const prevFetch = globalThis.fetch
+  const prevNow = Date.now
+  const prevSetInterval = globalThis.setInterval
+  const prevClearInterval = globalThis.clearInterval
+  const prevSetTimeout = globalThis.setTimeout
+  const prevClearTimeout = globalThis.clearTimeout
+  const prevLs = globalThis.localStorage
+  const prevOpt = globalThis.Option
+  const prevImg = globalThis.Image
+
+  try {
+    Date.now = () => fakeNow
+    const ls = makeMemoryLocalStorage()
+    globalThis.localStorage = ls
+    globalThis.Option = class { constructor(text, value) { this.text = text; this.value = value } }
+    globalThis.Image = class {}
+
+    const makeEl = tag => ({
+      tagName: tag, textContent: '', className: '', children: [], style: { setProperty() {} }, dataset: {},
+      append(...n) { this.children.push(...n) }, prepend(...n) { this.children.unshift(...n) },
+      before() {}, remove() {}, replaceChildren(...n) { this.children = [...n] }, setAttribute() {},
+      querySelectorAll() { return [] }, querySelector() { return null },
+      getContext() {
+        return {
+          clearRect() {}, setLineDash() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, arc() {}, fill() {},
+          fillRect() {}, strokeRect() {}, fillText() {}, strokeText() {}, measureText() { return { width: 40 } },
+          save() {}, restore() {}, translate() {}, rotate() {},
+        }
+      },
+    })
+    const collectText = node => [node.textContent || '', ...(node.children || []).flatMap(collectText)].join(' ')
+
+    const docListeners = new Map()
+    let winHashListeners = 0
+    globalThis.document = {
+      hidden: false,
+      documentElement: { lang: 'en' },
+      createElement: makeEl,
+      addEventListener(e, fn) { docListeners.set(e, fn) },
+      removeEventListener(e, fn) { if (docListeners.get(e) === fn) docListeners.delete(e) },
+    }
+    globalThis.window = {
+      addEventListener(e) { if (e === 'hashchange') winHashListeners++ },
+      dispatchEvent() {},
+    }
+    globalThis.location = { hash: '#' + tok1, search: '?lang=en', origin: 'https://skyobs.fly', reload() {} }
+
+    let intervalFn = null
+    let intervalCleared = false
+    globalThis.setInterval = fn => { intervalFn = fn; intervalCleared = false; return 77 }
+    globalThis.clearInterval = id => { if (id === 77) intervalCleared = true }
+    globalThis.setTimeout = () => 1
+    globalThis.clearTimeout = () => {}
+
+    // Network fault injection for C10:
+    // Attempt 1: fail BEFORE reaching server -> opens stays 0
+    // Attempt 2: reach server (opens 0->1), then drop response on wire!
+    // Attempt 3: reach server with SAME pageOpenId -> opens MUST stay 1 (deduped!)
+    // Attempt 4: normal { same: true } at 30:01 -> opens stays 1, multi-leg redraws Stale data!
+    let netAttempt = 0
+    let apiCalls = 0
+    let capturedOpenId = null
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('catalog.json')) return new Response(JSON.stringify(catalog), { status: 200 })
+      apiCalls++
+      netAttempt++
+      const body = JSON.parse(init.body)
+      if (body.openId) capturedOpenId = body.openId
+      if (netAttempt === 1) throw new Error('network down before DB')
+      const res = await gw(body)
+      if (netAttempt === 2) throw new Error('response dropped after DB write')
+      return new Response(JSON.stringify(res.data), { status: res.status })
+    }
+
+    const root = makeEl('div')
+    startViewer(root)
+    await new Promise(r => setImmediate(r))
+    await new Promise(r => setImmediate(r))
+    assert.equal((await gw({ op: 'inspect', owner, token: tok1 })).data.opens, 0, 'Pre-DB error must not count open')
+    assert.equal(intervalCleared, false, 'Transient error must NOT stop polling')
+
+    // Attempt 2 (DB writes 1, wire drops response)
+    await intervalFn()
+    assert.equal((await gw({ op: 'inspect', owner, token: tok1 })).data.opens, 1)
+
+    // Attempt 3 (retry with same ephemeral pageOpenId -> succeeds, opens MUST stay 1, no double-count!)
+    await intervalFn()
+    assert.equal((await gw({ op: 'inspect', owner, token: tok1 })).data.opens, 1, 'Retry after lost response must NOT double-count open')
+    assert.ok(collectText(root).includes('TK1081'))
+    assert.ok(!collectText(root).includes('Stale data'))
+    // Verify ZERO persistent visitor ID in localStorage (only language pref may be present)
+    assert.match(capturedOpenId || '', /^[a-f0-9]{16}$/)
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i)
+      const v = ls.getItem(k) || ''
+      assert.ok(!/open|visit/i.test(k) && !v.includes(capturedOpenId), `Must never persist visitor/open ID into localStorage: ${k}=${v}`)
+    }
+
+    // Attempt 4: Advance clock +2 min (past 30m staleness) -> server replies { same: true }, both legs show Stale data, updated unchanged
+    fakeNow += 2 * 60000
+    await intervalFn()
+    assert.equal((await gw({ op: 'inspect', owner, token: tok1 })).data.opens, 1)
+    assert.ok(collectText(root).includes('Stale data'), 'Multi-leg viewer must redraw staleness on { same: true }')
+
+    // Independent revocation of tok1: tok2 still works; tok1 returns 410 and STOPS all polling + visibility!
+    assert.equal((await gw({ op: 'revoke', owner, token: tok1 })).status, 200)
+    assert.equal((await gw({ op: 'read', token: tok2 })).status, 200, 'Independent second link must remain active')
+
+    const callsBefore410 = apiCalls
+    await intervalFn()
+    assert.equal(apiCalls, callsBefore410 + 1)
+    assert.equal(intervalCleared, true, '410 must clear setInterval')
+    assert.equal(docListeners.has('visibilitychange'), false, '410 must remove visibilitychange listener')
+    assert.ok(winHashListeners >= 1, 'hashchange must stay active for opening a new link')
+
+    // Even if interval callback fires again manually, terminal flag blocks any extra fetch
+    await intervalFn()
+    await intervalFn()
+    assert.equal(apiCalls, callsBefore410 + 1, 'Zero fetches allowed after 410')
+
+    // New page load on tok2 generates a fresh ephemeral pageOpenId and counts 1 open on tok2
+    const rTok2 = await gw({ op: 'read', token: tok2, open: true, openId: '1234567890abcdef' })
+    assert.equal(rTok2.status, 200)
+    assert.equal((await gw({ op: 'inspect', owner, token: tok2 })).data.opens, 1)
+    // Duplicate openId on tok2 does not double-count
+    await gw({ op: 'read', token: tok2, open: true, openId: '1234567890abcdef' })
+    assert.equal((await gw({ op: 'inspect', owner, token: tok2 })).data.opens, 1)
+    // Fresh openId on tok2 increments to 2
+    await gw({ op: 'read', token: tok2, open: true, openId: 'fedcba0987654321' })
+    assert.equal((await gw({ op: 'inspect', owner, token: tok2 })).data.opens, 2)
+  } finally {
+    Date.now = prevNow
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.location = prevLoc
+    globalThis.fetch = prevFetch
+    globalThis.setInterval = prevSetInterval
+    globalThis.clearInterval = prevClearInterval
+    globalThis.setTimeout = prevSetTimeout
+    globalThis.clearTimeout = prevClearTimeout
+    globalThis.localStorage = prevLs
+    if (prevOpt === undefined) delete globalThis.Option; else globalThis.Option = prevOpt
+    if (prevImg === undefined) delete globalThis.Image; else globalThis.Image = prevImg
+  }
 })

@@ -1513,5 +1513,15 @@
   "Your own OpenSky access is needed": "Potreban je sopstveni pristup za OpenSky",
   "Your profile lists a suitable visa. Double-check its validity, the number of entries and the passport type.": "U vašem profilu navedena je odgovarajuća viza. Obavezno proverite njeno važenje, broj ulazaka i vrstu pasoša.",
   "Your profile lists a suitable visa. Double-check its validity, the number of entries and whether it must have been used before.": "U vašem profilu navedena je odgovarajuća viza. Obavezno proverite njeno važenje, broj ulazaka i da li mora biti prethodno korišćena.",
-  "YYYY-MM-DD": "GGGG-MM-DD"
+  "YYYY-MM-DD": "GGGG-MM-DD",
+  "Showing last known data — this leg's schedule may have changed; confirm with the airline or agent.": "Prikazani su poslednji poznati podaci — raspored ovog dela leta se možda promenio; proverite kod avio-kompanije ili agenta.",
+  "The schedule or route has changed — data was not sent. Reissue the link.": "Raspored ili ruta su se promenili — podaci nisu poslati. Ponovo izdajte link.",
+  "The schedule or route has changed — data was not sent. Revoke and create the link again.": "Raspored ili ruta su se promenili — podaci nisu poslati. Opozovite i ponovo kreirajte link.",
+  "Changes sent, but another leg's schedule changed — reissue the link.": "Promene su poslate, ali se raspored drugog dela leta promenio — ponovo izdajte link.",
+  "Leg schedule changed: %1$s. The old link cannot send the new schedule — reissue it and revoke the old one.": "Raspored dela leta je promenjen: %1$s. Stari link ne može poslati novi raspored — izdajte novi i opozovite stari.",
+  "Leg not found in your flight list: %1$s. Check the route or reissue the link.": "Deo leta nije pronađen na listi letova: %1$s. Proverite rutu ili ponovo izdajte link.",
+  "Reissue link (revoke old)": "Ponovo izdaj link (opozovi stari)",
+  "Reissue link with updated schedule": "Ponovno izdavanje linka sa novim rasporedom",
+  "A new link has been created and the old links were revoked.": "Novi link je kreiran, a stari linkovi su opozvani.",
+  "Available until %1$s": "Dostupno do %1$s"
 }
