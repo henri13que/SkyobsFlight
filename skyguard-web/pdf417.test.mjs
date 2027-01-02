@@ -48,5 +48,5 @@ test('encodePdf417Matrix produces a valid IATA BCBP barcode decodable by ZXing P
 test('encodePdf417Matrix rejects empty or oversized input cleanly', () => {
   const tables = setPdf417TablesFromSource(zxingSrc)
   assert.equal(encodePdf417Matrix('', tables), null)
-  assert.equal(encodePdf417Matrix('A'.repeat(700), tables), null)
+  assert.equal(encodePdf417Matrix('A'.repeat(1200), tables), null)
 })

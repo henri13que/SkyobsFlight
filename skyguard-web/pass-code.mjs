@@ -18,7 +18,8 @@ export function codeFormatLabel(format) {
 /** Square matrix of 0 and 1 rows, or null when the text does not fit one code. */
 export function encodeAztecMatrix(text, ZXing = globalThis.ZXing) {
   const value = String(text || '')
-  if (!value || value.length > 600 || !ZXing?.AztecCodeWriter) return null
+  // ISO/IEC 24778 Aztec full layer 32 holds up to 1,914 Latin-1 bytes.
+  if (!value || value.length > 1900 || !ZXing?.AztecCodeWriter) return null
   // The encoder reads the text as Latin-1.
   if ([...value].some(ch => ch.codePointAt(0) > 255)) return null
   try {

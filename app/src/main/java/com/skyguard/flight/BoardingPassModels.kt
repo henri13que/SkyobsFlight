@@ -490,6 +490,52 @@ object IataBcbpParser {
         ).forSegment(0)
     }
 
+    /**
+     * Strictly verifies BCBP structural completeness: declared segment count matches valid IATA legs,
+     * every segment's mandatory 35+2 bytes and declared hex variable-field lengths fit within the payload.
+     */
+    fun isStructurallyComplete(rawValue: String): Boolean {
+        val raw = rawValue.trimEnd('\r', '\n')
+        val count = raw.getOrNull(1)?.digitToIntOrNull() ?: 0
+        if (raw.firstOrNull() != 'M' || count !in 1..9 || raw.length < 60) return false
+        var cursor = 23
+        var hasConditional = false
+        var validLegs = 0
+        repeat(count) { index ->
+            if (cursor + 37 > raw.length) return false
+            val mandatory = raw.substring(cursor, cursor + 35)
+            val size = raw.hexLength(cursor + 35) ?: return false
+            val variableStart = cursor + 37
+            val variableEnd = variableStart + size
+            if (variableEnd > raw.length) return false
+            val variable = raw.substring(variableStart, variableEnd)
+            cursor = variableEnd
+            var repeatedOffset = 0
+            if (index == 0 && variable.startsWith('>')) {
+                hasConditional = true
+                if (variable.length < 4) return false
+                val uniqueSize = variable.hexLength(2) ?: return false
+                if (4 + uniqueSize > variable.length) return false
+                repeatedOffset = 4 + uniqueSize
+            }
+            if (hasConditional && repeatedOffset < variable.length) {
+                if (repeatedOffset + 2 > variable.length) return false
+                val repLen = variable.hexLength(repeatedOffset) ?: return false
+                if (repeatedOffset + 2 + repLen > variable.length) return false
+            }
+            val from = mandatory.field(7, 3)?.uppercase()?.takeIf(AviationRegistry::isValidIata) ?: return false
+            val to = mandatory.field(10, 3)?.uppercase()?.takeIf(AviationRegistry::isValidIata) ?: return false
+            if (from == to) return false
+            validLegs++
+        }
+        if (cursor < raw.length && raw[cursor] == '^') {
+            if (cursor + 4 > raw.length) return false
+            val secLen = raw.hexLength(cursor + 2) ?: return false
+            if (cursor + 4 + secLen > raw.length) return false
+        }
+        return validLegs == count
+    }
+
     private fun String.hexLength(start: Int): Int? =
         substring(start, minOf(length, start + 2)).takeIf { it.matches(Regex("[A-Fa-f0-9]{2}")) }?.toInt(16)
 

@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import {
   parseBcbp,
+  isCompleteBcbp,
+  extractPdfFlightHints,
   parsePkPassObject,
   normalizePass,
   normalizeWirePassForBackup,
@@ -402,4 +404,218 @@ test('E02: commitJournalRows returns explicit false on QuotaExceededError, cross
   assert.equal(rUndo.ok, true)
   assert.deepEqual(JSON.parse(okStorage.getItem(key)), [initialRow])
   assert.equal(okStorage.getItem(undoKey), null)
+})
+
+// =========================================================================
+// Wave D — D01 + D02 + D03 + D05: BCBP integrity, M3/M4 2-cycle backup,
+// strict structural validation, and no PDF-text barcode fabrication
+// =========================================================================
+
+function makeSyntheticBcbp(legs, { pax = 'IVANOV/IVAN         ', tailSuffix = '' } = {}) {
+  const count = String(legs.length)
+  let out = `M${count}${pax.padEnd(20, ' ').slice(0, 20)}E`
+  for (const leg of legs) {
+    const pnr = (leg.pnr || 'ABC123').padEnd(6, ' ').slice(0, 6) + ' '
+    const from = leg.from.padEnd(3, ' ').slice(0, 3)
+    const to = leg.to.padEnd(3, ' ').slice(0, 3)
+    const carrier = leg.carrier.padEnd(3, ' ').slice(0, 3)
+    const num = String(leg.num).padStart(4, '0').padEnd(5, ' ').slice(0, 5)
+    const julian = String(leg.julian).padStart(3, '0').slice(0, 3)
+    const cabin = (leg.cabin || 'Y').slice(0, 1)
+    const seat = String(leg.seat || '012A').padStart(4, '0').slice(0, 4)
+    const seq = String(leg.seq || '0011').padStart(4, '0').slice(0, 4) + ' '
+    const varData = leg.varData || ''
+    const varHex = varData.length.toString(16).toUpperCase().padStart(2, '0')
+    out += `${pnr}${from}${to}${carrier}${num}${julian}${cabin}${seat}${seq}1${varHex}${varData}`
+  }
+  return out + tailSuffix
+}
+
+test('Wave D (D01 + D02 + D03): M1–M4 (97–800+ chars) with trailing spaces, distinct tails, and long fastTrack/lounge codes survive 2 consecutive backup cycles & ZXing QR/Aztec/PDF417 decode', async () => {
+  // D02 positive control: New Year M2 31 Dec -> 1 Jan (97 chars)
+  const m2NewYear = makeSyntheticBcbp([
+    { from: 'JFK', to: 'IST', carrier: 'TK', num: 2, julian: 365, seat: '014A', seq: '0023' },
+    { from: 'IST', to: 'BEG', carrier: 'TK', num: 1081, julian: 1, seat: '004C', seq: '0011' },
+  ])
+  assert.equal(m2NewYear.length, 97)
+  assert.equal(isCompleteBcbp(m2NewYear), true)
+  const parsedNy = parseBcbp(m2NewYear, new Date('2026-12-31T12:00:00Z'))
+  assert.equal(parsedNy.bcbpComplete, true)
+  assert.equal(parsedNy.segments.length, 2)
+  assert.equal(parsedNy.segments[0].date, '2026-12-31')
+  assert.equal(parsedNy.segments[1].date, '2027-01-01')
+
+  const variedVar = (seed, len) => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789'
+    let out = ''
+    for (let i = 0; i < len; i++) out += alphabet[(i * 11 + seed * 7) % alphabet.length]
+    return out
+  }
+
+  // D03: 614-char M3 pass with trailing spaces + >240-char fastTrackCode & loungeAccessCode
+  const m3Raw = makeSyntheticBcbp([
+    { from: 'JFK', to: 'IST', carrier: 'TK', num: 2, julian: 10, seat: '014A', varData: variedVar(1, 160) },
+    { from: 'IST', to: 'BEG', carrier: 'TK', num: 1081, julian: 11, seat: '004C', varData: variedVar(2, 160) },
+    { from: 'BEG', to: 'TGD', carrier: 'JU', num: 172, julian: 11, seat: '008F', varData: variedVar(3, 157) + '   ' },
+  ])
+  assert.equal(m3Raw.length, 614)
+  assert.ok(m3Raw.endsWith('   '))
+  assert.equal(isCompleteBcbp(m3Raw), true)
+
+  // D03: 800+ char M4 pass with trailing spaces
+  const m4Raw = makeSyntheticBcbp([
+    { from: 'LAX', to: 'JFK', carrier: 'AA', num: 2, julian: 20, seat: '002A', varData: variedVar(4, 160) },
+    { from: 'JFK', to: 'IST', carrier: 'TK', num: 2, julian: 20, seat: '014A', varData: variedVar(5, 160) },
+    { from: 'IST', to: 'BEG', carrier: 'TK', num: 1081, julian: 21, seat: '004C', varData: variedVar(6, 160) },
+    { from: 'BEG', to: 'TGD', carrier: 'JU', num: 172, julian: 21, seat: '008F', varData: variedVar(7, 157) + '   ' },
+  ])
+  assert.ok(m4Raw.length > 800, `Expected >800 char M4, got ${m4Raw.length}`)
+  assert.equal(isCompleteBcbp(m4Raw), true)
+
+  // D01: Distinct tails beyond 520 chars MUST NOT collide in samePass()
+  const m3DistinctTail = m3Raw.slice(0, -1) + 'X'
+  const pM3A = normalizePass({
+    ...parseBcbp(m3Raw, new Date('2027-01-10T10:00:00Z')),
+    fastTrackCode: 'FT-' + 'X'.repeat(280) + '  ',
+    loungeAccessCode: 'LG-' + 'Y'.repeat(280) + '  ',
+  })
+  const pM3B = normalizePass(parseBcbp(m3DistinctTail, new Date('2027-01-10T10:00:00Z')))
+  const pM4 = normalizePass(parseBcbp(m4Raw, new Date('2027-01-20T10:00:00Z')))
+  assert.equal(samePass(pM3A, pM3B), false)
+  assert.equal(pM3A.raw, m3Raw)
+  assert.equal(pM3A.segments.length, 3)
+  assert.equal(pM4.raw, m4Raw)
+  assert.equal(pM4.segments.length, 4)
+  assert.equal(pM3A.fastTrackCode, 'FT-' + 'X'.repeat(280) + '  ')
+  assert.equal(pM3A.loungeAccessCode, 'LG-' + 'Y'.repeat(280) + '  ')
+
+  // Two consecutive encrypted .skyobs-wallet backup & restore cycles
+  const prevLs = globalThis.localStorage
+  try {
+    let store = makeMemoryStorage()
+    globalThis.localStorage = store
+    store.setItem(STORAGE_KEYS.PASSES, JSON.stringify([pM3A, pM4]))
+
+    for (let cycle = 1; cycle <= 2; cycle++) {
+      const { bytes } = await exportEncryptedWalletBackup(`wave-d-cycle-${cycle}-2027`, store)
+      const nextStore = makeMemoryStorage()
+      globalThis.localStorage = nextStore
+      const { decoded } = await decodeAndPlanWalletBackup(bytes, `wave-d-cycle-${cycle}-2027`, nextStore)
+      const res = applyWalletBackupRestore(decoded, { mode: 'merge', storage: nextStore })
+      assert.equal(res.ok, true, `Cycle ${cycle} restore failed`)
+      const passes = JSON.parse(nextStore.getItem(STORAGE_KEYS.PASSES))
+      assert.equal(passes.length, 2, `Cycle ${cycle} pass count mismatch`)
+      const rM3 = passes.find(p => p.raw === m3Raw)
+      const rM4 = passes.find(p => p.raw === m4Raw)
+      assert.ok(rM3, `Cycle ${cycle} lost verbatim M3 raw payload`)
+      assert.ok(rM4, `Cycle ${cycle} lost verbatim M4 raw payload`)
+      assert.equal(rM3.segments.length, 3, `Cycle ${cycle} M3 lost segments`)
+      assert.equal(rM4.segments.length, 4, `Cycle ${cycle} M4 lost segments`)
+      assert.equal(rM3.fastTrackCode, 'FT-' + 'X'.repeat(280) + '  ', `Cycle ${cycle} truncated fastTrackCode`)
+      assert.equal(rM3.loungeAccessCode, 'LG-' + 'Y'.repeat(280) + '  ', `Cycle ${cycle} truncated loungeAccessCode`)
+      assert.equal(passesForFlight(passes, { number: 'JU172', from: 'BEG', to: 'TGD' }, '2027-01-11').length, 1)
+      assert.equal(passesForFlight(passes, { number: 'JU172', from: 'BEG', to: 'TGD' }, '2027-01-21').length, 1)
+      store = nextStore
+    }
+  } finally {
+    globalThis.localStorage = prevLs
+  }
+
+  // Independent ZXing decode across critical payload sizes: 97, 213, 214, 519, 520, 521, 577, 614, 800+
+  const variedPayload = len => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789/ '
+    let s = 'M1IVANOV/IVAN         EABC123 JFKISTTK 0002 365Y014A0023 100'
+    let x = (len * 2654435761) >>> 0
+    while (s.length < len - 2) {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0
+      s += alphabet[(x >>> 16) % alphabet.length]
+    }
+    return (s + '  ').slice(0, len)
+  }
+  const payloadSizes = [m2NewYear, variedPayload(213), variedPayload(214), variedPayload(519), variedPayload(520), variedPayload(521), variedPayload(577), m3Raw, m4Raw]
+  for (const payload of payloadSizes) {
+    const qrM = encodeQrZxingMatrix(payload, ZXing)
+    assert.ok(qrM, `QR failed for len ${payload.length}`)
+    assert.equal(decodeSquareMatrix(qrM, ZXing.QRCodeReader), payload, `QR round-trip mismatch at len ${payload.length}`)
+
+    const azM = encodeAztecMatrix(payload, ZXing)
+    assert.ok(azM, `Aztec failed for len ${payload.length}`)
+    assert.equal(decodeSquareMatrix(azM, ZXing.AztecCodeReader), payload, `Aztec round-trip mismatch at len ${payload.length}`)
+
+    const pdfM = encodePdf417Matrix(payload, pdfTables)
+    assert.ok(pdfM, `PDF417 failed for len ${payload.length}`)
+    assert.equal(decodePdf417Matrix(pdfM), payload, `PDF417 round-trip mismatch at len ${payload.length}`)
+  }
+})
+
+test('Wave D (D05): strict BCBP completeness rejects truncated strings and PDF text extraction NEVER fabricates a scannable barcode', () => {
+  const validWithSecurity = makeSyntheticBcbp([
+    { from: 'JFK', to: 'IST', carrier: 'TK', num: 2, julian: 365, seat: '014A', varData: '>602AB02CD' },
+    { from: 'IST', to: 'BEG', carrier: 'TK', num: 1081, julian: 1, seat: '004C', varData: '00' },
+  ])
+  assert.equal(isCompleteBcbp(validWithSecurity), true)
+  assert.equal(parseBcbp(validWithSecurity, new Date('2026-12-31T12:00:00Z')).bcbpComplete, true)
+
+  // Truncated before '>' (Codex D05 reproducer: 60 chars of an M2 pass)
+  const truncatedBeforeGt = validWithSecurity.slice(0, validWithSecurity.indexOf('>'))
+  assert.equal(isCompleteBcbp(truncatedBeforeGt), false)
+  assert.equal(parseBcbp(truncatedBeforeGt, new Date('2026-12-31T12:00:00Z')).bcbpComplete, false)
+
+  // Truncated by a single trailing character inside varData
+  const truncatedByOne = validWithSecurity.slice(0, -1)
+  assert.equal(isCompleteBcbp(truncatedByOne), false)
+
+  // Declared varSize exceeds remaining bytes
+  const badVarLen = 'M1IVANOV/IVAN         EABC123 JFKISTTK 0002 365Y014A0023 1FF1234'
+  assert.equal(isCompleteBcbp(badVarLen), false)
+
+  // Truncated security '>' uSize block
+  const badSecurityBlock = 'M1IVANOV/IVAN         EABC123 JFKISTTK 0002 365Y014A0023 105>609X'
+  assert.equal(isCompleteBcbp(badSecurityBlock), false)
+
+  // PDF text containing truncated or even full M2 string MUST ONLY yield prefill hints, NEVER a scannable barcode
+  const pdfText = `BOARDING PASS\nFlight TK1081 IST -> BEG\nSeat 14A\nPNR ABC123\n${validWithSecurity}\n`
+  const extracted = extractPdfFlightHints(pdfText)
+  assert.equal(extracted.scannableRaw, '')
+  assert.equal(extracted.hasHints, true)
+  assert.equal(extracted.hints.number, 'TK2')
+  assert.equal(extracted.hints.from, 'JFK')
+  assert.equal(extracted.hints.to, 'IST')
+  assert.equal(extracted.hints.seat, '14A')
+  assert.equal(extracted.hints.pnr, 'ABC123')
+
+  // All 5 new PR #104 user-facing messages are localized across all 10 languages
+  const pr104Pairs = [
+    [
+      'Строка не похожа на IATA BCBP (начинается с M1… / M2…).',
+      'Not a valid IATA BCBP string (starts with M1… / M2…).',
+    ],
+    [
+      'Талон добавлен из BCBP',
+      'Pass added from BCBP',
+    ],
+    [
+      'Строка BCBP неполная или обрезана (не совпадает число сегментов или длина полей). Вставьте оригинал целиком или импортируйте .pkpass.',
+      'This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.',
+    ],
+    [
+      'В PDF не найден графический штрихкод — данные рейса можно использовать как подсказку, но сканируемый код посадки не создан. Для сканера в аэропорту загрузите .pkpass или скриншот кода.',
+      'No graphical barcode was found in the PDF — flight details can be used as a hint, but no scannable boarding barcode was created. Upload .pkpass or a barcode screenshot for the gate scanner.',
+    ],
+    [
+      'Не удалось распознать QR/BCBP-штрихкод в PDF. Загрузите скриншот кода, .pkpass или полную строку M1….',
+      'Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.',
+    ],
+  ]
+  for (const [ru, en] of pr104Pairs) {
+    const localized = new Set()
+    for (const lang of ALL_10_LOCALES) {
+      const val = tr(ru, en, lang)
+      assert.ok(val && val.length > 5, `Empty translation for "${en}" in ${lang}`)
+      if (lang !== 'en') assert.notEqual(val, en, `Untranslated English fallback for "${en}" in ${lang}`)
+      if (lang !== 'ru') assert.notEqual(val, ru, `Untranslated Russian fallback for "${en}" in ${lang}`)
+      localized.add(val)
+    }
+    assert.ok(localized.size >= 7, `Insufficient distinct translations for "${en}"`)
+  }
 })

@@ -1524,5 +1524,10 @@
   "Reissue link (revoke old)": "Ponovno izdaj poveznicu (opozovi staru)",
   "Reissue link with updated schedule": "Ponovno izdavanje poveznice s novim rasporedom",
   "A new link has been created and the old links were revoked.": "Nova poveznica je izrađena, a stare su opozvane.",
-  "Available until %1$s": "Dostupno do %1$s"
+  "Available until %1$s": "Dostupno do %1$s",
+  "Not a valid IATA BCBP string (starts with M1… / M2…).": "Nije valjan IATA BCBP niz (počinje s M1… / M2…).",
+  "Pass added from BCBP": "Ukrcajna propusnica dodana iz BCBP-a",
+  "This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.": "Ovaj BCBP niz je nepotpun ili skraćen (broj segmenata ili duljine polja ne odgovaraju). Zalijepite cijeli original ili uvezite .pkpass.",
+  "No graphical barcode was found in the PDF — flight details can be used as a hint, but no scannable boarding barcode was created. Upload .pkpass or a barcode screenshot for the gate scanner.": "U PDF-u nije pronađen grafički barkod — podaci o letu mogu poslužiti kao podsjetnik, ali barkod za ukrcaj nije izrađen. Za skener na izlazu učitajte .pkpass ili snimku koda.",
+  "Could not recognize a QR/BCBP barcode in the PDF. Upload a barcode screenshot, .pkpass, or full M1… string.": "Nije moguće prepoznati QR/BCBP barkod u PDF-u. Učitajte snimku koda, .pkpass ili cijeli M1… niz."
 }

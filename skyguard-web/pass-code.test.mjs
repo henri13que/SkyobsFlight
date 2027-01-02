@@ -19,8 +19,8 @@ test('Aztec codes read back as the same boarding pass text',()=>{
   for(const text of [one,one+'^'.repeat(1)+'160MM6356BTK 2A2351234567890'.repeat(4),'LOUNGE-123456','https://example.com/a?b=1&c=2'])
     assert.equal(read(encodeAztecMatrix(text,ZXing)),text)
 })
-test('text that one Aztec code cannot hold is refused so that QR is used',()=>{
-  for(const text of ['','A'.repeat(700),'Иванов'])assert.equal(encodeAztecMatrix(text,ZXing),null)
+test('text that one Aztec code cannot hold is refused cleanly',()=>{
+  for(const text of ['','A'.repeat(2000),'Иванов'])assert.equal(encodeAztecMatrix(text,ZXing),null)
   assert.equal(encodeAztecMatrix('ABC',null),null)
 })
 test('every spelling of a code format is understood',()=>{

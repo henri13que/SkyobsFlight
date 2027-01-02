@@ -552,10 +552,20 @@ class FlightDashboardViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun importBcbpText(raw: String) {
-        val clean = raw.trim()
+        // Never trim trailing spaces from BCBP payloads (trailing padding can be part of a declared variable field).
+        val clean = raw.trimStart().trimEnd('\r', '\n')
         if (clean.length < 58 || !clean.startsWith("M")) {
             _ui.update {
                 it.copy(snackbar = tr("Строка не похожа на IATA BCBP (M1… / M2…)", "Not a valid IATA BCBP string (M1… / M2…)"))
+            }
+            return
+        }
+        if (!IataBcbpParser.isStructurallyComplete(clean)) {
+            _ui.update {
+                it.copy(snackbar = tr(
+                    "Строка BCBP неполная или обрезана (не совпадает число сегментов или длина полей). Вставьте оригинал целиком или импортируйте .pkpass.",
+                    "This BCBP string is incomplete or truncated (segment count or field lengths do not match). Paste the full original or import .pkpass.",
+                ))
             }
             return
         }

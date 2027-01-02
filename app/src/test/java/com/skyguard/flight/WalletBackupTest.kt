@@ -221,4 +221,49 @@ class WalletBackupTest {
         assertEquals(BarcodeDisplayFormat.AZTEC, restored.safeDisplayFormat)
         assertEquals(2, restored.segments?.size)
     }
+
+    @Test
+    fun d03AndD05MultiSegmentM3TwoCycleRoundTripAndBcbpStructuralValidation() {
+        fun seg(air: String, num: String, day: String, data: String = ""): String =
+            "TEST123" + air + "TK " + num + day + "Y006A000011" +
+                data.length.toString(16).padStart(2, '0').uppercase() + data
+        val data240 = "00" + "X".repeat(238)
+        val m3 = "M3" + "TEST/TEST".padEnd(20) + "E" +
+            seg("JFKIST", "00002", "365", data240) +
+            seg("ISTBEG", "01081", "001", data240) +
+            seg("BEGJFK", "00123", "002")
+        assertEquals(614, m3.length)
+        org.junit.Assert.assertTrue(IataBcbpParser.isStructurallyComplete(m3))
+
+        // D05: truncated M2 (60 chars), overflowing variable length, and invalid hex length are structurally incomplete
+        val fullM2 = "M2" + "TEST/TEST".padEnd(20) + "E" + seg("JFKIST", "00002", "365", ">100") + seg("ISTBEG", "01081", "001")
+        org.junit.Assert.assertTrue(IataBcbpParser.isStructurallyComplete(fullM2))
+        org.junit.Assert.assertFalse(IataBcbpParser.isStructurallyComplete(fullM2.take(60)))
+        val truncVar = ("M2" + "TEST/TEST".padEnd(20) + "E" + seg("JFKIST", "00002", "365") + seg("ISTBEG", "01081", "001", "00X")).dropLast(1)
+        org.junit.Assert.assertFalse(IataBcbpParser.isStructurallyComplete(truncVar))
+        org.junit.Assert.assertFalse(IataBcbpParser.isStructurallyComplete("M2" + "TRAVELER/TEST".padEnd(20) + "E" + "ABC123 ISTJFKTK 0001 340Y012A000010-1"))
+
+        // D03: 2 consecutive encode -> decode cycles preserve M3 614-char payload & all 3 segments
+        val parsed = IataBcbpParser.parse(m3, BarcodeDisplayFormat.AZTEC, "PKPass", java.time.LocalDate.of(2026, 12, 31))
+        assertEquals(3, parsed.segments?.size)
+        var bundle = WalletBackupBundle(emptyList(), emptyList(), emptyList(), boardingPasses = listOf(parsed))
+        repeat(2) {
+            val bytes = WalletBackup.encode(bundle, "wave-d-m3-pass-2027")
+            bundle = WalletBackup.decode(bytes, "wave-d-m3-pass-2027")
+            val p = bundle.boardingPasses.single()
+            assertEquals(m3, p.rawValue)
+            assertEquals(3, p.segments?.size)
+            assertEquals("TK123", p.forSegment(2).flightNumber)
+            assertEquals("2027-01-02", p.forSegment(2).flightDateIso)
+        }
+
+        // D01: trailing-space distinction preserved in WalletBackup.planRestore
+        val pNoTrail = IataBcbpParser.parse(fullM2, referenceDate = java.time.LocalDate.of(2026, 12, 31)).copy(id = "p-a")
+        val pWithTrail = IataBcbpParser.parse("$fullM2  ", referenceDate = java.time.LocalDate.of(2026, 12, 31)).copy(id = "p-b")
+        val mergePlan = WalletBackup.planRestore(
+            incoming = WalletBackupBundle(emptyList(), emptyList(), emptyList(), boardingPasses = listOf(pWithTrail)),
+            current = WalletBackupBundle(emptyList(), emptyList(), emptyList(), boardingPasses = listOf(pNoTrail)),
+        )
+        assertEquals(2, mergePlan.merged.boardingPasses.size)
+    }
 }
