@@ -7,6 +7,8 @@ import {
   isCompleteBcbp,
   extractPdfFlightHints,
   parsePkPassObject,
+  canonicalBarcodeFormat,
+  normalizeBarcodeEncoding,
   normalizePass,
   normalizeWirePassForBackup,
   serializePassForBackup,
@@ -41,6 +43,7 @@ import {
   buildWalletBackupBundle,
   exportEncryptedWalletBackup,
   decodeAndPlanWalletBackup,
+  planWalletBackupRestore,
   applyWalletBackupRestore,
 } from './wallet-backup-flow.mjs'
 import { STORAGE_KEYS } from './storage-io.mjs'
@@ -146,11 +149,11 @@ test('G01: 577+ char M2 multi-segment BCBP with trailing spaces is preserved ver
   assert.equal(parsed.raw.length, 577)
   assert.equal(parsed.raw, raw577)
 
-  // 2. normalizePass preserves exact raw payload verbatim
+  // 2. normalizePass preserves exact raw payload verbatim and canonicalizes PDF_417 -> PDF417
   const normalized = normalizePass({ ...parsed, barcodeFormat: 'PDF_417', displayFormat: 'aztec' })
   assert.equal(normalized.raw.length, 577)
   assert.equal(normalized.raw, raw577)
-  assert.equal(normalized.barcodeFormat, 'PDF_417')
+  assert.equal(normalized.barcodeFormat, 'PDF417')
   assert.equal(normalized.displayFormat, 'aztec')
 
   // 3. PKPass preserves exact raw barcode message (including trailing spaces & >520 chars)
@@ -184,7 +187,7 @@ test('G01: 577+ char M2 multi-segment BCBP with trailing spaces is preserved ver
     assert.equal(restoredPasses.length, 1)
     assert.equal(restoredPasses[0].raw.length, 577)
     assert.equal(restoredPasses[0].raw, raw577)
-    assert.equal(restoredPasses[0].barcodeFormat, 'PDF_417')
+    assert.equal(restoredPasses[0].barcodeFormat, 'PDF417')
     assert.equal(restoredPasses[0].displayFormat, 'aztec')
     assert.equal(passesForFlight(restoredPasses, { number: 'TK1081', from: 'IST', to: 'BEG' }, '2027-01-01').length, 1)
   } finally {
@@ -690,4 +693,185 @@ test('Wave D (D04): native encodeQrMatrix handles 214..2331 bytes without ZXing 
   } finally {
     globalThis.ZXing = prevZxing
   }
+})
+
+// =========================================================================
+// Wave D — D06 + D07 + D08: Non-IATA passes & rejected counts, canonical
+// PKPass formats/encoding/access formats, and guestPassIds/baggage remapping
+// =========================================================================
+
+test('Wave D (D06): preserves non-IATA Android passes across backup restore and reports unimportable records before confirmation in merge & replace', async () => {
+  const customPass = { id: 'custom-aztec-1', rawValue: 'NON-IATA-CUSTOM-GATE-9988  ', format: 'AZTEC' }
+  const normalizedCustom = normalizeWirePassForBackup(customPass)
+  assert.ok(normalizedCustom, 'Non-IATA pass with rawValue MUST NOT be dropped')
+  assert.equal(normalizedCustom.id, 'custom-aztec-1')
+  assert.equal(normalizedCustom.raw, 'NON-IATA-CUSTOM-GATE-9988  ')
+  assert.equal(normalizedCustom.barcodeFormat, 'AZTEC')
+  assert.equal(normalizedCustom.displayFormat, undefined)
+
+  // Backup containing 1 IATA pass, 1 non-IATA Android pass, and 1 genuinely corrupt/empty entry
+  const validIata = serializePassForBackup(normalizePass({
+    id: 'iata-1',
+    raw: 'M1IVANOV/IVAN         EABC123 SVOISTTK 0414 356Y014A0042 100',
+    number: 'TK414', from: 'SVO', to: 'IST', date: '2026-12-22', barcodeFormat: 'QR',
+  }))
+  const incomingRaw = {
+    boardingPasses: [validIata, customPass, { id: 'corrupt-empty' }],
+    loungeCards: [{ id: 'bad-lounge', service: 'MissingPayload' }],
+  }
+
+  const prevLs = globalThis.localStorage
+  try {
+    const store = makeMemoryStorage()
+    globalThis.localStorage = store
+    const plan = planWalletBackupRestore(incomingRaw, {
+      baggageItems: [], loungeCards: [], travelWalletItems: [], boardingPasses: [], tickets: [], guestPassIds: [], tripEvents: [],
+    })
+    assert.equal(plan.incoming.boardingPasses.length, 2, 'Must keep both IATA and non-IATA passes')
+    assert.equal(plan.rejectedTotal, 2, 'Must explicitly report 2 unimportable records before confirmation')
+    assert.equal(plan.rejectedCounts.boardingPasses, 1)
+    assert.equal(plan.rejectedCounts.loungeCards, 1)
+
+    for (const mode of ['merge', 'replace']) {
+      const target = makeMemoryStorage()
+      globalThis.localStorage = target
+      const res = applyWalletBackupRestore(incomingRaw, { mode, storage: target })
+      assert.equal(res.ok, true)
+      assert.equal(res.plan.rejectedTotal, 2)
+      const stored = JSON.parse(target.getItem(STORAGE_KEYS.PASSES))
+      assert.equal(stored.length, 2, `${mode}: must retain non-IATA pass`)
+      assert.ok(stored.some(p => p.id === 'custom-aztec-1' && p.raw === 'NON-IATA-CUSTOM-GATE-9988  ' && p.barcodeFormat === 'AZTEC'))
+    }
+  } finally {
+    globalThis.localStorage = prevLs
+  }
+
+  // 10-language check for rejected records warning
+  const ruWarn = 'Невозможно импортировать повреждённых или пустых записей: %1$d.'
+  const enWarn = 'Records that cannot be imported (invalid or empty): %1$d.'
+  for (const lang of ALL_10_LOCALES) {
+    const msg = uiFormat(tr(ruWarn, enWarn, lang), 3)
+    assert.ok(msg.includes('3'), `Missing count in ${lang}`)
+    assert.ok(!msg.includes('%1$d'), `Unexpanded placeholder in ${lang}`)
+    if (lang !== 'en') assert.notEqual(msg, uiFormat(enWarn, 3))
+    if (lang !== 'ru') assert.notEqual(msg, uiFormat(ruWarn, 3))
+  }
+})
+
+test('Wave D (D07): canonicalizes Apple PKPass formats, separates original vs display format, and preserves messageEncoding + Fast Track/Lounge formats across 2 cycles', async () => {
+  assert.equal(canonicalBarcodeFormat('PKBarcodeFormatPDF417'), 'PDF417')
+  assert.equal(canonicalBarcodeFormat('PKBarcodeFormatAztec'), 'AZTEC')
+  assert.equal(canonicalBarcodeFormat('PKBarcodeFormatQR'), 'QR')
+  assert.equal(canonicalBarcodeFormat('PDF_417'), 'PDF417')
+  assert.equal(canonicalBarcodeFormat('qr_code'), 'QR')
+  assert.equal(normalizeBarcodeEncoding('iso-8859-1'), 'ISO-8859-1')
+  assert.equal(normalizeBarcodeEncoding('utf8'), 'UTF-8')
+
+  const rawBcbp = 'M1IVANOV/IVAN         EABC123 JFKISTTK 0002 365Y014A0023 100'
+  for (const [pkFmt, canon] of [['PKBarcodeFormatAztec', 'AZTEC'], ['PKBarcodeFormatPDF417', 'PDF417'], ['PKBarcodeFormatQR', 'QR']]) {
+    const pk = parsePkPassObject({
+      barcodes: [{ format: pkFmt, message: rawBcbp, messageEncoding: 'iso-8859-1' }],
+      relevantDate: '2026-12-31',
+    })
+    assert.equal(pk.barcodeFormat, canon)
+    assert.equal(pk.displayFormat, undefined, 'Original format stays separate from user display override')
+    assert.equal(pk.messageEncoding, 'ISO-8859-1')
+    const wire = serializePassForBackup(pk)
+    assert.equal(wire.format, canon)
+    assert.equal(wire.barcodeFormat, canon)
+    assert.equal(wire.displayFormat, undefined)
+    assert.equal(wire.messageEncoding, 'ISO-8859-1')
+    assert.equal(wire.pkPassEncoding, 'ISO-8859-1')
+  }
+
+  // User switches displayFormat to 'qr' on an original AZTEC pass + attaches PDF417 Fast Track and AZTEC Lounge
+  const enriched = normalizePass({
+    ...parsePkPassObject({
+      barcodes: [{ format: 'PKBarcodeFormatAztec', message: rawBcbp, messageEncoding: 'iso-8859-1' }],
+      relevantDate: '2026-12-31',
+    }),
+    displayFormat: 'qr',
+    fastTrackCode: 'FT-PDF417-001 ',
+    fastTrackFormat: 'PKBarcodeFormatPDF417',
+    loungeAccessCode: 'LG-AZTEC-002 ',
+    loungeFormat: 'PKBarcodeFormatAztec',
+    loungeProvider: 'Priority Pass',
+  })
+
+  const prevLs = globalThis.localStorage
+  try {
+    let store = makeMemoryStorage()
+    globalThis.localStorage = store
+    store.setItem(STORAGE_KEYS.PASSES, JSON.stringify([enriched]))
+    for (let cycle = 1; cycle <= 2; cycle++) {
+      const { bytes } = await exportEncryptedWalletBackup(`wave-d-d07-cycle-${cycle}-2027`, store)
+      const nextStore = makeMemoryStorage()
+      globalThis.localStorage = nextStore
+      const { decoded } = await decodeAndPlanWalletBackup(bytes, `wave-d-d07-cycle-${cycle}-2027`, nextStore)
+      const res = applyWalletBackupRestore(decoded, { mode: 'merge', storage: nextStore })
+      assert.equal(res.ok, true)
+      const p = JSON.parse(nextStore.getItem(STORAGE_KEYS.PASSES))[0]
+      assert.equal(p.barcodeFormat, 'AZTEC', `Cycle ${cycle} corrupted original barcodeFormat`)
+      assert.equal(p.displayFormat, 'qr', `Cycle ${cycle} lost user displayFormat`)
+      assert.equal(p.messageEncoding, 'ISO-8859-1', `Cycle ${cycle} lost messageEncoding`)
+      assert.equal(p.fastTrackCode, 'FT-PDF417-001 ')
+      assert.equal(p.fastTrackFormat, 'PDF417', `Cycle ${cycle} lost fastTrackFormat`)
+      assert.equal(p.loungeAccessCode, 'LG-AZTEC-002 ')
+      assert.equal(p.loungeFormat, 'AZTEC', `Cycle ${cycle} lost loungeFormat`)
+      store = nextStore
+    }
+  } finally {
+    globalThis.localStorage = prevLs
+  }
+})
+
+test('Wave D (D08): remaps guestPassIds & baggage passId when merging identical passes with different IDs and protects ownership in both conflict directions', () => {
+  const raw = 'M1IVANOV/IVAN         EABC123 JFKISTTK 0002 365Y014A0023 100'
+  const basePass = parseBcbp(raw, new Date('2026-12-31T00:00:00Z'))
+  const makeWire = (id, ts = 1000) => ({ ...serializePassForBackup({ ...basePass, id, createdAt: ts, addedAt: ts }), id, createdAt: ts, addedAt: ts })
+
+  // 1. Codex D08 reproducer: local has id='local' (personal), incoming has id='other' marked in guestPassIds (same ts)
+  //    Must keep single pass id='local', remap guestPassIds to ['local'], and drop dangling 'other' + remap baggage passId!
+  const current1 = {
+    baggageItems: [],
+    loungeCards: [],
+    travelWalletItems: [],
+    boardingPasses: [normalizeWirePassForBackup(makeWire('local', 1000))],
+    tickets: [],
+    guestPassIds: [],
+    tripEvents: [],
+  }
+  const incoming1 = {
+    boardingPasses: [makeWire('other', 1000)],
+    guestPassIds: ['other'],
+    baggageItems: [{ id: 'bg-other', passId: 'other', kind: 'checked', status: 'dropped', label: 'Rimowa', updatedAt: 1000 }],
+  }
+  const plan1 = planWalletBackupRestore(incoming1, current1)
+  assert.deepEqual(plan1.merged.boardingPasses.map(p => p.id), ['local'])
+  assert.deepEqual(plan1.merged.guestPassIds, ['local'])
+  assert.equal(plan1.merged.baggageItems[0].passId, 'local')
+  assert.equal(plan1.guestOwnershipConflicts, 1)
+
+  // 2. Ownership conflict with strictly newer local personal pass (ts 5000 vs incoming guest ts 1000):
+  //    Local stays personal, NO dangling 'other' in guestPassIds
+  const current2 = { ...current1, boardingPasses: [normalizeWirePassForBackup(makeWire('local', 5000))] }
+  const plan2 = planWalletBackupRestore(incoming1, current2)
+  assert.deepEqual(plan2.merged.boardingPasses.map(p => p.id), ['local'])
+  assert.deepEqual(plan2.merged.guestPassIds, [])
+  assert.equal(plan2.guestOwnershipConflicts, 1)
+
+  // 3. Reverse conflict: local is guest (ts 2000), incoming is personal (ts 1000 stale):
+  //    Must stay guest so guest pass NEVER leaks into personal statistics!
+  const current3 = { ...current1, boardingPasses: [normalizeWirePassForBackup(makeWire('local', 2000))], guestPassIds: ['local'] }
+  const incoming3 = { boardingPasses: [makeWire('other', 1000)], guestPassIds: [] }
+  const plan3 = planWalletBackupRestore(incoming3, current3)
+  assert.deepEqual(plan3.merged.guestPassIds, ['local'])
+  assert.equal(plan3.guestOwnershipConflicts, 1)
+
+  // 4. Reverse conflict with strictly newer incoming personal edit (ts 5000 > local 2000): explicitly promoted to personal
+  const incoming4 = { boardingPasses: [makeWire('other', 5000)], guestPassIds: [] }
+  const plan4 = planWalletBackupRestore(incoming4, current3)
+  assert.deepEqual(plan4.merged.boardingPasses.map(p => p.id), ['local'])
+  assert.deepEqual(plan4.merged.guestPassIds, [])
+  assert.equal(plan4.guestOwnershipConflicts, 1)
 })

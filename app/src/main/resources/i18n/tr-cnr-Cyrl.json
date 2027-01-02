@@ -1543,5 +1543,6 @@
   "Hide original payload": "Сакриј изворни код",
   "Copy original": "Копирај оригинал",
   "Try %1$s": "Испробај %1$s",
-  "Format unavailable for this payload": "Формат није доступан за овај код"
+  "Format unavailable for this payload": "Формат није доступан за овај код",
+  "Records that cannot be imported (invalid or empty): %1$d.": "Записи које није могуће увести (неисправни или празни): %1$d."
 }

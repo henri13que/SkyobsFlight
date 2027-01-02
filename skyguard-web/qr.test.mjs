@@ -57,20 +57,30 @@ test('encodeQrMatrix encodes IATA BCBP string into valid QR matrix with finder p
   assert.equal(decodeQrPure(qr), bcbp)
 })
 
-test('D04: encodeQrMatrix supports ISO/IEC 18004 Versions 1..40 up to 2,331 bytes with exact ZXing round-trip decode', () => {
+test('D04: encodeQrMatrix supports ISO/IEC 18004 Versions 1..40 in both Alphanumeric (up to 3,391) and Byte (up to 2,331) modes with exact ZXing round-trip decode', () => {
   // Cover every version jump including D04 critical sizes 213, 214, 519, 520, 521, 577, 614, 1000, 1500, 2331
   const sizes = [14, 213, 214, 252, 330, 519, 520, 521, 577, 614, 811, 1000, 1500, 2000, 2331]
   for (const len of sizes) {
     const payload = samplePayload(len)
     const qr = encodeQrMatrix(payload)
-    assert.ok(qr, `Expected QR matrix for ${len} bytes`)
+    assert.ok(qr, `Expected QR matrix for ${len} chars`)
     assert.equal(qr.size, qr.version * 4 + 17)
-    assert.equal(decodeQrPure(qr), payload, `ZXing decode mismatch for ${len} bytes (V${qr.version})`)
+    assert.equal(decodeQrPure(qr), payload, `ZXing decode mismatch for ${len} chars (V${qr.version})`)
   }
-  assert.equal(encodeQrMatrix(samplePayload(2331)).version, 40)
+  // Max Byte-mode V40 (2,331 bytes with lowercase chars) and max Alphanumeric-mode V40 (3,391 chars)
+  const byte2331 = samplePayload(2331).toLowerCase()
+  const qrByte40 = encodeQrMatrix(byte2331)
+  assert.equal(qrByte40.version, 40)
+  assert.equal(decodeQrPure(qrByte40), byte2331)
+
+  const alnum3391 = samplePayload(3391)
+  const qrAlnum40 = encodeQrMatrix(alnum3391)
+  assert.equal(qrAlnum40.version, 40)
+  assert.equal(decodeQrPure(qrAlnum40), alnum3391)
 })
 
-test('encodeQrMatrix rejects empty or oversized (>2331 bytes) input cleanly', () => {
+test('encodeQrMatrix rejects empty or oversized (>2331 byte-mode / >3391 alphanumeric) input cleanly', () => {
   assert.equal(encodeQrMatrix(''), null)
-  assert.equal(encodeQrMatrix('X'.repeat(2332)), null)
+  assert.equal(encodeQrMatrix('x'.repeat(2332)), null)
+  assert.equal(encodeQrMatrix('X'.repeat(3392)), null)
 })

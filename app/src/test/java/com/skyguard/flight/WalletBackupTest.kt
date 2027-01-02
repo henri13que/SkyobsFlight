@@ -266,4 +266,79 @@ class WalletBackupTest {
         )
         assertEquals(2, mergePlan.merged.boardingPasses.size)
     }
+
+    @Test
+    fun d06D07D08NonIataPkPassFormatsEncodingAndGuestPassIdRemap() {
+        // D07: parseBarcodeFormat accepts Apple PKPass and ZXing spellings
+        assertEquals(BarcodeDisplayFormat.PDF417, WalletBackup.parseBarcodeFormat("PKBarcodeFormatPDF417"))
+        assertEquals(BarcodeDisplayFormat.AZTEC, WalletBackup.parseBarcodeFormat("PKBarcodeFormatAztec"))
+        assertEquals(BarcodeDisplayFormat.QR, WalletBackup.parseBarcodeFormat("PKBarcodeFormatQR"))
+        assertEquals(BarcodeDisplayFormat.PDF417, WalletBackup.parseBarcodeFormat("PDF_417"))
+        assertEquals(BarcodeDisplayFormat.QR, WalletBackup.parseBarcodeFormat("qr_code"))
+
+        // D06 + D07: Non-IATA pass + PKPass encoding + Fast Track & Lounge formats round-trip cleanly
+        val customNonIata = BoardingPass(
+            id = "custom-1",
+            rawValue = "NON-IATA-CUSTOM-99 ",
+            originalFormat = BarcodeDisplayFormat.AZTEC,
+            displayFormat = BarcodeDisplayFormat.QR,
+            source = "PKPass",
+            pkPassEncoding = "ISO-8859-1",
+            fastTrackCode = "FT-123 ",
+            fastTrackFormat = BarcodeDisplayFormat.PDF417,
+            loungeAccessCode = "LG-456 ",
+            loungeFormat = BarcodeDisplayFormat.AZTEC,
+            loungeProvider = "Priority Pass",
+        )
+        val encoded = WalletBackup.encode(
+            WalletBackupBundle(emptyList(), emptyList(), emptyList(), boardingPasses = listOf(customNonIata)),
+            "wave-d-d06-d07-2027",
+        )
+        val decoded = WalletBackup.decode(encoded, "wave-d-d06-d07-2027")
+        val restored = decoded.boardingPasses.single()
+        assertEquals("custom-1", restored.id)
+        assertEquals("NON-IATA-CUSTOM-99 ", restored.rawValue)
+        assertEquals(BarcodeDisplayFormat.AZTEC, restored.safeOriginalFormat)
+        assertEquals(BarcodeDisplayFormat.QR, restored.safeDisplayFormat)
+        assertEquals("ISO-8859-1", restored.pkPassEncoding)
+        assertEquals("FT-123 ", restored.fastTrackCode)
+        assertEquals(BarcodeDisplayFormat.PDF417, restored.safeFastTrackFormat)
+        assertEquals("LG-456 ", restored.loungeAccessCode)
+        assertEquals(BarcodeDisplayFormat.AZTEC, restored.safeLoungeFormat)
+
+        // D08: Remap guestPassIds and baggage passId when merging identical passes with different IDs
+        val raw = "M1IVANOV/IVAN         EABC123 JFKISTTK 0002 365Y014A0023 100"
+        val localPass = IataBcbpParser.parse(raw, referenceDate = java.time.LocalDate.of(2026, 12, 31)).copy(id = "local", addedAt = 1000L)
+        val otherPass = localPass.copy(id = "other", addedAt = 1000L)
+        val bagOnOther = BaggageItem(id = "bg-1", passId = "other", kind = BaggageKind.CHECKED, status = BaggageStatus.DROPPED, label = "Bag", updatedAt = 1000L)
+
+        val plan = WalletBackup.planRestore(
+            incoming = WalletBackupBundle(
+                baggageItems = listOf(bagOnOther),
+                loungeCards = emptyList(),
+                travelWalletItems = emptyList(),
+                boardingPasses = listOf(otherPass),
+                guestPassIds = setOf("other"),
+            ),
+            current = WalletBackupBundle(
+                baggageItems = emptyList(),
+                loungeCards = emptyList(),
+                travelWalletItems = emptyList(),
+                boardingPasses = listOf(localPass),
+                guestPassIds = emptySet(),
+            ),
+        )
+        assertEquals(listOf("local"), plan.merged.boardingPasses.map { it.id })
+        assertEquals(setOf("local"), plan.merged.guestPassIds)
+        assertEquals("local", plan.merged.baggageItems.single().passId)
+        assertEquals(1, plan.conflictingCount)
+
+        // Reverse direction: local guest (ts 2000) vs stale incoming personal (ts 1000) keeps guest ownership
+        val planReverse = WalletBackup.planRestore(
+            incoming = WalletBackupBundle(emptyList(), emptyList(), emptyList(), boardingPasses = listOf(otherPass.copy(addedAt = 1000L)), guestPassIds = emptySet()),
+            current = WalletBackupBundle(emptyList(), emptyList(), emptyList(), boardingPasses = listOf(localPass.copy(addedAt = 2000L)), guestPassIds = setOf("local")),
+        )
+        assertEquals(setOf("local"), planReverse.merged.guestPassIds)
+        assertEquals(1, planReverse.conflictingCount)
+    }
 }

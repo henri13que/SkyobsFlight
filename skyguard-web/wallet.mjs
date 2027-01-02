@@ -344,13 +344,40 @@ export function extractPdfFlightHints(pdfText, refDate = new Date()) {
   return { hints, hasHints, scannableRaw: '' }
 }
 
+export function canonicalBarcodeFormat(value) {
+  const s = String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (s.includes('pdf417')) return 'PDF417'
+  if (s.includes('aztec')) return 'AZTEC'
+  return 'QR'
+}
+
+export function normalizeDisplayFormat(value) {
+  const s = String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (s === 'qr' || s === 'qrcode' || s === 'pkbarcodeformatqr') return 'qr'
+  if (s === 'pdf417' || s === 'pkbarcodeformatpdf417') return 'pdf417'
+  if (s === 'aztec' || s === 'pkbarcodeformataztec') return 'aztec'
+  return undefined
+}
+
+export function normalizeBarcodeEncoding(value) {
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+  const low = raw.toLowerCase().replace(/[_\s]+/g, '-')
+  if (low === 'utf-8' || low === 'utf8') return 'UTF-8'
+  if (low === 'iso-8859-1' || low === 'iso8859-1' || low === 'iso88591' || low === 'latin1' || low === 'latin-1') return 'ISO-8859-1'
+  if (low === 'windows-1252' || low === 'cp1252') return 'windows-1252'
+  if (low === 'us-ascii' || low === 'ascii') return 'US-ASCII'
+  return raw.slice(0, 32)
+}
+
 export function parsePkPassObject(json, extras = {}) {
   if (!json || typeof json !== 'object') throw Error('format')
   const barcodes = Array.isArray(json.barcodes) ? [...json.barcodes] : []
   if (json.barcode && typeof json.barcode === 'object') barcodes.push(json.barcode)
   const firstBarcode = barcodes.find(b => b && typeof b.message === 'string' && b.message.trim())
   const message = firstBarcode ? String(firstBarcode.message) : ''
-  const format = firstBarcode?.format || ''
+  const format = firstBarcode?.format ? canonicalBarcodeFormat(firstBarcode.format) : 'QR'
+  const messageEncoding = normalizeBarcodeEncoding(firstBarcode?.messageEncoding)
   const sem = json.semantics && typeof json.semantics === 'object' ? json.semantics : {}
   const isoDate = s => {
     const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(s || ''))
@@ -425,6 +452,8 @@ export function parsePkPassObject(json, extras = {}) {
     raw: message,
     source: 'PKPass',
     barcodeFormat: format,
+    messageEncoding,
+    pkPassEncoding: messageEncoding,
   })
   if (!pass) throw Error('empty_pass')
   return pass
@@ -440,7 +469,9 @@ export function normalizePass(input) {
   const number = normNum(input.number)
   const from = String(input.from || '').trim().toUpperCase().slice(0, 3)
   const to = String(input.to || '').trim().toUpperCase().slice(0, 3)
-  if (!number && !(from && to)) return null
+  const raw = typeof input.raw === 'string' ? input.raw : (typeof input.rawValue === 'string' ? input.rawValue : '')
+  // D06: Preserve non-IATA custom passes that carry a raw barcode payload even without flight number or route.
+  if (!number && !(from && to) && !raw.trim()) return null
   const passLogo = typeof input.passLogo === 'string' && input.passLogo.startsWith('data:image/png;base64,') && input.passLogo.length <= 200000
     ? input.passLogo
     : undefined
@@ -507,11 +538,17 @@ export function normalizePass(input) {
     passLogo,
     segments,
     source: String(input.source || '').trim().slice(0, 16),
-    barcodeFormat: String(input.barcodeFormat || '').trim().slice(0, 24),
-    displayFormat: ['qr', 'pdf417', 'aztec'].includes(input.displayFormat) ? input.displayFormat : undefined,
-    raw: typeof input.raw === 'string' ? input.raw : (typeof input.rawValue === 'string' ? input.rawValue : ''),
+    barcodeFormat: (input.barcodeFormat || input.format) ? canonicalBarcodeFormat(input.barcodeFormat || input.format) : (raw ? 'QR' : ''),
+    displayFormat: normalizeDisplayFormat(input.displayFormat),
+    messageEncoding: normalizeBarcodeEncoding(input.messageEncoding || input.pkPassEncoding) || undefined,
+    pkPassEncoding: normalizeBarcodeEncoding(input.pkPassEncoding || input.messageEncoding) || undefined,
+    raw,
     fastTrackCode: typeof input.fastTrackCode === 'string' ? input.fastTrackCode.slice(0, 2048) : '',
+    fastTrackFormat: input.fastTrackFormat ? canonicalBarcodeFormat(input.fastTrackFormat) : (typeof input.fastTrackCode === 'string' && input.fastTrackCode ? 'QR' : undefined),
     loungeAccessCode: typeof input.loungeAccessCode === 'string' ? input.loungeAccessCode.slice(0, 2048) : '',
+    loungeFormat: (input.loungeFormat || input.loungeAccessFormat)
+      ? canonicalBarcodeFormat(input.loungeFormat || input.loungeAccessFormat)
+      : (typeof input.loungeAccessCode === 'string' && input.loungeAccessCode ? 'QR' : undefined),
     loungeProvider: String(input.loungeProvider || '').trim().slice(0, 48),
     archivedAt: Number.isFinite(input.archivedAt) ? input.archivedAt : 0,
     createdAt: Number.isFinite(input.createdAt) ? input.createdAt : Date.now(),
@@ -618,13 +655,20 @@ export function savePasses(list) {
 }
 
 export function serializePassForBackup(p) {
+  const canonicalFormat = canonicalBarcodeFormat(p.barcodeFormat || p.format)
+  const displayFmt = normalizeDisplayFormat(p.displayFormat)
+  const enc = normalizeBarcodeEncoding(p.messageEncoding || p.pkPassEncoding)
+  const ftFmt = p.fastTrackCode ? canonicalBarcodeFormat(p.fastTrackFormat) : undefined
+  const lgFmt = p.loungeAccessCode ? canonicalBarcodeFormat(p.loungeFormat || p.loungeAccessFormat) : undefined
   return {
     id: p.id,
     rawValue: p.raw || '',
     raw: p.raw || '',
-    format: p.barcodeFormat || 'QR',
-    barcodeFormat: p.barcodeFormat || 'QR',
-    displayFormat: p.displayFormat || p.barcodeFormat || 'QR',
+    format: canonicalFormat,
+    barcodeFormat: canonicalFormat,
+    displayFormat: displayFmt,
+    messageEncoding: enc || undefined,
+    pkPassEncoding: enc || undefined,
     source: p.source || 'BCBP',
     addedAt: Number.isFinite(p.addedAt) ? p.addedAt : (Number.isFinite(p.createdAt) ? p.createdAt : Date.now()),
     createdAt: Number.isFinite(p.createdAt) ? p.createdAt : (Number.isFinite(p.addedAt) ? p.addedAt : Date.now()),
@@ -636,13 +680,16 @@ export function serializePassForBackup(p) {
     from: p.from || '',
     toIata: p.to || '',
     to: p.to || '',
-    flightNumber: p.number || '',
-    number: p.number || '',
+    flightNumber: p.number && p.number !== '—' ? p.number : '',
+    number: p.number && p.number !== '—' ? p.number : '',
     flightDateIso: p.date || '',
     date: p.date || '',
     seat: p.seat || '',
     fastTrackCode: p.fastTrackCode || '',
+    fastTrackFormat: ftFmt,
     loungeAccessCode: p.loungeAccessCode || '',
+    loungeFormat: lgFmt,
+    loungeAccessFormat: lgFmt,
     loungeProvider: p.loungeProvider || '',
     baggageInfo: p.baggageInfo || '',
   }
@@ -650,21 +697,19 @@ export function serializePassForBackup(p) {
 
 export function normalizeWirePassForBackup(w) {
   if (!w || typeof w !== 'object') return null
-  const normDisp = v => {
-    const s = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '')
-    return s === 'pdf417' || s === 'aztec' || s === 'qr' ? s : undefined
-  }
   const raw = typeof w.raw === 'string' && w.raw.length ? w.raw : (typeof w.rawValue === 'string' ? w.rawValue : '')
   const dateStr = w.date || w.flightDateIso || ''
   const refDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(dateStr + 'T12:00:00Z') : new Date()
   const parsed = raw ? parseBcbp(raw, refDate) : null
   const ts = Number.isFinite(w.createdAt) ? w.createdAt : (Number.isFinite(w.addedAt) ? w.addedAt : Date.now())
+  const canonicalFormat = canonicalBarcodeFormat(w.barcodeFormat || w.format)
+  const enc = normalizeBarcodeEncoding(w.messageEncoding || w.pkPassEncoding)
   return normalizePass({
     ...(parsed || {}),
     ...w,
     id: w.id || undefined,
     raw,
-    number: w.number || w.flightNumber || parsed?.number || '',
+    number: (w.number && w.number !== '—' ? w.number : '') || (w.flightNumber && w.flightNumber !== '—' ? w.flightNumber : '') || parsed?.number || '',
     from: w.from || w.fromIata || parsed?.from || '',
     to: w.to || w.toIata || parsed?.to || '',
     date: dateStr || parsed?.date || '',
@@ -672,13 +717,17 @@ export function normalizeWirePassForBackup(w) {
     pnr: w.pnr || parsed?.pnr || '',
     seat: w.seat || parsed?.seat || '',
     source: w.source || 'Backup',
-    barcodeFormat: w.barcodeFormat || w.format || 'QR',
-    displayFormat: normDisp(w.displayFormat || w.barcodeFormat || w.format),
+    barcodeFormat: canonicalFormat,
+    displayFormat: normalizeDisplayFormat(w.displayFormat),
+    messageEncoding: enc,
+    pkPassEncoding: enc,
     archivedAt: Number.isFinite(w.archivedAt) ? w.archivedAt : 0,
     createdAt: ts,
     addedAt: ts,
     fastTrackCode: w.fastTrackCode || '',
+    fastTrackFormat: w.fastTrackFormat ? canonicalBarcodeFormat(w.fastTrackFormat) : undefined,
     loungeAccessCode: w.loungeAccessCode || '',
+    loungeFormat: (w.loungeFormat || w.loungeAccessFormat) ? canonicalBarcodeFormat(w.loungeFormat || w.loungeAccessFormat) : undefined,
     loungeProvider: w.loungeProvider || '',
     baggageInfo: w.baggageInfo || parsed?.baggageInfo || '',
   })
@@ -1573,7 +1622,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           } else {
             const val = await askInlineInput(tr('Код Fast Track (QR)', 'Fast Track code (QR)'), tr('Вставьте строку кода', 'Paste code payload'))
             if (val && val.trim()) {
-              const nextPasses = passes.map(p => p.id === pass.id ? { ...p, fastTrackCode: val.trim().slice(0, 240) } : p)
+              const cleaned = val.replace(/[\r\n]+$/, '').slice(0, 2048)
+              const nextPasses = passes.map(p => p.id === pass.id ? { ...p, fastTrackCode: cleaned, fastTrackFormat: p.fastTrackFormat || 'QR' } : p)
               const res = savePassesResult(nextPasses)
               if (!res.ok) { report(storageErrorMessage(res.reason, lang), 'error'); return }
               passes = nextPasses; report(tr('Код Fast Track сохранён.', 'Fast Track code saved.'), 'ok'); paint()
@@ -1589,7 +1639,8 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           } else {
             const val = await askInlineInput(tr('Код доступа в бизнес-зал (QR)', 'Lounge access code (QR)'), tr('Вставьте строку кода', 'Paste code payload'))
             if (val && val.trim()) {
-              const nextPasses = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val.trim().slice(0, 240), loungeProvider: 'Lounge' } : p)
+              const cleaned = val.replace(/[\r\n]+$/, '').slice(0, 2048)
+              const nextPasses = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: cleaned, loungeFormat: p.loungeFormat || 'QR', loungeProvider: 'Lounge' } : p)
               const res = savePassesResult(nextPasses)
               if (!res.ok) { report(storageErrorMessage(res.reason, lang), 'error'); return }
               passes = nextPasses; report(tr('Код бизнес-зала сохранён.', 'Lounge code saved.'), 'ok'); paint()
@@ -1597,10 +1648,15 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           }
         }
         const activeCode = revKey === 'ft' ? pass.fastTrackCode : revKey === 'lg' ? pass.loungeAccessCode : (pass.fastTrackCode || pass.loungeAccessCode)
+        const activeCodeFmt = revKey === 'ft'
+          ? (pass.fastTrackFormat || 'QR')
+          : revKey === 'lg'
+            ? (pass.loungeFormat || 'QR')
+            : (pass.fastTrackCode ? (pass.fastTrackFormat || 'QR') : (pass.loungeFormat || 'QR'))
         if (activeCode) {
           const isRevealed = Boolean(revKey)
           const wrap = el(accessFold, 'div', '', 'accessQrBlur' + (isRevealed ? ' revealed' : ''))
-          placeCode(wrap, activeCode, 'qr', 118)
+          placeCode(wrap, activeCode, activeCodeFmt, 118, { lang })
           el(wrap, 'small', isRevealed ? 'Нажмите, чтобы скрыть' : 'Коснитесь кода, чтобы открыть')
           wrap.onclick = () => {
             revealedAccessByPass.set(pass.id, isRevealed ? '' : (pass.fastTrackCode ? 'ft' : 'lg'))
@@ -1618,7 +1674,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
             const ch = el(lChips, 'button', (active ? '✓ ' : '') + (lc.service || 'Lounge'), active ? 'segChip active' : 'segChip')
             ch.type = 'button'
             ch.onclick = () => {
-              const nextPasses = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val, loungeProvider: lc.service || 'Lounge' } : p)
+              const nextPasses = passes.map(p => p.id === pass.id ? { ...p, loungeAccessCode: val, loungeFormat: canonicalBarcodeFormat(lc.format), loungeProvider: lc.service || 'Lounge' } : p)
               const res = savePassesResult(nextPasses)
               if (!res.ok) { report(storageErrorMessage(res.reason, lang), 'error'); return }
               passes = nextPasses; paint()
@@ -1978,10 +2034,11 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
           addCell(tr('Место', 'Seat'), p.seat)
           addCell(tr('Рег.', 'Seq'), p.seq)
           const right = el(card, 'div', '', 'vpBarcode')
+          const pFmt = p.displayFormat || p.barcodeFormat || 'QR'
           if (p.raw) {
-            try { placeCode(right, p.raw, p.format || 'qr') } catch {}
+            try { placeCode(right, p.raw, pFmt, 110, { lang, encoding: p.messageEncoding || p.pkPassEncoding || '' }) } catch {}
           }
-          el(right, 'small', String(p.format || 'qr').toUpperCase())
+          el(right, 'small', codeFormatLabel(pFmt))
         }
         window.print()
       }

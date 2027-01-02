@@ -4,12 +4,20 @@
 
 | Платформа | Актуальная версия | Статус на 02.01.2027 |
 |---|---|---|
-| **Android Pro** (`com.skyguard.flight`) | **`4.0.53`** | Стабилизационные PR #85–#103 (Волны A–C + Аудит A–H) в `main`, все проверки CI (`web`, `android`, `proxy`, `backend`) зелёные; готов к сборке релизного APK и публикации. |
+| **Android Pro** (`com.skyguard.flight`) | **`4.0.53`** | Стабилизационные PR #85–#106 (Волны A–D + Аудит A–H) в `main`, все проверки CI (`web`, `android`, `proxy`, `backend`) зелёные; готов к сборке релизного APK и публикации. |
 | **Android Google Play** (`com.skyobs.flight`) | **`4.0.53 (453)`** | Готов к сборке подписанного `.aab` и загрузке в Play Console после подтверждения пользователя (Play-компиляция зелёная в CI). |
 | **Web / Telegram Mini App / Бот** | **`1.4.5`** | Код в `main`, пакеты `skyobs-pages.zip` и `SkyObs-Web-1.4.5-local.zip` проверены (`verify-packages.py` + полный SW-граф + Playwright E2E + 10 языков); готов к выкладке на `https://skyobs.fly` по команде пользователя. |
 | **iOS** (`com.skyobs.flight`, App ID `6855140441`) | **`1.0.1` (подготовка Build #7)** | Завершены все исправления независимых аудитов (Apple Keychain `SkyobsKeychain`, `PrivacyInfo.xcprivacy`, уведомления об отмене, хронологическая очередь, зеркало `Directory.Data`, публичные ссылки `https://skyobs.fly/`, принудительный `direct`-транспорт, нативный Share/QuickLook экспорт, Safe Area, `package-lock.json` + `npm ci`); готов к запуску `.github/workflows/ios-testflight.yml` (Build #7) по команде пользователя. |
 
 ---
+
+## Что сделано 02.01.2027 (Волна D · посадочные талоны, сохранность штрихкодов и кошелёк, PR #104–#106)
+
+| Блок | PR | Итог |
+|---|---|---|
+| **Дословный BCBP, M3/M4 >600 симв. и запрет кода из текста PDF (D01–D03, D05)** | PR #104 | Убран `.trim()` в ручном вводе Android и `WalletBackup.kt`, снят лимит 240 симв. с Fast Track/Lounge, подняты лимиты Web Aztec (1900Б) и PDF417 (1108Б, <=928 кодовых слов), добавлены `bcbpComplete`/`IataBcbpParser.isStructurallyComplete` и `extractPdfFlightHints` (`scannableRaw: ''`) на 10 языках. |
+| **Нативный QR V1–V40 и честный UI форматов (D04)** | PR #105 | `qr.mjs` расширен до ISO/IEC 18004 V1–V40 (до 2 331 Б, `ISO-8859-1`/`UTF-8`), убрана тихая подмена формата и пустой контейнер в Web и Android Clean-режиме, добавлены просмотр/копирование оригинала и предупреждение о сканерах в аэропорту на 10 языках. |
+| **Нестандартные талоны, канонизация PKPass и перенос `guestPassIds` (D06–D08)** | PR #106 | Web сохраняет non-IATA талоны, предпросмотр импорта показывает точное число неимпортируемых записей на Android и Web, канонизированы `QR`/`PDF417`/`AZTEC` + `messageEncoding`/`pkPassEncoding`/`fastTrackFormat`/`loungeFormat`, внедрена перепривязка `guestPassIds` и `baggageItems.passId` через `passIdRemap`. |
 
 ## Что сделано 02.01.2027 (Волна C · клиентские ссылки, `/track` и автоопрос, PR #102–#103)
 
