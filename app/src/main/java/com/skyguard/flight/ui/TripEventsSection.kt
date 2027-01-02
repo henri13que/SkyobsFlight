@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -50,7 +51,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.text.NumberFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 private fun formatMoney(amount: Double, currency: String, locale: java.util.Locale): String {
@@ -641,6 +644,7 @@ internal fun openLocalTripDocument(
     onShowHtml(file.name, safeHtml)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddTripEventDialog(
     initial: TripEvent? = null,
@@ -678,6 +682,14 @@ internal fun AddTripEventDialog(
     var pendingMime by remember(initial?.id) { mutableStateOf(initial?.docMime) }
     var importHint by remember(initial?.id) { mutableStateOf<String?>(null) }
     var saving by remember(initial?.id) { mutableStateOf(false) }
+    var attemptedSave by remember(initial?.id) { mutableStateOf(false) }
+    var datePickerTarget by remember(initial?.id) { mutableStateOf<String?>(null) }
+    val dateValidation = remember(startDate, endDate, freeCancelUntil) {
+        validateTripEventDates(startDate, endDate, freeCancelUntil)
+    }
+    val showStartErr = dateValidation.startError != null && (attemptedSave || startDate.trim().length >= 10)
+    val showEndErr = dateValidation.endError != null && (attemptedSave || endDate.trim().length >= 10)
+    val showCancelErr = dateValidation.cancelError != null && (attemptedSave || freeCancelUntil.trim().length >= 10)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -803,6 +815,15 @@ internal fun AddTripEventDialog(
                         onValueChange = { startDate = it },
                         label = { Text(tr("Дата заезда", "Check-in date")) },
                         placeholder = { Text("YYYY-MM-DD") },
+                        isError = showStartErr,
+                        supportingText = if (showStartErr) {
+                            { Text(dateValidation.startError.orEmpty()) }
+                        } else null,
+                        trailingIcon = {
+                            IconButton(onClick = { datePickerTarget = "start" }) {
+                                Icon(Icons.Outlined.CalendarMonth, contentDescription = tr("Выбрать дату", "Choose date"))
+                            }
+                        },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -811,6 +832,15 @@ internal fun AddTripEventDialog(
                         onValueChange = { endDate = it },
                         label = { Text(tr("Дата выезда", "Check-out date")) },
                         placeholder = { Text("YYYY-MM-DD") },
+                        isError = showEndErr,
+                        supportingText = if (showEndErr) {
+                            { Text(dateValidation.endError.orEmpty()) }
+                        } else null,
+                        trailingIcon = {
+                            IconButton(onClick = { datePickerTarget = "end" }) {
+                                Icon(Icons.Outlined.CalendarMonth, contentDescription = tr("Выбрать дату", "Choose date"))
+                            }
+                        },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -942,6 +972,15 @@ internal fun AddTripEventDialog(
                                 onValueChange = { freeCancelUntil = it },
                                 label = { Text(tr("Бесплатная отмена до", "Free cancellation until")) },
                                 placeholder = { Text("YYYY-MM-DD") },
+                                isError = showCancelErr,
+                                supportingText = if (showCancelErr) {
+                                    { Text(dateValidation.cancelError.orEmpty()) }
+                                } else null,
+                                trailingIcon = {
+                                    IconButton(onClick = { datePickerTarget = "cancel" }) {
+                                        Icon(Icons.Outlined.CalendarMonth, contentDescription = tr("Выбрать дату", "Choose date"))
+                                    }
+                                },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -952,9 +991,15 @@ internal fun AddTripEventDialog(
         },
         confirmButton = {
             Button(
-                enabled = !saving && title.isNotBlank() && startDate.matches(Regex("""\d{4}-\d{2}-\d{2}""")),
+                enabled = !saving && title.isNotBlank(),
                 onClick = {
                     if (saving) return@Button
+                    attemptedSave = true
+                    val validation = validateTripEventDates(startDate, endDate, freeCancelUntil)
+                    if (!validation.isValid) {
+                        if (validation.cancelError != null) financeOpen = true
+                        return@Button
+                    }
                     saving = true
                     val priceVal = priceText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
                     val feeVal = feeText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
@@ -966,16 +1011,11 @@ internal fun AddTripEventDialog(
                     val nameToSave = pendingName
                     val mimeToSave = pendingMime
                     scope.launch {
-                        val docSaved = withContext(Dispatchers.IO) {
-                            bytesToSave?.let { bytes ->
-                                TripEventStore.saveDocBytes(context, targetId, bytes, nameToSave, mimeToSave) != null
-                            } ?: true
-                        }
-                        val ev = (initial ?: TripEvent(id = targetId, title = title.trim(), startDate = startDate.trim())).copy(
+                        val candidate = (initial ?: TripEvent(id = targetId, title = title.trim(), startDate = startDate.trim())).copy(
                             kind = kind.wire,
                             title = title.trim(),
                             startDate = startDate.trim(),
-                            endDate = endDate.trim().takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}""")) },
+                            endDate = endDate.trim().takeIf(String::isNotBlank),
                             confirmationCode = confirmation.trim().takeIf(String::isNotBlank),
                             address = address.trim().takeIf(String::isNotBlank),
                             localAddress = localAddress.trim().takeIf(String::isNotBlank),
@@ -989,12 +1029,34 @@ internal fun AddTripEventDialog(
                             depositHold = depVal,
                             personalShare = shareFrac,
                             shareLabel = shareText.trim().takeIf(String::isNotBlank),
-                            freeCancelUntil = freeCancelUntil.trim().takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}.*""")) },
+                            freeCancelUntil = freeCancelUntil.trim().takeIf(String::isNotBlank),
                             cardLabel = sanitizeTripCardLabel(cardLabel),
-                            docFileName = if (bytesToSave != null) (if (docSaved) nameToSave else initial?.docFileName) else nameToSave,
-                            docMime = if (bytesToSave != null) (if (docSaved) mimeToSave else initial?.docMime) else mimeToSave,
+                            docFileName = if (bytesToSave != null) nameToSave else pendingName,
+                            docMime = if (bytesToSave != null) mimeToSave else pendingMime,
                         )
-                        withContext(Dispatchers.IO) { TripEventStore.upsert(context, ev) }
+                        val persisted = withContext(Dispatchers.IO) { TripEventStore.upsertChecked(context, candidate) }
+                        if (!persisted) {
+                            saving = false
+                            Toast.makeText(
+                                context,
+                                tr("Не удалось сохранить изменения. Данные не изменены.", "Could not save changes. Data was not changed."),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            return@launch
+                        }
+                        val docSaved = withContext(Dispatchers.IO) {
+                            bytesToSave?.let { bytes ->
+                                TripEventStore.saveDocBytes(context, targetId, bytes, nameToSave, mimeToSave) != null
+                            } ?: true
+                        }
+                        if (!docSaved) {
+                            withContext(Dispatchers.IO) {
+                                TripEventStore.upsertChecked(
+                                    context,
+                                    candidate.copy(docFileName = initial?.docFileName, docMime = initial?.docMime),
+                                )
+                            }
+                        }
                         saving = false
                         Toast.makeText(
                             context,
@@ -1012,4 +1074,42 @@ internal fun AddTripEventDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
         },
     )
+
+    datePickerTarget?.let { target ->
+        val currentRaw = when (target) {
+            "start" -> startDate
+            "end" -> endDate.ifBlank { startDate }
+            else -> freeCancelUntil.take(10).ifBlank { startDate }
+        }
+        val initialMillis = runCatching {
+            LocalDate.parse(currentRaw.trim().take(10)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        }.getOrElse { System.currentTimeMillis() }
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { datePickerTarget = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { ms ->
+                        val picked = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()
+                        when (target) {
+                            "start" -> startDate = picked
+                            "end" -> endDate = picked
+                            else -> {
+                                val trimmed = freeCancelUntil.trim()
+                                freeCancelUntil = if (trimmed.length > 10 && isValidIsoCancelDeadline(trimmed)) {
+                                    picked + trimmed.substring(10)
+                                } else picked
+                            }
+                        }
+                    }
+                    datePickerTarget = null
+                }) { Text(tr("Готово", "Done")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { datePickerTarget = null }) { Text(tr("Отмена", "Cancel")) }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
 }

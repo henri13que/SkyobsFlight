@@ -1506,5 +1506,10 @@
   "Guest passes": "Pases de invitados",
   "Wallet backup (.skyobs-wallet) encrypted and saved.": "Copia de la cartera (.skyobs-wallet) cifrada y guardada.",
   "Restore failed. Previous data was preserved.": "Error al restaurar. Se conservaron los datos anteriores.",
-  "Import cancelled: password not entered.": "Importación cancelada: no se introdujo la contraseña."
+  "Import cancelled: password not entered.": "Importación cancelada: no se introdujo la contraseña.",
+  "Enter a valid date (YYYY-MM-DD).": "Introduce una fecha válida (AAAA-MM-DD).",
+  "Check-out date cannot be earlier than check-in.": "La fecha de salida no puede ser anterior a la de entrada.",
+  "Enter a valid cancellation deadline (YYYY-MM-DD).": "Introduce una fecha límite de cancelación válida (AAAA-MM-DD).",
+  "Choose date": "Elegir fecha",
+  "Could not save changes. Data was not changed.": "No se pudieron guardar los cambios. Los datos no se modificaron."
 }

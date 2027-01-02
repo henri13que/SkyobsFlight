@@ -425,4 +425,33 @@ class TripEventsTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `validateTripEventDates rejects nonexistent calendar dates and inverted ranges and accepts leap day and year crossover`() {
+        // Nonexistent dates MUST be rejected
+        for (bad in listOf("2027-02-29", "2027-02-31", "2027-04-31", "2027-13-01", "2027-00-10", "2027-01-00", "2027/05/01", "")) {
+            val v = validateTripEventDates(bad, null, null)
+            assertFalse("Expected invalid startDate: $bad", v.isValid)
+            assertNotNull("Expected startError for: $bad", v.startError)
+        }
+        // Leap day 2028-02-29 MUST be accepted
+        assertTrue(validateTripEventDates("2028-02-29", "2028-03-02", "2028-02-28").isValid)
+        // New Year crossover MUST be accepted
+        assertTrue(validateTripEventDates("2027-12-31", "2028-01-02", "2027-12-30T18:00+02:00").isValid)
+        // Single-day booking (endDate == startDate or null) MUST be accepted
+        assertTrue(validateTripEventDates("2027-06-15", "2027-06-15", null).isValid)
+        assertTrue(validateTripEventDates("2027-06-15", null, null).isValid)
+        // Check-out before check-in MUST be rejected
+        val inverted = validateTripEventDates("2027-06-15", "2027-06-14", null)
+        assertFalse(inverted.isValid)
+        assertNull(inverted.startError)
+        assertNotNull(inverted.endError)
+        // Invalid endDate or freeCancelUntil MUST be rejected
+        assertNotNull(validateTripEventDates("2027-06-15", "2027-04-31", null).endError)
+        assertNotNull(validateTripEventDates("2027-06-15", "2027-06-18", "2027-02-29").cancelError)
+        assertNotNull(validateTripEventDates("2027-06-15", "2027-06-18", "2027-06-14T25:00").cancelError)
+        // sanitized() also drops inverted endDate
+        val san = TripEvent(title = "Test", startDate = "2027-06-15", endDate = "2027-06-14").sanitized()
+        assertNull(san.endDate)
+    }
 }

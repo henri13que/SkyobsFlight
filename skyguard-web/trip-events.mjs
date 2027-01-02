@@ -153,13 +153,37 @@ export function formatTripCancelDeadline(raw, lang = getWebLang()) {
   return `${dayText} ${parsed.timeHm}`
 }
 
+export function validateTripEventDates({ startDate, endDate, freeCancelUntil } = {}, lang = getWebLang()) {
+  const s = String(startDate || '').trim()
+  const e = String(endDate || '').trim()
+  const c = String(freeCancelUntil || '').trim()
+  const sMs = isoDayToMs(s)
+  const startError = sMs == null ? tr('Укажите существующую дату (ГГГГ-ММ-ДД).', 'Enter a valid date (YYYY-MM-DD).', lang) : null
+  let endError = null
+  if (e) {
+    const eMs = isoDayToMs(e)
+    if (eMs == null) {
+      endError = tr('Укажите существующую дату (ГГГГ-ММ-ДД).', 'Enter a valid date (YYYY-MM-DD).', lang)
+    } else if (sMs != null && eMs < sMs) {
+      endError = tr('Дата выезда не может быть раньше даты заезда.', 'Check-out date cannot be earlier than check-in.', lang)
+    }
+  }
+  let cancelError = null
+  if (c && !parseTripCancelDeadline(c)) {
+    cancelError = tr('Укажите корректную дату отмены (ГГГГ-ММ-ДД).', 'Enter a valid cancellation deadline (YYYY-MM-DD).', lang)
+  }
+  return { ok: !startError && !endError && !cancelError, startError, endError, cancelError }
+}
+
 export function sanitizeTripEvent(ev) {
   if (!ev || typeof ev !== 'object') return null
   const title = String(ev.title || '').trim().slice(0, 120)
   const startDate = String(ev.startDate || '').trim().slice(0, 10)
-  if (!title || isoDayToMs(startDate) == null) return null
+  const startMs = isoDayToMs(startDate)
+  if (!title || startMs == null) return null
   const endRaw = String(ev.endDate || '').trim().slice(0, 10)
-  const endDate = endRaw && isoDayToMs(endRaw) != null ? endRaw : null
+  const endMs = endRaw ? isoDayToMs(endRaw) : null
+  const endDate = endMs != null && endMs >= startMs ? endRaw : null
   const cancelRaw = String(ev.freeCancelUntil || '').trim().slice(0, 32)
   const freeCancelUntil = cancelRaw && parseTripCancelDeadline(cancelRaw) ? cancelRaw : null
   const ccyRaw = String(ev.currency || '').trim().toUpperCase()
@@ -1058,10 +1082,12 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
   const datesRow = el(form, 'div', '', 'tripDlgRow')
   const sLbl = el(datesRow, 'label', tr('Дата заезда', 'Check-in date'))
   const sDateIn = document.createElement('input'); sDateIn.type = 'date'; sDateIn.required = true; sDateIn.value = initial?.startDate?.slice(0, 10) || localTodayIso()
-  sLbl.append(sDateIn)
+  const sErrEl = el(sLbl, 'small', '', 'fieldErr'); sErrEl.hidden = true
+  sLbl.append(sDateIn, sErrEl)
   const eLbl = el(datesRow, 'label', tr('Дата выезда', 'Check-out date'))
   const eDateIn = document.createElement('input'); eDateIn.type = 'date'; eDateIn.value = initial?.endDate?.slice(0, 10) || ''
-  eLbl.append(eDateIn)
+  const eErrEl = el(eLbl, 'small', '', 'fieldErr'); eErrEl.hidden = true
+  eLbl.append(eDateIn, eErrEl)
 
   const pnrLbl = el(form, 'label', tr('Код брони / PIN', 'Confirmation / PIN'))
   const pnrIn = document.createElement('input'); pnrIn.maxLength = 40; pnrIn.value = initial?.confirmationCode || ''
@@ -1125,7 +1151,8 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
 
   const cancelLbl = el(finFold, 'label', tr('Бесплатная отмена до', 'Free cancellation until'))
   const cancelIn = document.createElement('input'); cancelIn.type = 'date'; cancelIn.value = initial?.freeCancelUntil?.slice(0, 10) || ''
-  cancelLbl.append(cancelIn)
+  const cErrEl = el(cancelLbl, 'small', '', 'fieldErr'); cErrEl.hidden = true
+  cancelLbl.append(cancelIn, cErrEl)
 
   fileIn.onchange = async () => {
     const file = fileIn.files?.[0]
@@ -1219,6 +1246,17 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
 
   const performSubmit = async () => {
     saveErrWrap.hidden = true
+    const nextCancel = !cancelIn.value
+      ? null
+      : (initial?.freeCancelUntil && initial.freeCancelUntil.slice(0, 10) === cancelIn.value ? initial.freeCancelUntil : cancelIn.value)
+    const dv = validateTripEventDates({ startDate: sDateIn.value, endDate: eDateIn.value, freeCancelUntil: nextCancel })
+    sErrEl.textContent = dv.startError || ''; sErrEl.hidden = !dv.startError
+    eErrEl.textContent = dv.endError || ''; eErrEl.hidden = !dv.endError
+    cErrEl.textContent = dv.cancelError || ''; cErrEl.hidden = !dv.cancelError
+    if (!dv.ok) {
+      if (dv.cancelError) finFold.open = true
+      return
+    }
     const id = initial?.id || makeId()
     const priceAmount = Number(prIn.value) > 0 ? Number(prIn.value) : null
     const mandatoryFee = Number(feeIn.value) > 0 ? Number(feeIn.value) : null
@@ -1226,9 +1264,6 @@ export function openTripEventDialog({ initial = null, onSaved, onNotice } = {}) 
     const ccyClean = ccyIn.value.trim().toUpperCase()
     const currency = /^[A-Z]{3}$/.test(ccyClean) && (priceAmount || mandatoryFee || depositHold) ? ccyClean : null
     const shareTxt = shIn.value.trim()
-    const nextCancel = !cancelIn.value
-      ? null
-      : (initial?.freeCancelUntil && initial.freeCancelUntil.slice(0, 10) === cancelIn.value ? initial.freeCancelUntil : cancelIn.value)
     const nextEvent = {
       ...(initial || {}),
       id,

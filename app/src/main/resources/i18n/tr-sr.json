@@ -1514,5 +1514,10 @@
   "Guest passes": "Туђе карте",
   "Wallet backup (.skyobs-wallet) encrypted and saved.": "Резервна копија новчаника (.skyobs-wallet) је шифрована и сачувана.",
   "Restore failed. Previous data was preserved.": "Враћање није успело. Претходни подаци су сачувани.",
-  "Import cancelled: password not entered.": "Увоз отказан: лозинка није унета."
+  "Import cancelled: password not entered.": "Увоз отказан: лозинка није унета.",
+  "Enter a valid date (YYYY-MM-DD).": "Унесите важећи датум (ГГГГ-ММ-ДД).",
+  "Check-out date cannot be earlier than check-in.": "Датум одјаве не може бити ранији од датума пријаве.",
+  "Enter a valid cancellation deadline (YYYY-MM-DD).": "Унесите важећи рок за отказивање (ГГГГ-ММ-ДД).",
+  "Choose date": "Изабери датум",
+  "Could not save changes. Data was not changed.": "Није могуће сачувати промене. Подаци нису промењени."
 }
