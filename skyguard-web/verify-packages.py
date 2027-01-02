@@ -40,6 +40,30 @@ with ZipFile(build/'skyobs-pages.zip') as pages, ZipFile(build/'SkyObs-Web-1.4.5
         assert re.search(r'/app\.mjs\?v=[0-9a-f]{8}"', index_html), 'Missing cache-busting ?v= on /app.mjs'
         assert 'sw.js' in files, 'Missing offline Service Worker sw.js'
         assert 'manifest.webmanifest' in files, 'Missing PWA manifest.webmanifest'
+        # E03: Every CORE_ASSETS entry in sw.js must exist in the packaged bundle,
+        # and every static ES import reachable from app.mjs / track.mjs must be precached.
+        sw_text = archive.read('sw.js').decode('utf8')
+        assert 'Promise.allSettled' not in sw_text, 'sw.js install must be atomic (no Promise.allSettled)'
+        sw_block = re.search(r'const CORE_ASSETS = \[(.*?)\]', sw_text, re.S)
+        assert sw_block, 'Missing CORE_ASSETS array in sw.js'
+        sw_assets = set(re.findall(r"'([^']+)'", sw_block.group(1)))
+        for entry in sw_assets:
+            if entry == '/':
+                continue
+            rel = entry.lstrip('/')
+            assert rel in files, f'sw.js precache entry missing from package: {entry}'
+        static_graph = set()
+        stack = ['app.mjs', 'track.mjs']
+        while stack:
+            cur = stack.pop()
+            if cur in static_graph:
+                continue
+            static_graph.add(cur)
+            src = archive.read(cur).decode('utf8')
+            for imp in re.findall(r"(?:from|import)\s+['\"]\./([^'\"]+)['\"]", src):
+                stack.append(imp)
+        missing_in_sw = sorted(m for m in static_graph if '/' + m not in sw_assets)
+        assert not missing_in_sw, f'Static ES modules missing from sw.js CORE_ASSETS: {missing_in_sw}'
     headers_text = pages.read('_headers').decode('utf8')
     assert 'https://opendata.adsb.fi' in headers_text, 'Missing opendata.adsb.fi in CSP connect-src'
     assert 'https://api.adsb.lol' in headers_text, 'Missing api.adsb.lol in CSP connect-src'
