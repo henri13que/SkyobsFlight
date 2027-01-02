@@ -194,7 +194,10 @@ function drawTu204(ctx,colors,stale=false){
 /** The airport record with its city in the language of the interface. Few airports have a Russian name. */
 export function localPort(catalog,code,english=false){
   const port=catalog?.airports?.[code],city=typeof english==="string"?cityLabel(catalog,code,english):!english&&catalog?.ru?.[code]?.[0]
-  return city&&port?[city,...port.slice(1)]:port
+  if(!port)return undefined
+  const out=city?[city,...port.slice(1)]:[...port]
+  if(code)Object.defineProperty(out,'iata',{value:String(code).trim().toUpperCase(),enumerable:false,configurable:true})
+  return out
 }
 export function draw(canvas,a,b,lines,point=null,english=false){
   if(canvas._skyobsAnim){cancelAnimationFrame(canvas._skyobsAnim);canvas._skyobsAnim=0}
@@ -294,25 +297,33 @@ export function draw(canvas,a,b,lines,point=null,english=false){
   }
   paintBase(-1)
   const labelSpecs=[]
+  const lang=connectionLanguage(english)
   for(const pt of [start,end]){
     const first=pt===start
+    const endpoint=first?a:b
     ctx.font='700 20px "Mulish", "Segoe UI", Arial, sans-serif'
     ctx.textAlign='left'
     ctx.textBaseline='alphabetic'
-    const label=first?tr('Вылет','Departure',connectionLanguage(english)):tr('Прилёт','Arrival',connectionLanguage(english))
-    const flag=intl?countryFlag((first?a:b)[6]):''
-    const text=(flag?flag+' ':'')+label+' · '+(first?a:b)[0]
+    const roleLabel=first?tr('Вылет','Departure',lang):tr('Прилёт','Arrival',lang)
+    const flag=intl?countryFlag(endpoint[6]):''
+    const city=String(endpoint[0]||'')
+    const airportName=String(endpoint[1]||'')
+    const iata=String(endpoint.iata||'').trim().toUpperCase()
+    const lead=(flag?flag+' ':'')+roleLabel+' · '+city
+    const text=iata?lead+' ('+iata+')':lead
+    const fullText=[lead,airportName&&airportName!==city?airportName:'',iata].filter(Boolean).join(' · ')
     const measured=ctx.measureText(text).width
     const w=Math.min(290,(measured>0?measured:text.length*11)+22)
     const left=Math.max(4,Math.min(656-w,pt[0]-w/2))
     const y=Math.max(4,Math.min(canvas.height-36,pt[1]+(first?-45:14)))
-    labelSpecs.push({first,text,left,y,w})
+    labelSpecs.push({first,lead,iata,text,fullText,left,y,w})
     if(typeof document==='undefined'||!canvas.parentElement){
       ctx.fillStyle=colors.label;ctx.fillRect(left,y,w,32)
       ctx.strokeStyle=first?colors.from:colors.to;ctx.lineWidth=1.5;ctx.strokeRect(left,y,w,32)
       ctx.fillStyle=first?colors.from:colors.to
-      if(measured>270)ctx.fillText(text,left+11,y+22,w-22)
-      else ctx.fillText(text,left+11,y+22)
+      const canvasText=iata?(flag?flag+' ':'')+iata+' · '+roleLabel+' · '+city:text
+      if(measured>270)ctx.fillText(canvasText,left+11,y+22,w-22)
+      else ctx.fillText(canvasText,left+11,y+22)
     }
   }
   if(typeof document!=='undefined'&&canvas.parentElement){
@@ -326,9 +337,27 @@ export function draw(canvas,a,b,lines,point=null,english=false){
     wrapEl.querySelectorAll('.routeMapLabel').forEach(el=>el.remove())
     const ch=canvas.height||240
     for(const lbl of labelSpecs){
-      const tag=document.createElement('span')
+      const tag=document.createElement('button')
+      tag.type='button'
       tag.className='routeMapLabel '+(lbl.first?'is-from':'is-to')
-      tag.textContent=lbl.text
+      tag.title=lbl.fullText
+      tag.setAttribute('aria-label',lbl.fullText)
+      tag.setAttribute('aria-expanded','false')
+      const textSpan=document.createElement('span')
+      textSpan.className='routeMapLabelText'
+      textSpan.textContent=lbl.lead
+      tag.append(textSpan)
+      if(lbl.iata){
+        const codeSpan=document.createElement('span')
+        codeSpan.className='routeMapLabelCode'
+        codeSpan.textContent=lbl.iata
+        tag.append(codeSpan)
+      }
+      tag.onclick=()=>{
+        const expanded=tag.classList.toggle('is-expanded')
+        tag.setAttribute('aria-expanded',String(expanded))
+        textSpan.textContent=expanded?lbl.fullText:lbl.lead
+      }
       tag.style.left=(lbl.left/660*100).toFixed(2)+'%'
       tag.style.top=(lbl.y/ch*100).toFixed(2)+'%'
       wrapEl.append(tag)

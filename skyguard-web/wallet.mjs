@@ -1392,7 +1392,7 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
 
       // Clean key-value flight info rows (PassInfoRows parity)
       if (view.gate && matched?.gate && view.gate.toUpperCase() !== matched.gate.toUpperCase()) {
-        el(card, 'small', `⚠️ Смена выхода: было ${view.gate} → стало ${matched.gate}`, 'docLine error')
+        el(card, 'small', '⚠️ ' + uiFormat(tr('Смена выхода: было %1$s → стало %2$s', 'Gate change: was %1$s → now %2$s', lang), view.gate, matched.gate), 'docLine error')
       }
       const kvRows = []
       if (matched?.status) kvRows.push([t('Статус', 'Status'), matched.status])
@@ -2385,15 +2385,15 @@ export function renderWalletView(container, { getCatalog, getRows, getFavtState,
     }
     drawTwList()
 
-    // Encrypted backup of Web Wallet extras (baggage tags, lounge cards, 6-category travel wallet)
+    // Encrypted backup of Web Wallet extras (baggage tags, lounge cards, 6-category travel wallet, passes, tickets, bookings)
     const wbFold = el(container, 'details', '', 'walletTextFold walletBackup')
     wbFold.open = true
-    el(wbFold, 'summary', 'Экспорт и импорт кошелька (skyobs-wallet.skyobs-wallet)')
-    el(wbFold, 'small', 'Ожидаемый файл: skyobs-wallet.skyobs-wallet (или любой *.skyobs-wallet). Шифруется AES-256-GCM прямо в браузере (багаж, лаунж-карты, 6 категорий). Пароль от 12 символов.', 'passHintLine')
-    const wbPwd = el(wbFold, 'input'); wbPwd.type = 'password'; wbPwd.placeholder = 'Пароль (от 12 символов)'
+    el(wbFold, 'summary', tr('Экспорт и импорт кошелька (skyobs-wallet.skyobs-wallet)', 'Export & import wallet (skyobs-wallet.skyobs-wallet)', lang))
+    el(wbFold, 'small', tr('Ожидаемый файл: skyobs-wallet.skyobs-wallet (или любой *.skyobs-wallet). Шифруется AES-256-GCM прямо в браузере (талоны, багаж, лаунж-карты, билеты, брони и 6 категорий). Пароль от 12 символов.', 'Expected file: skyobs-wallet.skyobs-wallet (or any *.skyobs-wallet). Encrypted locally with AES-256-GCM (passes, baggage, lounge cards, tickets, bookings and 6 categories). Password of 12+ characters.', lang), 'passHintLine')
+    const wbPwd = el(wbFold, 'input'); wbPwd.type = 'password'; wbPwd.placeholder = tr('Пароль (от 12 символов)', 'Password (12+ chars)', lang)
     const wbRow = el(wbFold, 'div', '', 'actions')
-    const wbExp = el(wbRow, 'button', 'Экспортировать кошелёк', 'quiet miniBtn'); wbExp.type = 'button'
-    const wbImpLbl = el(wbRow, 'label', 'Импортировать кошелёк', 'quiet miniBtn')
+    const wbExp = el(wbRow, 'button', tr('Экспортировать кошелёк', 'Export wallet', lang), 'quiet miniBtn'); wbExp.type = 'button'
+    const wbImpLbl = el(wbRow, 'label', tr('Импортировать кошелёк', 'Import wallet', lang), 'quiet miniBtn')
     const wbImp = el(wbImpLbl, 'input'); wbImp.type = 'file'; wbImp.accept = '.skyobs-wallet,application/octet-stream,*/*'; wbImp.hidden = true
     const wbStatus = el(wbFold, 'p', '', 'passHintLine'); wbStatus.setAttribute('role', 'status')
     const showWb = (msg, kind) => {
