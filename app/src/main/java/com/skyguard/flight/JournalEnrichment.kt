@@ -51,7 +51,9 @@ internal fun enrichJournal(old: List<JournalLeg>, selected: List<JournalLeg>, ch
             airlineId = row.airlineId ?: fresh.airlineId.takeIf { sameCarrier },
             aircraftId = row.aircraftId ?: fresh.aircraftId.takeIf { sameType },
             airlineCodes = row.airlineCodes ?: fresh.airlineCodes.takeIf { sameCarrier },
-            equipmentCode = row.equipmentCode ?: fresh.equipmentCode.takeIf { sameType })
+            equipmentCode = row.equipmentCode ?: fresh.equipmentCode.takeIf { sameType },
+            divertedTo = row.divertedTo ?: fresh.divertedTo,
+            plannedTo = row.plannedTo ?: fresh.plannedTo)
         if (row.model.isNullOrBlank() && !merged.model.isNullOrBlank()) models++
         if (row.registration.isNullOrBlank() && !merged.registration.isNullOrBlank()) tails++
         if (merged != row) { next[i] = merged; updated++ }

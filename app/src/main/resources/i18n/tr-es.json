@@ -1546,5 +1546,13 @@
   "This file does not look like a SkyObs backup (.skyobs).": "Este archivo no parece una copia de seguridad de SkyObs (.skyobs).",
   "No unambiguous new flights found. Disputed matches (different flight numbers or times): %1$d — review them manually.": "No se encontraron vuelos nuevos inequívocos. Coincidencias dudosas (números de vuelo u horas distintos): %1$d — revísalas manualmente.",
   "Disputed matches skipped (different flight numbers or times): %1$d.": "Coincidencias dudosas omitidas (números de vuelo u horas distintos): %1$d.",
-  "Merge": "Combinar"
+  "Merge": "Combinar",
+  "Needs route confirmation": "Requiere confirmación de ruta",
+  "Landing not confirmed": "Aterrizaje no confirmado",
+  "The selected flights do not have a confirmed landing at the destination (or were diverted). Confirm the route and add them to statistics?": "Los vuelos seleccionados no tienen aterrizaje confirmado en el destino (o fueron desviados). ¿Confirmar la ruta y añadirlos a las estadísticas?",
+  "Confirm adding to statistics?": "¿Confirmar añadir a las estadísticas?",
+  "Confirm and add": "Confirmar y añadir",
+  "Diverted to %1$s (scheduled: %2$s)": "Desviado a %1$s (previsto: %2$s)",
+  "Diverted to %1$s (scheduled destination kept: %2$s)": "Desviado a %1$s (destino previsto conservado: %2$s)",
+  "Count landing at diversion airport %1$s instead of %2$s": "Contar aterrizaje en el aeropuerto alternativo %1$s en lugar de %2$s"
 }

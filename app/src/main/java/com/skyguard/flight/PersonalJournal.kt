@@ -17,7 +17,9 @@ internal data class JournalLeg(
     val sourceFrom: String? = null, val sourceTo: String? = null,
     val airlineCodes: String? = null, val equipmentCode: String? = null,
     val csvMinutes: Int? = null,
-    val importSource: String? = null
+    val importSource: String? = null,
+    val divertedTo: String? = null,
+    val plannedTo: String? = null,
 ) {
     val route get() = "$day/$from/$to"
     val key get() = "$route/" + (clock ?: number)
@@ -28,6 +30,24 @@ internal data class JournalLeg(
             return SkyGuardRepository.normalizeFlightNumber(number).ifBlank { number } ==
                 SkyGuardRepository.normalizeFlightNumber(other.number).ifBlank { other.number }
         return clock == null || other.clock == null
+    }
+    fun applyDiversionChoice(useDivertedDestination: Boolean): JournalLeg {
+        val div = divertedTo?.takeIf { it.isNotBlank() } ?: return this
+        val origTo = plannedTo?.takeIf { it.isNotBlank() } ?: to
+        return if (useDivertedDestination && div != from) {
+            copy(to = div, plannedTo = origTo)
+        } else {
+            copy(to = origTo, plannedTo = null)
+        }
+    }
+    fun diversionNotice(): String? {
+        val div = divertedTo?.takeIf { it.isNotBlank() } ?: return null
+        val plan = plannedTo?.takeIf { it.isNotBlank() }
+        return if (plan != null && to == div && plan != div) {
+            String.format(tr("Уход на запасной: %1\$s (по плану: %2\$s)", "Diverted to %1\$s (scheduled: %2\$s)"), div, plan)
+        } else {
+            String.format(tr("Уход на запасной: %1\$s (оставлен плановый прилёт: %2\$s)", "Diverted to %1\$s (scheduled destination kept: %2\$s)"), div, to)
+        }
     }
 }
 
@@ -45,6 +65,40 @@ internal fun TrackedFlight.journalEntry(now: Long): JournalLeg? {
         flightNumber, local?.toLocalTime()?.toString()?.take(5), actualFlightMinutes?.takeIf { it in 1..1440 },
         false, distanceKm, air, airlineName, aircraftModel, aircraftReg,
         delay = arrival?.actualDiffMinutes, observedKm = observedDistanceKm())
+}
+
+/**
+ * Returns past flights that were diverted or passed ETA without confirmed landing,
+ * kept strictly separate from confirmed archive candidates and always excluding CANCELED flights.
+ */
+internal fun TrackedFlight.disputedJournalEntry(now: Long): Pair<JournalLeg, String>? {
+    if (status == FlightStatus.CANCELED) return null
+    if (journalEntry(now) != null) return null
+    val isDiverted = status == FlightStatus.DIVERTED
+    val pastEta = archivedByEstimate == true ||
+        (arrival?.expectedInstant ?: arrival?.scheduledInstant)?.toEpochMilli()?.let { it <= now } == true
+    if (!isDiverted && !pastEta) return null
+    val zone = departure?.effectiveTimeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+    val local = zone?.let { (departure?.scheduledInstant ?: departure?.actualInstant)?.atZone(it) }
+    val day = local?.toLocalDate()?.toString() ?: date?.take(10) ?: return null
+    val from = departure.airportKey() ?: return null
+    val to = arrival.airportKey() ?: return null
+    if (from == to) return null
+    val leg = JournalLeg(
+        day = day,
+        from = from,
+        to = to,
+        number = flightNumber,
+        clock = local?.toLocalTime()?.toString()?.take(5),
+        minutes = (actualFlightMinutes ?: scheduledFlightMinutes)?.takeIf { it in 1..1440 },
+        imported = false,
+        km = distanceKm,
+        airline = airlineName,
+        model = aircraftModel,
+        registration = aircraftReg,
+        planned = false,
+    )
+    return leg to (if (isDiverted) "diverted" else "unconfirmed")
 }
 
 internal fun journalAirport(code: String): AirportEntry? =
@@ -318,7 +372,8 @@ internal fun parseMyFr24(text: String, today: LocalDate, existing: List<JournalL
     val seat = col("seat type", "seat_type")
     val cabin = col("flight class", "cabin class", "seat_class", "class")
     val canceledCol = col("canceled", "cancelled")
-    val divertedCol = col("diverted to")
+    val divertedCol = col("diverted to", "divertedto")
+    val plannedToCol = col("plannedto", "planned to")
     val seatNumCol = col("seat number", "seat_number", "seat")
     val reasonCol = col("flight reason", "purpose", "reason")
     val noteCol = col("note", "notes")
@@ -396,13 +451,13 @@ internal fun parseMyFr24(text: String, today: LocalDate, existing: List<JournalL
             }
             fun extra(i: Int) = if (i < 0) null else row.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("none", ignoreCase = true) }
             fun suffix(i: Int) = value(i)?.substringAfterLast(" (", "")?.removeSuffix(")")?.takeIf { it.any(Char::isLetterOrDigit) }
-            val diverted = if (divertedCol >= 0) extra(divertedCol)?.uppercase()?.takeIf { it.matches(Regex("[A-Z]{3,4}")) } else null
+            val diverted = if (divertedCol >= 0) extra(divertedCol)?.let { raw ->
+                airport(raw) ?: raw.uppercase().takeIf { it.matches(Regex("[A-Z]{3,4}")) }
+            }?.takeIf { it != a } else null
+            val plannedDest = if (plannedToCol >= 0) extra(plannedToCol)?.let { raw ->
+                airport(raw) ?: raw.uppercase().takeIf { it.matches(Regex("[A-Z]{3,4}")) }
+            }?.takeIf { it != a } else null
             val baseNote = extra(noteCol)
-            val fullNote = when {
-                diverted != null && baseNote != null -> "$baseNote · Diverted to $diverted"
-                diverted != null -> "Diverted to $diverted"
-                else -> baseNote
-            }
             JournalLeg(
                 day = day.toString(),
                 from = a,
@@ -412,7 +467,7 @@ internal fun parseMyFr24(text: String, today: LocalDate, existing: List<JournalL
                 minutes = computedMinutes,
                 seatNumber = extra(seatNumCol),
                 reason = normalizeReason(extra(reasonCol), source),
-                note = fullNote,
+                note = baseNote,
                 depId = extra(depIdCol),
                 arrId = extra(arrIdCol),
                 airlineId = extra(airlineIdCol),
@@ -430,6 +485,8 @@ internal fun parseMyFr24(text: String, today: LocalDate, existing: List<JournalL
                 planned = journalFuture(day, clock, depZone, today),
                 arrivalClock = landing.takeUnless { time == "00:00" && it == "00:00" },
                 importSource = source.takeUnless { it == "myFlightradar24" },
+                divertedTo = diverted,
+                plannedTo = plannedDest,
             )
         }.getOrNull()
         if (entry == null) { skipped++; continue }

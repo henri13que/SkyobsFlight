@@ -318,4 +318,72 @@ class JournalUpdateTest {
             assertEquals(n, repeatChecks)
         }
     }
+
+    @Test fun e07AndE08ArchiveCandidateGatingAndStructuredCsvDiversion() {
+        val now = java.time.Instant.parse("2027-01-02T12:00:00Z").toEpochMilli()
+        val dep = FlightEndpoint(iata = "JFK", scheduled = "2027-01-01T10:00:00", scheduledUtc = "2027-01-01T10:00:00Z", timeZoneId = "UTC")
+        val arrSched = FlightEndpoint(iata = "IST", scheduled = "2027-01-01T20:00:00", scheduledUtc = "2027-01-01T20:00:00Z", timeZoneId = "UTC")
+        val arrActual = arrSched.copy(actual = "2027-01-01T20:00:00", actualUtc = "2027-01-01T20:00:00Z")
+
+        val landed = TrackedFlight(id = "f1", flightNumber = "TK2", date = "2027-01-01", status = FlightStatus.ARRIVED, departure = dep, arrival = arrActual)
+        val canceled = TrackedFlight(id = "f2", flightNumber = "TK4", date = "2027-01-01", status = FlightStatus.CANCELED, departure = dep, arrival = arrSched)
+        val diverted = TrackedFlight(id = "f3", flightNumber = "TK6", date = "2027-01-01", status = FlightStatus.DIVERTED, departure = dep, arrival = arrSched)
+        val unconfirmed = TrackedFlight(id = "f4", flightNumber = "TK8", date = "2027-01-01", status = FlightStatus.SCHEDULED, departure = dep, arrival = arrSched)
+        val estimateOnly = landed.copy(id = "f5", flightNumber = "TK10", archivedByEstimate = true)
+
+        // E07: regular journalEntry accepts ONLY confirmed landed flight
+        assertNotNull(landed.journalEntry(now))
+        assertNull(canceled.journalEntry(now))
+        assertNull(diverted.journalEntry(now))
+        assertNull(unconfirmed.journalEntry(now))
+        assertNull(estimateOnly.journalEntry(now))
+
+        // E07: disputedJournalEntry excludes CANCELED & already-confirmed landed, separates diverted vs unconfirmed
+        assertNull(landed.disputedJournalEntry(now))
+        assertNull(canceled.disputedJournalEntry(now))
+        assertEquals("diverted", diverted.disputedJournalEntry(now)?.second)
+        assertEquals("unconfirmed", unconfirmed.disputedJournalEntry(now)?.second)
+        assertEquals("unconfirmed", estimateOnly.disputedJournalEntry(now)?.second)
+
+        // E08: Flighty CSV with Diverted To BEG stores structured divertedTo without polluting note or rewriting destination
+        val zones = mapOf(
+            "JFK" to AirportEntry("JFK", "KJFK", "JFK", "JFK", "New York", "New York", "US", 40.64, -73.78, timeZoneId = "America/New_York"),
+            "IST" to AirportEntry("IST", "LTFM", "IST", "IST", "Istanbul", "Istanbul", "TR", 41.26, 28.74, timeZoneId = "Europe/Istanbul"),
+            "BEG" to AirportEntry("BEG", "LYBE", "BEG", "BEG", "Belgrade", "Belgrade", "RS", 44.82, 20.30, timeZoneId = "Europe/Belgrade"),
+        )
+        val csv = listOf(
+            "Date,Airline,Flight,From,To,Canceled,Diverted To,Gate Departure (Actual),Gate Arrival (Actual),Notes,Flight Flighty ID",
+            "2026-12-31,TK,2,JFK,IST,false,BEG,2026-12-31T20:00,2027-01-01T14:00,Window seat,fl-div-1",
+            "2026-12-30,TK,3,JFK,IST,true,,2026-12-30T20:00,,,fl-can-1",
+        ).joinToString("\n")
+        val parsed = parseMyFr24(csv, LocalDate.of(2027, 1, 2), emptyList(), zones::get)
+        assertEquals(1, parsed.rows.size)
+        assertEquals(1, parsed.skipped)
+        val divLeg = parsed.rows.single()
+        assertEquals("IST", divLeg.to)
+        assertEquals("BEG", divLeg.divertedTo)
+        assertNull(divLeg.plannedTo)
+        assertEquals("Window seat", divLeg.note)
+
+        // Explicit confirmation toggles destination to BEG while retaining plannedTo = IST
+        val confirmedDiv = divLeg.applyDiversionChoice(true)
+        assertEquals("BEG", confirmedDiv.to)
+        assertEquals("IST", confirmedDiv.plannedTo)
+        assertEquals("BEG", confirmedDiv.divertedTo)
+        assertEquals("Window seat", confirmedDiv.note)
+        assertTrue(confirmedDiv.diversionNotice()!!.contains("BEG"))
+        assertTrue(confirmedDiv.diversionNotice()!!.contains("IST"))
+
+        val keptOrig = confirmedDiv.applyDiversionChoice(false)
+        assertEquals("IST", keptOrig.to)
+        assertNull(keptOrig.plannedTo)
+        assertEquals("BEG", keptOrig.divertedTo)
+
+        // CSV round-trip preserves divertedTo, plannedTo, and clean user note
+        val reimported = parseMyFr24(exportJournal(listOf(confirmedDiv)), LocalDate.of(2027, 1, 2), emptyList(), zones::get).all.single()
+        assertEquals("BEG", reimported.to)
+        assertEquals("BEG", reimported.divertedTo)
+        assertEquals("IST", reimported.plannedTo)
+        assertEquals("Window seat", reimported.note)
+    }
 }

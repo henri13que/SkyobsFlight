@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
-private data class JournalSection(val title: String,val rows: List<JournalLeg>,val archive: Boolean = false)
+private data class JournalSection(val title: String,val rows: List<JournalLeg>,val archive: Boolean = false,val requiresConfirm: Boolean = false)
 
 @Composable
 internal fun PersonalArchive(
@@ -125,21 +125,38 @@ internal fun PersonalArchive(
         flights.mapNotNull { if (future) it.plannedJournalEntry(now) else it.journalEntry(now) }.distinctBy { it.key }
             .filterNot { row -> existing[row.route].orEmpty().any { it.alsoMatches(row) } }
     }
-    val years = remember(journal,available,future) {
-        (journal.filter { (it.planned == true) == future } + available)
+    val disputedAvailable = remember(flights, revision, journal, future) {
+        if (future) emptyList()
+        else {
+            val existing = journal.groupBy { it.route }
+            val now = System.currentTimeMillis()
+            flights.mapNotNull { it.disputedJournalEntry(now) }.distinctBy { it.first.key }
+                .filterNot { (row, _) -> existing[row.route].orEmpty().any { it.alsoMatches(row) } }
+        }
+    }
+    val disputedReasons = remember(disputedAvailable) { disputedAvailable.associate { it.first.key to it.second } }
+    val years = remember(journal,available,disputedAvailable,future) {
+        (journal.filter { (it.planned == true) == future } + available + disputedAvailable.map { it.first })
             .map { it.day.take(4) }.distinct().sortedDescending()
     }
     val current = year?.takeIf { it in years }
     val mine = remember(journal, current, future,filter) { journal.filter { it.matchesJournalQuery(filter) && (it.planned == true) == future && (current == null || it.day.startsWith(current)) }
         .let { if (future) it.reversed() else it } }
     val candidates = remember(available,current,future) { available.filter { current == null || it.day.startsWith(current) } }
-    val sections = remember(mine,candidates,future) {
+    val disputedCandidates = remember(disputedAvailable,current,future) { disputedAvailable.map { it.first }.filter { current == null || it.day.startsWith(current) } }
+    val sections = remember(mine,candidates,disputedCandidates,future) {
         val (imported,marked) = mine.partition { it.imported }
-        listOf(JournalSection(tr("Из файла", "From a file"),imported), JournalSection(tr("Мои отметки и ручные записи", "My marks and manual entries"),marked),
-            JournalSection(if (future) tr("Добавить из отслеживания", "Add from tracking") else tr("Добавить из архива", "Add from the archive"),candidates,archive = true)).filter { it.rows.isNotEmpty() }
+        listOf(
+            JournalSection(tr("Из файла", "From a file"),imported),
+            JournalSection(tr("Мои отметки и ручные записи", "My marks and manual entries"),marked),
+            JournalSection(if (future) tr("Добавить из отслеживания", "Add from tracking") else tr("Добавить из архива", "Add from the archive"),candidates,archive = true),
+            JournalSection(tr("Требуют подтверждения маршрута", "Needs route confirmation"),disputedCandidates,archive = true,requiresConfirm = true),
+        ).filter { it.rows.isNotEmpty() }
     }
     var opened by rememberSaveable(current,future) { mutableStateOf("") }
     var picked by remember(candidates) { mutableStateOf(emptySet<String>()) }
+    var pickedDisputed by remember(disputedCandidates) { mutableStateOf(emptySet<String>()) }
+    var confirmingDisputed by remember { mutableStateOf<List<JournalLeg>?>(null) }
     var search by rememberSaveable(opened,current,future) { mutableStateOf("") }
     val matching = remember(sections,opened,search) {
         sections.firstOrNull { it.title == opened }?.rows.orEmpty().filter { it.matchesJournalQuery(search) }
@@ -212,7 +229,7 @@ internal fun PersonalArchive(
                     style = MaterialTheme.typography.bodySmall,color = SkyTheme.colors.muted)
             }
         }
-        sections.forEach { (title,rows,archive) ->
+        sections.forEach { (title,rows,archive,requiresConfirm) ->
             val active = title == opened
             item(key = title) {
                 JournalFold(title,rows.size.toString(),active) { opened = if (active) "" else title }
@@ -223,13 +240,23 @@ internal fun PersonalArchive(
                         label = { Text(tr("Номер, дата, аэропорт, борт", "Number, date, airport, aircraft")) },
                         supportingText = { Text(tr("Найдено ", "Found ") + matching.size + tr(" из ", " of ") + rows.size) })
                 }
-                if (archive && picked.isNotEmpty()) item(key = "applySelection") {
+                if (archive && !requiresConfirm && picked.isNotEmpty()) item(key = "applySelection") {
                     Button(enabled = !busy, onClick = { commit(journal + selectedJournalLegs(rows, picked), batch = true) }) {
                         Text(tr("Добавить выбранные", "Add selected") + " (" + picked.size + ")")
                     }
                 }
+                if (archive && requiresConfirm && pickedDisputed.isNotEmpty()) item(key = "applyDisputedSelection") {
+                    Button(enabled = !busy, onClick = { confirmingDisputed = selectedJournalLegs(rows, pickedDisputed) }) {
+                        Text(tr("Подтвердить и добавить", "Confirm and add") + " (" + pickedDisputed.size + ")")
+                    }
+                }
                 items(matching) { row ->
-                    if (archive) JournalRow(row,row.key in picked,!busy,null) {
+                    if (archive && requiresConfirm) {
+                        val reasonTag = if (disputedReasons[row.key] == "diverted") tr("Уход на запасной", "Diverted") else tr("Посадка не подтверждена", "Landing not confirmed")
+                        JournalRow(row, row.key in pickedDisputed, !busy, null, subtitleOverride = reasonTag) {
+                            pickedDisputed = if (row.key in pickedDisputed) pickedDisputed - row.key else pickedDisputed + row.key
+                        }
+                    } else if (archive) JournalRow(row,row.key in picked,!busy,null) {
                         picked = if (row.key in picked) picked - row.key else picked + row.key
                     }
                     else JournalRow(row,true,!busy,{ target = row; editing = true }) { removing = row }
@@ -249,6 +276,26 @@ internal fun PersonalArchive(
     if (repair && (missing.isNotEmpty() || linked.isNotEmpty()) && !busy) JournalRepair(journal,(missing+linked).distinct(),{repair=false}) {
         repair=false
         commit(it,mapping=true)
+    }
+    confirmingDisputed?.let { chosen ->
+        AlertDialog(
+            onDismissRequest = { confirmingDisputed = null },
+            title = { Text(tr("Подтвердить добавление в статистику?", "Confirm adding to statistics?")) },
+            text = {
+                Text(
+                    tr("Выбранные рейсы не имеют подтверждённой посадки в аэропорту назначения (или был уход на запасной). Подтвердить маршрут и добавить в статистику?", "The selected flights do not have a confirmed landing at the destination (or were diverted). Confirm the route and add them to statistics?") +
+                        "\n\n" + chosen.joinToString("\n") { it.label() }
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    confirmingDisputed = null
+                    pickedDisputed = emptySet()
+                    commit(journal + chosen, batch = true)
+                }, shape = MaterialTheme.shapes.small) { Text(tr("Подтвердить и добавить", "Confirm and add")) }
+            },
+            dismissButton = { TextButton(onClick = { confirmingDisputed = null }, shape = MaterialTheme.shapes.small) { Text(tr("Отмена", "Cancel")) } },
+        )
     }
     removing?.let { row ->
         AlertDialog(onDismissRequest = { removing = null },
@@ -292,12 +339,15 @@ internal fun PersonalArchive(
 internal fun JournalLeg.label() = listOfNotNull(day, clock, number.takeIf { it.isNotBlank() }, "$from → $to").joinToString(" · ")
 
 @Composable
-private fun JournalRow(row: JournalLeg, selected: Boolean, enabled: Boolean, edit: (() -> Unit)?, onClick: () -> Unit) {
+private fun JournalRow(row: JournalLeg, selected: Boolean, enabled: Boolean, edit: (() -> Unit)?, subtitleOverride: String? = null, onClick: () -> Unit) {
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Checkbox(selected, onCheckedChange = { onClick() }, enabled = enabled)
         Column {
             Text(row.label())
-            Text(when {
+            row.diversionNotice()?.let { notice ->
+                Text(notice, style = MaterialTheme.typography.bodySmall, color = SkyTheme.colors.warn)
+            }
+            Text(subtitleOverride ?: when {
                 row.planned == true && row.timeWarning() -> tr("Длительность отличается · для отслеживания выбраны местные часы", "The duration differs · local times are used for tracking")
                 row.planned == true && row.trackingFlight() == null -> tr("Уточните номер, дату и время для отслеживания", "Add the number, date and time to track this flight")
                 row.manual == true -> tr("Вручную", "Added manually")

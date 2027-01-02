@@ -35,7 +35,10 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
     var rowsOpen by remember(step) { mutableStateOf(false) }
     var query by remember(step) { mutableStateOf("") }
     val excluded = remember { mutableStateMapOf<String,Boolean>() }
-    val selection = preview.all.filterNot { it.key in excluded }
+    val useDiverted = remember { mutableStateMapOf<String,Boolean>() }
+    val selection = preview.all.filterNot { it.key in excluded }.map { row ->
+        if (row.divertedTo != null) row.applyDiversionChoice(useDiverted[row.key] == true) else row
+    }
     val chosen = remember { mutableStateMapOf<JournalLeg,JournalLeg>() }
     val history = planJournal(journal,selection,false,historyMode,chosen)
     val plans = planJournal(journal,selection,true,futureMode ?: JournalMode.SKIP,chosen)
@@ -121,6 +124,26 @@ internal fun ImportJournalDialog(preview: JournalPreview, journal: List<JournalL
                         Text(summary(if (step == 0) history else plans))
                         val warnings = rows.count { it.key !in excluded && it.timeWarning() }
                         if (warnings > 0) Text(stringResource(R.string.jr_check_duration, warnings), color = SkyTheme.colors.warn)
+                        val divertedInStep = rows.filter { it.key !in excluded && it.divertedTo != null }
+                        if (divertedInStep.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(tr("Требуют подтверждения маршрута", "Needs route confirmation"), style = MaterialTheme.typography.labelLarge, color = SkyTheme.colors.warn)
+                            divertedInStep.forEach { dRow ->
+                                val divCode = dRow.divertedTo ?: return@forEach
+                                val checked = useDiverted[dRow.key] == true
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(checked, onCheckedChange = { useDiverted[dRow.key] = it })
+                                    Text(
+                                        dRow.label() + " · " + String.format(
+                                            tr("Засчитать посадку на запасном %1\$s вместо %2\$s", "Count landing at diversion airport %1\$s instead of %2\$s"),
+                                            divCode,
+                                            dRow.plannedTo ?: dRow.to,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                         JournalFold(stringResource(R.string.jr_file_flights), "$count / " + rows.size, rowsOpen) { rowsOpen = !rowsOpen }
                         if (rowsOpen) {
@@ -238,7 +261,7 @@ internal fun EditJournal(row: JournalLeg?, old: List<JournalLeg>, close: () -> U
                     depId=row.depId,arrId=row.arrId,airlineId=row.airlineId.takeIf { entry.airline==row.airline },
                     aircraftId=row.aircraftId.takeIf { entry.model==row.model },sourceFrom=row.sourceFrom,sourceTo=row.sourceTo,
                     airlineCodes=row.airlineCodes.takeIf { entry.airline==row.airline },equipmentCode=row.equipmentCode.takeIf { entry.model==row.model },arrivalClock = row.arrivalClock.takeIf { clock == row.clock && minutes == row.minutes }, airborne = row.airborne, delay = row.delay,
-                    observedKm = row.observedKm, km = row.km) else entry
+                    observedKm = row.observedKm, km = row.km, divertedTo = row.divertedTo, plannedTo = row.plannedTo) else entry
             }
             result.onSuccess(save).onFailure { error = errorText }
         }, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.jr_save)) } }, dismissButton = { TextButton(onClick = close, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.jr_cancel)) } })
