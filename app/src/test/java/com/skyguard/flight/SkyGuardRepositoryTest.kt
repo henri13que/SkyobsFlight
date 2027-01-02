@@ -519,4 +519,54 @@ class SkyGuardRepositoryTest {
         assertEquals(190, f.estimatedFlightMinutes)        // 3 ч 10 мин расчётное (10:15 -> 13:25)
         assertEquals(180, f.actualFlightMinutes)           // 3 ч 00 мин фактическое (10:20 -> 13:20)
     }
+
+    @Test
+    fun selectRefreshLegHandlesScheduleShiftsMidnightRolloverDiversionAndRejectsYesterdayTodayMix() {
+        val base = TrackedFlight(
+            id = "TK2_2027-05-10_IST_JFK",
+            flightNumber = "TK2",
+            date = "2027-05-10",
+            departure = FlightEndpoint(iata = "IST", scheduled = "2027-05-10T23:30:00+03:00", timeZoneId = "Europe/Istanbul"),
+            arrival = FlightEndpoint(iata = "JFK", scheduled = "2027-05-11T03:30:00-04:00", timeZoneId = "America/New_York"),
+        )
+        // Cross-midnight shift: 23:30 -> 00:15 next local day (+45 min)
+        val crossMidnight = base.copy(
+            date = "2027-05-11",
+            departure = base.departure?.copy(scheduled = "2027-05-11T00:15:00+03:00"),
+        )
+        assertEquals(crossMidnight, SkyGuardRepository.selectRefreshLeg(listOf(crossMidnight), base))
+
+        // Yesterday vs Today (24h apart) MUST NEVER mix!
+        val dayBase = base.copy(
+            departure = base.departure?.copy(scheduled = "2027-05-10T10:00:00+03:00"),
+        )
+        val yesterday = dayBase.copy(
+            date = "2027-05-09",
+            departure = dayBase.departure?.copy(scheduled = "2027-05-09T10:00:00+03:00"),
+        )
+        val tomorrow = dayBase.copy(
+            date = "2027-05-11",
+            departure = dayBase.departure?.copy(scheduled = "2027-05-11T10:00:00+03:00"),
+        )
+        assertNull(SkyGuardRepository.selectRefreshLeg(listOf(yesterday, tomorrow), dayBase))
+
+        // Same-day schedule shift (+45 min)
+        val shifted = dayBase.copy(departure = dayBase.departure?.copy(scheduled = "2027-05-10T10:45:00+03:00"))
+        assertEquals(shifted, SkyGuardRepository.selectRefreshLeg(listOf(shifted), dayBase))
+
+        // Confirmed diversion (different destination airport with DIVERTED status)
+        val diverted = dayBase.copy(
+            arrival = FlightEndpoint(iata = "ESB", scheduled = "2027-05-10T11:30:00+03:00", timeZoneId = "Europe/Istanbul"),
+            status = FlightStatus.DIVERTED,
+        )
+        val nonDivertedWrongDest = diverted.copy(status = FlightStatus.SCHEDULED)
+        assertNull(SkyGuardRepository.selectRefreshLeg(listOf(nonDivertedWrongDest), dayBase))
+        assertEquals(diverted, SkyGuardRepository.selectRefreshLeg(listOf(diverted), dayBase))
+
+        // Unknown scheduled time matches unique leg on same local date and rejects ambiguous pair
+        val unknownTime = dayBase.copy(departure = dayBase.departure?.copy(scheduled = null, scheduledUtc = null))
+        assertEquals(shifted, SkyGuardRepository.selectRefreshLeg(listOf(shifted), unknownTime))
+        val secondSameDay = dayBase.copy(departure = dayBase.departure?.copy(scheduled = "2027-05-10T20:00:00+03:00"))
+        assertNull(SkyGuardRepository.selectRefreshLeg(listOf(shifted, secondSameDay), unknownTime))
+    }
 }

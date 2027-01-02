@@ -114,7 +114,7 @@ export function estimateMct(a,b,airports={},english=false){
   return intl?{minutes:60,reason:words.international,source}:{minutes:45,reason:words.domestic,source}
 }
 export function connection(a,b,airports={},english=false){
-  if(!a||!b||a.demo||b.demo||a.timeUnknown||b.timeUnknown||[a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return ''
+  if(!a||!b||a.demo||b.demo||a.timeUnknown||b.timeUnknown||a.arrivalUnknown||[a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return ''
   if(a.from&&b.from&&a.from===b.from&&a.to===b.to)return ''
   if(a.to&&b.from&&a.to!==b.from){
     const p1=airports?.[a.to],p2=airports?.[b.from]
@@ -513,7 +513,7 @@ export function sameMetroArea(c1,c2,airports={}){
   return false
 }
 function isRoundTripPair(a,b,airports={}){
-  if(!a||!b||a.demo||b.demo||a.timeUnknown||b.timeUnknown)return false
+  if(!a||!b||a.demo||b.demo||a.timeUnknown||b.timeUnknown||a.arrivalUnknown)return false
   if([a,b].some(r=>['Отменён','Изменён маршрут'].includes(r.status)))return false
   if(sameMetroArea(a.from,a.to,airports))return false
   return sameMetroArea(a.to,b.from,airports)&&sameMetroArea(a.from,b.to,airports)
@@ -631,4 +631,95 @@ export function identifyLegs(rows){
     used.add(id)
     return {...row,id}
   })
+}
+
+/**
+ * Re-reads a flight by stable id before applying an async update.
+ * Never resurrects a flight deleted by the user during an in-flight network request,
+ * and preserves concurrent telemetry/fields updated on the live record.
+ */
+export function applyAsyncFlightPatch(currentRows, targetId, updater){
+  if(!targetId||!Array.isArray(currentRows))return {found:false,row:null,rows:currentRows||[]}
+  const idx=currentRows.findIndex(r=>r&&r.id===targetId)
+  if(idx<0)return {found:false,row:null,rows:currentRows}
+  const live=currentRows[idx]
+  const next=updater(live)
+  if(!next)return {found:true,row:live,rows:currentRows}
+  const withId=next.id===targetId?next:{...next,id:targetId}
+  const updatedRows=currentRows.map((r,i)=>i===idx?withId:r)
+  return {found:true,row:withId,rows:updatedRows}
+}
+
+const CLOCK_RE=/^([01]\d|2[0-3]):([0-5]\d)$/
+function cleanShortField(v,max=12){
+  return String(v??'').trim().toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,max)
+}
+
+/**
+ * Build a tracked flight from a boarding pass or booking segment without ever conflating
+ * boarding time with scheduled departure or fabricating a confirmed arrival time.
+ */
+export function buildPassFlightRow(segment,{fromTz='UTC',toTz='UTC',canonicalFn,flightFn}={}){
+  if(!segment||typeof segment!=='object')return null
+  const num=typeof canonicalFn==='function'
+    ?canonicalFn(segment.number||'')
+    :String(segment.number||'').replace(/[\s-]/g,'').toUpperCase().replace(/^([A-Z0-9]{2})0+(?=\d)/,'$1')
+  const from=String(segment.from||'').trim().toUpperCase()
+  const to=String(segment.to||'').trim().toUpperCase()
+  const dateIso=String(segment.date||'').trim()
+  if(!num||!/^[A-Z]{3}$/.test(from)||!/^[A-Z]{3}$/.test(to)||from===to||!/^\d{4}-\d{2}-\d{2}$/.test(dateIso))return null
+
+  // Strictly separate boarding time from scheduled departure time.
+  const depClock=CLOCK_RE.test(String(segment.departureTime||'').trim())?String(segment.departureTime).trim():''
+  const arrClock=CLOCK_RE.test(String(segment.arrivalTime||'').trim())?String(segment.arrivalTime).trim():''
+  const boardingRaw=String(segment.boarding||segment.boardingTime||'').trim()
+  const boardingTime=CLOCK_RE.test(boardingRaw)?boardingRaw:''
+
+  const hasDepTime=Boolean(depClock)
+  let depMs=null
+  try{depMs=instant(dateIso+'T'+(hasDepTime?depClock:'12:00'),fromTz)}catch{depMs=Date.parse(dateIso+'T12:00:00Z')}
+  if(!Number.isFinite(depMs))return null
+
+  let arrMs=null
+  let arrivalUnknown=true
+  if(hasDepTime&&arrClock){
+    try{
+      let candidateArr=instant(dateIso+'T'+arrClock,toTz)
+      if(Number.isFinite(candidateArr)&&candidateArr<=depMs)candidateArr+=86400000
+      if(Number.isFinite(candidateArr)&&candidateArr>depMs&&candidateArr-depMs<=24*3600000){
+        arrMs=candidateArr
+        arrivalUnknown=false
+      }
+    }catch{}
+  }
+  if(!Number.isFinite(arrMs)){
+    // Sentinel +2h satisfies core flight() storage invariant while arrivalUnknown=true prevents rendering/using fake arrival.
+    arrMs=depMs+2*3600000
+    arrivalUnknown=true
+  }
+
+  const isBooking=segment.source==='Booking'
+  const docSource=isBooking?'Booking':'BoardingPass'
+  const gate=cleanShortField(segment.gate,10)||undefined
+  const departureTerminal=cleanShortField(segment.departureTerminal||segment.terminal,6)||undefined
+  const arrivalTerminal=cleanShortField(segment.arrivalTerminal,6)
+  const core=typeof flightFn==='function'
+    ?flightFn({number:num,from,to,departure:depMs,arrival:arrMs,terminal:arrivalTerminal})
+    :{number:num,from,to,departure:depMs,arrival:arrMs,terminal:arrivalTerminal}
+
+  return {
+    ...core,
+    status:hasDepTime
+      ?(isBooking?'Из брони · статус не проверялся':'Из посадочного · статус не проверялся')
+      :'Время не указано · уточните из билета',
+    source:docSource,
+    documentSource:docSource,
+    gate,
+    departureTerminal,
+    boardingTime:boardingTime||undefined,
+    localDate:dateIso,
+    timeUnknown:!hasDepTime,
+    arrivalUnknown,
+    scheduleConfirmed:false,
+  }
 }

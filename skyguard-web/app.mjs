@@ -62,8 +62,8 @@ import {monthNames} from './stats.mjs'
 import {setupSources,boardText,attribution} from './sources.mjs'
 import {insightText,insightStatusLabel,formatPlanBClientMessage,skyLinkFeedback,createPersonalClient,explain,providerLabels,skyLinkStage,skyLinkAvailable,skyLinkAttempt} from './api-client.mjs'
 import {calendar,flight,timeline,shareText,readStored,damagedRecords} from './model.mjs'
-import {identifyLegs,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
-import {parseFlights as parseOag,canonical,mergeFacts} from './normalize.mjs'
+import {identifyLegs,applyAsyncFlightPatch,buildPassFlightRow,wall,instant,km,connection,connectionLabels,connectionDuration,draw,localPort,friendlyTimeZone} from './routes.mjs'
+import {parseFlights as parseOag,canonical,mergeFacts,matchFlightCandidate} from './normalize.mjs'
 import {enabled,setupBuilder} from './builder.mjs'
 import {isNativeIos,initIosNative,iosHaptic,iosShare,canNativeShare,publicAppOrigin,publicAppUrl,mirrorIosStorage,syncIosReminders,getIosRemindersEnabled,setIosRemindersEnabled,checkIosRemindersPermission,downloadOrShareFile} from './ios-bridge.mjs'
 import {STORAGE_KEYS,writeLocalItem,storageErrorMessage} from './storage-io.mjs'
@@ -284,14 +284,18 @@ function action(node,label,fn,style='quiet'){
   node.append(b)
 }
 async function issue(row){
+  const targetId=row?.id
   const grant=await api('issue',flight(row))
-  if(!save(rows.map(r=>r===row?{...row,grant}:r))){
+  const patched=applyAsyncFlightPatch(rows,targetId,live=>({...live,grant}))
+  if(!patched.found||!save(patched.rows)){
     await api('revoke',grant)
   }
 }
 async function revoke(row){
+  const targetId=row?.id
   try{await api('revoke',row.grant)}catch(err){if(err.message!=='404')throw err}
-  save(rows.map(r=>r===row?{...r,grant:undefined}:r))
+  const patched=applyAsyncFlightPatch(rows,targetId,live=>({...live,grant:undefined}))
+  if(patched.found)save(patched.rows)
   notice(tr('Ссылка закрыта.','Link closed.'))
 }
 function preview(row){
@@ -953,7 +957,7 @@ function show(row,passes=[]){
   flightDisclosure(card,row)
   ;(showTarget||$('#cards')).append(card)
 }
-function checkKey(r){return [r.number,r.from,r.to,r.departure].join("/")}
+function checkKey(r){return r?.id||[r?.number,r?.from,r?.to,r?.departure].join("/")}
 // Values are functions, so that a language switch also translates earlier checks.
 function lastCheckText(r){return checksByFlight.get(checkKey(r))?.()}
 const openCardFolds=new Set()
@@ -1631,26 +1635,30 @@ const photoTried=new Set()
 const forecastCache=new Map()
 function queueAircraftPhoto(row){
   if(row.photo)return
+  const targetId=row.id
   const key=(normalizeReg(row.registration)||'')+'|'+(normalizeHex(row.manualModeS||row.hex)||'')
   if(key==='|'||photoTried.has(key))return
   photoTried.add(key)
   fetchAircraftPhoto({registration:row.registration,hex:row.manualModeS||row.hex}).then(pic=>{
     if(!pic)return
-    if(rows.includes(row))save(rows.map(r=>r===row?{...r,...pic}:r),{requestPermission:false})
+    const patched=applyAsyncFlightPatch(rows,targetId,live=>({...live,...pic}))
+    if(patched.found)save(patched.rows,{requestPermission:false})
   }).catch(()=>{})
 }
 async function findInSky(row){
+  const targetId=row?.id
   notice(uiFormat(tr('Ищу %1$s в небе (adsb.lol)…','Looking for %1$s in the sky (adsb.lol)…'),row.number))
   const identity=skyIdentity(row)
+  const findLive=()=>targetId?rows.find(r=>r.id===targetId):rows.find(r=>skyIdentity(r)===identity)
   let {position,error}=await locateAircraft(row,fetch,Date.now(),port(row.from))
-  row=rows.find(r=>skyIdentity(r)===identity)
+  row=findLive()
   if(row&&!position&&!['network','quota'].includes(error)&&!row.manualModeS&&!row.manualCallsign&&
       !row.hex&&!row.aircraftModeS&&row.registration&&active('skylink')&&client.has('skylink')&&!hasActiveStream(row)){
     const registry=await client.run('skylink',{reg:row.registration})
-    row=rows.find(r=>skyIdentity(r)===identity)
+    row=findLive()
     if(row&&registry.data?.hex){
       const located=await locateAircraft({...row,manualModeS:registry.data.hex},fetch,Date.now(),port(row.from))
-      row=rows.find(r=>skyIdentity(r)===identity)
+      row=findLive()
       position=located.position
       error=located.error
     }
@@ -1675,11 +1683,13 @@ async function findInSky(row){
   const foundAt=Date.now()
   const srcLabel=()=>(position.source||'adsb.lol').replace('район приёмника',tr('район приёмника','receiver area'))+(position.approx?tr(' (без GPS)',' (no GPS)'):'')
   checksByFlight.set(checkKey(row),()=>srcLabel()+' · '+format(foundAt)+' · '+[position.hex?.toUpperCase(),position.callsign].filter(Boolean).join(' · '))
-  save(rows.map(r=>r===row?next:r))
+  const patched=applyAsyncFlightPatch(rows,row.id,()=>next)
+  if(patched.found)save(patched.rows)
   notice(tr('Борт найден','Aircraft found')+(position.approx?tr(' (район приёмника, без GPS)',' (receiver area, no GPS)'):'')+': '+[next.registration,next.model,next.altitudeM!=null?next.altitudeM+tr(' м',' m'):null].filter(Boolean).join(' · '))
   queueAircraftPhoto(next)
 }
 function openSkyOverride(row){
+  const targetId=row?.id
   const dlg=$('#skyOverride'),form=$('#skyOverrideForm'),msg=$('#skyOverrideMsg')
   if(!dlg||!form)return
   msg.textContent=''
@@ -1689,8 +1699,8 @@ function openSkyOverride(row){
   form.elements.firstFlight.value=row.firstFlight||row.year||''
   $('#closeSkyOverride').onclick=()=>dlg.close()
   $('#clearSkyOverride').onclick=()=>{
-    const clean={...row,manualModeS:undefined,manualCallsign:undefined}
-    save(rows.map(r=>r===row?clean:r))
+    const patched=applyAsyncFlightPatch(rows,targetId,live=>({...live,manualModeS:undefined,manualCallsign:undefined}))
+    if(patched.found)save(patched.rows)
     dlg.close();notice(tr('Ручное переопределение сброшено.','Manual override cleared.'))
   }
   form.onsubmit=async e=>{
@@ -1703,18 +1713,18 @@ function openSkyOverride(row){
     const rawDate=form.elements.firstFlight.value.trim()
     if(rawDate&&!/^(?:\d{4}|\d{4}-\d{2}-\d{2})$/.test(rawDate)){msg.textContent=tr('Введите год (2014) или дату (2014-05-01).','Enter a year (2014) or a date (2014-05-01).');return}
     const isFull=/^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-    const updated={
-      ...row,
+    const patched=applyAsyncFlightPatch(rows,targetId,live=>({
+      ...live,
       manualModeS,
       manualCallsign,
       registration,
-      firstFlight:isFull?rawDate:row.firstFlight,
-      year:rawDate&&!isFull?rawDate:row.year,
-      age:rawDate?formatAircraftAge(rawDate):row.age,
-    }
-    save(rows.map(r=>r===row?updated:r))
+      firstFlight:isFull?rawDate:live.firstFlight,
+      year:rawDate&&!isFull?rawDate:live.year,
+      age:rawDate?formatAircraftAge(rawDate):live.age,
+    }))
+    if(patched.found)save(patched.rows)
     dlg.close()
-    await findInSky(updated)
+    if(patched.row)await findInSky(patched.row)
   }
   dlg.showModal()
 }
@@ -2040,8 +2050,8 @@ async function crossCheckStatusConflict(row,conflictingKey,at){
     if(res?.error){
       if([401,403,429].includes(res.status))statusBlocked.set(alt,{key:client.forDevice(alt),until:at+(res.status===429&&res.retry?res.retry*1000:3600000)})
     }else{
-      const m=(res.data?.rows||[]).filter(r=>r.from===row.from&&r.to===row.to&&canonical(r.number)===canonical(row.number)&&r.departure===row.departure)
-      if(m.length===1)verified=mergeFacts(verified,{...m[0],imported:false})
+      const matchedAlt=matchFlightCandidate(verified,res.data?.rows||[],{localDateOf:(ms,code)=>wall(ms,tz(code)).slice(0,10)})
+      if(matchedAlt)verified=mergeFacts(verified,{...matchedAlt,imported:false})
     }
   }
   checksByFlight.set(key,()=>providerLabels[conflictingKey]+tr(' · проверка ',' · checked ')+format(at)+' · '+tr('Конфликт источников — сохранён подтверждённый этап, выполнена перепроверка.','Source conflict — confirmed stage kept, cross-check completed.'))
@@ -2064,8 +2074,9 @@ async function autoRefreshStatuses(returned=false){
   statusRunning=true
   try{
     for(const candidate of due){
+      const targetId=candidate.id
       const {number,from,to,departure,source}=candidate
-      const key=checkKey({number,from,to,departure})
+      const key=checkKey(candidate)
       const preferred=source==='VariFlight MCP'?'variflight_mcp':'oag'
       const order=[preferred,'oag','rapid','variflight_mcp'].filter((x,i,a)=>a.indexOf(x)===i&&active(x)&&feedOn(x)&&client.has(x)&&!statusBlock(x)&&
         (x!=='rapid'||aeroStatusDue(candidate,now,aeroLastAttempt.get(key))))
@@ -2077,7 +2088,8 @@ async function autoRefreshStatuses(returned=false){
       else if(statusPauseMs(candidate,now,returned)===null&&!flightDataGaps(candidate,now).needsBaggage)continue
       const k=order[0]
       if(!k)continue
-      const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(departure,tz(from)).slice(0,10)}))
+      const reqDate=candidate.localDate||wall(departure,tz(from)).slice(0,10)
+      const data=await client.run(k,flightArgs(k,{number,from,to,date:reqDate}))
       // The client allows five requests a minute. The rest of the list waits for the next pass.
       if(data.error==='local_limit'||data.error==='skylink_budget')continue
       if(k==='rapid')aeroLastAttempt.set(key,Date.now())
@@ -2091,80 +2103,111 @@ async function autoRefreshStatuses(returned=false){
         if([401,403,429].includes(data.status))statusBlocked.set(k,{key:client.forDevice(k),until:at+(data.status===429&&data.retry?data.retry*1000:3600000)})
         continue
       }
-      // The list may have changed during the request, for example by a new aircraft position.
-      const row=rows.find(r=>checkKey(r)===key)
-      const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&r.departure===departure)
-      if(!row||matches.length!==1)continue
-      let merged=mergeFacts(row,{...matches[0],imported:false})
+      // The list may have changed during the request, for example by a new aircraft position or user deletion.
+      const row=rows.find(r=>r.id===targetId)
+      if(!row)continue
+      const match=matchFlightCandidate(row,data.data?.rows||[],{localDateOf:(ms,code)=>wall(ms,tz(code)).slice(0,10)})
+      if(!match)continue
+      let merged=mergeFacts(row,{...match,imported:false})
       if(merged.statusConflict&&merged.statusConflict.at!==row.statusConflict?.at){
         merged=await crossCheckStatusConflict(merged,k,at)
       }
-      const changes=[]
-      for(const [field,oldVal,newVal] of [
-        ['status',row.status,merged.status],
-        ['gate',row.gate,merged.gate],
-        ['departureTerminal',row.departureTerminal,merged.departureTerminal],
-        ['arrivalTerminal',row.terminal,merged.terminal],
-        ['depEstimate',row.dep?.time,merged.dep?.time],
-        ['arrEstimate',row.arr?.time,merged.arr?.time],
-      ]){if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})}
-      if(changes.length)merged.history=[...changes,...(Array.isArray(row.history)?row.history:[])].slice(0,20)
-      if(!save(rows.map(r=>r===row?merged:r),{requestPermission:false}))break
+      const patched=applyAsyncFlightPatch(rows,targetId,live=>{
+        let next=merged
+        if(live!==row){
+          next=mergeFacts(live,{...match,imported:false})
+          if(merged.statusConflict)next.statusConflict=merged.statusConflict
+        }
+        const changes=[]
+        for(const [field,oldVal,newVal] of [
+          ['status',live.status,next.status],
+          ['gate',live.gate,next.gate],
+          ['departureTerminal',live.departureTerminal,next.departureTerminal],
+          ['arrivalTerminal',live.terminal,next.terminal],
+          ['depEstimate',live.dep?.time,next.dep?.time],
+          ['arrEstimate',live.arr?.time,next.arr?.time],
+        ]){if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})}
+        if(changes.length)next.history=[...changes,...(Array.isArray(live.history)?live.history:[])].slice(0,20)
+        return next
+      })
+      if(patched.found&&!save(patched.rows,{requestPermission:false}))break
     }
   }finally{statusRunning=false}
   render()
 }
-async function update(row){
-  const {number,from,to}=row
-  const preferred=row.source==='AeroDataBox'?'rapid':row.source==='VariFlight MCP'?'variflight_mcp':row.source==='VariFlight'?'variflight':'oag'
+async function update(rowOrId){
+  const initial=typeof rowOrId==='string'?rows.find(r=>r.id===rowOrId):rowOrId
+  if(!initial)return
+  const targetId=initial.id
+  const {number,from,to}=initial
+  const preferred=initial.source==='AeroDataBox'?'rapid':initial.source==='VariFlight MCP'?'variflight_mcp':initial.source==='VariFlight'?'variflight':'oag'
   const order=['variflight_mcp','skylink',preferred,'oag','rapid','variflight'].filter((x,i,a)=>a.indexOf(x)===i&&active(x))
-  const ready=order.filter(p=>feedOn(p)&&client.has(p)&&(p!=='skylink'||!hasActiveStream(row)))
+  const ready=order.filter(p=>feedOn(p)&&client.has(p)&&(p!=='skylink'||!hasActiveStream(initial)))
   if(!ready.length){sources.open(order[0]||'oag');return}
   let used=ready[0],lastErr=null,item=null,fromCache=false
+  const localDateOf=(ms,code)=>wall(ms,tz(code)).slice(0,10)
+  const reqDate=initial.localDate||localDateOf(initial.departure,from)
   for(const k of ready){
     used=k
-    const data=await client.run(k,flightArgs(k,{number,from,to,date:wall(row.departure,tz(from)).slice(0,10)}))
+    const data=await client.run(k,flightArgs(k,{number,from,to,date:reqDate}))
     if(data.error){lastErr={k,data,mode:client.mode(k)};continue}
-    const matches=data.data.rows.filter(r=>r.from===from&&r.to===to&&canonical(r.number)===canonical(number)&&(row.timeUnknown||r.departure===row.departure))
-    if(matches.length===1){item=matches[0];fromCache=Boolean(data.cached);break}
+    const liveCheck=(targetId?rows.find(r=>r.id===targetId):null)||initial
+    const matched=matchFlightCandidate(liveCheck,data.data?.rows||[],{localDateOf})
+    if(matched){item=matched;fromCache=Boolean(data.cached);break}
     lastErr={k,nomatch:true}
   }
+  const liveBeforeMerge=targetId?rows.find(r=>r.id===targetId):rows.find(r=>r===initial)
+  // Never resurrect a flight that the user deleted while the request was in flight.
+  if(!liveBeforeMerge)return
   function checked(reason){
     const at=Date.now()
-    checksByFlight.set(checkKey(row),()=>providerLabels[used]+tr(' · проверка ',' · checked ')+format(at)+' · '+reason())
+    checksByFlight.set(checkKey(liveBeforeMerge),()=>providerLabels[used]+tr(' · проверка ',' · checked ')+format(at)+' · '+reason())
     render()
     notice(reason())
   }
-  if(!item||!rows.includes(row)){
+  if(!item){
     if(lastErr?.data)return checked(()=>explain(lastErr.k,lastErr.data,lastErr.mode))
     return checked(()=>tr('Нет однозначного совпадения. Выберите участок через поиск.','No single match. Choose the leg through search.'))
   }
-  const prev=row
-  let merged=mergeFacts(row,{...item,imported:false,timeUnknown:false})
-  const conflictTriggered=Boolean(merged.statusConflict&&merged.statusConflict.at!==prev.statusConflict?.at)
+  let merged=mergeFacts(liveBeforeMerge,{...item,imported:false,timeUnknown:false,arrivalUnknown:false,scheduleConfirmed:true})
+  const conflictTriggered=Boolean(merged.statusConflict&&merged.statusConflict.at!==liveBeforeMerge.statusConflict?.at)
   if(conflictTriggered){
     merged=await crossCheckStatusConflict(merged,used,Date.now())
   }
-  if(used!=='skylink'&&!hasActiveStream(row)&&active('skylink')&&client.has('skylink')&&enabled.has('sky')&&
+  let resolvedHex=null
+  if(used!=='skylink'&&!hasActiveStream(liveBeforeMerge)&&active('skylink')&&client.has('skylink')&&enabled.has('sky')&&
       !merged.manualModeS&&!merged.hex&&merged.registration&&!/отмен|изменён маршрут|приземлился/i.test(merged.status||'')){
     const registry=await client.run('skylink',{reg:merged.registration})
-    if(!rows.includes(row))return
-    if(registry.data?.hex)merged.hex=registry.data.hex
+    if(registry.data?.hex)resolvedHex=registry.data.hex
   }
-  const changes=[]
   const at=Date.now()
-  for(const [field,oldVal,newVal] of [
-    ['status',prev.status,merged.status],
-    ['gate',prev.gate,merged.gate],
-    ['departureTerminal',prev.departureTerminal,merged.departureTerminal],
-    ['arrivalTerminal',prev.terminal,merged.terminal],
-    ['depEstimate',prev.dep?.time,merged.dep?.time],
-    ['arrEstimate',prev.arr?.time,merged.arr?.time],
-  ]){
-    if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})
-  }
-  if(changes.length)merged.history=[...changes,...(Array.isArray(prev.history)?prev.history:[])].slice(0,20)
-  if(save(rows.map(r=>r===row?merged:r))){
+  const patched=applyAsyncFlightPatch(rows,liveBeforeMerge.id,live=>{
+    // Re-apply against the latest live row so concurrent telemetry/edits made during await are never lost.
+    let finalRow=live===liveBeforeMerge?{...merged}:mergeFacts(live,{...item,imported:false,timeUnknown:false,arrivalUnknown:false,scheduleConfirmed:true})
+    if(merged.statusConflict)finalRow.statusConflict=merged.statusConflict
+    if(resolvedHex&&!finalRow.hex&&!finalRow.manualModeS)finalRow.hex=resolvedHex
+    // Keep newer ADS-B telemetry if a radar tick landed while status refresh was in flight.
+    if(Number(live.signal||0)>Number(finalRow.signal||0)){
+      for(const k of ['signal','lat','lon','heading','altitudeM','speedKmh','onGround','airborne','approx','skySource','hex','trackedHex','callsign']){
+        if(live[k]!=null)finalRow[k]=live[k]
+      }
+    }
+    const changes=[]
+    for(const [field,oldVal,newVal] of [
+      ['status',live.status,finalRow.status],
+      ['gate',live.gate,finalRow.gate],
+      ['departureTerminal',live.departureTerminal,finalRow.departureTerminal],
+      ['arrivalTerminal',live.terminal,finalRow.terminal],
+      ['depEstimate',live.dep?.time,finalRow.dep?.time],
+      ['arrEstimate',live.arr?.time,finalRow.arr?.time],
+    ]){
+      if(oldVal&&newVal&&oldVal!==newVal)changes.push({at,field,from:oldVal,to:newVal})
+    }
+    if(changes.length)finalRow.history=[...changes,...(Array.isArray(live.history)?live.history:[])].slice(0,20)
+    return finalRow
+  })
+  if(!patched.found)return
+  if(save(patched.rows)){
     if(conflictTriggered){
       render()
       notice(tr('Подтверждённый этап рейса сохранён — более ранний статус другого источника не откатывает рейс и запускает перепроверку.','Confirmed flight stage kept — an earlier status from another source won’t roll the flight back and triggers a cross-check.'))
@@ -2306,39 +2349,24 @@ function ensureFlightsForPass(pass){
     const dateIso=s.date||''
     if(!num||!/^[A-Z]{3}$/.test(from)||!/^[A-Z]{3}$/.test(to)||!/^\d{4}-\d{2}-\d{2}$/.test(dateIso))continue
     const fromTz=tz(from),toTz=tz(to)
-    const exists=nextRows.some(r=>canonical(r.number)===num&&r.from===from&&r.to===to&&wall(r.departure,fromTz).slice(0,10)===dateIso)
+    const exists=nextRows.some(r=>canonical(r.number)===num&&r.from===from&&r.to===to&&(r.localDate||wall(r.departure,fromTz).slice(0,10))===dateIso)
     if(exists)continue
-    const depRaw=s.boarding||s.departureTime||''
-    const hasTime=Boolean(depRaw&&/^\d{2}:\d{2}$/.test(depRaw))
-    const depClock=hasTime?depRaw:'12:00'
-    let depMs=null
-    try{depMs=instant(dateIso+'T'+depClock,fromTz)}catch{depMs=Date.parse(dateIso+'T12:00:00Z')}
-    if(!Number.isFinite(depMs))continue
-    const arrMs=depMs+2*3600000
-    const isBooking=s.source==='Booking'
-    const row=flight({
-      number:num,
-      from,
-      to,
-      departure:depMs,
-      arrival:arrMs,
-      status:hasTime?(isBooking?'Из брони · статус не проверялся':'Из посадочного · статус не проверялся'):'Время не указано · уточните из билета',
-      source:isBooking?'Booking':'BoardingPass',
-      gate:s.gate||undefined,
-      departureTerminal:s.terminal||undefined,
-    })
-    row.timeUnknown=!hasTime
+    const row=buildPassFlightRow(s,{fromTz,toTz,canonicalFn:canonical,flightFn:flight})
+    if(!row)continue
     nextRows.push(row)
     added.push(row)
   }
   if(added.length){
-    save(nextRows)
-    const missingTime=added.some(r=>r.timeUnknown)
+    const startIdx=nextRows.length-added.length
+    const identified=identifyLegs(nextRows)
+    const savedAdded=identified.slice(startIdx)
+    if(!save(identified))return
+    const missingTime=savedAdded.some(r=>r.timeUnknown)
     notice(missingTime
-      ? tr('Добавлено в «Рейсы». Впишите время вылета из билета: ','Added to Flights. Enter departure time from your ticket: ')+added.map(r=>r.number).join(', ')
-      : tr('Автоматически добавлено в «Рейсы»: ','Added to Flights automatically: ')+added.map(r=>r.number).join(', '))
-    if(client.has('oag')||client.has('rapid')||active('skylink')&&client.has('skylink')){
-      for(const r of added)update(r).catch(()=>{})
+      ? tr('Добавлено в «Рейсы». Впишите время вылета из билета: ','Added to Flights. Enter departure time from your ticket: ')+savedAdded.map(r=>r.number).join(', ')
+      : tr('Автоматически добавлено в «Рейсы»: ','Added to Flights automatically: ')+savedAdded.map(r=>r.number).join(', '))
+    if(client.has('oag')||client.has('rapid')||(active('skylink')&&client.has('skylink'))||(active('variflight_mcp')&&client.has('variflight_mcp'))){
+      for(const r of savedAdded)update(r.id).catch(()=>{})
     }
   }
 }
